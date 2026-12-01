@@ -71,6 +71,12 @@ export default {
       const { handlePilotLadder } = await import('./lamina-ladder.mjs');
       return handlePilotLadder(request, env, ctx, getPilotSession);
     }
+    // Canonical replay facts read API, available only for authenticated pilot league members.
+    if (url.pathname.startsWith('/api/pilot/replay-facts/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotReplayFacts } = await import('./lamina-replay-facts.mjs');
+      return handlePilotReplayFacts(request, env, ctx, getPilotSession);
+    }
     // Account-owned Match Prep notes in staging D1; never accept caller user IDs.
     if (url.pathname.startsWith('/api/pilot/personal/notes/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');

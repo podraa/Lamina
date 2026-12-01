@@ -106,6 +106,14 @@ async function myTeam(force=false){
  if(response.season?.name)s.seasonName=response.season.name;
  return response;
 }
+async function replayPerformance(force=false){
+ if(!force&&s.data.replayPerformance)return s.data.replayPerformance;
+ const result=await request('/api/pilot/replay-facts/'+encodeURIComponent(s.leagueId));
+ if(result.readOnly!==true||result.league?.leagueId!==s.leagueId)
+   throw Error('Replay performance scope verification failed');
+ s.data.replayPerformance=result;
+ return result;
+}
 async function overview(force=false){
  if(!force&&s.data.overview)return s.data.overview;
  const response=await request('/api/pilot/leagues/'+encodeURIComponent(s.leagueId));
@@ -177,7 +185,14 @@ async function refreshView(force=false){
    }else if(view==='ladder'){
      data=await request('/api/pilot/ladder/'+encodeURIComponent(s.leagueId));
      if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('Ladder response scope check failed');
-   }else if(view==='my-team')data=await myTeam(force);
+   }else if(view==='my-team'){
+     data=await myTeam(force);
+     data.performance=await replayPerformance(force).catch(()=>null);
+   }
+   else if(view==='stats'){
+     data=await readSection('stats',force);
+     data.performance=await replayPerformance(force).catch(()=>null);
+   }
    else if(view==='prep')data={
      rosters:await readSection('rosters',force),
      team:await myTeam(force),
@@ -284,6 +299,17 @@ function renderTeam(root,data){
  for(const mon of data.roster||[]){const m=el('div','roster-mon');append(m,el('span','',mon.name),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(m);}
  if(!list.children.length)childrenEmpty(list,'No published roster','There are no Pokémon recorded for this franchise in the current season.');
  p.panel.append(list);root.append(p.panel);
+ if(a?.franchiseId){
+   const stats=data.performance;
+   const rows=(stats?.pokemon||[]).filter(x=>x.franchiseId===a.franchiseId).sort((x,y)=>y.games-x.games||y.kills-x.kills).slice(0,12);
+   if(rows.length){
+     const table=card('Your season performance','Verified imported replay appearances and recorded KOs, using canonical franchise aliases.');
+     for(const mon of rows)table.panel.append(smallLine(mon.species,mon.games+' brought · '+mon.kills+' K / '+mon.deaths+' D'));
+     root.append(table.panel);
+   }else{
+     root.append(el('div','alert','No franchise-attributed replay statistics are available yet. Missing aliases, incomplete replay imports or a new season may explain this.'));
+   }
+ }
 }
 function franchiseCard(t,onClick){
  const b=el('button','roster-card');b.type='button';
@@ -459,7 +485,22 @@ function renderStats(root,data){
  ]));
  const p=card('Available vs rostered','Current ownership snapshot, not a live trade ledger.');
  const counts=el('div','toolbar');counts.append(tag(fmt(m.availablePokemon)+' available','available'),tag(fmt(m.takenPokemon)+' rostered','taken'));p.panel.append(counts);root.append(p.panel);
- root.append(el('div','alert','Replay-derived K/D, damage, usage, and MVP tallies are not yet migrated to Cloudflare. No placeholder performance statistics are displayed.'));
+ const performance=data.performance;
+ if(performance?.pokemon?.length){
+   const p=card('Most used Pokémon','Verified imported replay facts. A ratio of — means no recorded deaths.');
+   p.panel.append(el('p','subtitle',fmt(performance.replaysAttributed)+' replay records mapped to participating franchises.'));
+   const rows=[...performance.pokemon].sort((a,b)=>b.games-a.games||b.kills-a.kills).slice(0,16);
+   for(const mon of rows){
+     const text=mon.games+' brought · '+mon.kills+' K / '+mon.deaths+' D · K/D '+(mon.kdRatio===null?'—':mon.kdRatio);
+     p.panel.append(smallLine(mon.species+' · '+mon.franchiseName,text));
+   }
+   root.append(p.panel);
+   if(performance.unattributedReplays||performance.partialSideRosters||performance.partialImport)
+     root.append(el('div','alert','Replay import is incomplete: '+fmt(performance.unattributedReplays)+' unmapped replay records and '+fmt(performance.partialSideRosters)+' sides with missing submitted rosters. These are not silently counted as verified appearances.'));
+ }else{
+   root.append(el('div','alert','Detailed replay performance is not yet available from the imported D1 data. No placeholder usage, damage or K/D figures are displayed.'));
+ }
+ root.append(el('p','muted small','MVP tallies and verified damage-roll analysis remain separate migration work.'));
 }
 function renderReplays(root,data){
  const replays=data.replays||[];
