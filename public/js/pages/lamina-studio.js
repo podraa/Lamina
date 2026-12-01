@@ -311,6 +311,21 @@
       $('railLeague').textContent=selected.leagueName;$('crumbLeague').textContent=selected.leagueName;
       setStatus('Signed in · Protected league data');
       const a=$('backToCurrent');a.href='/free-agency.html?league='+encodeURIComponent(selected.leagueId)+'&lamina_d1_preview=1';
+      if(memberships.length>1){
+        const choose=$('leagueSwitch');
+        choose.replaceChildren();
+        for(const entry of memberships){const opt=el('option','',entry.leagueName);opt.value=entry.leagueId;choose.append(opt);}
+        choose.value=selected.leagueId;choose.hidden=false;$('leagueSwitchLabel').hidden=false;
+        choose.addEventListener('change',()=>{
+          const active=memberships.find(x=>x.leagueId===choose.value);
+          if(!active)return;
+          state.leagueId=active.leagueId;state.leagueName=active.leagueName;
+          $('railLeague').textContent=active.leagueName;$('crumbLeague').textContent=active.leagueName;
+          $('backToCurrent').href='/free-agency.html?league='+encodeURIComponent(active.leagueId)+'&lamina_d1_preview=1';
+          const u=new URL(location.href);u.searchParams.set('league',active.leagueId);history.replaceState(null,'',u);
+          refresh();
+        });
+      }
     }
     route(view&&sectionNames[view]?view:'free-agency',false);
   }
