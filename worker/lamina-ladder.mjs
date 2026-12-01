@@ -218,7 +218,7 @@ export async function handlePilotLadder(request,env,ctx,getSession){
  if(request.method!=='GET')return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  if(!env.AUTH_DB||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')return reply(503,{error:'Ladder unavailable'});
- const match=new URL(request.url).pathname.match(/^\\/api\\/pilot\\/ladder\\/([^/]+)$/);
+ const match=new URL(request.url).pathname.match(/^\/api\/pilot\/ladder\/([^/]+)$/);
  if(!match||!uuid.test(match[1]))return reply(400,{error:'Invalid league identifier'});
  let session;
  try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session verification unavailable'});}
