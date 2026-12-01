@@ -39,7 +39,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
  return [
    step(db,`UPDATE franchise_requests AS r SET status='approved',
      resolved_by=?,resolved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
-     WHERE \${validated}`,adminId,leagueId,requestId),
+     WHERE ${validated}`,adminId,leagueId,requestId),
    step(db,`UPDATE league_members SET status='active',
      franchise_id=(SELECT r.franchise_id FROM franchise_requests r
        WHERE r.league_id=league_members.league_id AND r.user_id=league_members.user_id
@@ -47,12 +47,12 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
      approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
      WHERE league_id=? AND user_id=(SELECT user_id FROM franchise_requests
        WHERE league_id=? AND id=?)
-     AND EXISTS (\${approved})`,
+     AND EXISTS (${approved})`,
        requestId,adminId,leagueId,leagueId,requestId,leagueId,requestId,adminId),
    step(db,`INSERT INTO franchise_assignments(id,league_id,franchise_id,user_id,status)
      SELECT ?,r.league_id,r.franchise_id,r.user_id,'active'
      FROM franchise_requests r
-     WHERE \${approved}
+     WHERE ${approved}
        AND EXISTS(SELECT 1 FROM league_members m
          WHERE m.league_id=r.league_id AND m.user_id=r.user_id AND m.status='active')
        AND NOT EXISTS(SELECT 1 FROM franchise_assignments a
@@ -71,7 +71,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
      SELECT r.league_id,s.id,r.user_id,'participating'
      FROM franchise_requests r
      JOIN league_seasons s ON s.league_id=r.league_id AND s.status='active'
-     WHERE \${approved}
+     WHERE ${approved}
        AND EXISTS(SELECT 1 FROM franchise_assignments a
          WHERE a.league_id=r.league_id AND a.franchise_id=r.franchise_id
            AND a.user_id=r.user_id AND a.status='active')
@@ -83,7 +83,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
      SELECT ?,r.league_id,r.user_id,r.franchise_id,'pending','approved',
        ?,r.id,'approval','{}'
      FROM franchise_requests r
-     WHERE \${approved}
+     WHERE ${approved}
        AND EXISTS(SELECT 1 FROM franchise_assignments a
          WHERE a.league_id=r.league_id AND a.franchise_id=r.franchise_id
          AND a.user_id=r.user_id AND a.status='active')`,
@@ -104,7 +104,7 @@ function rejectBatch(db,{leagueId,requestId,adminId,reason,newHistoryId}){
        changed_by,request_id,event_type,reason,metadata)
      SELECT ?,r.league_id,r.user_id,r.franchise_id,'pending','rejected',
        ?,r.id,'rejection',?,'{}'
-     FROM franchise_requests r WHERE \${approved}`,
+     FROM franchise_requests r WHERE ${approved}`,
        newHistoryId,adminId,reason,leagueId,requestId,adminId)
  ];
 }
