@@ -5,7 +5,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
-const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters','free-agency':'Free Agency',season:'Season',stats:'Statistics',replays:'Replays',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
+const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
 const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,adminAccess:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
 const htmlText=x=>x==null?'':String(x);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=htmlText(text);return n;};
@@ -130,6 +130,7 @@ function renderShell(){
  rosters:['THE COMPETITION','Franchise rosters.','See who owns what and explore every participating roster.'],
  'free-agency':['THE OPEN POOL','Free agency.','Discover available picks, published ownership and league point values.'],
  season:['WEEK BY WEEK','The season.','Follow published fixtures and your league journey.'],
+ ladder:['THE LEAGUE TABLE','The ladder.','Conference standings built from verified fixtures and battle results.'],
  stats:['THE BIG PICTURE','League statistics.','Reliable numbers from your current-season snapshot.'],
  replays:['THE ARCHIVE','Match replays.','A record of every imported match.'],
  prep:['THE PLANNING ROOM','Match preparation.','Scout opposing rosters and keep your own notes.'],
@@ -173,6 +174,9 @@ async function refreshView(force=false){
      if(settled.every(x=>x.status==='rejected'))throw settled[0].reason;
      data={};
      ['season','stats','free-agency','my-team','rosters'].forEach((key,i)=>{data[key]=settled[i].status==='fulfilled'?settled[i].value:null;});
+   }else if(view==='ladder'){
+     data=await request('/api/pilot/ladder/'+encodeURIComponent(s.leagueId));
+     if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('Ladder response scope check failed');
    }else if(view==='my-team')data=await myTeam(force);
    else if(view==='prep')data={rosters:await readSection('rosters',force),team:await myTeam(force)};
    else if(view==='mvp')data={season:await readSection('season',force),team:await myTeam(force)};
@@ -187,7 +191,7 @@ async function refreshView(force=false){
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view)return;
    root.replaceChildren();
-   ({home:renderHome,'my-team':renderTeam,rosters:renderRosters,'free-agency':renderAgency,season:renderSeason,stats:renderStats,replays:renderReplays,prep:renderPrep,mvp:renderMvp,admin:renderAdmin,'site-admin':renderSiteAdmin})[view](root,data);
+   ({home:renderHome,'my-team':renderTeam,rosters:renderRosters,'free-agency':renderAgency,season:renderSeason,ladder:renderLadder,stats:renderStats,replays:renderReplays,prep:renderPrep,mvp:renderMvp,admin:renderAdmin,'site-admin':renderSiteAdmin})[view](root,data);
    $('sideSeason').textContent=seasonText();
    note(stamp()+' · '+(s.theme==='trainer'?'Trainer HQ':'Clubhouse')+' theme · read-only league data');
  }catch(e){
@@ -394,6 +398,50 @@ function renderSeason(root,data){
    wrap.append(details);
  }
  root.append(wrap);
+}
+function renderLadder(root,data){
+ root.append(heading('Conference standings',data.season?.name||'No active season'));
+ const groups=data.groups||[];
+ const rows=groups.flatMap(g=>g.standings||[]);
+ root.append(metrics([
+   ['Franchises',fmt(rows.length),'Active participants'],
+   ['Verified matches',fmt(data.playedMatches),'Fixture-linked results'],
+   ['Unverified fixtures',fmt(data.unverifiedMatches),'Not counted as played'],
+   ['Replay records',fmt(data.replayRowsInspected),'Inspected in D1']
+ ]));
+ if(data.status==='no_active_season'||!groups.length){
+   childrenEmpty(root,'No published ladder yet.','The active season requires published participating franchises and fixtures.');
+   return;
+ }
+ if(data.unverifiedMatches||data.unreadableReplayCount||data.partialReplayIndex){
+   root.append(el('div','alert','Some fixtures or replays cannot yet be verified. These are excluded from played-game totals. Missing results are not treated as losses or draws. Historical imported data may need reconciliation.'));
+ }
+ if(data.manualCorrections)root.append(el('p','small muted',data.manualCorrections+' imported manual differential corrections applied.'));
+ for(const g of groups){
+   const block=card(g.name,g.standings.length+' participating franchises');
+   block.panel.classList.add('ladder-panel');
+   const outer=el('div','ladder-scroll');
+   const table=el('table','ladder-table');
+   const head=el('thead'),hdr=el('tr');
+   for(const n of ['#','Franchise','P','W','L','Win %','Diff','Damage','Last 4'])hdr.append(el('th','',n));
+   head.append(hdr);table.append(head);
+   const body=el('tbody');
+   for(const item of g.standings){
+     const tr=el('tr',item.finalsPlace?'ladder-finals':'');
+     const rank=el('td','ladder-rank',item.rank);
+     const team=el('td','ladder-team',item.team);
+     if(item.finalsPlace)team.append(tag('Finals'));
+     tr.append(rank,team,
+       el('td','',fmt(item.games)),el('td','',fmt(item.wins)),
+       el('td','',fmt(item.losses)),el('td','',item.winPercent===null?'—':item.winPercent.toFixed(1)+'%'),
+       el('td','',item.differential>0?'+'+fmt(item.differential):fmt(item.differential)),
+       el('td','',fmt(item.damageDealt)),
+       el('td','',item.recent?.join(' ')||'—'));
+     body.append(tr);
+   }
+   table.append(body);outer.append(table);block.panel.append(outer);root.append(block.panel);
+ }
+ root.append(el('p','small muted',data.note||'Standings reflect only matched and verified fixture results.'));
 }
 function renderStats(root,data){
  const m=data.metrics||{};

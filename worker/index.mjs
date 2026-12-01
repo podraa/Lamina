@@ -65,6 +65,12 @@ export default {
       const { handlePilotFixtures } = await import('./lamina-fixtures.mjs');
       return handlePilotFixtures(request, env, ctx, getPilotSession);
     }
+    // Verified fixture-driven league ladder, available only to pilot sessions.
+    if (url.pathname.startsWith('/api/pilot/ladder/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotLadder } = await import('./lamina-ladder.mjs');
+      return handlePilotLadder(request, env, ctx, getPilotSession);
+    }
     // CP4.200 read-heavy staging migration. Exact league-scoped, GET-only APIs.
     if (url.pathname.startsWith('/api/pilot/read/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
