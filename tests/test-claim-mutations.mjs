@@ -75,8 +75,8 @@ test('approval updates claim, activates membership, assigns franchise and create
  assert.equal(result.body.committed,true);
  assert.equal(sqlite.prepare('SELECT status FROM franchise_requests WHERE id=?').get(CLAIM).status,'approved');
  assert.equal(sqlite.prepare('SELECT status FROM league_members WHERE user_id=?').get(USER).status,'active');
- assert.equal(sqlite.prepare('SELECT COUNT(*) AS c FROM franchise_assignments WHERE status='active'').get().c,1);
- assert.equal(sqlite.prepare('SELECT claim_state FROM franchises WHERE id='f1'').get().claim_state,'claimed');
+ assert.equal(sqlite.prepare(`SELECT COUNT(*) AS c FROM franchise_assignments WHERE status='active'`).get().c,1);
+ assert.equal(sqlite.prepare(`SELECT claim_state FROM franchises WHERE id='f1'`).get().claim_state,'claimed');
  assert.equal(sqlite.prepare('SELECT status FROM league_season_memberships WHERE user_id=?').get(USER).status,'participating');
  assert.equal(sqlite.prepare('SELECT COUNT(*) AS c FROM franchise_claim_history').get().c,1);
  const retry=await decideClaim(db,ADMIN,LEAGUE,sampleDecision('approve'));
