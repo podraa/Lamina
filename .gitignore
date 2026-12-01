@@ -6,15 +6,42 @@ Thumbs.db
 *.swp
 *.swo
 
-# Local tooling / temporary output
+# Dependencies, builds, local tooling
 node_modules/
+.wrangler/
+coverage/
+test-results/
+dist/
+*.tmp
+*.bak
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
-*.tmp
-*.bak
-
-# Test and local runtime output
-coverage/
-test-results/
 *.log
+
+# Cloudflare and environment secrets: never commit
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.p12
+*.pfx
+*.key
+
+# Private migration exports, database copies, and backups
+*.dump
+*.backup
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+private-exports/
+migration-private/
+data-export/
+*.sql.gz
+
+# Local release archives
+*.zip
