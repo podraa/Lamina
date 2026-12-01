@@ -700,8 +700,6 @@ function renderAdmin(root,data){
      claims.panel.append(smallLine(c.username,c.franchiseName||'Unspecified franchise'));
      if(people.permissions?.canApproveRequests===true&&c.requestId){
        const controls=el('div','toolbar');
-       controls.append(btn('Approve',button=>{},'small-button'));
-       controls.lastChild.remove();
        for(const [action,label] of [['approve','Approve'],['reject','Reject']]){
          const button=btn(label,()=>submitClaimDecision(c.requestId,action,button));
          controls.append(button);
