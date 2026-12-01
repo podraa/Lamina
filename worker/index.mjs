@@ -71,6 +71,12 @@ export default {
       const { handlePilotLadder } = await import('./lamina-ladder.mjs');
       return handlePilotLadder(request, env, ctx, getPilotSession);
     }
+    // Configured league/season roster constraints and cap-free semantics.
+    if (url.pathname.startsWith('/api/pilot/rules/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotLeagueRules } = await import('./lamina-rules.mjs');
+      return handlePilotLeagueRules(request, env, ctx, getPilotSession);
+    }
     // Canonical replay facts read API, available only for authenticated pilot league members.
     if (url.pathname.startsWith('/api/pilot/replay-facts/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
