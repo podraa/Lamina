@@ -11,6 +11,7 @@ const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
  'x-robots-tag':'noindex, nofollow'
 }});
 const lower=x=>String(x||'').trim().toLowerCase();
+const field=(row,camel,snake)=>Object.prototype.hasOwnProperty.call(row,camel)?row[camel]:row[snake];
 const safeNumber=(x,label,{integer=false,nullable=false}={})=>{
  if(nullable&&x===null)return null;
  if(x===null||x===undefined||x===''||typeof x==='boolean')throw Error('Missing '+label);
@@ -32,17 +33,17 @@ export function normalizeTradeRules(row){
      throw Error('Invalid team cap key');
    teamSalaryCaps[name]=safeNumber(cap,'team cap',{nullable:true});
  }
- const minRoster=safeNumber(row.minRosterSize??row.min_roster_size,'minimum roster',{integer:true});
- const maxRoster=safeNumber(row.maxRosterSize??row.max_roster_size,'maximum roster',{integer:true,nullable:true});
+ const minRoster=safeNumber(field(row,'minRosterSize','min_roster_size'),'minimum roster',{integer:true});
+ const maxRoster=safeNumber(field(row,'maxRosterSize','max_roster_size'),'maximum roster',{integer:true,nullable:true});
  if(maxRoster!==null&&maxRoster<minRoster)throw Error('Maximum roster below minimum');
  return {
    leagueId:String(row.leagueId??row.league_id),
    seasonId:String(row.seasonId??row.season_id),
-   salaryCap:safeNumber(row.salaryCap??row.salary_cap,'salary cap',{nullable:true}),
+   salaryCap:safeNumber(field(row,'salaryCap','salary_cap'),'salary cap',{nullable:true}),
    teamSalaryCaps,
    minRosterSize:minRoster,maxRosterSize:maxRoster,
-   teamTradeLimit:safeNumber(row.teamTradeLimit??row.team_trade_limit,'team trade limit',{integer:true}),
-   freeAgencyTradeLimit:safeNumber(row.freeAgencyTradeLimit??row.free_agency_trade_limit,'Free Agency trade limit',{integer:true}),
+   teamTradeLimit:safeNumber(field(row,'teamTradeLimit','team_trade_limit'),'team trade limit',{integer:true}),
+   freeAgencyTradeLimit:safeNumber(field(row,'freeAgencyTradeLimit','free_agency_trade_limit'),'Free Agency trade limit',{integer:true}),
    updatedAt:row.updatedAt??row.updated_at??null
  };
 }
