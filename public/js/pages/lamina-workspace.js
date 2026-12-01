@@ -1,0 +1,502 @@
+/* Lamina dual-theme staging workspace.
+   One UI, two skins. Session-scoped D1 reads. No Supabase calls.
+   No invented league records; missing metrics and votes are explicitly marked. */
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
+const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters','free-agency':'Free Agency',season:'Season',stats:'Statistics',replays:'Replays',prep:'Match Prep',mvp:'MVP Voting',settings:'Appearance'};
+const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
+const htmlText=x=>x==null?'':String(x);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=htmlText(text);return n;};
+const append=(parent,...children)=>{parent.append(...children);return parent;};
+const fmt=x=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toLocaleString('en-AU');
+const store={
+ get(key,fallback=null){try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},
+ set(key,value){try{localStorage.setItem(key,String(value));return true;}catch{return false;}},
+ remove(key){try{localStorage.removeItem(key);}catch{}}
+};
+const safeMsg=e=>htmlText(e?.message||e||'Unable to load data');
+function note(message,error=false){$('notice').textContent=message;$('notice').classList.toggle('error',error);}
+function childrenEmpty(root,message,description){
+  const wrap=el('div','empty-state');append(wrap,el('strong','',message),el('p','',description||''));root.append(wrap);return wrap;
+}
+function card(title,body=null){
+  const panel=el('section','panel');const head=el('div','panel-title');
+  append(head,el('h3','',title));panel.append(head);
+  if(body!==null)panel.append(el('p','subtitle',body));return {panel,head};
+}
+function metric(label,value,hint=''){
+  const box=el('div','metric');append(box,el('span','label',label),el('strong','number',value),el('span','hint',hint));return box;
+}
+function metrics(items){const m=el('div','metrics');for(const [label,val,sub] of items)m.append(metric(label,val,sub));return m;}
+function heading(title,sub=null,action=null){
+  const head=el('header','view-header');
+  const left=el('div');append(left,el('h2','',title));if(sub)left.append(el('p','',sub));head.append(left);
+  if(action){const wrap=el('div','view-action');wrap.append(action);head.append(wrap);}return head;
+}
+function btn(text,onClick,cls='small-button'){
+  const b=el('button',cls,text);b.type='button';b.addEventListener('click',onClick);return b;
+}
+function link(text,url,cls='link-action'){
+  const a=el('a',cls,text);a.href=url;return a;
+}
+function icon(availability='unknown',name='?'){
+ const k=el('span','mon-glyph '+availability,name.slice(0,1).toUpperCase());
+ k.setAttribute('aria-hidden','true');return k;
+}
+function tag(text,kind=''){return el('span','chip '+kind,text);}
+function line(label,value){
+  const row=el('div');append(row,el('dt','',label),el('dd','',value));return row;
+}
+function detailsPanel(title,description,entries=[]){
+ const p=el('section','panel detail-panel');
+ const badge=el('div','detail-logo',title.charAt(0).toUpperCase());
+ append(p,badge,el('h3','',title),el('p','muted small',description));
+ const dl=el('dl','detail-list');for(const [label,value] of entries)dl.append(line(label,value));p.append(dl);
+ return p;
+}
+function activeMembership(){return (s.profile?.memberships||[]).find(m=>m.leagueId===s.leagueId&&m.membershipStatus==='active');}
+function activeAssignment(){return (s.profile?.franchiseAssignments||[]).find(a=>a.leagueId===s.leagueId&&a.assignmentStatus==='active')||null;}
+function seasonText(){return s.seasonName||'No active season';}
+function stamp(){return 'Staging snapshot · '+seasonText();}
+function currentScope(){return s.profile?.accountId+'|'+s.leagueId;}
+function watchKey(){return 'lamina:watch:'+currentScope();}
+function notesKey(){return 'lamina:notes:'+currentScope();}
+function watched(){try{const v=JSON.parse(store.get(watchKey(),'[]'));return Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,200):[];}catch{return [];}}
+function toggleWatch(name){
+ const set=new Set(watched());if(set.has(name))set.delete(name);else set.add(name);
+ store.set(watchKey(),JSON.stringify([...set].slice(0,200)));refreshView();
+}
+function setTheme(value){
+ if(!['trainer','clubhouse'].includes(value))return;
+ s.theme=value;document.body.dataset.theme=value;$('themeSelect').value=value;
+ store.set('lamina:theme',value);
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content',value==='trainer'?'#102a38':'#fff7f5');
+}
+async function request(path){
+ const r=await fetch(path,{method:'GET',credentials:'same-origin',cache:'no-store',headers:{accept:'application/json'}});
+ let value={};try{value=await r.json();}catch{}
+ if(!r.ok){const e=new Error(value.error||'Request failed with status '+r.status);e.status=r.status;throw e;}return value;
+}
+async function readSection(section,force=false){
+ if(!force&&s.data[section])return s.data[section];
+ const response=await request('/api/pilot/read/'+encodeURIComponent(section)+'/'+encodeURIComponent(s.leagueId));
+ if(response.readOnly!==true||response.section!==section||response.league?.leagueId!==s.leagueId)throw Error('League response scope check failed');
+ s.data[section]=response;
+ if(response.season?.name)s.seasonName=response.season.name;
+ return response;
+}
+async function myTeam(force=false){
+ if(!force&&s.data['my-team'])return s.data['my-team'];
+ const response=await request('/api/pilot/my-team/'+encodeURIComponent(s.leagueId));
+ if(response.readOnly!==true||response.league?.leagueId!==s.leagueId)throw Error('My Team response scope check failed');
+ s.data['my-team']=response;
+ if(response.season?.name)s.seasonName=response.season.name;
+ return response;
+}
+async function overview(force=false){
+ if(!force&&s.data.overview)return s.data.overview;
+ const response=await request('/api/pilot/leagues/'+encodeURIComponent(s.leagueId));
+ if(response.readOnly!==true||response.league?.leagueId!==s.leagueId)throw Error('League overview scope check failed');
+ s.data.overview=response;
+ return response;
+}
+function renderShell(){
+ $('topLeague').textContent=s.leagueName||'Lamina';
+ $('topSection').textContent=sectionTitles[s.view]||'Home';
+ $('sideSeason').textContent=seasonText();
+ document.querySelectorAll('button[data-view]').forEach(b=>{
+   if(b.dataset.view===s.view)b.setAttribute('aria-current','page');
+   else b.removeAttribute('aria-current');
+ });
+ const hero={
+ home:[s.theme==='trainer'?'YOUR PERSONAL HEADQUARTERS':'WELCOME TO YOUR CLUBHOUSE',s.theme==='trainer'?'Welcome back.':s.leagueName||'Your league.','All your league data, rivalries and tools in one place.'],
+ 'my-team':['YOUR FRANCHISE','My team.','Your season, your roster and the decisions ahead.'],
+ rosters:['THE COMPETITION','Franchise rosters.','See who owns what and explore every participating roster.'],
+ 'free-agency':['THE OPEN POOL','Free agency.','Discover available picks, published ownership and league point values.'],
+ season:['WEEK BY WEEK','The season.','Follow published fixtures and your league journey.'],
+ stats:['THE BIG PICTURE','League statistics.','Reliable numbers from your current-season snapshot.'],
+ replays:['THE ARCHIVE','Match replays.','A record of every imported match.'],
+ prep:['THE PLANNING ROOM','Match preparation.','Scout opposing rosters and keep your own notes.'],
+ mvp:['THE COMMUNITY VOTE','MVP voting.','Celebrate the players who made an impact.'],
+ settings:['MAKE IT YOURS','Your Lamina.','Two different moods. One connected league experience.']
+ }[s.view];
+ $('heroEyebrow').textContent=hero[0];$('heroTitle').textContent=hero[1];$('heroDescription').textContent=hero[2];
+ $('heroSide').setAttribute('aria-hidden','true');
+}
+function setView(which,updateURL=true){
+ if(!sectionTitles[which])which='home';
+ s.view=which;s.selected=null;s.renderId++;
+ if(updateURL){
+   const u=new URL(location.href);u.searchParams.set('view',which);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
+ }
+ renderShell();refreshView();
+ document.querySelector('#main')?.focus({preventScroll:true});
+ if(window.scrollY>260)window.scrollTo({top:0,behavior:'instant'});
+ closeMenu();
+}
+function closeMenu(){document.body.classList.remove('menu-open');$('mobileMenu').setAttribute('aria-expanded','false');$('sidebarBackdrop').hidden=true;}
+function loading(root){
+ const p=card('Loading current league data…');for(let i=0;i<4;i++)p.panel.append(el('div','loading-placeholder'));root.append(p.panel);
+}
+async function refreshView(force=false){
+ const id=++s.renderId,view=s.view,root=$('viewRoot');root.replaceChildren();
+ if(!s.leagueId){childrenEmpty(root,'Sign in to see your league.','Your pilot account is required to access protected league data.').append(link('Open pilot sign-in','/auth-pilot.html','primary-action'));return;}
+ if(view==='settings'){renderSettings(root);return;}
+ loading(root);note('Reading '+sectionTitles[view]+' from your league snapshot…');
+ try{
+   let data;
+   if(view==='home'){
+     const settled=await Promise.allSettled([readSection('season',force),readSection('stats',force),readSection('free-agency',force),myTeam(force),readSection('rosters',force)]);
+     if(settled.every(x=>x.status==='rejected'))throw settled[0].reason;
+     data={};
+     ['season','stats','free-agency','my-team','rosters'].forEach((key,i)=>{data[key]=settled[i].status==='fulfilled'?settled[i].value:null;});
+   }else if(view==='my-team')data=await myTeam(force);
+   else if(view==='prep')data={rosters:await readSection('rosters',force),team:await myTeam(force)};
+   else if(view==='mvp')data={season:await readSection('season',force),team:await myTeam(force)};
+   else data=await readSection(view,force);
+   if(id!==s.renderId||view!==s.view)return;
+   root.replaceChildren();
+   ({home:renderHome,'my-team':renderTeam,rosters:renderRosters,'free-agency':renderAgency,season:renderSeason,stats:renderStats,replays:renderReplays,prep:renderPrep,mvp:renderMvp})[view](root,data);
+   $('sideSeason').textContent=seasonText();
+   note(stamp()+' · '+(s.theme==='trainer'?'Trainer HQ':'Clubhouse')+' theme · read-only league data');
+ }catch(e){
+   if(id!==s.renderId)return;
+   root.replaceChildren();childrenEmpty(root,'This view is unavailable.',safeMsg(e));
+   note('Could not load '+sectionTitles[view]+': '+safeMsg(e),true);
+ }
+}
+function renderHome(root,data){
+ const stats=data.stats?.metrics||{},pool=data['free-agency']||{},my=data['my-team'];
+ const active=activeAssignment();
+ root.append(heading('Your league at a glance',stamp()));
+ root.append(metrics([
+   ['Published rosters',fmt(stats.publishedRosters),'Current season'],
+   ['Pokémon rostered',fmt(stats.rosteredPokemon),'On published rosters'],
+   ['Available picks',fmt(pool.available),'Current D1 snapshot'],
+   ['Fixture matches',fmt(data.season?.matchCount),'Published schedule']
+ ]));
+ const actions=el('div','hero-actions');
+ const shortcuts=[['◇','My Team','my-team'],['⌁','Match Prep','prep'],['✧','Free Agency','free-agency'],['✦','MVP Voting','mvp']];
+ for(const [sym,label,view] of shortcuts){const b=btn('',()=>setView(view));append(b,el('span','action-ico',sym),el('span','',label));actions.append(b);}
+ root.append(actions);
+ const grid=el('div','home-grid');
+ const teamCard=card(active?'Your franchise':'Your league identity');
+ teamCard.panel.append(el('p','eyebrow',active?'CURRENT FRANCHISE':'LEAGUE MEMBER'));
+ teamCard.panel.append(el('h3','',active?.franchiseName||s.leagueName));
+ teamCard.panel.append(el('p','muted small',my?.season?.myParticipationStatus==='sitting_out'?'You are sitting out this season. Your franchise remains reserved.':(active?'Your active franchise assignment in this league.':'Browse your league and its current season.')));
+ const chips=el('div','toolbar');chips.style.marginTop='13px';chips.append(tag(activeMembership()?.role||'Member'),tag(seasonText()));teamCard.panel.append(chips);
+ teamCard.panel.append(btn('Open My Team  →',()=>setView('my-team')));
+ grid.append(teamCard.panel);
+ const fixture=card('From the published fixture list');
+ const rounds=data.season?.rounds||[];
+ const first=rounds.find(r=>(r.matches||[]).length);
+ if(first){
+   const game=(first.matches||[]).find(m=>active&&(m.home===active.franchiseName||m.away===active.franchiseName))||first.matches[0];
+   fixture.panel.append(matchup(game,'Round '+first.week));
+   fixture.panel.append(btn('Browse every week  →',()=>setView('season')));
+ }else fixture.panel.append(el('p','muted small','No published fixtures are available yet.'));
+ grid.append(fixture.panel);root.append(grid);
+ const lower=el('div','card-grid');const fa=card('Free Agency');
+ fa.panel.append(el('p','subtitle','A quick look at published availability.'));
+ const mons=(pool.pokemon||[]).filter(x=>x.availability==='available').slice(0,4);
+ if(mons.length){for(const mon of mons)fa.panel.append(smallLine(mon.name,mon.points==null?'Unpriced':mon.points+' pts'));}
+ else fa.panel.append(el('p','muted small','No verified available picks in this snapshot.'));
+ fa.panel.append(btn('Explore the full pool  →',()=>setView('free-agency')));
+ lower.append(fa.panel);
+ const league=card('League activity');
+ league.panel.append(el('p','subtitle','Published season data and the tools available today.'));
+ league.panel.append(smallLine('Current season',seasonText()));
+ league.panel.append(smallLine('Draft picks recorded',fmt(stats.draftPicks)));
+ league.panel.append(smallLine('Replay records',data.replays?.reportedCount==null?'View archive':'View archive'));
+ league.panel.append(btn('View season  →',()=>setView('season')));
+ lower.append(league.panel);root.append(lower);
+ root.append(el('p','small muted','Fixture ordering does not imply a match is upcoming. The imported schedule does not yet contain verified results or live match timestamps.'));
+}
+function smallLine(left,right){
+ const r=el('div','team-line');append(r,el('strong','',left),el('span','count',right));return r;
+}
+function matchup(match,caption){
+ const wrap=el('div','match-grid');
+ append(wrap,el('div','', ''));wrap.lastChild.append(el('span','match-crest','◇'),el('strong','',match?.home||'TBA'));
+ wrap.append(el('span','versus','VS'));
+ const a=el('div');append(a,el('span','match-crest','◆'),el('strong','',match?.away||'TBA'));wrap.append(a);
+ wrap.append(el('span','week',caption));return wrap;
+}
+function renderTeam(root,data){
+ const a=data.activeFranchise,season=data.season;
+ root.append(heading(a?.franchiseName||'My Team',season?.name||'No active season'));
+ root.append(metrics([
+   ['Franchise',a?'Assigned':'None','Active ownership'],
+   ['Participation',season?.myParticipationStatus==='sitting_out'?'Sitting out':season?.myParticipationStatus||'Not recorded','Season status'],
+   ['Rostered Pokémon',data.rosterStatus==='available'||data.rosterStatus==='empty'?fmt(data.roster.length):'—','Published to your franchise'],
+   ['Known points',data.rosterStatus==='available'?fmt(data.rosterPoints):'—','Published roster costs']
+ ]));
+ if(data.rosterStatus==='sitting_out'){
+   root.append(el('div','alert','Your franchise assignment is preserved, but you are sitting out this season. The private roster is intentionally hidden.'));
+   root.append(btn('View other participating franchises  →',()=>setView('rosters'),'primary-action'));
+   return;
+ }
+ if(data.rosterStatus!=='available'&&data.rosterStatus!=='empty'){
+   root.append(el('div','alert','Current roster not available: '+(data.rosterStatus||'unknown')+'.'));
+ }
+ const p=card('Published roster','Based on the active D1 season snapshot.');
+ const list=el('div','roster-list');
+ for(const mon of data.roster||[]){const m=el('div','roster-mon');append(m,el('span','',mon.name),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(m);}
+ if(!list.children.length)childrenEmpty(list,'No published roster','There are no Pokémon recorded for this franchise in the current season.');
+ p.panel.append(list);root.append(p.panel);
+}
+function franchiseCard(t,onClick){
+ const b=el('button','roster-card');b.type='button';
+ b.append(el('span','franchise-symbol',t.franchiseName.slice(0,1).toUpperCase()));
+ b.append(el('strong','',t.franchiseName));
+ b.append(el('small','',(t.pokemonCount||0)+' Pokémon · '+fmt(t.knownPoints)+' known pts'));
+ b.addEventListener('click',onClick);return b;
+}
+function renderRosters(root,data){
+ const teams=data.teams||[];
+ root.append(heading('Franchises & rosters','Browse participating franchises. Sitting-out rosters stay private.'));
+ root.append(metrics([
+   ['Participating',fmt(teams.length),'Published franchises'],
+   ['Pokémon',fmt(teams.reduce((n,t)=>n+(t.pokemonCount||0),0)),'Roster entries'],
+   ['Hidden',fmt(data.excludedCount||0),'Not participating'],
+   ['Ownership','Published','Current season snapshot']
+ ]));
+ const layout=el('div','two-column'),cards=el('div','roster-cards'),detail=el('div');
+ detail.append(detailsPanel('Select a franchise.','See its published Pokémon and points.'));
+ for(const t of teams){
+   const b=franchiseCard(t,()=>{
+     cards.querySelectorAll('.roster-card').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));
+     detail.replaceChildren();
+     const panel=card(t.franchiseName,(t.pokemonCount||0)+' Pokémon · '+fmt(t.knownPoints)+' known points');
+     const list=el('div','roster-list');
+     for(const mon of t.pokemon||[]){const item=el('div','roster-mon');append(item,el('span','',mon.name),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(item);}
+     if(!list.children.length)list.append(el('p','small muted','No recorded Pokémon.'));
+     panel.panel.append(list);detail.append(panel.panel);
+   });
+   cards.append(b);
+ }
+ if(!teams.length)childrenEmpty(cards,'No participating rosters.','No participating franchise rosters are published in this snapshot.');
+ layout.append(cards,detail);root.append(layout);
+}
+function renderAgency(root,data){
+ const mons=data.pokemon||[];
+ root.append(heading('Free Agency index','Names, current point costs and ownership as published in D1.'));
+ root.append(metrics([
+   ['Total pool',fmt(mons.length),'Published species and forms'],
+   ['Available',fmt(data.available),'Not on published rosters'],
+   ['Rostered',fmt(data.taken),'Recorded ownership'],
+   ['Unverified',fmt(data.unknown),'Do not assume available']
+ ]));
+ const controls=el('div','toolbar');
+ const search=el('label','searchbar');search.append(el('span','', '⌕'));
+ const input=el('input');input.type='search';input.placeholder='Search species or franchise';input.setAttribute('aria-label','Search Pokémon or franchise');input.value=s.filters.query;
+ input.addEventListener('input',()=>{s.filters.query=input.value;paint();});
+ search.append(input);controls.append(search);
+ const tabs=el('div','tabbar');
+ for(const [v,label] of [['all','All'],['available','Available'],['taken','Owned'],['unknown','Unverified']]){
+   const b=el('button','',label);b.type='button';b.setAttribute('aria-pressed',String(s.filters.status===v));
+   b.addEventListener('click',()=>{s.filters.status=v;for(const n of tabs.children)n.setAttribute('aria-pressed',String(n===b));paint();});tabs.append(b);
+ }
+ controls.append(tabs);
+ const sort=el('select');sort.setAttribute('aria-label','Sort Free Agency');
+ for(const [value,name] of [['name','Name A–Z'],['high','Highest points'],['low','Lowest points']]){
+   const o=el('option','',name);o.value=value;sort.append(o);
+ }sort.value=s.filters.sort;sort.addEventListener('change',()=>{s.filters.sort=sort.value;paint();});controls.append(sort);
+ const min=el('input');min.type='number';min.min='0';min.max='999';min.placeholder='Min pts';min.setAttribute('aria-label','Minimum points');min.value=s.filters.min;
+ min.addEventListener('input',()=>{s.filters.min=min.value;paint();});
+ const max=el('input');max.type='number';max.min='0';max.max='999';max.placeholder='Max pts';max.setAttribute('aria-label','Maximum points');max.value=s.filters.max;
+ max.addEventListener('input',()=>{s.filters.max=max.value;paint();});
+ controls.append(min,max);
+ const megas=el('label','check-line');const toggle=el('input');toggle.type='checkbox';toggle.checked=s.filters.hideMegas;
+ toggle.addEventListener('change',()=>{s.filters.hideMegas=toggle.checked;paint();});
+ append(megas,toggle,el('span','','Hide Megas'));controls.append(megas);root.append(controls);
+ if(data.status==='ownership_unverified'||(data.unknown||0)>0)root.append(el('div','alert','Availability comes from the published season roster snapshot. Unverified entries are not automatically available. Changes agreed outside Lamina may not yet be reflected here.'));
+ const layout=el('div','two-column'),catalog=el('div','catalog'),right=el('div');layout.append(catalog,right);root.append(layout);
+ const selection=x=>{
+   s.selected=x.name;
+   right.replaceChildren(detailsPanel(x.name,x.availability==='taken'?'This Pokémon is recorded on a published franchise roster. Ask the owner outside Lamina about a trade.':x.availability==='available'?'Not listed on a published roster. Verify transaction rules and current data before acting.':'Ownership could not be verified. Do not assume this Pokémon is free.',[
+     ['Status',x.availability==='taken'?'Rostered':x.availability==='available'?'Available':'Unverified'],
+     ['Published owner',x.owner||'None recorded'],
+     ['Point cost',x.points==null?'Unpriced':x.points+' pts'],
+     ['Mega Evolution',x.isMega?'Yes':'No']
+   ]));
+   right.append(btn(watched().includes(x.name)?'★ Remove from watchlist':'☆ Save to watchlist',()=>{toggleWatch(x.name);selection(x);}));
+   catalog.querySelectorAll('.item-row').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.name===x.name)));
+ };
+ function paint(){
+   const q=s.filters.query.trim().toLowerCase();
+   let rows=mons.filter(x=>(!q||x.name.toLowerCase().includes(q)||(x.owner||'').toLowerCase().includes(q))&&(s.filters.status==='all'||x.availability===s.filters.status)&&(!s.filters.min||x.points!=null&&x.points>=Number(s.filters.min))&&(!s.filters.max||x.points!=null&&x.points<=Number(s.filters.max))&&(!s.filters.hideMegas||!x.isMega));
+   rows=[...rows].sort((a,b)=>s.filters.sort==='high'?(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name):s.filters.sort==='low'?(a.points??9999)-(b.points??9999)||a.name.localeCompare(b.name):a.name.localeCompare(b.name));
+   catalog.replaceChildren();catalog.append(el('p','eyebrow',rows.length+' / '+mons.length+' results'));
+   const maxRows=180;
+   for(const x of rows.slice(0,maxRows)){
+     const row=el('button','item-row');row.type='button';row.dataset.name=x.name;
+     const info=el('div');append(info,el('span','name',(watched().includes(x.name)?'★ ':'')+x.name),el('span','detail-text',x.owner?'Owner: '+x.owner:x.isMega?'Mega Evolution':'Season draft pool'));
+     const end=el('div','row-right');append(end,el('span','points',x.points==null?'—':x.points+' pts'),tag(x.availability==='taken'?'Rostered':x.availability==='available'?'Available':'Unverified',x.availability));
+     row.append(icon(x.availability,x.name),info,end);row.addEventListener('click',()=>selection(x));
+     catalog.append(row);
+   }
+   if(rows.length>maxRows)catalog.append(el('p','muted small','Showing first '+maxRows+' matches. Narrow your search to see more.'));
+   if(rows.length===0)childrenEmpty(catalog,'No Pokémon match these filters.','Try clearing your search or expanding the point range.');
+ }
+ paint();
+ right.append(detailsPanel('Select a Pokémon.','Inspect published ownership and point cost. Watchlist selections are saved locally in this browser.'));
+}
+function renderSeason(root,data){
+ const rounds=data.rounds||[];
+ root.append(heading('Published fixtures','The current schedule. Results and times are not yet authoritative in this view.'));
+ root.append(metrics([
+   ['Rounds',fmt(rounds.length),'Published'],
+   ['Matches',fmt(data.matchCount),'Fixture pairings'],
+   ['Season',seasonText(),'Current league'],
+   ['Results','Pending','Migration in progress']
+ ]));
+ if(!rounds.length){childrenEmpty(root,'No published fixtures yet.','Once your commissioner publishes fixtures they will appear here.');return;}
+ const wrap=el('div');
+ for(const [i,round] of rounds.entries()){
+   const details=el('details','fixture-week');details.open=i===0;
+   const summary=el('summary','',/^week\b/i.test(round.week)?round.week:'Week '+round.week);
+   summary.append(el('span','muted small',(round.matches||[]).length+' matches'));details.append(summary);
+   for(const m of round.matches||[]){
+     const row=el('div','fixture-match');append(row,el('span','',m.home),el('span','','VS'),el('span','',m.away));details.append(row);
+   }
+   wrap.append(details);
+ }
+ root.append(wrap);
+}
+function renderStats(root,data){
+ const m=data.metrics||{};
+ root.append(heading('League statistics','Overview metrics verified from the current D1 season snapshot.'));
+ root.append(metrics([
+   ['Franchises',fmt(m.publishedRosters),'Published roster records'],
+   ['Rostered',fmt(m.rosteredPokemon),'Pokémon'],
+   ['Draft picks',fmt(m.draftPicks),'Non-reverted'],
+   ['FA pool',fmt(m.freeAgencyPool),'Published catalogue']
+ ]));
+ const p=card('Available vs rostered','Current ownership snapshot, not a live trade ledger.');
+ const counts=el('div','toolbar');counts.append(tag(fmt(m.availablePokemon)+' available','available'),tag(fmt(m.takenPokemon)+' rostered','taken'));p.panel.append(counts);root.append(p.panel);
+ root.append(el('div','alert','Replay-derived K/D, damage, usage, and MVP tallies are not yet migrated to Cloudflare. No placeholder performance statistics are displayed.'));
+}
+function renderReplays(root,data){
+ const replays=data.replays||[];
+ root.append(heading('Replay archive','Season-scoped replay IDs from Cloudflare D1.'));
+ root.append(metrics([
+   ['Replays',fmt(data.reportedCount),'Deduplicated records'],
+   ['Displayed',fmt(replays.length),'Maximum 100'],
+   ['Scope',seasonText(),'Current season'],
+   ['Parser','Pending','Detailed analysis not migrated']
+ ]));
+ if(data.partial)root.append(el('div','alert','Only part of the replay index is shown. Full historical paging remains to be implemented.'));
+ const list=el('div','directory');
+ for(const replay of replays){
+   const p=el('div','item-row');p.style.cursor='default';
+   const name=el('div');append(name,el('span','name',replay.replayId),el('span','detail-text',replay.createdAt||'Date unavailable'));
+   const actions=el('div','row-right');
+   if(/^[a-z0-9-]{5,180}$/i.test(replay.replayId)&&!replay.replayId.startsWith('__')){
+     const a=link('Open replay ↗','https://replay.pokemonshowdown.com/'+replay.replayId);
+     a.target='_blank';a.rel='noopener noreferrer';actions.append(a);
+   }
+   p.append(icon('available',replay.replayId),name,actions);list.append(p);
+ }
+ if(!replays.length)childrenEmpty(list,'No replay records yet.','There are no current season replay entries in the D1 snapshot.');
+ root.append(list);
+}
+function renderPrep(root,data){
+ root.append(heading('Match preparation','Scout current published rosters. Your personal notes stay in this browser.'));
+ const teams=data.rosters?.teams||[];
+ const grid=el('div','home-grid');
+ const scout=card('Opponent scouting','Choose a participating franchise to explore its published roster.');
+ const sel=el('select');sel.setAttribute('aria-label','Select opponent franchise');sel.style.cssText='width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--ink);margin-bottom:12px';
+ sel.append(new Option('Choose a franchise',''));
+ for(const t of teams)sel.append(new Option(t.franchiseName,t.franchiseName));
+ const names=el('div','roster-list');
+ sel.addEventListener('change',()=>{
+   names.replaceChildren();
+   const team=teams.find(x=>x.franchiseName===sel.value);
+   for(const m of team?.pokemon||[]){const row=el('div','roster-mon');append(row,el('span','',m.name),el('span','',m.points==null?'—':m.points+' pts'));names.append(row);}
+   if(!team)names.append(el('p','muted small','Select a participating franchise to inspect its team.'));
+ });
+ scout.panel.append(sel,names);grid.append(scout.panel);
+ const noteCard=card('Private planning notes','Saved only in this browser on this device. Not yet synced to your account.');
+ const textarea=el('textarea');textarea.rows=10;textarea.placeholder='Matchup ideas, potential threats, bring lists…';
+ textarea.setAttribute('aria-label','Personal match preparation notes');
+ textarea.style.cssText='width:100%;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:13px;resize:vertical';
+ textarea.value=store.get(notesKey(),'');
+ let pending=false;const feedback=el('p','small muted','');
+ const save=btn('Save private notes',()=>{
+   const ok=store.set(notesKey(),textarea.value);feedback.textContent=ok?'Saved to this browser.':'Unable to save. Your browser may block storage.';
+ });
+ noteCard.panel.append(textarea,save,feedback);grid.append(noteCard.panel);root.append(grid);
+ root.append(el('div','alert','The complete damage calculator, role analysis, type matchup matrices and replay-driven scouting tools still depend on the original site. This preview is a roster-and-notes workspace, not full Match Prep parity.'));
+}
+function renderMvp(root,data){
+ root.append(heading('MVP voting','Essential feature, with verified vote submission still being migrated.'));
+ const rounds=data.season?.rounds||[];
+ root.append(metrics([['Published matches',fmt(data.season?.matchCount),'Season fixture list'],['Voting','Not yet enabled','Cloudflare migration'],['Ballots','Not connected','No fake totals'],['Season',seasonText(),'Current league']]));
+ root.append(el('div','alert','<none>'));
+ const a=root.lastChild;a.replaceChildren();
+ a.append(el('strong','','Votes are not being accepted on Cloudflare yet. '),document.createTextNode('The original Supabase MVP system used server-enforced eligibility, open voting windows and unique 3/2/1 ballots. We will preserve those rules before enabling submissions here. We will not display a working submit button until the new backend actually records votes.'));
+ const p=card('Published match list','MVP voting windows are not yet migrated, so match visibility does not mean voting is open.');
+ for(const r of rounds.slice(0,3))for(const m of (r.matches||[]).slice(0,5))p.panel.append(smallLine(m.home+' vs '+m.away,'Week '+r.week));
+ root.append(p.panel);
+}
+function renderSettings(root){
+ root.replaceChildren();root.append(heading('Choose your Lamina','Same features and data, two distinct looks. Your choice is saved locally.'));
+ const grid=el('div','settings-grid');
+ for(const [type,title,description] of [['trainer','Trainer HQ','Focused, immersive and cool. Built for competitive coaches and spectators.'],['clubhouse','Clubhouse','Bright, expressive and social. A comfortable home for every league.']]){
+   const b=el('button','theme-card '+(type==='clubhouse'?'clubhouse':''));b.type='button';b.setAttribute('aria-pressed',String(s.theme===type));
+   const preview=el('div','theme-preview');
+   preview.append(el('span','theme-mark',type==='trainer'?'◈ LAMINA':'✧ LAMINA'));
+   const shapes=el('span','box-shapes');for(let i=0;i<4;i++)shapes.append(el('i'));preview.append(shapes);
+   b.append(preview,el('strong','',title),el('small','',description));
+   b.addEventListener('click',()=>{setTheme(type);renderSettings(root);renderShell();note('Theme saved in this browser.');});
+   grid.append(b);
+ }
+ root.append(grid);root.append(el('p','theme-tip','Both themes use the same protected league data, tools and member permissions. Account-synced appearance preferences are planned; this setting currently stays on your device.'));
+ const privacy=card('Saved personal data','Browser-local for now, never shared with other coaches.');
+ privacy.panel.append(smallLine('Watched Free Agency Pokémon',String(watched().length)));
+ privacy.panel.append(smallLine('Match preparation notes',store.get(notesKey(),'')?'Saved locally':'Not saved'));
+ privacy.panel.append(btn('Clear watchlist and notes',()=>{
+   store.remove(watchKey());store.remove(notesKey());renderSettings(root);note('Your local watchlist and notes have been cleared.');
+ }));
+ root.append(privacy.panel);
+}
+async function initialise(){
+ setTheme(store.get('lamina:theme','trainer'));
+ document.querySelectorAll('button[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
+ $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
+ $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
+ $('mobileMenu').addEventListener('click',()=>{const open=!document.body.classList.contains('menu-open');document.body.classList.toggle('menu-open',open);$('mobileMenu').setAttribute('aria-expanded',String(open));$('sidebarBackdrop').hidden=!open;});
+ $('sidebarBackdrop').addEventListener('click',closeMenu);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
+ const params=new URLSearchParams(location.search);
+ const preferredView=params.get('view');s.view=sectionTitles[preferredView]?preferredView:'home';
+ renderShell();
+ try{
+   s.profile=await request('/api/pilot/me');
+   if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
+   const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
+   if(!memberships.length)throw Error('No active league memberships are linked to this account');
+   const requested=params.get('league')||store.get('lamina:last-league',LEAGUE_DEFAULT);
+   const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];
+   s.leagueId=selected.leagueId;s.leagueName=selected.leagueName;
+   const select=$('leagueSelect');select.replaceChildren();
+   for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
+   select.value=s.leagueId;
+   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};store.set('lamina:last-league',s.leagueId);const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);setView('home');});
+   store.set('lamina:last-league',s.leagueId);
+   const overviewData=await overview().catch(()=>null);
+   const current=overviewData?.seasons?.find(x=>x.seasonStatus==='active');
+   s.seasonName=current?.seasonName||'No active season';
+   renderShell();refreshView();
+ }catch(e){
+   note('Sign in to the pilot or check your league access: '+safeMsg(e),true);
+   $('viewRoot').replaceChildren();
+   const blank=childrenEmpty($('viewRoot'),'Sign in to open Lamina.','This real-data staging workspace requires a verified pilot login. No demo data is substituted.');
+   blank.append(link('Open pilot sign-in','/auth-pilot.html','primary-action'));
+ }
+}
+initialise();
+})();
