@@ -33,6 +33,15 @@ export default {
       const { handlePilotProfile } = await import('./lamina-profile.mjs');
       return handlePilotProfile(request, env, ctx, getPilotSession);
     }
+    // Admin role recognition and read-only league/site overview, session-gated.
+    // UI visibility is not authorization: all admin endpoints enforce D1 roles.
+    if (url.pathname === '/api/pilot/admin/access' ||
+        url.pathname === '/api/pilot/admin/site' ||
+        url.pathname.startsWith('/api/pilot/admin/overview/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotAdmin } = await import('./lamina-admin.mjs');
+      return handlePilotAdmin(request, env, ctx, getPilotSession);
+    }
     // First league-scoped D1 read, gated by the signed-in pilot membership.
     if (url.pathname === '/api/pilot/leagues' || url.pathname.startsWith('/api/pilot/leagues/')) {
       if (env.AUTH_PILOT_ENABLED !== 'true') {
