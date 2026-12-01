@@ -71,6 +71,12 @@ export default {
       const { handlePilotLadder } = await import('./lamina-ladder.mjs');
       return handlePilotLadder(request, env, ctx, getPilotSession);
     }
+    // Account-owned Match Prep notes in staging D1; never accept caller user IDs.
+    if (url.pathname.startsWith('/api/pilot/personal/notes/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotPersonal } = await import('./lamina-personal.mjs');
+      return handlePilotPersonal(request, env, ctx, getPilotSession);
+    }
     // CP4.200 read-heavy staging migration. Exact league-scoped, GET-only APIs.
     if (url.pathname.startsWith('/api/pilot/read/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
