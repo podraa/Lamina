@@ -1,0 +1,30 @@
+name: Lamina staging checks
+
+on:
+  push:
+    branches:
+      - cloudflare-staging
+  pull_request:
+    branches:
+      - cloudflare-staging
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Tests and Cloudflare dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the staging branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run tests and Cloudflare dry run
+        run: npm run check
