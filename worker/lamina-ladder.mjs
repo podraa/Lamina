@@ -6,6 +6,7 @@
  */
 import {loadPilotLeague} from './lamina-league.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
+import {readSeasonReplayInputs} from './lamina-replay-facts.mjs';
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const canon=x=>String(x??'').trim().toLowerCase();
@@ -174,30 +175,6 @@ async function participants(db,leagueId,seasonId){
  ORDER BY f.name LIMIT 200`).bind(seasonId,leagueId).all();
  return out.results||[];
 }
-async function assignedAliases(db,leagueId,seasonId){
- const result=await db.prepare(`SELECT a.showdown_username AS showdownUsername,f.name AS franchiseName
- FROM showdown_account_aliases a
- JOIN franchise_assignments fa ON fa.user_id=a.user_id AND fa.league_id=a.league_id AND fa.status='active'
- JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active'
- JOIN league_members lm ON lm.user_id=a.user_id AND lm.league_id=a.league_id AND lm.status='active'
- JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id
-  AND sm.season_id=? AND sm.status='participating'
- WHERE a.league_id=? LIMIT 500`).bind(seasonId,leagueId).all();
- return result.results||[];
-}
-async function replayRows(db,leagueId,seasonId){
- const sql=`SELECT replay_id AS replayId,replay_data AS replayData FROM league_replays
- WHERE league_id=? AND season_id=? LIMIT 1501`;
- const primary=await db.prepare(sql).bind(leagueId,seasonId).all();
- const secondary=await db.prepare(`SELECT replay_id AS replayId,replay_data AS replayData FROM replays
- WHERE league_id=? AND season_id=? LIMIT 1501`).bind(leagueId,seasonId).all();
- const rows=new Map();
- for(const item of [...(primary.results||[]),...(secondary.results||[])]){
-  if(!item.replayId||item.replayId.startsWith('__')||rows.has(item.replayId))continue;
-  rows.set(item.replayId,item);
- }
- return {rows:[...rows.values()],partial:(primary.results||[]).length>1500||(secondary.results||[]).length>1500};
-}
 export async function loadLadder(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
@@ -208,9 +185,8 @@ export async function loadLadder(db,userId,email,leagueId){
  if(!season)return {status:200,body:{league:scope,season:null,readOnly:true,status:'no_active_season',groups:[]}};
  const fixture=projectPublishedFixtures(season.seasonData);
  const people=await participants(db,leagueId,season.seasonId);
- const replay=await replayRows(db,leagueId,season.seasonId);
- const aliasRows=await assignedAliases(db,leagueId,season.seasonId);
- const projected=projectLadder(season.seasonData,fixture,people,replay.rows,aliasRows);
+ const replay=await readSeasonReplayInputs(db,leagueId,season.seasonId);
+ const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases);
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
     ...projected,partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }
