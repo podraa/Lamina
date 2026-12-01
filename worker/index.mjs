@@ -33,6 +33,12 @@ export default {
       const { handlePilotProfile } = await import('./lamina-profile.mjs');
       return handlePilotProfile(request, env, ctx, getPilotSession);
     }
+    // Commissioner-scoped People & Franchises review queue; read-only.
+    if (url.pathname.startsWith('/api/pilot/admin/people/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotAdminPeople } = await import('./lamina-admin-people.mjs');
+      return handlePilotAdminPeople(request, env, ctx, getPilotSession);
+    }
     // Admin role recognition and read-only league/site overview, session-gated.
     // UI visibility is not authorization: all admin endpoints enforce D1 roles.
     if (url.pathname === '/api/pilot/admin/access' ||
