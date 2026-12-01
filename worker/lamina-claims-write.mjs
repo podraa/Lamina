@@ -26,7 +26,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
  // First update guards both target franchise and requester from duplicate
  // active assignments. Later statements depend on that successful update.
  const approved=`SELECT 1 FROM franchise_requests r
- WHERE r.league_id=? AND r.id=? AND r.status='approved' AND r.resolved_by=?`;
+ WHERE r.league_id=? AND r.id=? AND r.status='approving' AND r.resolved_by=?`;
  const validated=`r.league_id=? AND r.id=? AND r.status='pending'
  AND EXISTS (SELECT 1 FROM league_members m
    WHERE m.league_id=r.league_id AND m.user_id=r.user_id
@@ -37,13 +37,13 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
    WHERE a.league_id=r.league_id AND a.status='active'
      AND (a.user_id=r.user_id OR a.franchise_id=r.franchise_id))`;
  return [
-   step(db,`UPDATE franchise_requests AS r SET status='approved',
+   step(db,`UPDATE franchise_requests AS r SET status='approving',
      resolved_by=?,resolved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
      WHERE ${validated}`,adminId,leagueId,requestId),
    step(db,`UPDATE league_members SET status='active',
      franchise_id=(SELECT r.franchise_id FROM franchise_requests r
        WHERE r.league_id=league_members.league_id AND r.user_id=league_members.user_id
-       AND r.id=? AND r.status='approved' AND r.resolved_by=?),
+       AND r.id=? AND r.status='approving' AND r.resolved_by=?),
      approved_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
      WHERE league_id=? AND user_id=(SELECT user_id FROM franchise_requests
        WHERE league_id=? AND id=?)
@@ -61,7 +61,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
        newAssignmentId,leagueId,requestId,adminId),
    step(db,`UPDATE franchises SET claim_state='claimed',updated_at=CURRENT_TIMESTAMP
      WHERE league_id=? AND id=(SELECT franchise_id FROM franchise_requests
-       WHERE league_id=? AND id=? AND status='approved' AND resolved_by=?)
+       WHERE league_id=? AND id=? AND status='approving' AND resolved_by=?)
        AND EXISTS(SELECT 1 FROM franchise_assignments a
          WHERE a.league_id=? AND a.franchise_id=franchises.id
            AND a.status='active')`,
@@ -87,14 +87,20 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
        AND EXISTS(SELECT 1 FROM franchise_assignments a
          WHERE a.league_id=r.league_id AND a.franchise_id=r.franchise_id
          AND a.user_id=r.user_id AND a.status='active')`,
-       newHistoryId,adminId,leagueId,requestId,adminId)
+       newHistoryId,adminId,leagueId,requestId,adminId),
+   step(db,`UPDATE franchise_requests SET status='approved',updated_at=CURRENT_TIMESTAMP
+     WHERE league_id=? AND id=? AND status='approving' AND resolved_by=?
+       AND EXISTS(SELECT 1 FROM franchise_assignments a
+         WHERE a.league_id=franchise_requests.league_id AND a.franchise_id=franchise_requests.franchise_id
+           AND a.user_id=franchise_requests.user_id AND a.status='active')`,
+       leagueId,requestId,adminId)
  ];
 }
 function rejectBatch(db,{leagueId,requestId,adminId,reason,newHistoryId}){
  const approved=`SELECT 1 FROM franchise_requests r
- WHERE r.league_id=? AND r.id=? AND r.status='rejected' AND r.resolved_by=?`;
+ WHERE r.league_id=? AND r.id=? AND r.status='rejecting' AND r.resolved_by=?`;
  return [
-   step(db,`UPDATE franchise_requests SET status='rejected',
+   step(db,`UPDATE franchise_requests SET status='rejecting',
      rejection_reason=?,resolved_by=?,resolved_at=CURRENT_TIMESTAMP,
      updated_at=CURRENT_TIMESTAMP
      WHERE league_id=? AND id=? AND status='pending'`,
@@ -105,7 +111,10 @@ function rejectBatch(db,{leagueId,requestId,adminId,reason,newHistoryId}){
      SELECT ?,r.league_id,r.user_id,r.franchise_id,'pending','rejected',
        ?,r.id,'rejection',?,'{}'
      FROM franchise_requests r WHERE ${approved}`,
-       newHistoryId,adminId,reason,leagueId,requestId,adminId)
+       newHistoryId,adminId,reason,leagueId,requestId,adminId),
+   step(db,`UPDATE franchise_requests SET status='rejected',updated_at=CURRENT_TIMESTAMP
+     WHERE league_id=? AND id=? AND status='rejecting' AND resolved_by=?`,
+       leagueId,requestId,adminId)
  ];
 }
 export async function decideClaim(db,adminId,leagueId,{requestId,decision,reason='' }){
@@ -123,7 +132,7 @@ export async function decideClaim(db,adminId,leagueId,{requestId,decision,reason
  if(updateChange(executed[0])!==1)return {status:409,body:{error:'Claim conflict or franchise no longer available'}};
  // Required changes MUST happen atomically; unexpected partial writes are
  // errors to be reconciled, not represented as success.
- const expected=decision==='approve'?[1,2,3,5]:[1];
+ const expected=decision==='approve'?[1,2,3,5,6]:[1,2];
  if(expected.some(i=>updateChange(executed[i])!==1))
    return {status:503,body:{error:'Claim transaction requires reconciliation'}};
  return {status:200,body:{requestId,status:decision==='approve'?'approved':'rejected',
