@@ -106,9 +106,10 @@ test('season and stats use published fixtures and read-only metrics only',async(
   const season=await loadReadSection(db,MY,EMAIL,SBL,'season');
   assert.deepEqual(season.body.rounds,[{week:'1',matches:[{home:'Nefarious Necrozmas',away:'Rivals'}]}]);
   const stats=await loadReadSection(db,MY,EMAIL,SBL,'stats');
-  assert.equal(stats.body.metrics.rosteredPokemon,3);
+  assert.equal(stats.body.metrics.rosteredPokemon,0); // Both published franchises are not verified participating
   assert.equal(stats.body.metrics.draftPicks,1);
-  assert.equal(stats.body.metrics.availablePokemon,2);
+  assert.equal(stats.body.metrics.availablePokemon,0); // Missing/renamed franchise must not create falsely available picks
+  assert.equal(stats.body.reconciliationStatus,'reconciliation_required');
   assert.equal(stats.body.status,'overview_only');
 });
 
