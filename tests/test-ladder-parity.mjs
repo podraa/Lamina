@@ -13,6 +13,7 @@ const data={teamMap:{alpha:'Blue Team',beta:'Red Team'},settings:{
 }};
 const fixture={rounds:data.settings.fixture.rounds};
 const people=['Blue Team','Red Team','Green Team'].map(franchiseName=>({franchiseName,participation:'participating'}));
+const ALIASES=[{showdownUsername:'alpha',franchiseName:'Blue Team'},{showdownUsername:'beta',franchiseName:'Red Team'}];
 const replay={
   replayId:'gen9ou-1234567',
   replayData:JSON.stringify({
@@ -30,7 +31,7 @@ const replay={
   })
 };
 test('fixture linked standings preserve win record, 6-5 differential and conferences',()=>{
- const d=projectLadder(data,fixture,people,[replay]);
+ const d=projectLadder(data,fixture,people,[replay],ALIASES);
  assert.equal(d.playedMatches,1);
  assert.equal(d.unverifiedMatches,1);
  const a=d.groups.find(x=>x.code==='a');
@@ -45,12 +46,12 @@ test('fixture linked standings preserve win record, 6-5 differential and confere
 });
 test('missing evidence, private aliases, duplicate replays do not manufacture wins',()=>{
  const incomplete={...replay,replayId:'gen9ou-1234568',replayData:JSON.stringify({players:{p1:'alpha',p2:'beta'},winner:'alpha',week:'Week 1'})};
- const d=projectLadder(data,fixture,people,[incomplete]);
+ const d=projectLadder(data,fixture,people,[incomplete],ALIASES);
  assert.equal(d.playedMatches,0);
  assert.equal(d.unverifiedMatches,2);
- const duplicate=projectLadder(data,fixture,people,[replay,{...replay}]);
+ const duplicate=projectLadder(data,fixture,people,[replay,{...replay}],ALIASES);
  assert.equal(duplicate.playedMatches,1);
- const conflict=projectLadder(data,fixture,people,[replay,{...replay,replayId:'gen9ou-3333'}]);
+ const conflict=projectLadder(data,fixture,people,[replay,{...replay,replayId:'gen9ou-3333'}],ALIASES);
  assert.equal(conflict.playedMatches,0);
 });
 test('manual corrections follow the existing throughRoundIndex baseline contract',()=>{
@@ -63,15 +64,20 @@ test('manual corrections follow the existing throughRoundIndex baseline contract
  raw.mons={a:{side:'p1',species:'Mew',deaths:1},b:{side:'p1',species:'Pikachu',deaths:1}};
  // 4-6 loss is a two point margin.
  later.replayData=JSON.stringify(raw);
- const d=projectLadder(copy,{rounds:copy.settings.fixture.rounds},people,[replay,later]);
+ const d=projectLadder(copy,{rounds:copy.settings.fixture.rounds},people,[replay,later],ALIASES);
  const blue=d.groups.find(x=>x.code==='a').standings.find(x=>x.team==='Blue Team');
  assert.equal(blue.differential,2);
  assert.equal(d.manualCorrections,1);
 });
 test('omits inactive/nonparticipant franchises without leaking their results',()=>{
  const subset=people.map(x=>({...x,participation:x.franchiseName==='Green Team'?'sitting_out':'participating'}));
- const d=projectLadder(data,fixture,subset,[replay]);
+ const d=projectLadder(data,fixture,subset,[replay],ALIASES);
  assert.ok(!d.groups.some(g=>g.standings.some(x=>x.team==='Green Team')));
+});
+test('stale snapshot teamMap cannot impersonate canonical alias ownership',()=>{
+ const bad=projectLadder(data,fixture,people,[replay],[]);
+ assert.equal(bad.playedMatches,0);
+ assert.equal(bad.unverifiedMatches,2);
 });
 test('auth-gated endpoint rejects signed-out, wrong method and nonpilot callers without reads',async()=>{
  const db={prepare(){throw Error('No DB call should occur before authentication');}};
