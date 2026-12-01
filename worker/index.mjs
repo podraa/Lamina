@@ -33,6 +33,12 @@ export default {
       const { handlePilotProfile } = await import('./lamina-profile.mjs');
       return handlePilotProfile(request, env, ctx, getPilotSession);
     }
+    // D1 claim decisions require an explicit separate post-cutover write flag.
+    if (url.pathname.startsWith('/api/pilot/admin/claim-decision/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotClaimDecision } = await import('./lamina-claims-write.mjs');
+      return handlePilotClaimDecision(request, env, ctx, getPilotSession);
+    }
     // Commissioner-scoped People & Franchises review queue; read-only.
     if (url.pathname.startsWith('/api/pilot/admin/people/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
