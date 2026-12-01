@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>League Admin</title>
+
+
+
+
+
+
+
+<script id="sbl-global-theme-loader" src="js/sbl-themes.js?v=20260912-theme-quality1"></script>
+
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link href="css/sbl-site.css?v=cp4187a-nav-alignment" rel="stylesheet"/>
+<link href="css/sbl-components.css?v=cp4186-popup-layout" rel="stylesheet"/>
+<link href="css/sbl-sprites-layout.css?v=cp454-contained-sprites" rel="stylesheet"/>
+<link href="css/sbl-ui.css?v=cp463-gutters" rel="stylesheet"/>
+<link href="css/pages/admin.css?v=cp4152-dropdown-collapse-snipe-link" rel="stylesheet"/>
+
+
+
+<link href="css/sbl-standard-ui.css?v=cp4144-empty-states" rel="stylesheet">
+<link href="css/pages/replay-review.css?v=cp4148" rel="stylesheet">
+  <link rel="stylesheet" href="css/sbl-mobile-scroll.css?v=cp493">
+<link rel="stylesheet" href="css/sbl-ux-sweep.css?v=cp4125-planner-controls">
+<link href="css/pages/mvp.css?v=cp4187" rel="stylesheet">
+</head>
+<body data-admin="true">
+<div id="app" style="display:none">
+<header class="admin-page-header">
+  <div class="admin-header-identity">
+    <div class="admin-header-kicker">SBL CONTROL CENTRE</div>
+    <h1>League Admin <span class="badge" id="seasonBadge" style="vertical-align:middle;"></span></h1>
+    <p>Manage your league, draft, player pool and competition data.</p>
+  </div>
+  <button type="button" class="ghost small admin-refresh-button" id="adminRefreshButton" title="Refresh the current admin workspace" aria-label="Refresh admin workspace">
+    <span aria-hidden="true">↻</span> Refresh
+  </button>
+</header>
+<nav class="tabs admin-nav" id="tabs" aria-label="Admin navigation">
+  <div class="admin-nav-group" data-nav-group="overview">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>Overview</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item active" data-tab="overview">League Dashboard</button>
+    </div>
+  </div>
+  <div class="admin-nav-group" data-nav-group="league">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>League</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item" data-tab="league">League Setup</button>
+      <button class="admin-nav-item" data-tab="seasonsetup">Season Management</button>
+      <button class="admin-nav-item" data-tab="mvp">MVP Voting &amp; Results</button>
+      <button class="admin-nav-item" data-tab="updates">League Updates</button>
+    </div>
+  </div>
+  <div class="admin-nav-group" data-nav-group="people">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>People</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item" data-tab="people">People &amp; Franchises</button>
+      <button class="admin-nav-item" data-tab="settings-franchises">Showdown Team Mapping</button>
+    </div>
+  </div>
+  <div class="admin-nav-group" data-nav-group="draft">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>Draft &amp; Pokémon</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item" data-tab="draft">Draft Management</button>
+      <button class="admin-nav-item" data-tab="freeagency">Free Agency Board</button>
+      <button class="admin-nav-item" data-tab="pokemon-roles">Pokémon Roles</button>
+    </div>
+  </div>
+  <div class="admin-nav-group" data-nav-group="trades">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>Trades</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item" data-tab="trades">Trade Management</button>
+    </div>
+  </div>
+  <div class="admin-nav-group" data-nav-group="data">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>Data &amp; History</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item" data-tab="process">Replay Imports</button>
+      <button class="admin-nav-item" data-tab="replay-review">Replay Review</button>
+      <button class="admin-nav-item" data-tab="players">Replays by Player</button>
+      <button class="admin-nav-item" data-tab="legacy-migration">Archived Seasons</button>
+      <button class="admin-nav-item" data-tab="settings-data">Data Management</button>
+      <button class="admin-nav-item" data-tab="admin-log">Admin Log</button>
+      <button class="admin-nav-item" data-tab="settings-system">System Settings</button>
+      <button class="admin-nav-item" data-tab="exports">Exports &amp; Downloads</button>
+      <a class="admin-nav-direct-link" id="adminSnipeReplayLink" href="tracker.html" aria-label="Open post-draft Snipe Replay">Snipe Replay <span>Post-draft replay</span></a>
+    </div>
+  </div>
+  <div class="admin-nav-group" data-nav-group="support">
+    <button type="button" class="admin-nav-group-toggle" aria-expanded="false"><span>Support</span><span aria-hidden="true">⌄</span></button>
+    <div class="admin-nav-submenu">
+      <button class="admin-nav-item admin-nav-featured" data-tab="bug-reports">Bug Reports &amp; Feedback</button>
+    </div>
+  </div>
+</nav>
+<!-- User Control UI: budgets and administration only; franchise rosters are intentionally not shown here. -->
+<div id="content"></div>
+</div>
+<div id="auditModal"></div>
+<script defer="" src="js/sbl-site.js?v=cp4125-hover-only-nav"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+<script src="js/pokemon-dex-ids.js" defer></script>
+<script src="js/services/domain.js?v=cp4167" defer></script>
+<script src="js/services/pokemon.js?v=cp4184-central-pokemon" defer></script>
+<script src="js/services/pokemon-catalog.js?v=cp4184-central-catalog" defer></script><script src="js/services/team-colors.js?v=cp463" defer></script><script src="js/services/pokemon-types.js?v=cp4170" defer></script>
+<script src="js/services/replays.js?v=cp4186-season-baseline-scope" defer></script>
+<script src="js/services/active-parser.js?v=cp4164" defer></script>
+<script src="js/services/legacy-archive.js" defer></script>
+<script src="js/sbl-supabase.js" defer></script>
+<script src="js/services/league-db.js?v=cp4172" defer></script>
+<script src="js/services/franchise-ownership.js?v=cp4186-season-participation" defer></script>
+<script src="js/services/admin.js?v=cp4172" defer></script>
+<script src="js/services/draft.js?v=cp4171" defer></script><script src="js/services/draft-dashboard.js?v=cp464-filter-eligibility" defer></script>
+<script src="js/services/pokemon-roles.js?v=cp480-sql-rpc" defer></script>
+
+<script src="js/auth.js" defer></script>
+<script src="js/services/roster-mutations.js?v=cp4171" defer></script>
+<script src="js/services/rosters.js?v=cp4171" defer></script>
+<script src="js/services/profiles.js?v=cp422-active-members" defer></script>
+<script src="js/services/trade-rules.js?v=cp4169" defer></script>
+<script src="js/services/trades.js?v=cp4174" defer></script>
+<script src="js/performance.js?v=cp451" defer></script>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js" defer></script>
+<script src="js/services/spreadsheet-export.js?v=cp4184" defer></script>
+<script src="js/services/league-exports.js?v=cp4184" defer></script>
+<script src="js/services/data.js" defer></script>
+<script src="js/services/finals.js" defer></script>
+<script src="js/services/fixture-workflow.js?v=cp4172" defer></script>
+<script src="js/services/fixture-manual.js?v=cp4187" defer></script>
+<script src="js/services/mvp.js?v=cp4187" defer></script>
+<script src="js/pages/mvp-ui.js?v=cp4187" defer></script>
+<script src="js/pages/admin.js?v=cp4187-mvp-manual-fixture" defer></script>
+<script src="js/services/replay-review.js?v=cp4148" defer></script>
+<script src="js/pages/replay-review.js?v=cp4174" defer></script>
+
+
+<script src="js/app.js" defer></script>
+</body>
+</html>

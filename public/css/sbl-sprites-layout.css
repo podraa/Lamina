@@ -1,0 +1,28 @@
+/* CP4.54 — site-wide sprite safety rules.
+   Let each page/component stylesheet size its own sprite. The previous global
+   fixed-size selectors overrode compact table/list styles, while scaling
+   transparent form canvases caused the artwork to overlap neighbouring text. */
+.sbl-remote-sprite{
+  display:inline-block;
+  object-fit:contain!important;
+  object-position:50% 50%!important;
+  image-rendering:auto!important;
+  vertical-align:middle;
+  flex:0 0 auto;
+  max-inline-size:100%;
+  max-block-size:100%;
+}
+.sbl-remote-sprite.missing{object-fit:contain}
+.sbl-form-sprite{
+  transform:none!important;
+  transform-origin:center;
+}
+/* Prevent long species/franchise labels from forcing a sprite/text row wider. */
+.sprite-name,.pokemon-name,.pokemon-label,.pokemon-head>div,.mon-head>div,
+.summary-mon-main,.myteam-summary-mon-main,.pokemon-cell-main,
+.roster-mon-main,.team-card-main,.draft-card-main{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+
+img.sbl-remote-sprite{image-rendering:auto!important;}

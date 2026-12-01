@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Lamina | Cloudflare league preview</title>
+  <style>
+    :root{color-scheme:light dark;font:16px system-ui,sans-serif}
+    body{max-width:880px;margin:6vh auto;padding:0 20px;line-height:1.55}
+    h1{font-size:1.9rem;letter-spacing:-.03em}h2{font-size:1.15rem}
+    button{background:#164b65;color:white;border:0;border-radius:8px;padding:11px 16px;font:inherit;cursor:pointer}
+    button:disabled{opacity:.6}a{color:inherit}select{font:inherit;padding:10px;width:100%;max-width:500px}
+    section{border:1px solid #8995a680;border-radius:12px;padding:20px;margin:16px 0}
+    .muted{opacity:.75}.label{font-weight:600}.status{border-left:3px solid #376e8a;padding-left:12px}
+    .season-list{list-style:none;padding:0}.season-list li{padding:10px 0;border-bottom:1px solid #8995a640}
+    [hidden]{display:none!important}p{overflow-wrap:anywhere}
+  </style>
+</head>
+<body>
+  <h1>Lamina <span class="muted">/ League preview</span></h1>
+  <p>Read-only Cloudflare staging data. The existing website still uses Supabase and is unchanged.</p>
+  <p><a href="/auth-pilot.html">Sign in or sign out</a></p>
+  <p id="feedback" class="status" role="status" aria-live="polite">Checking your pilot session...</p>
+  <section id="selectorArea" hidden>
+    <label for="leagueSelector" class="label">Choose one of your leagues</label>
+    <p><select id="leagueSelector"></select></p>
+    <button id="loadLeague" type="button">Load league details</button>
+  </section>
+  <section id="resultArea" hidden>
+    <h2 id="leagueName"></h2>
+    <p id="membership"></p>
+    <p id="franchise"></p>
+    <h2>Seasons</h2>
+    <ul id="seasons" class="season-list"></ul>
+  </section>
+  <script src="/js/pages/lamina-leagues.js" defer></script>
+</body>
+</html>

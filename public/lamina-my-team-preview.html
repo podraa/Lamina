@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Lamina | My Team | Cloudflare staging</title>
+<link rel="stylesheet" href="/css/pages/lamina-my-team-preview.css">
+</head>
+<body>
+<div class="app-shell">
+  <nav class="topbar" aria-label="Lamina staging navigation">
+    <a class="wordmark" href="/lamina-leagues.html">Lamina</a>
+    <span class="tag">D1 staging preview</span>
+    <span class="top-spacer"></span>
+    <a href="/auth-pilot.html">Pilot sign-in / sign-out</a>
+  </nav>
+  <main>
+    <header class="page-head">
+      <p class="eyebrow">LEAGUE WORKSPACE / READ ONLY</p>
+      <h1>My Team</h1>
+      <p>Cloudflare D1 data shown through your new Lamina session. This preview does not change your roster or replace the live website.</p>
+    </header>
+    <p id="feedback" class="feedback" aria-live="polite" role="status">Checking your Lamina session...</p>
+    <div id="content" hidden>
+      <section class="panel controls">
+        <div>
+          <label for="leagueSelector">League</label>
+          <select id="leagueSelector" aria-label="Choose an active league"></select>
+        </div>
+        <div class="actions">
+          <button id="refresh" type="button">Refresh D1 data</button>
+          <a id="fixturesLink" href="/lamina-fixtures.html">Fixtures (D1 preview)</a>
+          <a id="readHubLink" href="/rosters.html?lamina_d1_preview=1">League data (D1)</a>
+          <a id="oldSiteLink" href="/league.html">View original My Team (Supabase)</a>
+        </div>
+      </section>
+      <section class="team-hero" aria-label="Your league and franchise">
+        <div>
+          <p class="eyebrow" id="leagueName">League</p>
+          <h2 id="franchiseName">No franchise assigned</h2>
+          <p id="membership" class="muted"></p>
+        </div>
+        <div class="team-side">
+          <span class="caption">Current season</span>
+          <strong id="seasonName">No active season</strong>
+          <span id="participation" class="muted"></span>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">SEASON ROSTER</p>
+            <h2>Team Display</h2>
+          </div>
+          <strong id="rosterCount">0 Pokémon</strong>
+        </div>
+        <p id="rosterNote" class="muted"></p>
+        <ul id="roster" class="roster-list" aria-label="Current season Pokémon"></ul>
+      </section>
+      <p class="footnote">Read-only pilot: picks, drafts, trades, MVP, fixtures, franchise actions, and other protected writes remain on the existing platform. Data is scoped to your authenticated user and selected league.</p>
+    </div>
+  </main>
+</div>
+<script src="/js/pages/lamina-my-team-preview.js" defer></script>
+</body>
+</html>

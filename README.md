@@ -1,20 +1,19 @@
-# SBL Site
+# Lamina staging (CP4.200)
 
-Stable post-Phase 7 build of the SBL dashboard.
+Cloudflare Workers + static assets + staging D1 + Better Auth pilot. This is **not yet** the production cutover: normal pages still use Supabase; D1 reads are pilot-preview-only.
 
-## Included
-- Main dashboard and league pages
-- Rosters
-- Free Agency
-- Match Prep
-- Stats
-- Season
-- Draft
-- Admin
-- Shared Pokémon, Supabase, replay, roster, trade, stats, and league services
-- Phase 7 responsive UI and performance improvements
+## Local checks
 
-## Deployment
-This repository is a static site. Upload the contents of this folder to the repository root so files such as `index.html`, `stats.html`, and `match-prep.html` are at the top level.
+```sh
+npm install
+npm test
+npx wrangler deploy --dry-run
+```
 
-Keep the existing folder structure (`css/` and `js/`) unchanged.
+## Deployment safety
+
+This project is intended for **only** the existing Cloudflare Worker `battle-tower-staging`, connected to GitHub branch `cloudflare-staging`. The GitHub Pages `main` branch stays untouched. Deploy only after source tests, D1 binding checks, and approval. Cloudflare Workers Builds may run `npm test` as its build command and `npx wrangler deploy` as its deploy command.
+
+All Better Auth and email secrets are stored on Cloudflare and are not part of this repository. No automated D1 migrations.
+
+Read `docs/STAGING-WORKFLOW.md` and `README-CP4.200.md` for status, limitations and acceptance checks.

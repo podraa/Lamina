@@ -1,0 +1,7 @@
+.fixture-rounds { display: grid; gap: 14px; padding-top: 12px; }
+.fixture-round { border: 1px solid var(--border, #354457); border-radius: 12px; padding: 16px; }
+.fixture-round h3 { font-size: 1rem; margin: 0 0 12px; }
+.fixture-match { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid #2a3444; }
+.fixture-match .away { text-align:right; }
+.fixture-match .versus { color: #94a9bd; font-size: 0.8rem; }
+@media (max-width:540px) { .fixture-match { gap: 6px; } }

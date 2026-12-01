@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Lamina | Fixtures | Cloudflare staging</title>
+<link rel="stylesheet" href="/css/pages/lamina-my-team-preview.css">
+<link rel="stylesheet" href="/css/pages/lamina-fixtures-preview.css">
+</head>
+<body>
+<div class="app-shell">
+<nav class="topbar" aria-label="Lamina staging navigation">
+  <a class="wordmark" href="/lamina-leagues.html">Lamina</a>
+  <span class="tag">D1 staging preview</span><span class="top-spacer"></span>
+  <a href="/auth-pilot.html">Pilot sign-in / sign-out</a>
+</nav>
+<main>
+<header class="page-head">
+  <p class="eyebrow">LEAGUE WORKSPACE / READ ONLY</p>
+  <h1>Fixtures</h1>
+  <p>Published fixtures read from Cloudflare D1 through your Lamina pilot session. No edits or draft fixture previews are exposed.</p>
+</header>
+<p id="feedback" class="feedback" aria-live="polite" role="status">Checking your Lamina session...</p>
+<div id="content" hidden>
+  <section class="panel controls">
+    <div><label for="leagueSelector">League</label><select id="leagueSelector" aria-label="Choose a league"></select></div>
+    <div class="actions"><button id="refresh" type="button">Refresh D1 data</button><a id="myTeamLink" href="/league.html">My Team D1 preview</a></div>
+  </section>
+  <section class="panel">
+    <p class="eyebrow" id="leagueName"></p>
+    <h2 id="seasonName">Current season</h2>
+    <p class="muted" id="fixtureNote"></p>
+    <div id="rounds" class="fixture-rounds"></div>
+  </section>
+  <p class="footnote">Staging-only read-only API: active league membership required. The normal Season page continues to use Supabase.</p>
+</div>
+</main>
+</div>
+<script src="/js/pages/lamina-fixtures-preview.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,1944 @@
+(function(){
+  const SUPABASE_STATE_ID = '__dashboard_state__';
+  
+  // League/season trade rules are loaded from Supabase; no local salary cap.
+  function currentSeason(){ return new Date().getFullYear(); }
+  const supabase = window.SBL.getSupabase();
+
+  // ---------- shared theme ----------
+  // Theme state and application live in js/sbl-themes.js. The dashboard only
+  // consumes the shared API so theme behavior cannot drift between pages.
+  const THEMES = window.SBLTheme?.list?.() || window.SBL_THEMES || [];
+  const THEME_STORAGE_KEY = 'sbl_dashboard_theme';
+  const CUSTOM_THEME_KEY = 'sbl_dashboard_custom_theme';
+  const getSavedThemeId = () => window.SBLTheme?.getSavedId?.() || localStorage.getItem(THEME_STORAGE_KEY) || 'amber';
+  const getCustomTheme = () => window.SBLTheme?.getCustom?.() || null;
+  const applyTheme = (id, persist=true) => window.SBLTheme?.apply ? window.SBLTheme.apply(id, persist) : null;
+  const themeFavorites = () => window.SBLTheme?.getFavorites?.() || [];
+  const themeRecent = () => window.SBLTheme?.getRecent?.() || [];
+  const themeEscape = v => SBL.pokemon.escapeHtml(String(v ?? ''));
+  applyTheme(getSavedThemeId(), false);
+
+  const appEl = document.getElementById('app');
+  const contentEl = document.getElementById('content');
+
+
+  let session = null;
+  let profile = null;
+  let currentMembership = null;
+  let currentFranchise = null;
+  let requestedFranchise = null;
+  let pendingFranchiseRequest = null;
+  const SOFTWARE_NAME = window.SBL_CONFIG?.softwareName || 'Battle Tower';
+  let DASH = { teamMap:{}, settings:{ rosters:{}, freeAgency:{ mons:[] }, feedback:[] }, replays:{}, leagues:{}, leagueId:'', leagueName:'SBL' };
+  let leagueLanding = true;
+  document.body.classList.add('league-selection-mode');
+  let trades = [];
+  let tradeLimits = [];
+  let activeTradeSeason = new Date().getFullYear();
+  let activeTab = 'myteam';
+  let themePickerState = { group:'All' };
+  let draft = { target:'', offered:new Set(), requested:new Set(), faQuery:'', minPoints:'', maxPoints:'' };
+  let statusMsg = '';
+    // Shared trade status helper. The trade composer is rendered dynamically,
+    // so keep this helper independent of the auth form's local setMsg().
+    function setStatus(text, danger){
+      statusMsg = String(text ?? '');
+      const el = document.getElementById('tradeMsg');
+      if(el){
+        el.className = 'note' + (danger ? ' danger' : ' ok');
+        el.textContent = statusMsg;
+      }
+    }
+
+  // ---------- helpers ----------
+  function normalizeStoredRosters(rosters){
+    const out = {};
+    for(const [team, list] of Object.entries(rosters || {})){
+      out[team] = (Array.isArray(list) ? list : []).map(mon => {
+        if(typeof mon === 'string') return {name:mon, points:null};
+        return {name:String(mon?.name ?? ''), points:mon?.points ?? null};
+      }).filter(mon => mon.name);
+    }
+    return out;
+  }
+  function teamsList(){ return Object.keys(DASH.settings.rosters||{}).sort(); }
+  function myRoster(){ const team=myLeagueTeam(); return (team && DASH.settings.rosters[team]) || []; }
+  function rosterPoints(list){ return (list||[]).reduce((s,m)=> s + (Number(m.points)||0), 0); }
+  function freeAgencyMons(){
+    // DASH.settings already contains the effective roster for this season.
+    // Reusing the shared roster projection avoids page-specific ownership
+    // filtering and never reapplies a completed trade a second time.
+    return SBL.trades.projectRosterState(DASH.settings,[],{archived:true}).available;
+  }
+
+  // ---------- pokémon stat aggregation (mirrors stats.html) ----------
+  function normName(n){
+    return String(n??'').trim().toLowerCase().replace(/-/g,' ').replace(/_/g,' ').replace(/\s+/g,' ');
+  }
+
+  // Pokémon forms can be named differently between the Free Agency board,
+  // published rosters, and trade records. Treat the optional "Paldea"
+  // regional token as equivalent while preserving the actual stored name.
+    
+  function canonicalPokemonName(name,candidates){
+    const exact=String(name??'').trim();
+    const exactMatch=(candidates||[]).find(c=>normName(c)===normName(exact));
+    if(exactMatch) return exactMatch;
+    const k=SBL.pokemon.matchKey(exact);
+    return (candidates||[]).find(c=>SBL.pokemon.matchKey(c)===k) || exact;
+  }
+
+  // Pokémon forms can be named differently between the Free Agency board,
+  // published rosters, and trade records. In particular, Paldean Tauros
+  // forms may appear as either "Tauros Paldea Blaze" or "Tauros Blaze".
+  // The shared Pokémon service now owns the comparison key.
+  function canonicalPokemonName(name, candidates){
+    const target = normName(name);
+    const exact = (candidates||[]).find(c => normName(c) === target);
+    if(exact) return exact;
+
+    const key = SBL.pokemon.matchKey(name);
+    const match = (candidates||[]).find(c => SBL.pokemon.matchKey(c) === key);
+    return match || name;
+  }
+
+  function canonicalTradePokemonName(name, roster, freeAgencyPool){
+    const candidates = [
+      ...(Array.isArray(roster) ? roster : []).map(m => typeof m === 'string' ? m : m?.name),
+      ...(Array.isArray(freeAgencyPool) ? freeAgencyPool : []).map(m => typeof m === 'string' ? m : m?.name)
+    ].filter(Boolean);
+    return canonicalPokemonName(name, candidates);
+  }
+  function teamFor(username){
+    return SBL.domain.replayTeamLabel(DASH,username);
+  }
+  // Aggregates this coach's season stats for one species across every stored
+  // replay where that Pokémon appeared on the coach's side.
+  function myPokemonStats(species){
+    if(!myLeagueTeam())return null;
+    const row=SBL.stats.franchisePokemonStat(DASH.settings.rosters,Object.values(DASH.replays||{}),teamFor,myLeagueTeam(),species);
+    if(!row)return {dealt:0,taken:0,kills:0,deaths:0,assists:0,games:0,winPct:null};
+    const games=Number(row.games)||0;
+    // Game record is determined by the replay winner; only appearance games
+    // count, not roster-only zero entries. Use the shared side/team resolver.
+    let wins=0;
+    for(const replay of Object.values(DASH.replays||{}))for(const side of ['p1','p2']){
+      if(teamFor(replay?.players?.[side])!==myLeagueTeam())continue;
+      const actual=Object.values(replay?.mons||{}).some(m=>m?.side===side&&
+        (SBL.stats.identity(m.species)===SBL.stats.identity(row.species) ||
+         SBL.stats.identity(m.species).startsWith(SBL.stats.identity(species)+'-mega')));
+      if(actual && String(replay?.winner||'').toLowerCase()===String(replay?.players?.[side]||'').toLowerCase())wins++;
+    }
+    return {dealt:row.dealt,taken:row.taken,kills:row.kills,deaths:row.deaths,assists:row.assists,games,winPct:games?Math.round(100*wins/games):null};
+  }
+
+  // ---------- data loading ----------
+  async function loadDashboardState(){
+    // The league-selection page is intentionally league-neutral. It must not
+    // load whichever league happened to be selected on the previous visit.
+    // In normalized mode, fetch the user's visible leagues directly and keep
+    // the dashboard state blank until the user explicitly opens one.
+    if(SBL.leagueDb?.isAvailable && await SBL.leagueDb.isAvailable(supabase)){
+      const uid=String(session?.user?.id||'');
+      const visible=uid ? await SBL.leagueDb.listForUser(uid,supabase) : [];
+      DASH.leagues={};
+      visible.forEach(l=>{ DASH.leagues[l.id]=l; });
+      DASH.leagueId='';
+      DASH.leagueName='';
+      DASH.teamMap={};
+      DASH.settings={rosters:{},freeAgency:{mons:[]},leagues:{},activeLeagueId:'',seasonArchives:{},leagueUpdates:[]};
+      DASH.replays={};
+      return;
+    }
+    const { data, error } = await SBL.replays.load(supabase);
+    if(error) throw error;
+    const { sharedState, replays } = SBL.replays.partition(data);
+    const shared = sharedState || {};
+    const snap = SBL.seasons.getSnapshot(shared);
+    DASH.leagues = snap.leagues || {};
+    DASH.leagueId = snap.leagueId || '';
+    DASH.leagueName = snap.leagueName || 'SBL';
+    DASH.teamMap = snap.teamMap;
+    DASH.settings = Object.assign({ rosters:{}, freeAgency:{mons:[]} }, snap.settings || {});
+    DASH.settings.rosters = normalizeStoredRosters(DASH.settings.rosters||{});
+    DASH.replays = snap.archived ? snap.replays : replays;
+  }
+
+  async function loadProfile(){
+    const uid = session.user.id;
+    let data = await SBL.profiles.get(uid, '*', supabase);
+    if(!data){
+      data = await SBL.profiles.create({ id: uid, email: session.user.email }, supabase);
+    }
+    profile = data;
+  }
+
+  async function loadAuthoritativeFranchiseContext(){
+    currentMembership = null;
+    currentFranchise = null;
+    requestedFranchise = null;
+    pendingFranchiseRequest = null;
+    const leagueId = String(DASH.leagueId || '').trim();
+    const userId = String(session?.user?.id || '').trim();
+    if(!leagueId || !userId || !SBL.leagueDb?.getMembership || !SBL.franchiseOwnership?.getUserFranchise) return;
+    currentMembership = await SBL.leagueDb.getMembership(leagueId, userId, supabase);
+    currentFranchise = await SBL.franchiseOwnership.getUserFranchise(leagueId, userId, supabase);
+
+    const {data:pendingRequest,error:pendingRequestError} = await supabase
+      .from('franchise_requests')
+      .select('id,franchise_id,status')
+      .eq('league_id', leagueId)
+      .eq('user_id', userId)
+      .eq('status', 'pending')
+      .maybeSingle();
+    if(pendingRequestError) throw pendingRequestError;
+    pendingFranchiseRequest = pendingRequest || null;
+
+    if(pendingFranchiseRequest?.franchise_id){
+      const {data:pendingFranchise,error:pendingFranchiseError} = await supabase
+        .from('franchises')
+        .select('id,name,status')
+        .eq('id', pendingFranchiseRequest.franchise_id)
+        .eq('league_id', leagueId)
+        .maybeSingle();
+      if(pendingFranchiseError) throw pendingFranchiseError;
+      pendingFranchiseRequest.franchise = pendingFranchise || null;
+    }
+
+    // Identity boundary: getUserFranchise() must only ever resolve the
+    // currently authenticated user's assignment. Never accept a franchise
+    // result whose userId does not match the live Supabase session.
+    if(currentFranchise && String(currentFranchise.userId || '').trim() !== userId){
+      console.error('Authoritative franchise identity mismatch.', {
+        sessionUserId: userId,
+        assignmentUserId: currentFranchise.userId,
+        leagueId
+      });
+      currentFranchise = null;
+    }
+
+    if(currentMembership?.requested_franchise_id){
+      const {data,error} = await supabase.from('franchises').select('id,name,status').eq('id', currentMembership.requested_franchise_id).eq('league_id', leagueId).maybeSingle();
+      if(error) throw error;
+      requestedFranchise = data || null;
+    }
+  }
+
+  function authoritativeClaimStatus(){
+    return String(currentMembership?.status || '').toLowerCase();
+  }
+
+  function requestedFranchiseName(){
+    return String(requestedFranchise?.name || '').trim();
+  }
+
+  async function loadTrades(){
+    // The league-selection landing page is intentionally league-neutral. In
+    // normalized mode there is no league_id until the user explicitly opens a
+    // league, so do not send an empty string to UUID-typed Supabase columns.
+    const normalized = SBL.leagueDb?.isAvailable && await SBL.leagueDb.isAvailable(supabase);
+    const selectedLeagueId = SBL.leagueDb?.selectedLeagueId?.() || '';
+    if(normalized && !selectedLeagueId){
+      activeTradeSeason = new Date().getFullYear();
+      trades = [];
+      tradeLimits = [];
+      return;
+    }
+
+    // The active trade season is controlled by the commissioner reset, not by
+    // the calendar year. This is critical after an end-of-season reset.
+    const {data:seasonRow, error:seasonErr} = await supabase
+      .from('trade_season_settings')
+      .select('active_season')
+      .eq('league_id', selectedLeagueId)
+      .maybeSingle();
+    if(seasonErr) throw seasonErr;
+    activeTradeSeason = Number(seasonRow?.active_season) || new Date().getFullYear();
+
+    const {data, error} = await SBL.trades.load(supabase);
+    if(error) throw error;
+    trades = data || [];
+
+    const {data:limits, error:limitErr} = await supabase
+      .from('franchise_trade_limits')
+      .select('*')
+      .eq('league_id', selectedLeagueId)
+      .eq('season', activeTradeSeason);
+    if(limitErr){
+      console.warn('Franchise trade overrides unavailable; using configured league limits:', limitErr.message);
+      tradeLimits = [];
+    }else{
+      tradeLimits = limits || [];
+    }
+  }
+
+  function tradeLimitFor(team, kind){
+    const row = tradeLimits.find(x => x.team_name === team);
+    if(!row){const rules=SBL.tradeRules.current();
+      return rules ? (kind==='freeagency' ? rules.free_agency_trade_limit : rules.team_trade_limit) : 0;
+    }
+    return kind === 'freeagency' ? Math.max(0, Number(row.free_agency_trade_limit) || 0) : Math.max(0, Number(row.team_trade_limit) || 0);
+  }
+
+  function completedTradeCount(team, kind='team'){
+    return SBL.trades.consumedCount(trades, team, kind, activeTradeSeason);
+  }
+
+  function tradeAllowance(team, kind='team'){
+    const limit=tradeLimitFor(team,kind);
+    const used=completedTradeCount(team,kind);
+    // Commissioner-granted credits belong to the player account. They are
+    // shown on the player's dashboard and added to the normal allowance.
+    // For a franchise-level display we leave the franchise limit itself intact.
+    const credits = myLeagueTeam() === team ? Math.max(0, Number(profile?.trade_credits) || 0)+Math.max(0,Number(DASH.settings?.tradeCredits?.[profile?.id])||0) : 0;
+    return {limit,used,credits,remaining:Math.max(0,limit+credits-used)};
+  }
+
+  async function refreshAll(){
+    await Promise.all([loadDashboardState(), loadProfile(), loadTrades()]);
+    await loadAuthoritativeFranchiseContext();
+    if(SBL.leagueDb?.selectedLeagueId?.() && SBL.leagueDb?.selectedSeasonId?.())
+      await SBL.tradeRules.load(supabase);
+    const rawRosters = DASH.settings.rosters || {};
+    DASH.settings.rosters = SBL.trades.getEffectiveRosters(rawRosters, trades);
+    DASH.settings.freeAgency = DASH.settings.freeAgency || {mons:[]};
+    DASH.settings.freeAgency.mons = SBL.trades.restoreFutureFreeAgencyPool(
+      DASH.settings.freeAgency.mons || [],
+      rawRosters,
+      trades
+    );
+  }
+
+  // ---------- auth screens ----------
+  function renderAuthGate(){
+    appEl.querySelector('header .sub').textContent = 'Sign in to manage your team';
+    contentEl.innerHTML = `
+      <div class="gate">
+        <div class="panel">
+          <div class="gate-mark">${themeEscape(SOFTWARE_NAME)}</div>
+          <h2>Welcome back</h2>
+          <div class="gate-sub">Sign in to manage your team, or create an account to get started.</div>
+          <label>Email</label>
+          <input id="authEmail" type="email" autocomplete="username" placeholder="you@example.com" style="margin-bottom:12px;">
+          <label>Password</label>
+          <input id="authPassword" type="password" autocomplete="current-password" placeholder="Password" style="margin-bottom:14px;">
+          <div class="foot-actions">
+            <button class="primary" id="loginBtn" style="flex:1;">Log in</button>
+            <button class="ghost" id="signupBtn" style="flex:1;">Sign up</button>
+          </div>
+          <div style="text-align:right; margin-top:12px"><a id="forgotPasswordLink" href="reset-password.html" style="color:var(--teal);font-size:12px;font-weight:650">Forgot password?</a></div>
+          <div id="authMsg" class="note" role="status" aria-live="polite"></div>
+        </div>
+      </div>`;
+    const msgEl = document.getElementById('authMsg');
+    const setMsg = (text, danger)=>{ msgEl.className = 'note' + (danger?' danger':' ok'); msgEl.textContent = text; };
+
+    document.getElementById('forgotPasswordLink').onclick = async (event)=>{
+      event.preventDefault();
+      const email = document.getElementById('authEmail').value.trim();
+      if(!email){
+        setMsg('Enter your registered email above, then click Forgot password?', true);
+        document.getElementById('authEmail').focus();
+        return;
+      }
+      const link = document.getElementById('forgotPasswordLink');
+      link.setAttribute('aria-disabled', 'true');
+      link.style.pointerEvents = 'none';
+      try {
+        const redirectTo = new URL('reset-password.html', window.location.href).href;
+        const {error} = await supabase.auth.resetPasswordForEmail(email, {redirectTo});
+        if(error) throw error;
+        setMsg('If an account exists for that email, a password reset link will arrive shortly. Check your spam folder too.', false);
+      } catch (error) {
+        setMsg(error?.message || 'Could not request a password reset. Please try again later.', true);
+      } finally {
+        link.removeAttribute('aria-disabled');
+        link.style.pointerEvents = '';
+      }
+    };
+
+    document.getElementById('loginBtn').onclick = async ()=>{
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPassword').value;
+      if(!email || !password){ setMsg('Enter your email and password.', true); return; }
+      const btn = document.getElementById('loginBtn'); btn.disabled = true;
+      const {data, error} = await supabase.auth.signInWithPassword({email, password});
+      btn.disabled = false;
+      if(error){ setMsg(error.message, true); return; }
+      session = data.session;
+      await boot();
+    };
+
+    document.getElementById('signupBtn').onclick = async ()=>{
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authPassword').value;
+      if(!email || !password){ setMsg('Enter an email and password.', true); return; }
+      if(password.length < 6){ setMsg('Password should be at least 6 characters.', true); return; }
+      const btn = document.getElementById('signupBtn'); btn.disabled = true;
+      const {data, error} = await supabase.auth.signUp({email, password});
+      btn.disabled = false;
+      if(error){ setMsg(error.message, true); return; }
+      if(data.session){ session = data.session; await boot(); }
+      else{ setMsg('Account created - check your email to confirm, then log in.', false); }
+    };
+  }
+
+  // ---------- team claim / status gate ----------
+  function renderTeamClaim(){
+    const current = myLeagueTeam();
+    const claimStatus = authoritativeClaimStatus();
+    const requestedName = requestedFranchiseName();
+    const currentUsername = profile.username || '';
+    const needsUsername = !currentUsername;
+    const title = needsUsername ? 'Choose your username' : (claimStatus === 'pending' ? 'Waiting for approval' : 'Choose your franchise');
+    const intro = needsUsername
+      ? 'Choose the username you want to use in the league. Your username identifies you and will be connected to your franchise.'
+      : (claimStatus === 'pending' && requestedName ? `Your request for ${SBL.pokemon.escapeHtml(requestedName)} is waiting for commissioner approval.` : 'Choose the franchise you want to claim. A commissioner must approve the request before it becomes your active franchise.');
+
+    contentEl.innerHTML = `
+      <div class="gate">
+        <div class="panel">
+          <h2>${title}</h2>
+          <div class="note">${intro}</div>
+          ${needsUsername ? `
+            <label style="margin-top:12px;">Username</label>
+            <input id="usernamePick" type="text" value="" maxlength="24" placeholder="e.g. Poorvansh" autocomplete="nickname">
+            <div class="note">2–24 characters. Letters, numbers, underscores and hyphens only. Usernames are unique.</div>
+            <div class="foot-actions">
+              <button class="primary" id="saveUsernameBtn">Continue</button>
+            </div>
+          ` : `
+            <div class="profile-summary" style="margin-top:14px;">
+              <div><strong>Username</strong><br>${SBL.pokemon.escapeHtml(currentUsername)}</div>
+            </div>
+            <div id="teamClaimFields"><div class="note">Loading available franchises…</div></div>
+            <div class="foot-actions">
+              <button class="primary" id="claimBtn" disabled>${current ? 'Update franchise' : 'Submit franchise claim'}</button>
+            </div>
+          `}
+          <div id="claimMsg" class="note"></div>
+        </div>
+      </div>`;
+
+    const msgEl = document.getElementById('claimMsg');
+
+    // Username is deliberately a separate onboarding step. This guarantees that
+    // every account gets a league username before entering the normal dashboard,
+    // even if the account already has a pending/approved franchise claim.
+    if(needsUsername){
+      const btn = document.getElementById('saveUsernameBtn');
+      btn.onclick = async ()=>{
+        const username = document.getElementById('usernamePick').value.trim();
+        if(!/^[A-Za-z0-9_-]{2,24}$/.test(username)){
+          msgEl.className='note danger';
+          msgEl.textContent='Username must be 2–24 characters and use only letters, numbers, underscores or hyphens.';
+          return;
+        }
+        btn.disabled = true;
+        try{
+          await SBL.profiles.changeUsername(session.user.id, username, supabase);
+          await loadProfile();
+          renderTeamClaim();
+        }catch(e){
+          msgEl.className='note danger';
+          msgEl.textContent = /duplicate|unique/i.test(e.message||'') ? 'That username is already taken. Please choose another.' : e.message;
+          btn.disabled = false;
+        }
+      };
+      return;
+    }
+
+    (async ()=>{
+      let franchises = [];
+      try{
+        const {data, error} = await supabase.from('franchises').select('id,name,status').eq('league_id', DASH.leagueId).eq('status','active').order('name',{ascending:true});
+        if(error) throw error;
+        franchises = data || [];
+      }catch(e){
+        const fieldsEl = document.getElementById('teamClaimFields');
+        if(fieldsEl) fieldsEl.innerHTML = `<div class="note danger">Could not load available franchises: ${SBL.pokemon.escapeHtml(e.message || String(e))}</div>`;
+        return;
+      }
+            const available = [];
+      for(const f of franchises){
+        try{
+          if(f.id === currentFranchise?.franchiseId || await SBL.franchiseOwnership.isFranchiseAvailable(DASH.leagueId, f.id, supabase)) available.push(f);
+        }catch(e){
+          console.warn('Could not check franchise availability:', e);
+        }
+      }
+
+      const fieldsEl = document.getElementById('teamClaimFields');
+      if(!fieldsEl) return;
+      fieldsEl.innerHTML = available.length ? `
+        <label style="margin-top:12px;">Franchise</label>
+        <select id="teamPick">
+          <option value="">- Select a franchise -</option>
+          ${available.map(f=>`<option value="${SBL.pokemon.escapeHtml(f.id)}" ${f.id===currentFranchise?.franchiseId?'selected':''}>${SBL.pokemon.escapeHtml(f.name)}</option>`).join('')}
+        </select>` : `
+        <div class="note">No active franchises are currently available to claim.</div>`;
+
+      const btn = document.getElementById('claimBtn');
+      btn.disabled = available.length === 0;
+      btn.onclick = async ()=>{
+        const val = document.getElementById('teamPick')?.value.trim() || '';
+        if(!val){ msgEl.className='note danger'; msgEl.textContent='Pick a franchise.'; return; }
+        btn.disabled = true;
+        try{
+          await SBL.franchiseOwnership.requestFranchiseClaim(DASH.leagueId, val, supabase);
+          await loadProfile();
+          render();
+        }catch(e){
+          msgEl.className='note danger';
+          msgEl.textContent = e.message;
+          btn.disabled = false;
+        }
+      };
+    })();
+  }
+
+  function renderPendingOrRejected(){
+    const rejected = authoritativeClaimStatus() === 'rejected';
+    contentEl.innerHTML = `
+      <div class="gate">
+        <div class="panel">
+          <h2>${rejected ? 'Claim rejected' : 'Waiting for approval'}</h2>
+          <div class="note">
+            ${rejected
+              ? `Your claim for <strong>${SBL.pokemon.escapeHtml(myLeagueTeam())}</strong> was rejected. Pick a different team below, or reach out to your commissioner if you think this is a mistake.`
+              : `Your claim for <strong>${SBL.pokemon.escapeHtml(pendingFranchiseRequest?.franchise?.name || requestedFranchiseName() || myLeagueTeam())}</strong> is <span class="status-pill pending">pending</span>. A commissioner needs to approve it before you can manage your roster or propose trades. You can still browse Free Agency below.`}
+          </div>
+          <div class="foot-actions">
+            <button class="ghost" id="changeTeamBtn">${rejected ? 'Pick a different team' : 'Change team pick'}</button>
+          </div>
+        </div>
+      </div>`;
+    document.getElementById('changeTeamBtn').onclick = ()=>{ renderTeamClaim(); };
+  }
+
+  function recordAdjustKey(){ return `sbl_record_adjust_${session?.user?.id||'anonymous'}_${currentFranchise?.franchise?.id||'unassigned'}`; }
+  function getRecordAdjustments(){
+    try{ const x=JSON.parse(localStorage.getItem(recordAdjustKey())||'{}'); return {wins:Math.max(0,Number(x.wins)||0),losses:Math.max(0,Number(x.losses)||0)}; }catch(e){ return {wins:0,losses:0}; }
+  }
+  function saveRecordAdjustment(kind){
+    const x=getRecordAdjustments(); x[kind==='win'?'wins':'losses']++; try{localStorage.setItem(recordAdjustKey(),JSON.stringify(x));}catch(e){} return x;
+  }
+  // Pull the official W/L record from the same completed match results that feed the ladder.
+  // Replay rows may use either {p1,p2} or [player1,player2] for players.
+  function myTeamRecord(){
+    const team=String(myLeagueTeam()||'').trim();
+    let wins=0, losses=0, games=0;
+    const same=(a,b)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+    for(const r of Object.values(DASH.replays||{})){
+      if(!r || !r.players) continue;
+      const players=Array.isArray(r.players) ? r.players : [r.players.p1,r.players.p2];
+      let mySide=-1;
+      for(let side=0;side<2;side++){
+        if(same(teamFor(players[side]),team)){ mySide=side; break; }
+      }
+      if(mySide<0) continue;
+      const results=r.results||{};
+      const direct=results[mySide] ?? results[mySide===0?'p1':'p2'];
+      const v=typeof direct==='string' ? direct.trim().toLowerCase() : '';
+      let result=(v==='w'||v==='win'||v==='won')?'W':(v==='l'||v==='loss'||v==='lost')?'L':'';
+      if(!result && r.winner) result=same(r.winner,players[mySide])?'W':'L';
+      if(!result) continue;
+      games++;
+      if(result==='W') wins++; else losses++;
+    }
+    return {wins,losses,games};
+  }
+
+  let lastRandomTradeKey = '';
+
+  function randomTradeSuggestion(){
+    const mine=myRoster();
+    const myPts=rosterPoints(mine);
+    const candidates=[];
+    for(const team of teamsList().filter(t=>t!==myLeagueTeam())){
+      const theirs=DASH.settings.rosters[team]||[];
+      for(const give of mine){
+        for(const get of theirs){
+          const myAfter=myPts-(Number(give.points)||0)+(Number(get.points)||0);
+          const theirAfter=rosterPoints(theirs)-(Number(get.points)||0)+(Number(give.points)||0);
+          if(mine.length < 10 || theirs.length < 10) continue;
+          if((SBL.tradeRules.capFor(myLeagueTeam())!==null && myAfter>SBL.tradeRules.capFor(myLeagueTeam())) ||
+             (SBL.tradeRules.capFor(team)!==null && theirAfter>SBL.tradeRules.capFor(team))) continue;
+          candidates.push({team,give,get});
+        }
+      }
+    }
+    if(!candidates.length) return null;
+
+    // Prefer a different suggestion when the user presses Reroll. If there is
+    // only one legal trade, keep returning it rather than showing no result.
+    const fresh = candidates.filter(s => `${s.team}|${s.give.name}|${s.get.name}` !== lastRandomTradeKey);
+    const pool = fresh.length ? fresh : candidates;
+    const picked = pool[Math.floor(Math.random()*pool.length)];
+    lastRandomTradeKey = `${picked.team}|${picked.give.name}|${picked.get.name}`;
+    return picked;
+  }
+
+  function useRandomTradeSuggestion(s){
+    if(!s) return;
+    // Pre-fill the existing trade composer; nothing is submitted automatically.
+    draft.target=s.team;
+    draft.offered=new Set([s.give.name]);
+    draft.requested=new Set([s.get.name]);
+    draft.faQuery='';
+    activeTab='trades';
+    window.tradeViewFilter='pending';
+    renderTabs();
+    render();
+    requestAnimationFrame(()=>{
+      document.getElementById('proposePanel')?.scrollIntoView({behavior:'smooth',block:'start'});
+    });
+  }
+
+  // ---------- Bug reports / suggestions ----------
+  function feedbackItems(){
+    const list = Array.isArray(DASH.settings?.feedback) ? DASH.settings.feedback : [];
+    return list.slice().sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));
+  }
+  function feedbackStatusLabel(v){
+    return v==='in-progress' ? 'In Progress' : v==='wont-fix' ? "Won't Fix" : v==='resolved' ? 'Resolved' : 'New';
+  }
+  async function submitFeedback(){
+    const type=document.getElementById('feedbackType')?.value||'bug';
+    const title=document.getElementById('feedbackTitle')?.value.trim()||'';
+    const description=document.getElementById('feedbackDescription')?.value.trim()||'';
+    const msg=document.getElementById('feedbackMsg');
+    if(!title||!description){ if(msg){msg.className='note danger';msg.textContent='Please give the submission a title and description.';} return; }
+    const btn=document.getElementById('submitFeedbackBtn'); if(btn) btn.disabled=true;
+    try{
+      DASH.settings.feedback=feedbackItems();
+      DASH.settings.feedback.unshift({
+        id:'fb-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),
+        type,title,description,
+        submittedBy:profile.username||'League user',
+        team:myLeagueTeam()||'',
+        status:'new',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()
+      });
+      await SBL.replays.saveSharedState({teamMap:DASH.teamMap,settings:DASH.settings}, supabase);
+      if(msg){msg.className='note ok';msg.textContent='Submitted. Thanks - league admins can review it in Admin → Bug Reports.';}
+      document.getElementById('feedbackTitle').value=''; document.getElementById('feedbackDescription').value='';
+      renderFeedback();
+    }catch(e){ if(msg){msg.className='note danger';msg.textContent='Could not submit: '+e.message;} }
+    finally{ if(btn) btn.disabled=false; }
+  }
+  function renderFeedback(){
+    const items=feedbackItems();
+    const mine=items.filter(x=>x.submittedBy===profile.username && (!x.team || x.team===myLeagueTeam()));
+    contentEl.innerHTML=`
+      <section class="panel">
+        <div class="myteam-section-head"><div><h2>Bug Fixes & Suggestions</h2><div class="note">Found a bug or have an idea? Send it straight to the commissioners.</div></div></div>
+        <div class="feedback-form-grid" style="margin-top:14px">
+          <div><label for="feedbackType">Type</label><select id="feedbackType"><option value="bug">Bug Report</option><option value="suggestion">Suggestion</option><option value="ui">UI / Design</option><option value="league">League / Rules</option><option value="other">Other</option></select></div>
+          <div><label for="feedbackTitle">Title</label><input id="feedbackTitle" type="text" maxlength="120" placeholder="Short summary"></div>
+          <div class="full"><label for="feedbackDescription">Details</label><textarea id="feedbackDescription" rows="6" maxlength="3000" placeholder="Tell us what happened, what you expected, or what you'd like changed." style="width:100%;resize:vertical"></textarea></div>
+        </div>
+        <div class="foot-actions"><button class="primary" id="submitFeedbackBtn">Submit</button></div>
+        <div id="feedbackMsg" class="note"></div>
+      </section>
+      <section class="panel">
+        <div class="myteam-section-head"><div><h2>Your submissions</h2><div class="note">Track the status of feedback you've sent.</div></div></div>
+        <div class="feedback-list">${mine.length?mine.map(x=>`<div class="feedback-card"><div class="feedback-card-head"><div><div class="feedback-card-title">${SBL.pokemon.escapeHtml(x.title)}</div><div class="feedback-meta">${SBL.pokemon.escapeHtml(x.type)} · ${new Date(x.createdAt).toLocaleString()}</div></div><span class="feedback-status ${SBL.pokemon.escapeHtml(x.status)}">${feedbackStatusLabel(x.status)}</span></div><div class="note" style="margin-top:9px;white-space:pre-wrap">${SBL.pokemon.escapeHtml(x.description)}</div></div>`).join(''):'<div class="empty-state">You have not submitted anything yet.</div>'}</div>
+      </section>`;
+    document.getElementById('submitFeedbackBtn').onclick=submitFeedback;
+  }
+
+  // ---------- My Team tab ----------
+  function wireNextBattle(){
+    const card=document.getElementById('nextBattleCard'), op=document.getElementById('nextBattleOpponent'), meta=document.getElementById('nextBattleMeta');
+    if(!card||!op||!meta) return;
+    const battle=SBL.schedule.nextOpponentForTeam(myLeagueTeam(),DASH.settings,DASH.replays,DASH.teamMap);
+    if(battle.status!=='upcoming'){ op.textContent=battle.label; meta.textContent='Open Match Prep →'; card.href='match-prep.html'; return; }
+    op.textContent=battle.opponent; meta.textContent=`${battle.week} · Open Match Prep →`;
+    card.href=`match-prep.html?team=${encodeURIComponent(battle.opponent)}`;
+  }
+
+  function matchResultForTeam(r, team){
+    if(!r || !r.players) return '';
+    const players=Array.isArray(r.players)?r.players:[r.players.p1,r.players.p2];
+    let side=-1;
+    for(let i=0;i<2;i++){ if(String(teamFor(players[i])).trim().toLowerCase()===String(team).trim().toLowerCase()){ side=i; break; } }
+    if(side<0) return '';
+    const results=r.results||{};
+    const direct=results[side] ?? results[side===0?'p1':'p2'];
+    const v=typeof direct==='string'?direct.trim().toLowerCase():'';
+    if(v==='w'||v==='win'||v==='won') return 'W';
+    if(v==='l'||v==='loss'||v==='lost') return 'L';
+    if(r.winner) return String(r.winner).trim().toLowerCase()===String(players[side]||'').trim().toLowerCase()?'W':'L';
+    return '';
+  }
+  function myTeamMatchData(){
+    const team=myLeagueTeam();
+    return Object.entries(DASH.replays||{}).map(([id,r])=>{
+      if(!r||!r.players) return null;
+      const players=Array.isArray(r.players)?r.players:[r.players.p1,r.players.p2];
+      const sides=players.map(p=>teamFor(p));
+      const side=sides.findIndex(t=>String(t).trim().toLowerCase()===String(team).trim().toLowerCase());
+      if(side<0) return null;
+      return {id:r.id||id,r,players,teams:sides,opponent:sides[side===0?1:0]||players[side===0?1:0]||'Unknown',result:matchResultForTeam(r,team),week:r.week||'Unassigned',format:r.format||'Replay',date:r.created_at||r.createdAt||r.timestamp||r.date||''};
+    }).filter(Boolean).sort((a,b)=>{const wa=parseInt(String(a.week).match(/\d+/)?.[0]||'-1',10);const wb=parseInt(String(b.week).match(/\d+/)?.[0]||'-1',10);if(wb!==wa)return wb-wa;const da=Date.parse(a.date)||0,db=Date.parse(b.date)||0;return db-da;});
+  }
+  function recentBattleRowHtml(x){
+    const resultClass=x.result==='W'?'win':x.result==='L'?'loss':'unknown';
+    const resultText=x.result==='W'?'Win':x.result==='L'?'Loss':'Unknown';
+    const date=x.date?new Date(x.date).toLocaleDateString():'N/A';
+    return `<div class="recent-battle-row"><div class="recent-battle-week">${SBL.pokemon.escapeHtml(x.week)}</div><div><div class="recent-battle-match">${SBL.pokemon.escapeHtml(myLeagueTeam())}<span class="vs">vs</span>${SBL.pokemon.escapeHtml(x.opponent)}</div><div class="recent-battle-meta">${SBL.pokemon.escapeHtml(x.format)} · ${SBL.pokemon.escapeHtml(date)}</div></div><div class="recent-result ${resultClass}">${resultText}</div><button class="ghost small" type="button" data-myteam-match="${SBL.pokemon.escapeHtml(x.id)}">Summary</button></div>`;
+  }
+  function openMyTeamReplaySummary(replayId){
+    const r=DASH.replays?.[replayId];
+    if(!r) return;
+    const p1=(r.players?.p1||'?').trim()||'?'; const p2=(r.players?.p2||'?').trim()||'?';
+    const winner=(r.winner||'').trim(); const resultText=winner?`${winner} won`:'Result unavailable';
+    const mons=Object.values(r.mons||{});
+    const sideMons=side=>{const seen={};(r.teamRoster?.[side]||[]).forEach(sp=>seen[normName(sp)]={side,species:sp,kills:0,assists:0,deaths:0,damageDealt:0,damageTaken:0,appearances:0});mons.filter(m=>m.side===side).forEach(m=>seen[normName(m.species)]=m);return Object.values(seen).sort((a,b)=>(b.kills-a.kills)||(a.deaths-b.deaths)||(b.damageDealt-a.damageDealt));};
+    const sideCard=(side,player)=>{const list=sideMons(side),team=teamFor(player),kills=list.reduce((n,m)=>n+(Number(m.kills)||0),0),deaths=list.reduce((n,m)=>n+(Number(m.deaths)||0),0),assists=list.reduce((n,m)=>n+(Number(m.assists)||0),0),dealt=list.reduce((n,m)=>n+(Number(m.damageDealt)||0),0),taken=list.reduce((n,m)=>n+(Number(m.damageTaken)||0),0);return `<div class="myteam-summary-side"><div class="myteam-summary-side-head"><div><strong>${SBL.pokemon.escapeHtml(player)}</strong><div class="myteam-summary-team">${SBL.pokemon.escapeHtml(team)}</div></div><div class="myteam-summary-score">${deaths} fainted</div></div><div class="myteam-summary-line"><span>${kills} kills</span><span>${assists} assists</span><span>${dealt.toFixed(1)}% damage dealt</span><span>${taken.toFixed(1)}% taken</span></div><div class="myteam-summary-mons">${list.map(m=>`<div class="myteam-summary-mon">${SBL.pokemon.spriteMarkup(m.species,'sprite')}<div class="myteam-summary-mon-main"><strong>${SBL.pokemon.escapeHtml(SBL.pokemon.displayName(m.species))}</strong><div class="myteam-summary-mon-stats">${m.kills||0} K · ${m.assists||0} A · ${m.deaths||0} D · ${(Number(m.damageDealt)||0).toFixed(1)}% dmg</div></div>${m.appearances?(m.deaths?'<span class="badge danger-badge">Fainted</span>':'<span class="badge">Survived</span>'):'<span class="badge">Not sent</span>'}</div>`).join('')||'<div class="empty-state">No Pokémon recorded.</div>'}</div></div>`;};
+    let overlay=document.getElementById('myteamReplayOverlay'); if(overlay) overlay.remove();
+    overlay=document.createElement('div'); overlay.className='myteam-replay-overlay'; overlay.id='myteamReplayOverlay';
+    overlay.innerHTML=`<div class="myteam-replay-box"><div class="myteam-summary-header"><div><div class="myteam-summary-kicker">${SBL.pokemon.escapeHtml(r.week||'Unassigned')} · ${SBL.pokemon.escapeHtml(r.format||'Replay')}</div><h3>${SBL.pokemon.escapeHtml(p1)} <span class="myteam-summary-vs">vs</span> ${SBL.pokemon.escapeHtml(p2)}</h3><div class="myteam-summary-result">${SBL.pokemon.escapeHtml(resultText)}</div></div><div class="myteam-summary-meta"><span>${mons.length} Pokémon recorded</span><span>Replay ${SBL.pokemon.escapeHtml(r.id||replayId)}</span></div></div><div class="myteam-summary-grid">${sideCard('p1',p1)}${sideCard('p2',p2)}</div><div class="myteam-summary-actions"><a class="primary nav-link" href="https://replay.pokemonshowdown.com/${SBL.pokemon.escapeHtml(r.id||replayId)}" target="_blank" rel="noopener">Open Showdown replay</a><button class="ghost" type="button" id="myteamReplayClose">Close</button></div></div>`;
+    document.body.appendChild(overlay); document.body.style.overflow='hidden';
+    const close=()=>{overlay.remove();document.body.style.overflow='';};
+    document.getElementById('myteamReplayClose').onclick=close; overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+    overlay._close=close;
+  }
+
+  function membershipForLeague(league){
+    const userId = String(session?.user?.id || '').toLowerCase();
+    const email = String(session?.user?.email || '').trim().toLowerCase();
+    const members = Array.isArray(league?.members) ? league.members : [];
+    return members.find(m => {
+      if(typeof m === 'string') return String(m).toLowerCase() === userId || String(m).toLowerCase() === email;
+      return String(m?.userId || m?.id || '').toLowerCase() === userId || String(m?.email || '').toLowerCase() === email;
+    }) || null;
+  }
+
+  function myLeagueMembership(){
+    const league = Object.values(DASH.leagues || {}).find(l => String(l?.id || '') === String(DASH.leagueId || ''));
+    return membershipForLeague(league);
+  }
+
+  function myLeagueTeam(){
+    return String(currentFranchise?.franchise?.name || '').trim();
+  }
+
+  function leagueEntriesForUser(){
+    const registry = DASH.leagues || {};
+    const entries = Object.values(registry);
+    const userId = String(session?.user?.id || '').toLowerCase();
+    const email = String(session?.user?.email || '').trim().toLowerCase();
+    const commissioner = !!profile?.is_commissioner && !window.SBL_SITE?.isUserPreview?.();
+    return entries.filter(league=>{
+      if(commissioner) return true;
+      const members = Array.isArray(league?.members) ? league.members : null;
+      if(!members) return false;
+      return members.some(m=>{
+        if(typeof m === 'string') return String(m).toLowerCase()===userId || String(m).toLowerCase()===email;
+        const status=String(m?.status||'active').toLowerCase();
+        if(status!=='active') return false;
+        return String(m?.userId||m?.id||'').toLowerCase()===userId || String(m?.email||'').toLowerCase()===email;
+      });
+    });
+  }
+
+  function saveSelectedLeague(id){
+    try{ localStorage.setItem('sbl_selected_league_id',String(id||'')); }catch(_){ }
+  }
+
+  function leagueRoleFor(league){
+    const member = membershipForLeague(league);
+    return String(member?.role || '').toLowerCase();
+  }
+
+  function isLeagueAdmin(league){
+    const role = leagueRoleFor(league);
+    if (window.SBL_SITE?.isUserPreview?.()) return false;
+    return !!profile?.is_commissioner || role === 'commissioner' || role === 'manager';
+  }
+
+  function makeLeagueCode(){
+    const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code='';
+    for(let i=0;i<8;i++) code += chars[Math.floor(Math.random()*chars.length)];
+    return code;
+  }
+
+  async function saveLeagueRegistry(registry){
+    throw new Error(
+      'Legacy league registry persistence is disabled. ' +
+      'Membership and franchise ownership must use normalized tables.'
+    );
+
+    const settings = JSON.parse(JSON.stringify(DASH.settings || {}));
+    settings.leagues = registry || {};
+    settings.activeLeagueId = DASH.leagueId || '';
+    if(DASH.leagueId && SBL.leagueDb?.isAvailable && await SBL.leagueDb.isAvailable(supabase)){
+      const active=registry?.[DASH.leagueId];
+      if(active?.state) await SBL.leagueDb.saveState(DASH.leagueId,active.state,supabase);
+      for(const league of Object.values(registry||{})){
+        if(!league?.id) continue;
+        const state=league.state||{teamMap:{},settings:{}};
+        await SBL.leagueDb.saveState(league.id,state,supabase);
+        const defs=state.settings?.franchiseDefinitions||state.settings?.franchises||{};
+        await SBL.leagueDb.upsertFranchises(league.id,Object.entries(defs).map(([name,v])=>({name,conference:v?.conference||''})),supabase);
+        for(const member of (Array.isArray(league.members)?league.members:[])){
+          if(!member?.userId) continue;
+          await SBL.leagueDb.setMembership(league.id,member.userId,{role:member.role||'player',status:member.status||'active'},supabase);
+        }
+      }
+      DASH.leagues = registry;
+      return;
+    }
+    await SBL.replays.saveSharedState({teamMap:DASH.teamMap || {}, settings}, supabase);
+    DASH.leagues = settings.leagues;
+  }
+
+  function openLeagueActionModal(mode){
+    let overlay=document.getElementById('leagueActionOverlay');
+    if(overlay) overlay.remove();
+    overlay=document.createElement('div');
+    overlay.className='league-action-overlay';
+    overlay.id='leagueActionOverlay';
+    const isJoin=mode==='join';
+    overlay.innerHTML=`<div class="league-action-modal" role="dialog" aria-modal="true" aria-labelledby="leagueActionTitle">
+      <div class="league-action-kicker">${isJoin?'Join a league':'Create a league'}</div>
+      <h2 id="leagueActionTitle">${isJoin?'Join an existing league':'Start your own league'}</h2>
+      <p class="note">${isJoin?'Enter the league invite code provided by its administrators. Your request will be sent to the league admins for approval.':'Anyone can create a league. You become its first commissioner and decide the league rules, franchises, season format and membership.'}</p>
+      ${isJoin?`<label for="leagueJoinCode">Invite code</label><input id="leagueJoinCode" maxlength="8" autocomplete="off" placeholder="e.g. 7KQ2M8PD">`:`<label for="newLeagueName">League name</label><input id="newLeagueName" maxlength="60" placeholder="e.g. SBL Season League"><label for="newLeagueDescription">Description <span class="note">optional</span></label><textarea id="newLeagueDescription" rows="3" maxlength="180" placeholder="What is this league?"></textarea><div class="league-action-info"><span>Membership</span><strong>Invite code required</strong><small>League admins control who joins and what rules apply.</small></div>`}
+      <div id="leagueActionMsg" class="note"></div>
+      <div class="league-action-buttons"><button class="ghost" id="leagueActionCancel">Cancel</button><button class="primary" id="leagueActionSubmit">${isJoin?'Request to join':'Create league'}</button></div>
+    </div>`;
+    document.body.appendChild(overlay);
+    const close=()=>overlay.remove();
+    document.getElementById('leagueActionCancel').onclick=close;
+    overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+    const msg=document.getElementById('leagueActionMsg');
+    document.getElementById('leagueActionSubmit').onclick=async()=>{
+      const btn=document.getElementById('leagueActionSubmit'); btn.disabled=true; msg.className='note'; msg.textContent='';
+      try{
+        const registry=JSON.parse(JSON.stringify(DASH.leagues||{}));
+        if(isJoin){
+          const code=document.getElementById('leagueJoinCode').value.trim().toUpperCase();
+          if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code)){msg.className='note danger';msg.textContent='Enter the 8-character invite code.';btn.disabled=false;return;}
+          let target=Object.values(registry).find(l=>String(l.joinCode||'').toUpperCase()===code);
+          if(SBL.leagueDb?.isAvailable && await SBL.leagueDb.isAvailable(supabase)){
+            target=await SBL.leagueDb.findByJoinCode(code,supabase);
+            if(!target){msg.className='note danger';msg.textContent='No league was found with that invite code.';btn.disabled=false;return;}
+            const existing=await SBL.leagueDb.getMembership(target.id,String(session.user.id),supabase);
+            if(existing){
+              if(existing.status==='pending'){
+                msg.className='note';msg.textContent='Your join request is already pending.';btn.disabled=false;return;
+              }
+              if(existing.status==='active'){
+                msg.className='note';msg.textContent='You are already a member of this league.';btn.disabled=false;return;
+              }
+            }
+            await SBL.leagueDb.requestJoin(target.id,session.user,supabase);
+            msg.className='note ok'; msg.textContent=`Join request sent to ${target.name||'the league'}.`;
+            setTimeout(close,700); renderLeagueDashboard();
+            return;
+          }
+          if(!target){msg.className='note danger';msg.textContent='No league was found with that invite code.';btn.disabled=false;return;}
+          target.members=Array.isArray(target.members)?target.members:[];
+          const uid=String(session.user.id);
+          const existing=target.members.find(m=>String(m?.userId||m?.id||'')===uid);
+          if(existing){msg.className='note';msg.textContent=existing.status==='pending'?'Your join request is already pending.':'You are already a member of this league.';btn.disabled=false;return;}
+          target.members.push({userId:uid,email:session.user.email||'',username:profile?.username||'',franchise:'',team:'',role:'player',status:'pending',requestedAt:new Date().toISOString()});
+          await saveLeagueRegistry(registry);
+          msg.className='note ok'; msg.textContent=`Join request sent to ${target.name||'the league'}.`;
+          setTimeout(close,700); renderLeagueDashboard();
+        }else{
+          const name=document.getElementById('newLeagueName').value.trim();
+          const description=document.getElementById('newLeagueDescription').value.trim();
+          if(!name){msg.className='note danger';msg.textContent='Give the league a name first.';btn.disabled=false;return;}
+          if(Object.values(registry).some(l=>String(l.name||'').trim().toLowerCase()===name.toLowerCase())){msg.className='note danger';msg.textContent='A league with that name already exists.';btn.disabled=false;return;}
+          let id=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'league';
+          const base=id; let n=2; while(registry[id]) id=`${base}-${n++}`;
+          let joinCode=makeLeagueCode(); while(Object.values(registry).some(l=>String(l.joinCode||'').toUpperCase()===joinCode)) joinCode=makeLeagueCode();
+          const state={teamMap:{},settings:{caseInsensitiveNames:true,rosters:{},franchises:{},franchiseDefinitions:{},conferenceNames:{a:'Conference A',b:'Conference B'},leagues:{},activeLeagueId:id,activeSeason:'Season 1',seasonArchives:{},leagueUpdates:[],draft:{},freeAgency:{mons:[]},tradeCredits:{},finals:SBL.finals?.defaultFinalsState?SBL.finals.defaultFinalsState():{}} ,replays:{}};
+          if(SBL.leagueDb?.isAvailable && await SBL.leagueDb.isAvailable(supabase)){
+            const created=await SBL.leagueDb.createLeague({name,description,joinCode,createdBy:String(session.user.id),state},supabase);
+            DASH.leagueId=created.id; DASH.leagueName=created.name; saveSelectedLeague(created.id);
+            msg.className='note ok'; msg.textContent=`League created. Invite code: ${created.joinCode}`;
+            setTimeout(()=>{location.href=`league.html?league=${encodeURIComponent(created.id)}`;},700);
+            return;
+          }
+          const league={id,name,description,createdAt:new Date().toISOString(),joinCode,members:[{userId:String(session.user.id),email:session.user.email||'',username:profile?.username||'',franchise:'',team:'',role:'commissioner',status:'active',addedAt:new Date().toISOString()}],state};
+          registry[id]=league;
+          DASH.leagues=registry; DASH.leagueId=id; DASH.leagueName=name; saveSelectedLeague(id);
+          const settings=JSON.parse(JSON.stringify(DASH.settings||{})); settings.leagues=registry; settings.activeLeagueId=id;
+          await SBL.replays.saveSharedState({teamMap:{},settings},supabase);
+          msg.className='note ok'; msg.textContent=`League created. Invite code: ${joinCode}`;
+          setTimeout(()=>{location.href=`league.html?league=${encodeURIComponent(id)}`;},900);
+        }
+      }catch(e){msg.className='note danger';msg.textContent=e.message||String(e);btn.disabled=false;}
+    };
+    setTimeout(()=>document.getElementById(isJoin?'leagueJoinCode':'newLeagueName')?.focus(),0);
+  }
+
+  function renderLeagueDashboard(){
+    const leagues=leagueEntriesForUser();
+    const pendingLeagues=Object.values(DASH.leagues||{}).filter(l=>{
+      const m=membershipForLeague(l);
+      return String(m?.status||'').toLowerCase()==='pending';
+    });
+    const selected=leagues.find(l=>String(l.id)===String(DASH.leagueId))||null;
+    const signedInAs=session?.user?.email||profile?.username||'your account';
+    const esc=v=>SBL.pokemon.escapeHtml(String(v??''));
+
+    if(!leagues.length){
+      contentEl.innerHTML=`
+        <div class="league-home-empty-state">
+          <section class="league-home-intro">
+            <span class="league-home-overline">${themeEscape(SOFTWARE_NAME)} / League directory</span>
+            <div class="league-home-empty-number">01</div>
+            <h2>Nothing here yet.</h2>
+            <p>You are not currently a member of a league. Create one and make it yours, or enter an invite code from a league administrator.</p>
+          </section>
+          <section class="league-home-empty-actions">
+            <button type="button" class="league-home-action-primary" id="createLeagueBtn">Create a league <span>↗</span></button>
+            <button type="button" class="league-home-action-secondary" id="joinLeagueBtn">Join with an invite code</button>
+          </section>
+        </div>
+        ${pendingLeagues.length?`<section class="league-home-pending"><div class="league-home-pending-head"><span>Pending</span><strong>${pendingLeagues.length} request${pendingLeagues.length===1?'':'s'}</strong></div>${pendingLeagues.map(l=>`<div class="league-home-pending-row"><strong>${esc(l.name||l.id)}</strong><span>Awaiting approval</span></div>`).join('')}</section>`:''}
+        <footer class="league-home-footer"><span>Signed in as ${esc(signedInAs)}</span><button type="button" id="leagueAccountBtn">Account</button></footer>`;
+    }else{
+      contentEl.innerHTML=`
+        <div class="league-home-shell">
+          <section class="league-home-intro">
+            <span class="league-home-overline">${themeEscape(SOFTWARE_NAME)} / League directory</span>
+            <div class="league-home-mark" aria-hidden="true">${themeEscape(SOFTWARE_NAME)}</div>
+            <h2>Choose your league.</h2>
+            <p>Every league is its own competition. Open one to enter its roster, season, draft and match workspace.</p>
+            <div class="league-home-intro-meta"><span><b>${leagues.length}</b> active ${leagues.length===1?'league':'leagues'}</span><span>Select one to continue</span></div>
+          </section>
+
+          <section class="league-home-directory" aria-label="Your leagues">
+            <div class="league-home-directory-head"><div><span>Your leagues</span><strong>Workspace selection</strong></div><span class="league-home-directory-count">${String(leagues.length).padStart(2,'0')}</span></div>
+            <div class="league-home-list">
+              ${leagues.map((l,i)=>{
+                const hasState=!!(l.state && typeof l.state==='object');
+                const ls=hasState && l.state.settings && typeof l.state.settings==='object' ? l.state.settings : null;
+                const hasFranchiseState=!!ls && (Object.prototype.hasOwnProperty.call(ls,'franchiseDefinitions') || Object.prototype.hasOwnProperty.call(ls,'franchises') || !!l.state.teamMap);
+                const count=hasFranchiseState ? new Set([...Object.keys(ls.franchiseDefinitions||{}),...Object.keys(ls.franchises||{}),...Object.values(l.state.teamMap||{})].filter(Boolean)).size : null;
+                const seasonLabel=ls && ls.activeSeason ? String(ls.activeSeason) : null;
+                const current=selected && String(l.id)===String(selected.id);
+                const membership=membershipForLeague(l);
+                const pending=String(membership?.status||'').toLowerCase()==='pending';
+                const statsHtml=seasonLabel || count!==null ? `<span>${esc(seasonLabel||'Season unavailable')}</span><span>${count===null?'Franchise data unavailable':`${count} franchise${count===1?'':'s'}`}</span>` : '<span>League data unavailable</span>';
+                return `<button type="button" class="league-home-row ${current?'selected':''}" data-select-league="${esc(l.id)}">
+                  <span class="league-home-row-index">${String(i+1).padStart(2,'0')}</span>
+                  <span class="league-home-row-main"><strong>${esc(l.name||l.id)}</strong><span>${esc(l.description||'League workspace')}</span></span>
+                  <span class="league-home-row-stats">${statsHtml}</span>
+                  <span class="league-home-row-status">${pending?'Pending':current?'Selected':'Open'} <b>↗</b></span>
+                </button>`;
+              }).join('')}
+            </div>
+            <div class="league-home-directory-actions">
+              <button type="button" class="league-home-action-secondary" id="joinLeagueBtn">Join a league</button>
+              <button type="button" class="league-home-action-primary" id="createLeagueBtn">Create a league <span>↗</span></button>
+            </div>
+          </section>
+        </div>
+        ${pendingLeagues.length?`<section class="league-home-pending"><div class="league-home-pending-head"><span>Pending requests</span><strong>${pendingLeagues.length}</strong></div>${pendingLeagues.map(l=>`<div class="league-home-pending-row"><strong>${esc(l.name||l.id)}</strong><span>Waiting for league administrators</span></div>`).join('')}</section>`:''}
+        <footer class="league-home-footer"><span>Signed in as ${esc(signedInAs)}</span><button type="button" id="leagueAccountBtn">Account</button></footer>`;
+    }
+
+    contentEl.querySelectorAll('[data-select-league]').forEach(btn=>btn.addEventListener('click',async()=>{
+      const id=btn.dataset.selectLeague;
+      const target=leagues.find(l=>String(l.id)===String(id));
+      if(!target || (SBL.leagueDb?.isUuid && !SBL.leagueDb.isUuid(id))) return;
+      const status=btn.querySelector('.league-home-row-status');
+      if(status) status.innerHTML='Opening…';
+      btn.disabled=true;
+      try{
+        const switchSeq=(window.__sblSwitchSeq=(window.__sblSwitchSeq||0)+1);
+        saveSelectedLeague(id);
+        DASH.leagueId=id;
+        DASH.leagueName=target.name||id;
+        if(SBL.leagueDb?.isAvailable && await SBL.leagueDb.isAvailable(supabase)){
+          const seasonSnap=await SBL.seasons.loadSnapshot({leagueId:id});
+          if(!seasonSnap) throw new Error('That league season could not be loaded.');
+          const rows=await SBL.leagueDb.loadReplays(id,supabase,{seasonId:seasonSnap.seasonId});
+          if(switchSeq!==window.__sblSwitchSeq) return; // a newer league/season selection superseded this one
+          const {replays}=SBL.replays.partition(rows.map(r=>({replay_id:r.replay_id,replay_data:r.replay_data})));
+          DASH.teamMap=seasonSnap.teamMap||{};
+          DASH.settings=Object.assign({rosters:{},freeAgency:{mons:[]}},seasonSnap.settings||{});
+          DASH.settings.rosters=normalizeStoredRosters(DASH.settings.rosters||{});
+          DASH.replays=replays;
+        }
+        location.href=`league.html?league=${encodeURIComponent(id)}`;
+      }catch(e){
+        console.error('League open failed:',e);
+        btn.disabled=false;
+        if(status) status.textContent='Could not open';
+        const msg=document.createElement('div');
+        msg.className='note danger league-open-error';
+        msg.textContent=e.message||String(e);
+        contentEl.prepend(msg);
+      }
+    }));
+    document.getElementById('leagueAccountBtn')?.addEventListener('click',()=>{ leagueLanding=true; activeTab='account'; document.body.classList.add('league-selection-mode'); render(); });
+    document.getElementById('createLeagueBtn')?.addEventListener('click',()=>openLeagueActionModal('create'));
+    document.getElementById('joinLeagueBtn')?.addEventListener('click',()=>openLeagueActionModal('join'));
+  }
+
+  function renderMyTeam(){
+    const pageTitle=document.querySelector('#app > header h1');
+    const pageSub=document.querySelector('#app > header .sub');
+    if(pageTitle) pageTitle.textContent='My Team';
+    if(pageSub) pageSub.textContent=`${DASH.leagueName || 'League'} · Manage your roster, trades and league activity`;
+    if(authoritativeClaimStatus() !== 'active' && authoritativeClaimStatus() !== 'approved'){
+      contentEl.innerHTML = `<div class="panel"><div class="empty-state">Your team claim needs to be approved by a commissioner before you can manage your roster.</div></div>`;
+      return;
+    }
+    const roster=myRoster();
+    const pts=rosterPoints(roster);
+    const configuredTradeRules=SBL.tradeRules.current();
+    const cap=SBL.tradeRules.capFor(myLeagueTeam());
+    const remaining=cap===null?null:Math.max(0,cap-pts);
+    const pct=cap===null?0:Math.min(100,Math.round((pts/Math.max(1,cap))*100));
+    const rec=myTeamRecord();
+    const stats=roster.map(m=>({m,s:myPokemonStats(m.name)}));
+    const played=stats.filter(x=>x.s?.games>0);
+    const topKills=[...played].sort((a,b)=>(b.s.kills||0)-(a.s.kills||0))[0];
+    const topDeaths=[...played].sort((a,b)=>(b.s.deaths||0)-(a.s.deaths||0))[0];
+    const mostBrought=[...played].sort((a,b)=>(b.s.games||0)-(a.s.games||0))[0];
+    const topAssists=[...played].sort((a,b)=>(b.s.assists||0)-(a.s.assists||0))[0];
+    const totalKills=played.reduce((n,x)=>n+(x.s.kills||0),0);
+    const totalDeaths=played.reduce((n,x)=>n+(x.s.deaths||0),0);
+    const totalAssists=played.reduce((n,x)=>n+(x.s.assists||0),0);
+    const suggestion=randomTradeSuggestion();
+
+    contentEl.innerHTML=`
+      <section class="myteam-hero">
+        <div class="myteam-hero-grid">
+          <div>
+            <div class="myteam-kicker">My Team</div>
+            <div class="myteam-title">${SBL.pokemon.escapeHtml(myLeagueTeam())}</div>
+            <div class="myteam-sub">${roster.length} Pokémon on your active roster · ${rec.games} games played</div>
+            <div class="myteam-record">
+              <button type="button" class="record-box win record-adjust" data-record-adjust="win"><span class="label">Wins</span><span class="value">${rec.wins}</span></button>
+              <button type="button" class="record-box loss record-adjust" data-record-adjust="loss"><span class="label">Losses</span><span class="value">${rec.losses}</span></button>
+              <div class="record-box"><div class="label">Record</div><div class="value">${rec.wins}-${rec.losses}</div></div>
+            </div>
+            <div class="record-note">Replay results are included automatically. Use +1 for a manually recorded result that is not in the replay feed.</div>
+          </div>
+          <div class="myteam-hero-side">
+            <a class="next-battle-card" id="nextBattleCard" href="match-prep.html">
+              <div class="next-battle-kicker">Next Battle</div>
+              <div class="next-battle-opponent" id="nextBattleOpponent">Loading…</div>
+              <div class="next-battle-meta" id="nextBattleMeta">Open Match Prep →</div>
+            </a>
+            <div class="myteam-budget">
+              <div class="myteam-budget-head"><span class="myteam-budget-label">Roster Points / Trade Cap</span><span class="myteam-budget-value">${pts}<span style="color:var(--text-dim);font-size:13px"> / ${!configuredTradeRules?'Rules not configured':cap===null?'No cap':cap}</span></span></div>
+              <div class="myteam-budget-bar"><div class="myteam-budget-fill" style="width:${pct}%"></div></div>
+              <div class="myteam-budget-remaining"><span>Spent</span><span>${!configuredTradeRules?'Ask an admin to configure trade rules':remaining===null?'Cap-free league':remaining+' pts remaining'}</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="myteam-section-head"><div><h2>Team Display</h2><div class="note">Your active roster, with draft cost and season production.</div></div></div>
+        ${roster.length?`<div class="myteam-roster-grid">${roster.map(mon=>{
+          const st=myPokemonStats(mon.name); const has=st&&st.games>0;
+          return `<div class="myteam-mon">
+            <div class="myteam-mon-top">${SBL.pokemon.spriteMarkup(mon.name,'sprite')}<div><div class="myteam-mon-name">${SBL.pokemon.escapeHtml(SBL.pokemon.displayName(mon.name))}</div><div class="myteam-mon-points">${mon.points!=null?SBL.pokemon.escapeHtml(mon.points)+' pts':'Unranked'}</div></div></div>
+            <div class="myteam-mon-stats">
+              <div class="myteam-mon-stat"><div class="v">${has?st.games:'N/A'}</div><div class="l">Games</div></div>
+              <div class="myteam-mon-stat"><div class="v" style="color:var(--teal)">${has?st.kills:'N/A'}</div><div class="l">Kills</div></div>
+              <div class="myteam-mon-stat"><div class="v" style="color:var(--red)">${has?st.deaths:'N/A'}</div><div class="l">Deaths</div></div>
+            </div>
+          </div>`;
+        }).join('')}</div>`:'<div class="empty-state">No roster published for your team yet.</div>'}
+      </section>
+
+      <section class="panel" id="recentBattlesPanel">
+        <div class="myteam-section-head"><div><h2>Recent Battles</h2><div class="note">Your latest completed matches. Click Summary to view the full replay-browser-style match breakdown.</div></div><button class="ghost small" type="button" id="viewAllBattlesBtn">View all</button></div>
+        <div class="recent-battles-list">${myTeamMatchData().slice(0,5).map(recentBattleRowHtml).join('') || '<div class="empty-state">No match history yet.</div>'}</div>
+      </section>
+
+      <div class="myteam-dashboard-grid">
+        <section class="panel">
+          <div class="myteam-section-head"><div><h2>Basic Stats</h2><div class="note">Quick season leaders from your roster.</div></div></div>
+          <div class="myteam-stat-grid">
+            <div class="myteam-stat-card"><div class="eyebrow">Top Kills</div><div class="big stat-mon">${topKills?SBL.pokemon.spriteMarkup(topKills.m.name,'sprite'):''}<span>${topKills?SBL.pokemon.escapeHtml(SBL.pokemon.displayName(topKills.m.name)):'N/A'}</span></div><div class="small">${topKills?`${topKills.s.kills} KOs`: 'No games recorded'}</div></div>
+            <div class="myteam-stat-card"><div class="eyebrow">Top Deaths</div><div class="big stat-mon">${topDeaths?SBL.pokemon.spriteMarkup(topDeaths.m.name,'sprite'):''}<span>${topDeaths?SBL.pokemon.escapeHtml(SBL.pokemon.displayName(topDeaths.m.name)):'N/A'}</span></div><div class="small">${topDeaths?`${topDeaths.s.deaths} deaths`: 'No games recorded'}</div></div>
+            <div class="myteam-stat-card"><div class="eyebrow">Most Brought</div><div class="big stat-mon">${mostBrought?SBL.pokemon.spriteMarkup(mostBrought.m.name,'sprite'):''}<span>${mostBrought?SBL.pokemon.escapeHtml(SBL.pokemon.displayName(mostBrought.m.name)):'N/A'}</span></div><div class="small">${mostBrought?`${mostBrought.s.games} games`: 'No games recorded'}</div></div>
+            <div class="myteam-stat-card"><div class="eyebrow">Top Assists</div><div class="big stat-mon">${topAssists?SBL.pokemon.spriteMarkup(topAssists.m.name,'sprite'):''}<span>${topAssists?SBL.pokemon.escapeHtml(SBL.pokemon.displayName(topAssists.m.name)):'N/A'}</span></div><div class="small">${topAssists?`${topAssists.s.assists} assists`: 'No games recorded'}</div></div>
+            <div class="myteam-stat-card"><div class="eyebrow">Team Kills</div><div class="big">${totalKills}</div><div class="small">Across ${rec.games} team games</div></div>
+            <div class="myteam-stat-card"><div class="eyebrow">Team Deaths</div><div class="big">${totalDeaths}</div><div class="small">${totalAssists} assists recorded</div></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="myteam-section-head"><div><h2>Random Trade Suggestions</h2><div class="note">Find a random legal 1-for-1 swap with another franchise.</div></div></div>
+          <div class="random-trade">
+            <div id="randomTradeResult">${suggestion?`<div class="random-trade-flow"><div class="random-trade-side"><div class="label">You give</div><div class="random-trade-mon stat-mon">${SBL.pokemon.spriteMarkup(suggestion.give.name,'sprite')}<span>${SBL.pokemon.escapeHtml(SBL.pokemon.displayName(suggestion.give.name))}</span></div><div class="note" style="margin:2px 0 0">${suggestion.give.points} pts</div></div><div class="random-trade-arrow">→</div><div class="random-trade-side"><div class="label">You get · ${SBL.pokemon.escapeHtml(suggestion.team)}</div><div class="random-trade-mon stat-mon">${SBL.pokemon.spriteMarkup(suggestion.get.name,'sprite')}<span>${SBL.pokemon.escapeHtml(SBL.pokemon.displayName(suggestion.get.name))}</span></div><div class="note" style="margin:2px 0 0">${suggestion.get.points} pts</div></div></div>`:'<div class="empty-state" style="padding:8px 0">No legal random swap found right now.</div>'}</div>
+            <div class="foot-actions" style="margin-top:10px"><button class="ghost small" id="rerollTradeBtn">🎲 Reroll</button>${suggestion?'<button class="primary small" id="useTradeSuggestionBtn">Use suggestion</button>':''}</div>
+          </div>
+        </section>
+      </div>`;
+
+    document.getElementById('rerollTradeBtn').onclick=()=>renderMyTeam();
+    if(suggestion){ document.getElementById('useTradeSuggestionBtn').onclick=()=>useRandomTradeSuggestion(suggestion); }
+    wireNextBattle();
+}
+
+  function renderProposeTrade(){
+    const el = document.getElementById('proposePanel');
+    const roster = myRoster();
+    const otherTeams = teamsList().filter(t=>t!==myLeagueTeam());
+    const targetIsFA = draft.target === '';
+    const targetRoster = targetIsFA ? null : (DASH.settings.rosters[draft.target] || []);
+    const requestPool = targetIsFA ? freeAgencyMons() : (targetRoster || []);
+    const pointOptions={minPoints:draft.minPoints,maxPoints:draft.maxPoints};
+    const filteredRequestPool=SBL.trades.filterPokemon(requestPool,'',pointOptions);
+
+    function pickCard(m, role){
+      const set = role === 'offered' ? draft.offered : draft.requested;
+      const checked = set.has(m.name);
+      return `<div class="pick-card${checked?' checked':''}" data-role="${role}" data-name="${SBL.pokemon.escapeHtml(m.name)}" role="button" tabindex="0" aria-pressed="${checked}">
+        <span class="pick-card-check">✓</span>
+        ${SBL.pokemon.spriteMarkup(m.name,'sprite')}
+        <div class="pick-card-name">${SBL.pokemon.escapeHtml(SBL.pokemon.displayName(m.name))}</div>
+        ${m.points!=null?`<div class="pick-card-pts">${SBL.pokemon.escapeHtml(m.points)} pts</div>`:''}
+      </div>`;
+    }
+
+    function chipsHtml(role){
+      const set = role === 'offered' ? draft.offered : draft.requested;
+      const pool = role === 'offered' ? roster : requestPool;
+      return Array.from(set).map(name=>{
+        const m = pool.find(x=>x.name===name) || {name, points:null};
+        return `<span class="selected-chip" data-sprite-style="${SBL.pokemon.escapeHtml(SBL.pokemon.getSpriteStyle?.()||'3d')}">${SBL.pokemon.spriteMarkup(m.name,'sprite')} ${SBL.pokemon.escapeHtml(m.name)}<button type="button" data-remove="${SBL.pokemon.escapeHtml(name)}" data-role="${role}" aria-label="Remove ${SBL.pokemon.escapeHtml(name)}">×</button></span>`;
+      }).join('');
+    }
+
+    function faResultsHtml(){
+      const q = (draft.faQuery||'').trim().toLowerCase();
+      if(!q && draft.minPoints==='' && draft.maxPoints==='') return '<div class="fa-hint">Search by Pokémon name or select a points range to browse Free Agency.</div>';
+      const matches = SBL.trades.filterPokemon(freeAgencyMons(),q,pointOptions).slice(0,30);
+      if(!matches.length) return `<div class="fa-empty">No free agents match “${SBL.pokemon.escapeHtml(draft.faQuery)}”.</div>`;
+      return matches.map(m=>pickCard(m,'requested')).join('');
+    }
+
+    el.innerHTML = `
+      <h2>Propose a Trade</h2>
+      <div class="note">You can offer multiple Pokémon for multiple Pokémon. Point totals need not match. The configured league/season rules below govern salary caps, roster size and trade allowances. Supabase checks the same rules when accepting.</div>
+      <div class="row">
+        <div>
+          <label>Trade with</label>
+          <select id="targetSelect">
+            <option value="" ${targetIsFA?'selected':''}>- Free Agency -</option>
+            ${otherTeams.map(t=>`<option value="${SBL.pokemon.escapeHtml(t)}" ${t===draft.target?'selected':''}>${SBL.pokemon.escapeHtml(t)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="trade-cols">
+        <div class="trade-col">
+          <h4>You give ${targetIsFA?'(required for a Free Agency swap)':''}</h4>
+          <div class="selected-row" id="offeredSelected">${chipsHtml('offered')}</div>
+          <div class="pick-grid" id="offeredPicks">
+            ${roster.length ? roster.map(m=>pickCard(m,'offered')).join('') : '<div class="empty-state">Your roster is empty.</div>'}
+          </div>
+        </div>
+        <div class="trade-col">
+          <h4>You get ${targetIsFA?'(undrafted only)':''}</h4>
+          <div class="row" style="gap:8px;margin:8px 0;align-items:end;flex-wrap:wrap">
+            <label style="flex:1;min-width:90px">Min points <input id="tradeMinPoints" type="number" min="0" step="1" placeholder="Any" value="${SBL.pokemon.escapeHtml(draft.minPoints||'')}"></label>
+            <label style="flex:1;min-width:90px">Max points <input id="tradeMaxPoints" type="number" min="0" step="1" placeholder="Any" value="${SBL.pokemon.escapeHtml(draft.maxPoints||'')}"></label>
+          </div>
+          <div class="selected-row" id="requestedSelected">${chipsHtml('requested')}</div>
+          ${targetIsFA ? `
+            <div class="fa-search-wrap">
+              <input type="text" id="faSearch" placeholder="Search undrafted Pokémon…" value="${SBL.pokemon.escapeHtml(draft.faQuery||'')}" autocomplete="off">
+            </div>
+            <div class="pick-grid" id="requestedPicks">${faResultsHtml()}</div>
+          ` : `
+            <div class="pick-grid" id="requestedPicks">
+              ${filteredRequestPool.length ? filteredRequestPool.map(m=>pickCard(m,'requested')).join('') : '<div class="empty-state">No Pokémon match the selected point range.</div>'}
+            </div>
+          `}
+        </div>
+      </div>
+      <div class="note" id="tradeSummary"></div>
+      <div class="foot-actions">
+        <button class="ghost" id="clearTradeSelectionBtn" type="button">Clear selected</button>
+        <button class="primary" id="submitTradeBtn">Send trade proposal</button>
+      </div>
+      <div id="tradeMsg" class="note"></div>`;
+
+    function totalPts(role){
+      const set = role === 'offered' ? draft.offered : draft.requested;
+      const pool = role === 'offered' ? roster : requestPool;
+      return Array.from(set).reduce((s,name)=>{ const m = pool.find(x=>x.name===name); return s + (m ? (Number(m.points)||0) : 0); }, 0);
+    }
+
+    function tradeLimitMessage(team, kind='team'){
+      const a = tradeAllowance(team, kind);
+      const label = kind === 'freeagency' ? 'Free Agency trades' : 'team-to-team trades';
+      return `${SBL.pokemon.escapeHtml(team)} has used ${a.used}/${a.limit} ${label} this season (${a.remaining} remaining)`;
+    }
+
+    function updateTradeSummary(){
+      const summaryEl = document.getElementById('tradeSummary');
+      if(!summaryEl) return;
+      const offPts = totalPts('offered'), reqPts = totalPts('requested');
+      const proposerAfter = roster.length - draft.offered.size + draft.requested.size;
+      const targetAfter = targetIsFA ? null : ((targetRoster||[]).length - draft.requested.size + draft.offered.size);
+      const pointDelta = reqPts - offPts;
+      const bits = [`Give ${offPts} pts / Get ${reqPts} pts${pointDelta===0 ? ' - balanced' : pointDelta>0 ? ` - you gain ${pointDelta} pts` : ` - you lose ${Math.abs(pointDelta)} pts`}`];
+      const minMons=SBL.tradeRules?.current?.()?.min_roster_size;
+      bits.push(`Your roster after: ${proposerAfter}${minMons!=null&&proposerAfter<minMons?` (below ${minMons} minimum)`:''}`);
+      bits.push(`${tradeLimitMessage(myLeagueTeam(), targetIsFA ? 'freeagency' : 'team')}`);
+      if(!targetIsFA){
+        bits.push(`${SBL.pokemon.escapeHtml(draft.target)} roster after: ${targetAfter}${minMons!=null&&targetAfter<minMons?` (below ${minMons} minimum)`:''}`);
+        bits.push(`${tradeLimitMessage(draft.target, 'team')}`);
+      }
+      summaryEl.textContent = bits.join(' · ');
+    }
+    updateTradeSummary();
+
+    document.getElementById('targetSelect').onchange = (e)=>{
+      draft.target = e.target.value;
+      draft.requested = new Set();
+      draft.faQuery = '';
+      renderProposeTrade();
+    };
+
+    function bindPickCards(container){
+      container.querySelectorAll('.pick-card').forEach(card=>{
+        const toggle = ()=>{
+          const role = card.dataset.role, name = card.dataset.name;
+          const set = role === 'offered' ? draft.offered : draft.requested;
+          if(set.has(name)) set.delete(name); else set.add(name);
+          card.classList.toggle('checked', set.has(name));
+          card.setAttribute('aria-pressed', set.has(name));
+          const rowId = role === 'offered' ? 'offeredSelected' : 'requestedSelected';
+          document.getElementById(rowId).innerHTML = chipsHtml(role);
+          bindChipRemovers();
+          updateTradeSummary();
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e)=>{
+          if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggle(); }
+        });
+      });
+    }
+
+    function bindChipRemovers(){
+      el.querySelectorAll('.selected-chip button[data-remove]').forEach(btn=>{
+        btn.onclick = ()=>{
+          const role = btn.dataset.role, name = btn.dataset.remove;
+          const set = role === 'offered' ? draft.offered : draft.requested;
+          set.delete(name);
+          document.getElementById(role === 'offered' ? 'offeredSelected' : 'requestedSelected').innerHTML = chipsHtml(role);
+          const grid = document.getElementById(role === 'offered' ? 'offeredPicks' : 'requestedPicks');
+          const card = grid && Array.from(grid.querySelectorAll('.pick-card')).find(c=>c.dataset.name === name);
+          if(card){ card.classList.remove('checked'); card.setAttribute('aria-pressed','false'); }
+          bindChipRemovers();
+          updateTradeSummary();
+        };
+      });
+    }
+
+    bindPickCards(el);
+    bindChipRemovers();
+    ['tradeMinPoints','tradeMaxPoints'].forEach(id=>document.getElementById(id)?.addEventListener('change',event=>{
+      draft[id==='tradeMinPoints'?'minPoints':'maxPoints']=event.target.value;
+      renderProposeTrade();
+    }));
+
+    if(targetIsFA){
+      const searchInput = document.getElementById('faSearch');
+      searchInput.addEventListener('input', (e)=>{
+        draft.faQuery = e.target.value;
+        const grid = document.getElementById('requestedPicks');
+        grid.innerHTML = faResultsHtml();
+        bindPickCards(grid);
+      });
+    }
+
+    document.getElementById('clearTradeSelectionBtn').onclick = ()=>{
+      draft.offered = new Set();
+      draft.requested = new Set();
+      const msgEl = document.getElementById('tradeMsg');
+      if(msgEl){ msgEl.className='note'; msgEl.textContent=''; }
+      renderProposeTrade();
+    };
+
+    document.getElementById('submitTradeBtn').onclick = async ()=>{
+      const msgEl = document.getElementById('tradeMsg');
+      if(draft.offered.size < 1 || draft.requested.size < 1){ msgEl.className='note danger'; msgEl.textContent='Select at least one Pokémon on each side.'; return; }
+      const offPts = totalPts('offered'), reqPts = totalPts('requested');
+      const rules=SBL.tradeRules.current();
+      if(!rules){msgEl.className='note danger';msgEl.textContent='Trade rules are unavailable for this league/season. Contact an administrator.';return;}
+      const proposerAllowance=tradeAllowance(myLeagueTeam(),targetIsFA?'freeagency':'team');
+      if(proposerAllowance.remaining<=0){msgEl.className='note danger';msgEl.textContent='No trades remaining for this franchise.';return;}
+      // Recipient credits are account-scoped and checked by the authoritative server RPC.
+      // Do not incorrectly block a proposal because this browser cannot see their credits.
+      const preview=SBL.tradeRules.previewSwap({
+        proposerTeam:myLeagueTeam(),targetTeam:targetIsFA?null:draft.target,
+        proposerRoster:roster,targetRoster:targetRoster||[],
+        offeredCount:draft.offered.size,requestedCount:draft.requested.size,
+        offeredPoints:offPts,requestedPoints:reqPts,rules
+      });
+      if(preview.errors.length){msgEl.className='note danger';msgEl.textContent=preview.errors.join(' ');return;}
+      const btn = document.getElementById('submitTradeBtn'); btn.disabled = true;
+      msgEl.className='note'; msgEl.textContent='Sending…';
+      try{
+        // Always submit the canonical Pokémon name used by the published
+        // roster/Free Agency data. This prevents form-name differences such
+        // as "Tauros Blaze" vs "Tauros Paldea Blaze" from breaking accept_trade.
+        const canonicalOffered = Array.from(draft.offered).map(name =>
+          canonicalTradePokemonName(name, roster, [])
+        );
+        const canonicalRequested = Array.from(draft.requested).map(name =>
+          canonicalTradePokemonName(name, targetIsFA ? [] : targetRoster, targetIsFA ? freeAgencyMons() : [])
+        );
+
+        await SBL.trades.create({
+           proposer_team: myLeagueTeam(),
+           target_team: targetIsFA ? null : draft.target,
+           mons_offered: canonicalOffered,
+           mons_requested: canonicalRequested
+         }, supabase);
+        draft = { target:'', offered:new Set(), requested:new Set(), faQuery:'' };
+        await loadTrades();
+        activeTab = 'trades';
+        markTradeTabSeen('all');
+        setStatus('Trade proposal sent.', false);
+        renderTabs(); render();
+      }catch(e){
+        msgEl.className='note danger'; msgEl.textContent = e.message;
+        btn.disabled = false;
+      }
+    };
+  }
+
+  // ---------- Trades tab ----------
+  function tradeCard(t, role){
+    const canRespond = role === 'incoming' && t.status === 'pending';
+    const canWithdraw = role === 'outgoing' && t.status === 'pending';
+    return `<div class="trade-card" data-id="${t.id}">
+      <div class="trade-head">
+        <div>
+          <div class="trade-teams">${SBL.pokemon.escapeHtml(t.proposer_team)}<span class="arrow">→</span>${t.target_team ? SBL.pokemon.escapeHtml(t.target_team) : 'Free Agency'}</div>
+          <div class="trade-sub">${new Date(t.created_at).toLocaleString()}${t.status === 'accepted' ? ` · ${SBL.trades.isScheduled(t) ? 'Effective' : 'Active'} ${SBL.trades.formatEffectiveDate(t)}` : ''}</div>
+        </div>
+        <span class="status-pill ${t.status}">${t.status === 'accepted' && SBL.trades.isScheduled(t) ? 'scheduled' : t.status}</span>
+      </div>
+      <div class="trade-cols">
+        <div class="trade-col"><h4>Offered</h4><div class="mon-list">${(t.mons_offered||[]).length ? t.mons_offered.map(n=>`<span class="mon-pill">${SBL.pokemon.spriteMarkup(n)} ${SBL.pokemon.escapeHtml(n)}</span>`).join('') : '<span class="note">Nothing</span>'}</div></div>
+        <div class="trade-col"><h4>Requested</h4><div class="mon-list">${(t.mons_requested||[]).length ? t.mons_requested.map(n=>`<span class="mon-pill">${SBL.pokemon.spriteMarkup(n)} ${SBL.pokemon.escapeHtml(n)}</span>`).join('') : '<span class="note">Nothing</span>'}</div></div>
+      </div>
+      ${canRespond ? `<div class="foot-actions">
+          <button class="teal small" data-action="accept" data-id="${t.id}">Accept</button>
+          <button class="danger small" data-action="reject" data-id="${t.id}">Reject</button>
+        </div>` : ''}
+      ${canWithdraw ? `<div class="foot-actions">
+          <button class="ghost small" data-action="withdraw" data-id="${t.id}">Withdraw</button>
+        </div>` : ''}
+      <div class="note trade-err" id="tradeErr-${t.id}"></div>
+    </div>`;
+  }
+
+  function bindTradeActions(){
+    contentEl.querySelectorAll('button[data-action]').forEach(btn=>{
+      btn.addEventListener('click', async ()=>{
+        const id = Number(btn.dataset.id);
+        const action = btn.dataset.action;
+        const errEl = document.getElementById(`tradeErr-${id}`);
+        if(errEl){ errEl.className='note'; errEl.textContent=''; }
+        btn.disabled = true;
+        try{
+          if(action === 'accept'){
+            await SBL.trades.accept(id, supabase);
+          } else if(action === 'reject'){
+            await SBL.trades.respond(id, 'rejected', session.user.id, supabase);
+          } else if(action === 'withdraw'){
+            await SBL.trades.respond(id, 'withdrawn', session.user.id, supabase);
+          }
+          await refreshAll();
+          render();
+        }catch(e){
+          if(errEl){
+            errEl.className = 'note danger';
+            errEl.textContent = e.message;
+          }
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  function renderTrades(){
+    if(authoritativeClaimStatus() !== 'active'){
+      contentEl.innerHTML = `<div class="panel"><div class="empty-state">Your team claim needs to be approved by a commissioner before you can send or receive trades.</div></div>`;
+      return;
+    }
+
+    const myTeam = myLeagueTeam();
+    const pending = trades.filter(t =>
+      t.status === 'pending' &&
+      (t.proposer_team === myTeam || t.target_team === myTeam)
+    );
+    const completed = trades.filter(t =>
+      t.status !== 'pending' &&
+      (t.proposer_team === myTeam || t.target_team === myTeam)
+    );
+    const freeAgency = trades.filter(t =>
+      t.target_team === null &&
+      (t.proposer_team === myTeam || t.target_team === myTeam)
+    );
+
+    const selected = window.tradeViewFilter || 'pending';
+    const list = selected === 'completed' ? completed : selected === 'freeagency' ? freeAgency : pending;
+
+    const incoming = pending.filter(t => t.target_team === myTeam);
+    const outgoing = pending.filter(t => t.proposer_team === myTeam);
+
+    let body = '';
+
+    if(selected === 'pending'){
+      body = `
+        <div class="panel">
+          <h2>Incoming <span class="badge">${incoming.length}</span></h2>
+          ${incoming.length ? incoming.map(t=>tradeCard(t,'incoming')).join('') : '<div class="empty-state">No incoming trade offers.</div>'}
+        </div>
+        <div class="panel">
+          <h2>Sent by you <span class="badge">${outgoing.length}</span></h2>
+          ${outgoing.length ? outgoing.map(t=>tradeCard(t,'outgoing')).join('') : '<div class="empty-state">You have no pending sent trades.</div>'}
+        </div>`;
+    } else if(selected === 'completed'){
+      body = `
+        <div class="panel">
+          <h2>Completed Trades <span class="badge">${completed.length}</span></h2>
+          <div class="note">Accepted, rejected, withdrawn, and reverted trades involving your team.</div>
+          ${completed.length ? completed.map(t=>tradeCard(t,'history')).join('') : '<div class="empty-state">No completed trades yet.</div>'}
+        </div>`;
+    } else {
+      body = `
+        <div class="panel">
+          <h2>Free Agency Trades <span class="badge">${freeAgency.length}</span></h2>
+          <div class="note">All Free Agency requests involving your team, including pending and completed requests.</div>
+          ${freeAgency.length ? freeAgency.map(t=>tradeCard(t, t.status === 'pending' && t.target_team === myTeam ? 'incoming' : t.status === 'pending' ? 'outgoing' : 'history')).join('') : '<div class="empty-state">No Free Agency trades yet.</div>'}
+        </div>`;
+    }
+
+    contentEl.innerHTML = `
+      <div class="panel" id="proposePanel"></div>
+      <div class="panel">
+        <div class="trade-tab-head"><div><h2>Your Trade Allowance</h2><div class="note">Your franchise has two separate trade pools. The numbers below are your actual current allowance for this season. Commissioner credits are shown separately.</div></div></div>
+        <div class="trade-cols" style="margin-top:12px;">
+          <div class="trade-col">
+            <h4>Team-to-team trades</h4>
+            <div class="budget-value">${tradeAllowance(myTeam,'team').remaining > 0 ? `${tradeAllowance(myTeam,'team').remaining} remaining` : `You don't have any team-to-team trades remaining`}</div>
+            <div class="note">${tradeAllowance(myTeam,'team').used} used · ${tradeAllowance(myTeam,'team').limit} total allowance</div>
+          </div>
+          <div class="trade-col">
+            <h4>Free Agency trades</h4>
+            <div class="budget-value">${tradeAllowance(myTeam,'freeagency').remaining > 0 ? `${tradeAllowance(myTeam,'freeagency').remaining} remaining` : `You don't have any Free Agency trades remaining`}</div>
+            <div class="note">${tradeAllowance(myTeam,'freeagency').used} used · ${tradeAllowance(myTeam,'freeagency').limit} total allowance</div>
+          </div>
+          ${profile?.trade_credits ? `<div class="trade-col">
+            <h4>Commissioner credits</h4>
+            <div class="budget-value">${Number(profile.trade_credits)||0}</div>
+            <div class="note">Extra trades granted directly to your account</div>
+          </div>` : ''}
+        </div>
+      </div>
+      <div class="panel trade-filter-panel">
+        <div class="trade-tab-head">
+          <div>
+            <h2 style="margin-bottom:4px;">Trades</h2>
+            <div class="note">Keep pending, completed, and Free Agency trades separated so the page stays clean.</div>
+          </div>
+          <div>
+            <label for="tradeViewSelect">View</label>
+            <select id="tradeViewSelect" style="min-width:190px;">
+              <option value="pending" ${selected==='pending'?'selected':''}>Pending</option>
+              <option value="completed" ${selected==='completed'?'selected':''}>Completed</option>
+              <option value="freeagency" ${selected==='freeagency'?'selected':''}>Free Agency</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div id="tradeViewBody">${body}</div>`;
+
+    try{
+      renderProposeTrade();
+    }catch(e){
+      const p = document.getElementById('proposePanel');
+      if(p) p.innerHTML = `<h2>Propose a Trade</h2><div class="note danger">Couldn't load the trade builder: ${SBL.pokemon.escapeHtml(e.message||String(e))}</div>`;
+    }
+
+    document.getElementById('tradeViewSelect')?.addEventListener('change', e=>{
+      window.tradeViewFilter = e.target.value;
+      if(e.target.value === 'pending') markTradeTabSeen('pending');
+      else if(e.target.value === 'completed') markTradeTabSeen('history');
+      else markTradeTabSeen('all');
+      renderTrades();
+    });
+
+    bindTradeActions();
+  }
+
+  function tradeSeenKey(){
+    return `sbl_trade_seen_${session?.user?.id || 'anonymous'}`;
+  }
+
+  function getTradeSeen(){
+    try{
+      const raw = localStorage.getItem(tradeSeenKey());
+      const parsed = raw ? JSON.parse(raw) : {};
+      return {
+        pending: new Set(Array.isArray(parsed.pending) ? parsed.pending.map(Number) : []),
+        history: new Set(Array.isArray(parsed.history) ? parsed.history.map(Number) : [])
+      };
+    }catch(e){
+      return {pending:new Set(), history:new Set()};
+    }
+  }
+
+  function saveTradeSeen(seen){
+    try{
+      localStorage.setItem(tradeSeenKey(), JSON.stringify({
+        pending: Array.from(seen.pending),
+        history: Array.from(seen.history)
+      }));
+    }catch(e){}
+  }
+
+  function markTradeTabSeen(tab){
+    if(!myLeagueTeam()) return;
+    const seen = getTradeSeen();
+    const mine = myLeagueTeam();
+    if(tab === 'pending' || tab === 'all'){
+      trades.filter(t => t.target_team === mine && t.status === 'pending')
+        .forEach(t => seen.pending.add(Number(t.id)));
+    }
+    if(tab === 'history' || tab === 'all'){
+      trades.filter(t => t.status !== 'pending' && (t.proposer_team === mine || t.target_team === mine))
+        .forEach(t => seen.history.add(Number(t.id)));
+    }
+    saveTradeSeen(seen);
+  }
+
+  function unreadTradeCounts(){
+    const seen = getTradeSeen();
+    const myTeam = myLeagueTeam();
+    if(!myTeam) return {incoming:0, history:0};
+    return {
+      incoming: trades.filter(t => t.target_team === myTeam && t.status === 'pending' && !seen.pending.has(Number(t.id))).length,
+      history: trades.filter(t => t.status !== 'pending' && (t.proposer_team === myTeam || t.target_team === myTeam) && !seen.history.has(Number(t.id))).length
+    };
+  }
+
+  const UPDATES_SEEN_KEY = 'sbl_myteam_updates_seen';
+  function getUpdatesSeen(){
+    try{
+      const raw = JSON.parse(localStorage.getItem(UPDATES_SEEN_KEY) || '[]');
+      return new Set(Array.isArray(raw) ? raw.map(String) : []);
+    }catch(e){ return new Set(); }
+  }
+  function saveUpdatesSeen(seen){
+    try{ localStorage.setItem(UPDATES_SEEN_KEY, JSON.stringify([...seen])); }catch(e){}
+  }
+  function leagueUpdates(){
+    return (Array.isArray(DASH.settings?.leagueUpdates) ? DASH.settings.leagueUpdates : [])
+      .slice().filter(u => u && u.id)
+      .sort((a,b) => String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+  }
+  function unreadUpdateCount(){
+    const seen = getUpdatesSeen();
+    return leagueUpdates().filter(u => !seen.has(String(u.id))).length;
+  }
+  function markUpdatesSeen(){
+    const seen = getUpdatesSeen();
+    leagueUpdates().forEach(u => seen.add(String(u.id)));
+    saveUpdatesSeen(seen);
+  }
+  function renderUpdates(){
+    const updates = leagueUpdates();
+    markUpdatesSeen();
+    contentEl.innerHTML = `
+      <section class="panel">
+        <div class="myteam-section-head">
+          <div><div class="myteam-kicker">League</div><h2>Updates</h2><div class="note">Announcements and important league changes published by the commissioner.</div></div>
+        </div>
+        <div class="league-updates-list">
+          ${updates.length ? updates.map(u => {
+            const category = String(u.category || 'League').toLowerCase().replace(/[^a-z]/g,'');
+            const label = String(u.category || 'League');
+            const author = u.publishedBy ? ` · ${SBL.pokemon.escapeHtml(u.publishedBy)}` : '';
+            const date = u.createdAt ? new Date(u.createdAt).toLocaleString() : '';
+            return `<article class="league-update-card"><div class="league-update-head"><div><div class="league-update-title">${SBL.pokemon.escapeHtml(u.title || '(untitled)')}</div><div class="league-update-meta">${SBL.pokemon.escapeHtml(date)}${author}</div></div><span class="league-update-badge ${SBL.pokemon.escapeHtml(category)}">${SBL.pokemon.escapeHtml(label)}</span></div><div class="league-update-body">${SBL.pokemon.escapeHtml(u.body || '')}</div></article>`;
+          }).join('') : '<div class="empty-state">No league updates have been published yet.</div>'}
+        </div>
+      </section>`;
+  }
+
+  function renderTabs(){
+    let nav = document.getElementById('tabs');
+    if(!nav){
+      nav = document.createElement('nav');
+      nav.className = 'tabs';
+      nav.id = 'tabs';
+      contentEl.before(nav);
+    }
+    const unread = unreadTradeCounts();
+    const totalUnread = unread.incoming + unread.history;
+    const tabs = [
+      ['myteam','Dashboard'],
+      ['trades',`Trades${totalUnread ? ` <span class="tab-badge">${totalUnread}</span>` : ''}`],
+      ['updates',`Updates${unreadUpdateCount() ? ` <span class="tab-badge">${unreadUpdateCount()}</span>` : ''}`],
+      ['matches','Match History'],
+      ['feedback','Bug Fixes / Suggestions'],
+      ['account','Account']
+    ];
+    nav.innerHTML = tabs.map(([id,label])=>`<button data-tab="${id}" class="${activeTab===id?'active':''}">${label}</button>`).join('');
+    nav.querySelectorAll('button').forEach(b=>{
+      b.onclick = ()=>{
+        activeTab = b.dataset.tab;
+        if(activeTab === 'trades') markTradeTabSeen('all');
+        renderTabs();
+        render();
+      };
+    });
+  }
+
+  if(!window.__SBL_MYTEAM_ACCOUNT_NAV_BOUND){
+    window.__SBL_MYTEAM_ACCOUNT_NAV_BOUND=true;
+    const openAccountFromEvent = e=>{
+      const btn=e.target?.closest?.('#tabs button[data-tab="account"]'); if(!btn) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      activeTab='account';
+      try { renderTabs(); render(); }
+      catch(err){
+        console.error('Account tab failed to render:', err);
+        if(contentEl) contentEl.innerHTML='<div class="panel"><h2>Account</h2><div class="note danger">The Account view could not render. Please refresh and try again.</div></div>';
+      }
+    };
+    window.addEventListener('click', openAccountFromEvent, true);
+    window.addEventListener('pointerup', openAccountFromEvent, true);
+  }
+
+  function renderAccount(){
+    const status = String(profile?.status || 'unknown').toLowerCase();
+    const statusLabel = status === 'approved' ? 'Approved' : status === 'pending' ? 'Pending approval' : status === 'rejected' ? 'Rejected' : status;
+    const savedTheme = window.SBLTheme?.getSavedId?.() || document.documentElement.dataset.sblTheme || 'amber';
+    const themes = Array.isArray(window.SBLTheme?.list?.()) ? window.SBLTheme.list() : (window.SBL_THEMES || []).slice();
+    if(savedTheme==='custom'){ const c=window.SBLTheme?.resolve?.('custom'); if(c) themes.push(c); }
+    const currentTheme = themes.find(t => t.id === savedTheme) || window.SBLTheme?.resolve?.(savedTheme) || themes[0];
+    let pickerThemeId = currentTheme?.id || savedTheme;
+    const themeGroup = theme => {
+      const id=String(theme?.id||'').toLowerCase();
+      const declared=String(theme?.group||'').toLowerCase();
+      if(['pikachu','charizard','blastoise','venusaur','gengar','umbreon','lucario'].includes(id) || declared==='pokemon') return 'Pokémon';
+      if(['cyberpunk-neon','synthwave','vaporwave','glitch','crt'].includes(id) || ['cyber','crazy'].includes(declared)) return 'Experimental';
+      if(['galaxy','nebula'].includes(id) || declared==='cosmic') return 'Cosmic';
+      if(['sakura','rose','rosepaper','rose-light','fuchsia','lavender','lavender-light','violet','dusk','indigo','matcha'].includes(id) || declared==='pretty') return 'Expressive';
+      if(['paper','ivory','porcelain','snowfall','cloud','linen','sage-light','mint-light','sky-light','lavender-light','rose-light'].includes(id) || declared==='light' || declared==='premium') return 'Light';
+      if(['amber','ember','orange','gold','crimson','rose'].includes(id)) return 'Warm';
+      if(['emerald','forest','jade','mint','teal','aqua','matcha'].includes(id)) return 'Nature';
+      if(['cyan','arctic','deepsea','sky','azure','cobalt','navy','ocean','sapphire','steelblue'].includes(id)) return 'Cool';
+      if(['slate','onyx','graphite','monochrome','midnight'].includes(id)) return 'Neutral';
+      if(['red','orange','yellow'].includes(declared)) return 'Warm';
+      if(['green'].includes(declared)) return 'Nature';
+      if(['cyan','blue'].includes(declared)) return 'Cool';
+      if(['purple','pink'].includes(declared)) return 'Expressive';
+      return 'Neutral';
+    };
+    const themeGroups = themes.reduce((groups,t)=>{ const g=themeGroup(t); (groups[g] ||= []).push(t); return groups; }, {});
+    const preferredGroupOrder=['Essentials','Neutral','Warm','Nature','Cool','Expressive','Light','Cosmic','Pokémon','Experimental'];
+    // Essentials is a curated, broad starting point rather than another colour family.
+    themeGroups.Essentials = themes.filter(t=>['amber','slate','ivory','emerald','cobalt','violet','paper','snowfall'].includes(t.id));
+    const themeGroupOrder=[...preferredGroupOrder.filter(group=>themeGroups[group]?.length),...Object.keys(themeGroups).filter(group=>!preferredGroupOrder.includes(group)).sort()];
+    const availableGroups = new Set(['All','Recent','Favorites',...themeGroupOrder]);
+    if(!availableGroups.has(themePickerState.group)) themePickerState.group='All';
+    const initialThemeGroup = themePickerState.group;
+    const spriteStyle = window.SBL?.pokemon?.getSpriteStyle?.() || document.documentElement.dataset.sblSpriteStyle || '3d';
+    const favoriteSet = new Set(themeFavorites());
+    const recentSet = new Set(themeRecent());
+    const renderThemeSwatches = group => {
+      let list = group==='Favorites' ? themes.filter(t=>favoriteSet.has(t.id)) : group==='Recent' ? themes.filter(t=>recentSet.has(t.id)) : (themeGroups[group] || themes);
+      if(group==='All') list=themes;
+      if(group==='Essentials') list=themeGroups.Essentials || [];
+      if(!list.length) return '<div class="empty-state">No themes here yet. Favorite a few themes and they will appear here.</div>';
+      return `<div class="account-theme-group"><div class="account-theme-group-label">${themeEscape(group==='All'?'Theme library':group)} · ${list.length}</div><div class="account-theme-swatch-grid">${list.map(t => `<button type="button" class="theme-swatch${t.id===pickerThemeId?' active':''}" data-theme-id="${themeEscape(t.id)}" aria-label="Use ${themeEscape(t.name)} theme"><span class="preview" style="background:${themeEscape(t.bg)};border-color:${themeEscape(t.border)}"><span class="preview-nav" style="background:${themeEscape(t.accent)}"></span><span style="background:${themeEscape(t.panel)}"></span><span style="background:${themeEscape(t.panelAlt)}"></span><i style="background:${themeEscape(t.accent2||t.accent)}"></i></span><span class="label-row"><span>${themeEscape(t.name)}</span><span class="theme-card-actions"><span class="favorite-dot${favoriteSet.has(t.id)?' on':''}" data-favorite-id="${themeEscape(t.id)}" title="Favorite">★</span><span class="check">✓</span></span></span></button>`).join('')}</div></div>`;
+    };
+    contentEl.innerHTML = `<div class="account-page">
+      <div class="account-hero panel">
+        <div class="account-hero-copy">
+          <div class="myteam-kicker">Account & Preferences</div>
+          <h2>Make SBL yours</h2>
+          <div class="note">Manage your profile and choose how Pokémon are displayed throughout the site.</div>
+        </div>
+        <div class="account-hero-actions"><button type="button" class="ghost" id="accountBackToLeagues">Back to leagues</button><div class="account-avatar"><span>${SBL.pokemon.escapeHtml((profile?.username||'?').slice(0,1).toUpperCase())}</span></div></div>
+      </div>
+
+      <div class="account-layout">
+        <section class="panel account-card">
+          <div class="account-card-head"><div><div class="account-card-kicker">Profile</div><h3>Your account</h3></div><span class="account-status ${SBL.pokemon.escapeHtml(status)}">${SBL.pokemon.escapeHtml(statusLabel)}</span></div>
+          <div class="account-profile-list">
+            <div class="account-profile-row"><span>Username</span><strong>${SBL.pokemon.escapeHtml(profile?.username || 'N/A')}</strong></div>
+            <div class="account-username-editor"><label for="accountUsernameInput">Change username</label><input id="accountUsernameInput" maxlength="24" value="${SBL.pokemon.escapeHtml(profile?.username||'')}" autocomplete="nickname"><div class="note">2–24 characters; letters, numbers, underscores and hyphens. Regular changes are limited to once every 90 days. Site admins can override the limit.</div><button type="button" class="ghost small" id="accountSaveUsername">Save username</button><div class="note" id="accountUsernameMessage"></div></div>
+            <div class="account-profile-row"><span>Franchise</span><strong>${leagueLanding ? 'Managed per league' : SBL.pokemon.escapeHtml(currentFranchise?.franchise?.name || 'Not assigned')}</strong></div>
+            <div class="account-profile-row"><span>Trade credits</span><strong>${Number(profile?.trade_credits || 0)}</strong></div>
+          </div>
+        </section>
+
+        <section class="panel account-card account-preferences-card">
+          <div class="account-card-head"><div><div class="account-card-kicker">Display</div><h3>Pokémon sprites</h3><div class="note">Choose HOME or classic Gen 5 sprites for the rest of SBL. Draft presentations always use HD artwork.</div></div></div>
+          <div class="sprite-choice-grid" id="accountSpriteStyle">
+            <button type="button" class="sprite-choice${spriteStyle==='3d'?' active':''}" data-sprite-style="3d" aria-pressed="${spriteStyle==='3d'?'true':'false'}">
+              <div class="sprite-choice-art">${SBL.pokemon.spriteMarkup('pikachu','sprite-choice-sprite','3d')}</div>
+              <div><strong>HOME</strong><span>Modern Pokémon Showdown sprites</span></div><i aria-hidden="true">✓</i>
+            </button>
+            <button type="button" class="sprite-choice${spriteStyle==='2d'?' active':''}" data-sprite-style="2d" aria-pressed="${spriteStyle==='2d'?'true':'false'}">
+              <div class="sprite-choice-art">${SBL.pokemon.spriteMarkup('pikachu','sprite-choice-sprite','2d')}</div>
+              <div><strong>Gen 5</strong><span>Classic pixel-art battle sprites</span></div><i aria-hidden="true">✓</i>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel account-card account-theme-card">
+        <div class="account-card-head"><div><div class="account-card-kicker">Appearance</div><h3>Theme Studio</h3><div class="note">Browse the full theme library, favorite the good ones, randomize, or build your own.</div></div><button type="button" class="ghost theme-random-btn" id="accountRandomTheme">🎲 Random</button></div>
+        <div class="account-theme-picker">
+          <div class="account-theme-tools">
+            <label class="account-theme-category-label" for="accountThemeGroupSelect">Browse by style</label>
+            <select id="accountThemeGroupSelect" aria-label="Theme category">
+              <option value="All">All themes</option><option value="Essentials">Essentials</option><option value="Recent">Recently used</option><option value="Favorites">Favorites</option>
+              ${themeGroupOrder.filter(group=>group!=='Essentials' && themeGroups[group]?.length).map(group => `<option value="${SBL.pokemon.escapeHtml(group)}" ${group===initialThemeGroup?'selected':''}>${SBL.pokemon.escapeHtml(group)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="account-theme-quick-actions"><button type="button" class="ghost" id="accountCreateTheme">🎨 Create theme</button><button type="button" class="ghost" id="accountExportTheme">↗ Export</button><button type="button" class="ghost" id="accountImportTheme">↙ Import</button><input id="accountImportThemeFile" type="file" accept="application/json,.json" hidden></div>
+          <div class="account-theme-current" id="accountThemeCurrent" aria-live="polite">
+            <span class="theme-swatch-preview" style="background:${SBL.pokemon.escapeHtml(currentTheme?.bg||'transparent')};border-color:${SBL.pokemon.escapeHtml(currentTheme?.border||'var(--border)')}"><i style="background:${SBL.pokemon.escapeHtml(currentTheme?.accent||'var(--amber)')}"></i><b style="background:${SBL.pokemon.escapeHtml(currentTheme?.panel||'var(--panel)')}"></b></span>
+            <span id="accountThemeName">${SBL.pokemon.escapeHtml(currentTheme?.name || 'Theme')}</span>
+          </div>
+          <div class="account-theme-swatches" id="accountThemeSwatches">${renderThemeSwatches(initialThemeGroup)}</div>
+          <div class="note" id="accountThemeHelp">Choose a style category to browse. Your selected theme, favorites, and recent themes are remembered on this browser.</div>
+          <div class="custom-theme-panel" id="customThemePanel" hidden>
+            <div class="custom-theme-title">Custom theme creator</div><div class="custom-theme-help">Start from a theme, then tune the core palette. Your custom theme stays local to this browser.</div>
+            <div class="custom-theme-grid">
+              ${[['name','Name','text'],['bg','Background','color'],['panel','Surface','color'],['panelAlt','Elevated surface','color'],['border','Border','color'],['text','Text','color'],['textDim','Muted text','color'],['accent','Accent','color'],['accentText','Accent text','color']].map(([key,label,type])=>type==='text'?`<label class="custom-field"><span>${label}</span><input id="custom_${key}" type="text" value="${themeEscape(key==='name'?'My Theme':(currentTheme?.[key]||''))}"></label>`:`<label class="custom-color-row"><span>${label}</span><input id="custom_${key}" type="color" value="${themeEscape(currentTheme?.[key]||'#888888')}"><code id="custom_${key}_hex">${themeEscape(currentTheme?.[key]||'#888888')}</code></label>`).join('')}
+            </div>
+            <div class="foot-actions"><button type="button" class="ghost" id="customThemeCancel">Cancel</button><button type="button" class="primary" id="customThemeSave">Save & apply</button></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="account-actions"><button type="button" class="ghost" id="accountLogoutBtn">Log out</button></div>
+    </div>`;
+
+    document.getElementById('accountBackToLeagues')?.addEventListener('click',()=>{activeTab='myteam';leagueLanding=true;document.body.classList.add('league-selection-mode');render();});
+    document.getElementById('accountSaveUsername')?.addEventListener('click',async()=>{
+      const btn=document.getElementById('accountSaveUsername'),input=document.getElementById('accountUsernameInput'),msg=document.getElementById('accountUsernameMessage');
+      const next=String(input?.value||'').trim();
+      if(!/^[A-Za-z0-9_-]{2,24}$/.test(next)){msg.className='note danger';msg.textContent='Username must be 2–24 characters and use only letters, numbers, underscores or hyphens.';return;}
+      if(next===String(profile?.username||'')){msg.className='note';msg.textContent='That is already your username.';return;}
+      btn.disabled=true;msg.className='note';msg.textContent='Saving username…';
+      try{await SBL.profiles.changeUsername(session.user.id,next,supabase);await loadProfile();renderAccount();const updated=document.getElementById('accountUsernameMessage');if(updated){updated.className='note ok';updated.textContent='Username updated successfully.';}}
+      catch(e){msg.className='note danger';msg.textContent=e.message||'Could not update username.';btn.disabled=false;}
+    });
+    document.getElementById('accountSpriteStyle')?.addEventListener('click', e=>{
+      const btn=e.target.closest('[data-sprite-style]'); if(!btn) return;
+      const style=window.SBL?.pokemon?.setSpriteStyle?.(btn.dataset.spriteStyle,true) || btn.dataset.spriteStyle;
+      document.querySelectorAll('#accountSpriteStyle [data-sprite-style]').forEach(x=>{
+        const active=x.dataset.spriteStyle===style; x.classList.toggle('active',active); x.setAttribute('aria-pressed',active?'true':'false');
+      });
+      renderAccount();
+    });
+    const rerenderThemeLibrary = () => {
+      const swatches=document.getElementById('accountThemeSwatches');
+      if(swatches) swatches.innerHTML=renderThemeSwatches(themePickerState.group);
+    };
+    const updateCurrentTheme = theme => {
+      const current=document.getElementById('accountThemeCurrent');
+      const name=document.getElementById('accountThemeName');
+      if(current){
+        const preview=current.querySelector('.theme-swatch-preview');
+        if(preview){
+          preview.style.background=theme?.bg||'transparent';
+          preview.style.borderColor=theme?.border||'var(--border)';
+          const dot=preview.querySelector('i'); if(dot) dot.style.background=theme?.accent||'var(--amber)';
+          const surface=preview.querySelector('b'); if(surface) surface.style.background=theme?.panel||'var(--panel)';
+        }
+      }
+      if(name) name.textContent=theme?.name||'Theme';
+    };
+    document.getElementById('accountThemeSwatches')?.addEventListener('click', e=>{
+      const fav=e.target.closest('[data-favorite-id]');
+      if(fav){
+        e.preventDefault(); e.stopPropagation();
+        window.SBLTheme?.toggleFavorite?.(fav.dataset.favoriteId);
+        favoriteSet.clear(); themeFavorites().forEach(x=>favoriteSet.add(x));
+        rerenderThemeLibrary();
+        return;
+      }
+      const btn=e.target.closest('[data-theme-id]'); if(!btn) return;
+      const theme=themes.find(t=>t.id===btn.dataset.themeId); if(!theme) return;
+      const applied=window.SBLTheme?.apply?.(theme.id,true) || theme;
+      pickerThemeId=theme.id;
+      updateCurrentTheme(applied);
+      rerenderThemeLibrary();
+    });
+    document.getElementById('accountThemeGroupSelect')?.addEventListener('change', e=>{ themePickerState.group=e.target.value||'All'; rerenderThemeLibrary(); });
+    const randomTheme=()=>{
+      const pool=themes.filter(t=>t.id!==pickerThemeId);
+      const t=pool[Math.floor(Math.random()*pool.length)];
+      if(!t) return;
+      const applied=window.SBLTheme?.apply?.(t.id,true) || t;
+      pickerThemeId=t.id;
+      updateCurrentTheme(applied);
+      rerenderThemeLibrary();
+    };
+    document.getElementById('accountRandomTheme')?.addEventListener('click',randomTheme);
+    document.getElementById('accountExportTheme')?.addEventListener('click',()=>{const blob=new Blob([window.SBLTheme.exportTheme()],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`sbl-theme-${getSavedThemeId()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500);});
+    document.getElementById('accountImportTheme')?.addEventListener('click',()=>document.getElementById('accountImportThemeFile')?.click());
+    document.getElementById('accountImportThemeFile')?.addEventListener('change',async e=>{const f=e.target.files?.[0];if(!f)return;try{const text=await f.text();window.SBLTheme.importTheme(text);renderAccount();}catch(err){alert('Could not import that theme: '+err.message);}});
+    document.getElementById('accountCreateTheme')?.addEventListener('click',()=>{
+      const panel=document.getElementById('customThemePanel');
+      if(panel) panel.hidden=!panel.hidden;
+    });
+    document.getElementById('customThemeCancel')?.addEventListener('click',()=>{
+      // The custom editor is a draft. Never persist its unsaved form state on
+      // Cancel; rebuild the panel from the currently applied theme instead.
+      renderAccount();
+    });
+    document.querySelectorAll('#customThemePanel input[type=color]').forEach(inp=>inp.addEventListener('input',()=>{const hex=document.getElementById(inp.id+'_hex');if(hex)hex.textContent=inp.value;}));
+    document.getElementById('customThemeSave')?.addEventListener('click',()=>{const get=id=>document.getElementById('custom_'+id)?.value; const t={id:'custom',name:get('name')||'My Theme',base:getSavedThemeId(),bg:get('bg'),panel:get('panel'),panelAlt:get('panelAlt'),border:get('border'),text:get('text'),textDim:get('textDim'),accent:get('accent'),accentText:get('accentText')}; window.SBLTheme.saveCustom(t); renderAccount();});
+    document.getElementById('accountLogoutBtn')?.addEventListener('click', async ()=>{try{await SBL.auth.signOut();}catch(e){console.error('Logout failed:',e);}session=null;profile=null;activeTab='myteam';leagueLanding=true;render();});
+  }
+
+  function renderMatches(){
+    if(authoritativeClaimStatus()!=='active'){contentEl.innerHTML='<div class="panel"><div class="empty-state">Your team claim needs to be approved before viewing match history.</div></div>';return;}
+    const rows=myTeamMatchData();
+    contentEl.innerHTML=`<div class="panel"><div class="myteam-section-head"><div><h2>Match History</h2><div class="note">Every processed replay involving ${SBL.pokemon.escapeHtml(myLeagueTeam())}.</div></div></div><div class="recent-battles-list">${rows.length?rows.map(recentBattleRowHtml).join(''):'<div class="empty-state">No match history yet.</div>'}</div></div>`;
+  }
+
+  function render(){
+    if(!session){ document.getElementById('tabs')?.remove(); document.body.classList.add('league-selection-mode'); renderAuthGate(); return; }
+    if(!profile){ document.getElementById('tabs')?.remove(); document.body.classList.add('league-selection-mode'); contentEl.innerHTML = '<div class="empty-state">Loading…</div>'; return; }
+    if(leagueLanding){
+      document.getElementById('tabs')?.remove();
+      document.body.classList.add('league-selection-mode');
+      if(activeTab === 'account'){
+        const pageTitle=document.querySelector('#app > header h1');
+        const pageSub=document.querySelector('#app > header .sub');
+        if(pageTitle) pageTitle.textContent='Account';
+        if(pageSub) pageSub.textContent='Your account and appearance preferences.';
+        renderAccount();
+        return;
+      }
+      const pageTitle=document.querySelector('#app > header h1');
+      const pageSub=document.querySelector('#app > header .sub');
+      if(pageTitle) pageTitle.textContent='Your Leagues';
+      if(pageSub) pageSub.textContent='Choose a league to open its workspace.';
+      renderLeagueDashboard();
+      return;
+    }
+
+    // Authoritative access gate. Do not derive ownership from the legacy
+    // DASH membership snapshot. currentMembership/currentFranchise are loaded
+    // from the authenticated user's normalized league records above.
+    if(!profile.username){
+      document.getElementById('tabs')?.remove();
+      renderTeamClaim();
+      return;
+    }
+
+    const authoritativeStatus = authoritativeClaimStatus();
+    const authoritativeRole = String(currentMembership?.role || '').toLowerCase();
+    const hasAuthoritativeFranchise = !!currentFranchise?.franchiseId;
+    const canEnterWithoutFranchise = ['commissioner','manager'].includes(authoritativeRole);
+
+    // Case 1: active membership + active assignment. Always enter the normal
+    // workspace. This must never fall through to the claim screen.
+    if(authoritativeStatus === 'active' && hasAuthoritativeFranchise){
+      // continue to workspace rendering below
+    }
+    // Case 4: commissioners/managers may enter even when they have no
+    // franchise. This preserves the existing admin-access rule.
+    else if(authoritativeStatus === 'active' && canEnterWithoutFranchise){
+      // continue to workspace rendering below
+    }
+    // Case 2: ordinary active member with no authoritative assignment is a
+    // valid member state and must enter the franchise request flow.
+    else if(authoritativeStatus === 'active' && !hasAuthoritativeFranchise){
+      document.getElementById('tabs')?.remove();
+      if(pendingFranchiseRequest) return renderPendingOrRejected();
+      return renderTeamClaim();
+    }
+    // Case 3: non-active membership states use the claim/status UI.
+    else if(['pending','rejected','cancelled'].includes(authoritativeStatus) && !hasAuthoritativeFranchise){
+      document.getElementById('tabs')?.remove();
+      if(authoritativeStatus === 'pending' || authoritativeStatus === 'rejected') return renderTeamClaim();
+      return renderTeamClaim();
+    }
+    else {
+      document.getElementById('tabs')?.remove();
+      renderTeamClaim();
+      return;
+    }
+
+    if(authoritativeStatus === 'pending' || authoritativeStatus === 'rejected'){
+      renderTabs();
+      if(activeTab === 'account') return renderAccount();
+      return renderPendingOrRejected();
+    }
+
+    renderTabs();
+    if(activeTab === 'myteam') return renderMyTeam();
+    if(activeTab === 'updates') return renderUpdates();
+    if(activeTab === 'matches') return renderMatches();
+    if(activeTab === 'trades') return renderTrades();
+    if(activeTab === 'feedback') return renderFeedback();
+    if(activeTab === 'account') return renderAccount();
+  }
+
+  async function boot(){
+    contentEl.innerHTML = '<div class="empty-state">Loading…</div>';
+    try{
+      await refreshAll();
+      render();
+    }catch(e){
+      contentEl.innerHTML = `<div class="panel"><div class="note danger">Could not load your dashboard: ${SBL.pokemon.escapeHtml(e.message)}</div></div>`;
+    }
+  }
+
+  contentEl.addEventListener('click',e=>{
+    const matchBtn=e.target.closest('[data-myteam-match]');
+    if(matchBtn){e.preventDefault();openMyTeamReplaySummary(matchBtn.dataset.myteamMatch);return;}
+    const recordBtn=e.target.closest('[data-record-adjust]');
+    if(recordBtn){e.preventDefault();openRecordGamesPopup(recordBtn.dataset.recordAdjust);return;}
+  });
+  function openRecordGamesPopup(kind){
+    const matches=myTeamMatchData().filter(x=>x.result===(kind==='win'?'W':'L'));
+    let overlay=document.getElementById('myteamRecordOverlay'); if(overlay) overlay.remove();
+    overlay=document.createElement('div'); overlay.className='myteam-replay-overlay'; overlay.id='myteamRecordOverlay';
+    overlay.innerHTML=`<div class="myteam-replay-box" style="max-width:760px"><div class="myteam-summary-header"><div><div class="myteam-summary-kicker">${kind==='win'?'Wins':'Losses'}</div><h3>${kind==='win'?'Games you won':'Games you lost'}</h3><div class="myteam-summary-result">${matches.length} ${kind==='win'?'win':'loss'}${matches.length===1?'':'s'}</div></div><div class="myteam-summary-meta"><span>${SBL.pokemon.escapeHtml(myLeagueTeam())}</span></div></div><div class="recent-battles-list">${matches.length?matches.map(recentBattleRowHtml).join(''):'<div class="empty-state">No recorded games in this category.</div>'}</div><div class="myteam-summary-actions"><button class="ghost" type="button" id="recordGamesClose">Close</button></div></div>`;
+    document.body.appendChild(overlay);document.body.style.overflow='hidden';
+    const close=()=>{overlay.remove();document.body.style.overflow='';};
+    document.getElementById('recordGamesClose').onclick=close;overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+  }
+
+  (async function init(){
+    const {data} = await supabase.auth.getSession();
+    session = data.session;
+    if(session){ await boot(); }
+    else{ renderAuthGate(); }
+
+    supabase.auth.onAuthStateChange((event, newSession)=>{
+      if(event === 'SIGNED_OUT'){ session=null; profile=null; trades=[]; render(); }
+    });
+  })();
+})();

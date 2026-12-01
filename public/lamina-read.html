@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Lamina | League Data | D1 staging</title>
+<link rel="stylesheet" href="/css/pages/lamina-read.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="mast" aria-label="Lamina staging navigation">
+    <a class="brand" href="/lamina-leagues.html">Lamina</a>
+    <span class="eyebrow">Cloudflare staging · read only</span>
+    <span class="spacer"></span>
+    <a href="/auth-pilot.html">Account</a>
+  </nav>
+  <header class="hero">
+    <p class="eyebrow">LEAGUE INTELLIGENCE</p>
+    <h1 id="pageTitle">League data</h1>
+    <p id="description">Read-only league information from Cloudflare D1. Production remains on Supabase.</p>
+  </header>
+  <div class="toolbar">
+    <label for="leagueSelector">League
+      <select id="leagueSelector" aria-label="Select one of your leagues"></select>
+    </label>
+    <button id="refresh" type="button">Refresh</button>
+    <button id="smoke" type="button" class="secondary">Check all 5 reads</button>
+    <a id="originalLink" href="/index.html">Original Supabase page</a>
+  </div>
+  <nav class="tabs" id="sectionNav" aria-label="League sections"></nav>
+  <p class="message" id="feedback" role="status" aria-live="polite">Checking your pilot session...</p>
+  <p class="message" id="smokeFeedback" role="status" aria-live="polite" hidden></p>
+  <div id="filters" hidden class="filters">
+    <label for="search">Find Pokémon or franchise <input id="search" type="search" placeholder="Search by name"></label>
+    <label for="availability">Availability <select id="availability"><option value="all">All</option><option value="available">Available</option><option value="taken">Taken</option><option value="unknown">Unknown</option></select></label>
+    <label for="sort">Sort <select id="sort"><option value="name">Name A-Z</option><option value="points-high">Highest points</option><option value="points-low">Lowest points</option></select></label>
+    <label for="minPoints">Min points <input id="minPoints" type="number" min="0" max="999" step="1" placeholder="Any"></label>
+    <label for="maxPoints">Max points <input id="maxPoints" type="number" min="0" max="999" step="1" placeholder="Any"></label>
+    <label class="inline"><input type="checkbox" id="hideMegas"> Hide Megas</label>
+  </div>
+  <div id="summary" class="summary" hidden></div>
+  <main id="results" aria-live="polite"></main>
+  <footer>Read-only migration preview. Data reflects the staged snapshot and may differ from the live Supabase website until final synchronisation. No Pokémon are drafted or traded from this view.</footer>
+</div>
+<script defer src="/js/pages/lamina-read.js"></script>
+</body>
+</html>

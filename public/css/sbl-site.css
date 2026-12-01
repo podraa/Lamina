@@ -1,0 +1,218 @@
+
+/*
+ * SBL SITE-WIDE UI
+ * The shared theme engine supplies the palette variables.
+ * This file owns the shared navigation and shell behavior.
+ */
+
+html, body {
+  overflow-x: hidden;
+}
+
+html {
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.page-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  min-height: 58px;
+  margin: 0;
+  padding: 9px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  z-index: 10000;
+
+  background: linear-gradient(180deg, var(--sbl-contrast-soft), var(--panel, #161c26));
+  border-bottom: 1px solid var(--border, #2a3444);
+  color: var(--text, #e8edf5);
+  box-shadow: 0 6px 18px rgba(0,0,0,.18);
+  transform: translateY(0);
+  transition: transform .22s ease, box-shadow .22s ease;
+}
+
+.page-nav.nav-hidden {
+  transform: translateY(-110%);
+  box-shadow: none;
+}
+
+.page-nav a {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim, #8996a8);
+  text-decoration: none;
+  font: 700 12px/1 var(--sans, system-ui, sans-serif);
+  white-space: nowrap;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .12s ease;
+}
+
+.page-nav a:hover {
+  color: var(--text, #fff);
+  background: var(--panel-alt, #1c2432);
+  border-color: var(--border, #2a3444);
+  transform: translateY(-1px);
+}
+
+.page-nav a.active {
+  color: var(--amber, var(--accent, #ffb454));
+  background: var(--panel-alt, #1c2432);
+  border-color: var(--border, #2a3444);
+}
+
+.page-nav a[hidden] {
+  display: none;
+}
+
+.nav-hover-zone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 9px;
+  z-index: 10001;
+}
+
+body {
+  padding-top: 58px;
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (max-width: 700px) {
+  .page-nav {
+    min-height: 52px;
+    padding: 7px 10px;
+    justify-content: flex-start;
+  }
+
+  .page-nav a {
+    min-height: 34px;
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .nav-hover-zone {
+    height: 8px;
+  }
+
+  body {
+    padding-top: 52px;
+  }
+}
+
+/* Phase 4F.3: deterministic remote Showdown HOME sprites (modern Gen 9-era assets). */
+.sbl-remote-sprite{object-fit:contain;image-rendering:auto;display:inline-block;vertical-align:middle;flex:0 0 auto;}
+.sbl-remote-sprite.missing{display:inline-block;background:var(--panel-alt);border-radius:8px;}
+
+
+/* Phase 6G: shared authenticated navigation action.
+   Keep this in the shared shell instead of injecting page-local <style> tags. */
+.sbl-global-logout {
+  flex: 0 0 auto;
+  min-height: 36px;
+  border: 1px solid var(--border, #ccc);
+  background: var(--panel-alt, #f4f4f4);
+  color: var(--text, #222);
+  border-radius: 8px;
+  padding: 8px 11px;
+  font: 700 12px/1.2 var(--sans, system-ui, sans-serif);
+  cursor: pointer;
+  transition: opacity .15s, background .15s, border-color .15s;
+}
+
+.sbl-global-logout:hover {
+  background: var(--panel, #fff);
+}
+
+.sbl-global-logout:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+/* Theme contrast layer: pale neutral surfaces stop saturated/dark palettes from becoming visually flat. */
+.page-nav a:hover, .page-nav a.active { background: var(--sbl-contrast-surface, var(--panel-alt)); }
+.sbl-global-logout, select, input[type="text"], input[type="search"], input[type="number"] {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text, #fff) 7%, transparent);
+}
+
+
+/* CP4.14: site-admin-only user preview control and visual privilege masking. */
+.page-nav .sbl-user-preview-toggle {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent, var(--amber, #ffb454));
+  border-radius: 8px;
+  background: var(--panel-alt, #1c2432);
+  color: var(--text, #e8edf5);
+  font: 750 11px/1 var(--sans, system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.page-nav .sbl-user-preview-toggle:hover { filter: brightness(1.12); }
+.sbl-user-preview .page-nav [data-admin-only],
+.sbl-user-preview .page-nav [data-site-admin-only],
+.sbl-user-preview .admin-nav,
+.sbl-user-preview #adminAuth,
+.sbl-user-preview .commissioner-budget-card,
+.sbl-user-preview .commissioner-controls,
+.sbl-user-preview .admin-controls,
+.sbl-user-preview .admin-only,
+.sbl-user-preview [data-admin-only],
+.sbl-user-preview [data-commissioner-only] { display: none !important; }
+.sbl-user-preview .page-nav .sbl-user-preview-toggle { display: inline-flex !important; }
+@media (max-width: 700px) {
+  .page-nav .sbl-user-preview-toggle { min-height: 34px; padding: 7px 10px; font-size: 10px; }
+}
+
+/* CP4.187a: site-wide navigation row alignment (including My Team / Match Prep). */
+/* Every link, including Match Prep, occupies the same fixed row slot.
+   Avoid a hovered or active item jumping vertically out of the row. */
+.page-nav {
+  justify-content: safe center;
+  align-items: center;
+}
+body .page-nav.page-nav > a,
+body .page-nav.page-nav > button,
+body .page-nav.page-nav > .sbl-global-logout {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 36px;
+  min-height: 36px;
+  margin-block: 0;
+  padding-block: 0;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+body .page-nav.page-nav > a:hover,
+body .page-nav.page-nav > a.active {
+  transform: none;
+}
+@media (max-width: 700px) {
+  .page-nav { justify-content: flex-start; }
+  body .page-nav.page-nav > a,
+  body .page-nav.page-nav > button,
+  body .page-nav.page-nav > .sbl-global-logout {
+    height: 40px;
+    min-height: 40px;
+  }
+}

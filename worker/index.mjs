@@ -1,0 +1,84 @@
+/** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/health') {
+      return new Response(JSON.stringify({
+        status: 'ok', release: 'CP4.200', migrationStage: 'auth-pilot-not-cutover',
+        backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true'
+      }), { status: 200, headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store', 'x-content-type-options': 'nosniff'
+      }});
+    }
+    if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
+      // Fail closed: no staging authentication until explicitly enabled.
+      if (env.AUTH_PILOT_ENABLED !== 'true') {
+        return new Response(JSON.stringify({ error: 'Auth pilot unavailable' }), {
+          status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+        });
+      }
+      const { handlePilotAuth } = await import('./lamina-auth.mjs');
+      return handlePilotAuth(request, env, ctx);
+    }
+    // Read-only, session-scoped migration verification. Never accept a user_id
+    // or a league_id from the browser to determine what this caller can see.
+    if (url.pathname === '/api/pilot/me') {
+      if (env.AUTH_PILOT_ENABLED !== 'true') {
+        return new Response(JSON.stringify({ error: 'Not found' }), {
+          status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+        });
+      }
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotProfile } = await import('./lamina-profile.mjs');
+      return handlePilotProfile(request, env, ctx, getPilotSession);
+    }
+    // First league-scoped D1 read, gated by the signed-in pilot membership.
+    if (url.pathname === '/api/pilot/leagues' || url.pathname.startsWith('/api/pilot/leagues/')) {
+      if (env.AUTH_PILOT_ENABLED !== 'true') {
+        return new Response(JSON.stringify({ error: 'Not found' }), {
+          status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+        });
+      }
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotLeague } = await import('./lamina-league.mjs');
+      return handlePilotLeague(request, env, ctx, getPilotSession);
+    }
+    // First read-only My Team data endpoint, authenticated via Better Auth.
+    if (url.pathname === '/api/pilot/my-team' || url.pathname.startsWith('/api/pilot/my-team/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotMyTeam } = await import('./lamina-my-team.mjs');
+      return handlePilotMyTeam(request, env, ctx, getPilotSession);
+    }
+    // Staging read-only published fixtures, using the Better Auth pilot session.
+    if (url.pathname === '/api/pilot/fixtures' || url.pathname.startsWith('/api/pilot/fixtures/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotFixtures } = await import('./lamina-fixtures.mjs');
+      return handlePilotFixtures(request, env, ctx, getPilotSession);
+    }
+    // CP4.200 read-heavy staging migration. Exact league-scoped, GET-only APIs.
+    if (url.pathname.startsWith('/api/pilot/read/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotRead } = await import('./lamina-read.mjs');
+      return handlePilotRead(request, env, ctx, getPilotSession);
+    }
+    if (request.method === 'GET' && url.searchParams.get('lamina_d1_preview') === '1') {
+      const { shouldServeReadView, serveReadView } = await import('./lamina-read.mjs');
+      if (shouldServeReadView(url, env)) return serveReadView(request, env);
+    }
+    // This runs only when Wrangler is configured to run Worker first for
+    // /league.html. Normal visits continue to the unchanged Supabase asset.
+    if (request.method === 'GET' && url.pathname === '/league.html' && url.searchParams.get('lamina_d1_preview') === '1') {
+      const { shouldShowMyTeamPreview, serveMyTeamPreview } = await import('./lamina-my-team.mjs');
+      if (shouldShowMyTeamPreview(url, env)) {
+        return serveMyTeamPreview(request, env);
+      }
+    }
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+      return new Response(JSON.stringify({ error: 'Endpoint not yet migrated', code: 'BACKEND_NOT_MIGRATED' }), {
+        status: 501, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+      });
+    }
+    return env.ASSETS.fetch(request);
+  }
+};

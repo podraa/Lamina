@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Lamina | Authentication pilot</title>
+  <style>
+    :root{color-scheme:light dark;font:16px system-ui,sans-serif}
+    body{max-width:600px;margin:6vh auto;padding:0 20px;line-height:1.55}
+    h1{font-size:1.65rem}fieldset{border:1px solid #8995a680;border-radius:12px;padding:20px;margin-bottom:18px}
+    label,input,button{display:block;width:100%;box-sizing:border-box}
+    label{margin-bottom:5px}input{padding:11px;border:1px solid #8c95a2;border-radius:7px;margin-bottom:13px;font:inherit}
+    button{background:#164b65;color:white;border:0;border-radius:8px;padding:12px;font:inherit;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}p{overflow-wrap:anywhere}small{opacity:.75}a{color:inherit}
+    .notice{padding:10px 12px;border:1px solid #8995a680;border-radius:8px}
+  </style>
+</head>
+<body>
+  <h1>Lamina account setup</h1>
+  <p>This is an isolated migration pilot. Your existing site login still uses Supabase.</p>
+  <section id="requestSection">
+    <fieldset>
+      <legend>Request a password setup link</legend>
+      <form id="requestForm">
+        <label for="email">Account email</label>
+        <input id="email" type="email" autocomplete="email" required>
+        <button type="submit">Email setup link</button>
+      </form>
+    </fieldset>
+  </section>
+  <section id="resetSection" hidden>
+    <fieldset>
+      <legend>Set your Lamina password</legend>
+      <form id="resetForm">
+        <label for="newPassword">New password (12 characters minimum)</label>
+        <input id="newPassword" type="password" minlength="12" autocomplete="new-password" required>
+        <label for="confirmPassword">Confirm new password</label>
+        <input id="confirmPassword" type="password" minlength="12" autocomplete="new-password" required>
+        <button type="submit">Set password</button>
+      </form>
+    </fieldset>
+  </section>
+  <section>
+    <fieldset>
+      <legend>Test a sign-in</legend>
+      <form id="signInForm">
+        <label for="signInEmail">Account email</label>
+        <input id="signInEmail" type="email" autocomplete="username" required>
+        <label for="signInPassword">Password</label>
+        <input id="signInPassword" type="password" autocomplete="current-password" required>
+        <button type="submit">Sign in to pilot</button>
+      </form>
+      <button id="signOut" type="button" hidden>Sign out of pilot</button>
+    </fieldset>
+  </section>
+  <p id="message" role="status" aria-live="polite" class="notice">No changes have been made to your existing sign-in.</p>
+  <p><a href="/lamina-leagues.html">View my leagues on Cloudflare (read-only preview)</a></p>
+  <small>Only the pilot account can use this page. No email is sent to other members.</small>
+  <script src="js/pages/auth-pilot.js" defer></script>
+</body>
+</html>

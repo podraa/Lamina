@@ -1,0 +1,11 @@
+{
+  "source": "BATTLE-TOWER-CP4.187a-FULL-SITE-ORGANISED.zip",
+  "javascript_files": 71,
+  "files_referencing_supabase": 48,
+  "query_builder_calls": 216,
+  "rpc_calls": 70,
+  "auth_calls": 46,
+  "realtime_channels": 3,
+  "postgres_migrations": 62,
+  "staging_only": true
+}
