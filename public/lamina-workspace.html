@@ -29,6 +29,11 @@
       <button type="button" data-view="replays"><span class="nav-symbol">▷</span> Replays</button>
       <button type="button" data-view="prep"><span class="nav-symbol">⌁</span> Match Prep</button>
       <button type="button" data-view="mvp"><span class="nav-symbol">✦</span> MVP Voting</button>
+      <span id="adminNavGroup" hidden>
+        <span class="micro nav-caption nav-caption-secondary">ADMINISTRATION</span>
+        <button type="button" id="leagueAdminNav" data-view="admin" hidden><span class="nav-symbol">▣</span> League Admin</button>
+        <button type="button" id="siteAdminNav" data-view="site-admin" hidden><span class="nav-symbol">♙</span> Site Admin Hub</button>
+      </span>
       <span class="micro nav-caption nav-caption-secondary">PERSONAL</span>
       <button type="button" data-view="settings"><span class="nav-symbol">⚙</span> Appearance</button>
     </nav>
@@ -71,6 +76,15 @@
     </main>
   </div>
 </div>
+<nav class="quick-dock" aria-label="Quick actions">
+ <button type="button" data-dock-view="home" title="Home"><span aria-hidden="true">⌂</span><small>Home</small></button>
+ <button type="button" data-dock-view="my-team" title="My Team"><span aria-hidden="true">◇</span><small>My Team</small></button>
+ <button type="button" data-dock-view="free-agency" title="Free Agency"><span aria-hidden="true">✧</span><small>Free Agency</small></button>
+ <button type="button" data-dock-view="prep" title="Match Prep"><span aria-hidden="true">⌁</span><small>Match Prep</small></button>
+ <button type="button" data-dock-view="mvp" title="MVP Voting"><span aria-hidden="true">✦</span><small>MVP</small></button>
+ <button type="button" data-dock-view="admin" id="adminDock" title="League Admin" hidden><span aria-hidden="true">▣</span><small>Admin</small></button>
+ <button type="button" data-dock-view="site-admin" id="siteAdminDock" title="Site Admin" hidden><span aria-hidden="true">♙</span><small>Site</small></button>
+</nav>
 <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
 </body>
 </html>
