@@ -4,6 +4,7 @@
  * current season only. No raw season JSON, private queues, or writes leave Worker.
  */
 import { loadPilotLeague } from './lamina-league.mjs';
+import { projectMyRoster } from './lamina-ownership.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status,
@@ -16,42 +17,6 @@ const json = (status, body) => new Response(JSON.stringify(body), {
   }
 });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-
-function normalizeRoster(data, franchiseName) {
-  if (typeof data === 'string') data = JSON.parse(data);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error('Invalid season data');
-  }
-  const rosters = data.settings?.rosters;
-  if (!rosters || typeof rosters !== 'object' || Array.isArray(rosters)) {
-    return { rosterStatus: 'unavailable', roster: [], rosterPoints: 0 };
-  }
-  // Do not search by approximate team name: this is ownership-sensitive.
-  if (!own(rosters, franchiseName)) {
-    return { rosterStatus: 'not_found_for_franchise', roster: [], rosterPoints: 0 };
-  }
-  const source = rosters[franchiseName];
-  if (!Array.isArray(source) || source.length > 60) {
-    throw new Error('Invalid roster projection');
-  }
-  const roster = source.map(mon => {
-    const name = (typeof mon === 'string' ? mon : mon?.name);
-    if (typeof name !== 'string' || name.trim().length === 0 || name.length > 120) {
-      throw new Error('Invalid roster entry');
-    }
-    const rawPoints = typeof mon === 'string' ? null : mon?.points;
-    const number = rawPoints === '' || rawPoints == null ? null : Number(rawPoints);
-    const points = number !== null && Number.isFinite(number) && number >= 0 && number <= 999 ? number : null;
-    return { name: name.trim(), points };
-  });
-  return {
-    rosterStatus: roster.length ? 'available' : 'empty',
-    roster,
-    rosterPoints: roster.reduce((sum, mon) => sum + (mon.points ?? 0), 0)
-  };
-}
-
 // Exported for explicit fake-D1 security and projection tests.
 export async function loadPilotMyTeam(db, userId, email, leagueId) {
   // Reuse CP4.197's entire membership + legacy identity + active assignment gate.
@@ -78,7 +43,7 @@ export async function loadPilotMyTeam(db, userId, email, leagueId) {
   if (rows) {
     if (!activeFranchise) projected.rosterStatus = 'no_active_franchise';
     else if (rows.myParticipationStatus === 'sitting_out') projected.rosterStatus = 'sitting_out';
-    else projected = normalizeRoster(rows.seasonData, activeFranchise.franchiseName);
+    else projected = projectMyRoster(rows.seasonData, activeFranchise);
   }
   return { status: 200, body: {
     league: { leagueId: league.leagueId, leagueName: league.leagueName,
