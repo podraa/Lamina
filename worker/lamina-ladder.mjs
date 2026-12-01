@@ -29,13 +29,17 @@ function replayRemaining(r,side){
  }
  return ids.length-fainted.size;
 }
-function aliases(data){
- const map=new Map();
- for(const table of [data.teamMap,data.settings?.replayUsernameCanonicalFranchises]){
-  if(!table||typeof table!=='object'||Array.isArray(table))continue;
-  for(const [account,team] of Object.entries(table))if(typeof team==='string'&&team.trim())
-    map.set(username(account),team.trim());
+function aliases(rows){
+ // Canonical user-to-franchise identities come from D1 league-scoped account
+ // aliases and current active assignments, NEVER a stale season teamMap.
+ const map=new Map(),ambiguous=new Set();
+ for(const row of rows||[]){
+  const key=username(row.showdownUsername),team=row.franchiseName;
+  if(!key||!team||typeof team!=='string')continue;
+  if(map.has(key)&&canon(map.get(key))!==canon(team))ambiguous.add(key);
+  else map.set(key,team.trim());
  }
+ for(const key of ambiguous)map.delete(key);
  return map;
 }
 function parsedReplay(row,known,aliasMap){
@@ -67,7 +71,7 @@ function indexName(map,name){return map.get(canon(name));}
  * Takes only the season's published participant directory, published fixture,
  * and scoped replay records. Returns public standings, never raw match data.
  */
-export function projectLadder(snapshot,fixture,participants,replayRows){
+export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows=[]){
  const data=parse(snapshot);
  if(!data?.settings||!Array.isArray(fixture?.rounds))throw Error('Invalid ladder source');
  const names=new Map();
@@ -76,7 +80,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows){
   const name=typeof row.franchiseName==='string'?row.franchiseName.trim():'';
   if(name&&name.length<=160)names.set(canon(name),name);
  }
- const mappings=aliases(data);
+ const mappings=aliases(aliasRows);
  const parsed=[];const seen=new Set();let unreadableReplayCount=0;
  for(const row of replayRows||[]){
   const id=String(row.replayId||row.replay_id||'');
@@ -158,7 +162,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows){
  return {status:'verified_fixture_based',groups,playedMatches:played,
   unverifiedMatches:unverified,unreadableReplayCount,manualCorrections:corrected,
   replayRowsInspected:seen.size,
-  note:'W/L and differential are fixture-based. Missing or ambiguous replay results remain unverified; no scores are guessed.'};
+  note:'Fixture W/L and differential require verified replay evidence and current D1 franchise aliases. Missing or ambiguous results are unverified.'};
 }
 async function participants(db,leagueId,seasonId){
  const out=await db.prepare(`SELECT f.name AS franchiseName,sm.status AS participation
@@ -169,6 +173,17 @@ async function participants(db,leagueId,seasonId){
  WHERE a.league_id=? AND a.status='active' AND f.status='active'
  ORDER BY f.name LIMIT 200`).bind(seasonId,leagueId).all();
  return out.results||[];
+}
+async function assignedAliases(db,leagueId,seasonId){
+ const result=await db.prepare(`SELECT a.showdown_username AS showdownUsername,f.name AS franchiseName
+ FROM showdown_account_aliases a
+ JOIN franchise_assignments fa ON fa.user_id=a.user_id AND fa.league_id=a.league_id AND fa.status='active'
+ JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active'
+ JOIN league_members lm ON lm.user_id=a.user_id AND lm.league_id=a.league_id AND lm.status='active'
+ JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id
+  AND sm.season_id=? AND sm.status='participating'
+ WHERE a.league_id=? LIMIT 500`).bind(seasonId,leagueId).all();
+ return result.results||[];
 }
 async function replayRows(db,leagueId,seasonId){
  const sql=`SELECT replay_id AS replayId,replay_data AS replayData FROM league_replays
@@ -194,7 +209,8 @@ export async function loadLadder(db,userId,email,leagueId){
  const fixture=projectPublishedFixtures(season.seasonData);
  const people=await participants(db,leagueId,season.seasonId);
  const replay=await replayRows(db,leagueId,season.seasonId);
- const projected=projectLadder(season.seasonData,fixture,people,replay.rows);
+ const aliasRows=await assignedAliases(db,leagueId,season.seasonId);
+ const projected=projectLadder(season.seasonData,fixture,people,replay.rows,aliasRows);
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
     ...projected,partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }
