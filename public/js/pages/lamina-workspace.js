@@ -216,6 +216,9 @@ async function refreshView(force=false){
    else if(view==='admin'){
      data=await request('/api/pilot/admin/overview/'+encodeURIComponent(s.leagueId));
      if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('League admin scope check failed');
+     data.people=await request('/api/pilot/admin/people/'+encodeURIComponent(s.leagueId)).catch(()=>null);
+     if(data.people&&(data.people.readOnly!==true||data.people.league?.leagueId!==s.leagueId))
+       data.people=null;
    }
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
@@ -663,7 +666,34 @@ function renderAdmin(root,data){
  actions.panel.append(smallLine('MVP voting windows','Not migrated'));
  actions.panel.append(smallLine('Replay imports and review','Not migrated'));
  panels.append(actions.panel);root.append(panels);
- root.append(el('div','alert','Your active manager/commissioner role is confirmed server-side. These are safe read-only D1 counts. The existing Supabase Admin page is not connected to D1 and must not be used to edit staging records.'));
+ const people=data.people;
+ if(people){
+   if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));
+   const open=el('div','card-grid');
+   const members=card('Pending league members','Requests awaiting an authorised commissioner decision.');
+   for(const m of people.pendingMembers||[])
+     members.panel.append(smallLine(m.username,m.requestedFranchise||'No franchise requested'));
+   if(!(people.pendingMembers||[]).length)
+     members.panel.append(el('p','muted small','No pending join requests.'));
+   open.append(members.panel);
+   const claims=card('Pending franchise claims','Pending owner requests, without private email addresses.');
+   for(const c of people.pendingClaims||[])
+     claims.panel.append(smallLine(c.username,c.franchiseName||'Unspecified franchise'));
+   if(!(people.pendingClaims||[]).length)
+     claims.panel.append(el('p','muted small','No outstanding franchise claims.'));
+   open.append(claims.panel);root.append(open);
+   const directory=card('Franchise assignments','D1 active owner assignments, separate from legacy season teamMap labels.');
+   for(const franchise of people.franchises||[]){
+     const display=franchise.assignmentStatus==='reconciliation_required'?
+       'Ownership conflict, reconciliation required':
+       franchise.owner?(franchise.owner+' · '+(franchise.participation||'Participation unrecorded')):'Unassigned';
+     directory.panel.append(smallLine(franchise.franchiseName,display));
+   }
+   if(!(people.franchises||[]).length)
+     directory.panel.append(el('p','muted small','No active franchises recorded.'));
+   root.append(directory.panel);
+ }else root.append(el('div','alert','People & Franchises directory could not be verified in D1. No approval or assignment controls are enabled.'));
+ root.append(el('div','alert','Your manager/commissioner role is confirmed on the server. Claim approvals, roster mutations and account assignments remain disabled until we can safely move write authority from Supabase to D1.'));
 }
 function renderSiteAdmin(root,data){
  const t=data.totals||{};
