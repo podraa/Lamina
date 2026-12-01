@@ -87,7 +87,7 @@ test('existing Admin page uses the protected directory and offers no mutation bu
  const worker=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
  assert.match(ui,/Pending franchise claims/);
  assert.match(ui,/Franchise assignments/);
- assert.match(ui,/data\\.people/);
+ assert.match(ui,/data\.people/);
  assert.match(worker,/handlePilotAdminPeople/);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-admin-people.mjs',import.meta.url).pathname]);
 });
