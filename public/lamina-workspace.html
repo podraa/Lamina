@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#102a38"><title>Lamina | League workspace</title>
+<link rel="icon" href="/assets/lamina-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/pages/lamina-workspace.css">
+<script src="/js/pages/lamina-workspace.js" defer></script>
+</head>
+<body data-theme="trainer">
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Lamina navigation">
+    <a class="brand" href="/lamina-workspace.html" aria-label="Lamina home"><svg viewBox="0 0 34 38" aria-hidden="true"><path d="M4 30 22 4l8 4-14 22H4Zm9 0 17-12v12H13Z" fill="currentColor"/></svg><span>LAMINA</span></a>
+    <div class="side-league">
+      <span class="micro">ACTIVE LEAGUE</span>
+      <label class="sr-only" for="leagueSelect">Select your league</label>
+      <select id="leagueSelect" aria-label="Active league"><option>Loading leagues</option></select>
+      <span id="sideSeason" class="small-muted">Current season</span>
+    </div>
+    <nav class="primary-nav" aria-label="Workspace">
+      <span class="micro nav-caption">WORKSPACE</span>
+      <button type="button" data-view="home" aria-current="page"><span class="nav-symbol">⌂</span> Home</button>
+      <button type="button" data-view="my-team"><span class="nav-symbol">◇</span> My Team</button>
+      <button type="button" data-view="rosters"><span class="nav-symbol">▦</span> Rosters</button>
+      <button type="button" data-view="free-agency"><span class="nav-symbol">✧</span> Free Agency</button>
+      <button type="button" data-view="season"><span class="nav-symbol">▤</span> Season</button>
+      <button type="button" data-view="stats"><span class="nav-symbol">▥</span> Statistics</button>
+      <button type="button" data-view="replays"><span class="nav-symbol">▷</span> Replays</button>
+      <button type="button" data-view="prep"><span class="nav-symbol">⌁</span> Match Prep</button>
+      <button type="button" data-view="mvp"><span class="nav-symbol">✦</span> MVP Voting</button>
+      <span class="micro nav-caption nav-caption-secondary">PERSONAL</span>
+      <button type="button" data-view="settings"><span class="nav-symbol">⚙</span> Appearance</button>
+    </nav>
+    <div class="side-bottom">
+      <div class="side-online"><span class="online-dot"></span><span>Cloudflare staging</span></div>
+      <a class="account-link" href="/auth-pilot.html">Account & sign out <span>↗</span></a>
+      <p class="side-disclaimer">One-account pilot · Read-heavy workspace</p>
+    </div>
+  </aside>
+  <div class="main-shell">
+    <div class="topbar">
+      <button id="mobileMenu" type="button" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <span class="breadcrumb"><span id="topLeague">Lamina</span><span class="slash">/</span><strong id="topSection">Home</strong></span>
+      <div class="top-actions">
+        <span class="staging-indicator">STAGING PREVIEW</span>
+        <label for="themeSelect" class="sr-only">Choose visual theme</label>
+        <select id="themeSelect" title="Choose visual theme"><option value="trainer">Trainer HQ</option><option value="clubhouse">Clubhouse</option></select>
+        <button type="button" id="quickRefresh" aria-label="Refresh league data" title="Refresh current league data">↻</button>
+        <a class="user-chip" href="/auth-pilot.html" aria-label="Your account">◎</a>
+      </div>
+    </div>
+    <main id="main" tabindex="-1">
+      <div id="notice" class="notice" role="status" aria-live="polite">Connecting to your Lamina league…</div>
+      <section class="hero">
+        <div class="hero-art" aria-hidden="true"></div>
+        <div class="hero-contents">
+          <span class="hero-eyebrow" id="heroEyebrow">YOUR LEAGUE, YOUR WAY</span>
+          <h1 id="heroTitle">Welcome to Lamina.</h1>
+          <p id="heroDescription">Your league, all in one place.</p>
+        </div>
+        <div class="hero-side" id="heroSide" aria-hidden="true"><span class="hero-emblem">◈</span><span class="hero-side-text">LAMINA / LEAGUE</span></div>
+      </section>
+      <div class="content-wrap">
+        <div id="viewRoot" class="view-root" aria-live="polite"></div>
+        <footer class="site-footer">
+          <span>lamina <span class="footer-muted">/ built for competitive draft leagues</span></span>
+          <span>Design preview · Staging D1 snapshot · <a href="/lamina-studio.html">Previous concept</a></span>
+        </footer>
+      </div>
+    </main>
+  </div>
+</div>
+<div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+</body>
+</html>

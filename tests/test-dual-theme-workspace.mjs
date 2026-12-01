@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+
+const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
+const css=readFileSync(new URL('../public/css/pages/lamina-workspace.css',import.meta.url),'utf8');
+const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+const art=readFileSync(new URL('../public/assets/lamina-landscape.svg',import.meta.url),'utf8');
+
+test('dual-theme workspace JavaScript parses',()=>{
+  const path=new URL('../public/js/pages/lamina-workspace.js',import.meta.url);
+  execFileSync(process.execPath,['--check',path.pathname],{stdio:'pipe'});
+});
+test('every scripting id resolves in markup',()=>{
+  const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]));
+  for(const m of js.matchAll(/\$\('([a-zA-Z][\w-]*)'\)/g)){
+    assert.ok(ids.has(m[1]),'Missing DOM element '+m[1]);
+  }
+});
+test('player and spectator sections share the same navigation and data scope',()=>{
+  for(const name of ['home','my-team','rosters','free-agency','season','stats','replays','prep','mvp','settings'])
+    assert.ok(html.includes('data-view="'+name+'"'),'Missing section '+name);
+  assert.match(js,/\/api\/pilot\/me/);
+  assert.match(js,/\/api\/pilot\/read\//);
+  assert.match(js,/\/api\/pilot\/my-team\//);
+  assert.match(js,/\/api\/pilot\/leagues\//);
+  assert.match(js,/response\.league\?\.leagueId!==s\.leagueId/);
+});
+test('original scenic art and two named theme variables are provided',()=>{
+  assert.match(art,/<svg\s/);
+  assert.match(art,/linearGradient/);
+  assert.doesNotMatch(art,/pokemon|pok[eé]ball|charizard|pikachu|trademark/i);
+  assert.match(css,/body\[data-theme="trainer"\]/);
+  assert.match(css,/body\[data-theme="clubhouse"\]/);
+  assert.match(css,/lamina-landscape\.svg/);
+  assert.match(html,/Trainer HQ/);
+  assert.match(html,/Clubhouse/);
+});
+test('no direct Supabase, unsafe raw HTML, or purported working MVP vote submission',()=>{
+  assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
+  assert.doesNotMatch(js,/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/);
+  assert.match(js,/MVP.*migration|vote submission still being migrated/i);
+  assert.match(html,/noindex,nofollow/);
+  assert.match(js,/No demo data is substituted/);
+});
+test('watchlist, theme, and notes remain browser-local and are scoped to the account and league',()=>{
+  assert.match(js,/s\.profile\?\.accountId\+'\|'\+s\.leagueId/);
+  assert.match(js,/localStorage/);
+  assert.match(js,/lamina:watch:/);
+  assert.match(js,/lamina:notes:/);
+  assert.match(js,/lamina:theme/);
+});
+test('accessible, responsive and motion-reduced UI safeguards',()=>{
+  assert.match(html,/aria-live="polite"/);
+  assert.match(html,/aria-label="Lamina navigation"/);
+  assert.match(html,/aria-label="Active league"/);
+  assert.match(html,/<label for="themeSelect" class="sr-only">Choose visual theme<\/label>/);
+  assert.match(css,/@media\(max-width:780px\)/);
+  assert.match(css,/prefers-reduced-motion:reduce/);
+});
