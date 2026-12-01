@@ -55,7 +55,7 @@ test('accessible, responsive and motion-reduced UI safeguards',()=>{
   assert.match(html,/aria-live="polite"/);
   assert.match(html,/aria-label="Lamina navigation"/);
   assert.match(html,/aria-label="Active league"/);
-  assert.match(html,/aria-label="Choose visual theme"/);
+  assert.match(html,/<label for="themeSelect" class="sr-only">Choose visual theme<\/label>/);
   assert.match(css,/@media\(max-width:780px\)/);
   assert.match(css,/prefers-reduced-motion:reduce/);
 });
