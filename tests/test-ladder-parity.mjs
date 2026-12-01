@@ -19,13 +19,13 @@ const replay={
     week:'Week 1',players:{p1:'alpha',p2:'beta'},winner:'alpha',
     teamRoster:{p1:['Mew','Pikachu','Gengar','Eevee','Golem','Onix'],p2:['Machamp','Magikarp','Clodsire','Clefable','Greninja','Haunter']},
     mons:{
-      a:{side:'p1',species:'Mew',deaths:1,damageDealt:42},
+      a:{side:'p1',species:'Mew',deaths:0,damageDealt:42},
       b:{side:'p2',species:'Machamp',deaths:1,damageDealt:17},
-      c:{side:'p2',species:'Magikarp',deaths:1,damageDealt:9},
-      d:{side:'p2',species:'Clodsire',deaths:1,damageDealt:3},
-      e:{side:'p2',species:'Clefable',deaths:1,damageDealt:3},
-      f:{side:'p2',species:'Greninja',deaths:1,damageDealt:8},
-      g:{side:'p2',species:'Haunter',deaths:1,damageDealt:3},
+      c:{side:'p2',species:'Magikarp',deaths:0,damageDealt:9},
+      d:{side:'p2',species:'Clodsire',deaths:0,damageDealt:3},
+      e:{side:'p2',species:'Clefable',deaths:0,damageDealt:3},
+      f:{side:'p2',species:'Greninja',deaths:0,damageDealt:8},
+      g:{side:'p2',species:'Haunter',deaths:0,damageDealt:3},
     }
   })
 };
