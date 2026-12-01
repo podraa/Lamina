@@ -18,17 +18,17 @@ async function fingerprint(userId,leagueId,seasonId){
 export async function noteContext(db,userId,email,leagueId) {
  const gate=await loadPilotLeague(db,userId,email,leagueId);
  if(gate.status!==200)return {status:gate.status,body:gate.body};
- const season=await db.prepare(\`SELECT id AS seasonId,name AS seasonName
+ const season=await db.prepare(`SELECT id AS seasonId,name AS seasonName
  FROM league_seasons WHERE league_id=? AND status='active'
- ORDER BY created_at DESC,id DESC LIMIT 1\`).bind(leagueId).first();
+ ORDER BY created_at DESC,id DESC LIMIT 1`).bind(leagueId).first();
  if(!season)return {status:409,body:{error:'An active league season is required to save notes'}};
  return {status:200,context:{userId,leagueId,seasonId:season.seasonId,seasonName:season.seasonName,
    id:await fingerprint(userId,leagueId,season.seasonId)}};
 }
 export async function loadGeneralNote(db,scope) {
- const row=await db.prepare(\`SELECT content,updated_at AS updatedAt FROM match_prep_notes
+ const row=await db.prepare(`SELECT content,updated_at AS updatedAt FROM match_prep_notes
  WHERE id=? AND user_id=? AND league_id=? AND season_id=?
- AND note_type='lamina_workspace' AND scope_key='general' LIMIT 1\`)
+ AND note_type='lamina_workspace' AND scope_key='general' LIMIT 1`)
  .bind(scope.id,scope.userId,scope.leagueId,scope.seasonId).first();
  return {leagueId:scope.leagueId,seasonId:scope.seasonId,seasonName:scope.seasonName,
   content:row?.content||'',updatedAt:row?.updatedAt||null,source:'cloudflare-d1',scope:'account-private'};
@@ -37,14 +37,14 @@ export async function saveGeneralNote(db,scope,content) {
  if(typeof content!=='string'||content.length>10000)throw Error('Invalid note length');
  // D1 enforces PRIMARY KEY id, so repeated and concurrent saves cannot create
  // duplicate logical general notes for the same account, league and season.
- await db.prepare(\`INSERT INTO match_prep_notes
+ await db.prepare(`INSERT INTO match_prep_notes
  (id,user_id,league_id,season_id,note_type,scope_key,content,week_key)
  VALUES (?,?,?,?,'lamina_workspace','general',?,'general')
  ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP
  WHERE match_prep_notes.user_id=excluded.user_id
  AND match_prep_notes.league_id=excluded.league_id
  AND match_prep_notes.season_id=excluded.season_id
- AND match_prep_notes.note_type='lamina_workspace'\`)
+ AND match_prep_notes.note_type='lamina_workspace'`)
  .bind(scope.id,scope.userId,scope.leagueId,scope.seasonId,content).run();
  return loadGeneralNote(db,scope);
 }
