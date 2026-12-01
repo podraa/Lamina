@@ -12,7 +12,7 @@ const NO_ACCESS='f41a5d64-0e37-40d2-bca1-3160056f333e';
 const EMAIL='pilot@example.test';
 function fixture({role='commissioner',siteRole='admin',siteStatus='active',memberStatus='active',identity=true}={}){
   const sqlite=new DatabaseSync(':memory:');
-  sqlite.exec(\`
+  sqlite.exec(`
     CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY,email TEXT);
     CREATE TABLE site_admins(user_id TEXT PRIMARY KEY,role TEXT,status TEXT);
     CREATE TABLE leagues(id TEXT PRIMARY KEY,name TEXT,status TEXT);
@@ -22,7 +22,7 @@ function fixture({role='commissioner',siteRole='admin',siteStatus='active',membe
     CREATE TABLE franchise_requests(id TEXT,league_id TEXT,status TEXT);
     CREATE TABLE admin_roster_transactions(id TEXT,league_id TEXT,season_id TEXT);
     CREATE TABLE sbl_mvp_matches(league_id TEXT,season_id TEXT,voting_open INTEGER);
-  \`);
+  `);
   if(identity)sqlite.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(USER,EMAIL);
   sqlite.prepare('INSERT INTO site_admins VALUES (?,?,?)').run(USER,siteRole,siteStatus);
   sqlite.prepare('INSERT INTO leagues VALUES (?,?,?)').run(LEAGUE,'SBL','active');
