@@ -172,7 +172,7 @@ async function participants(db,leagueId,seasonId){
 }
 async function replayRows(db,leagueId,seasonId){
  const sql=`SELECT replay_id AS replayId,replay_data AS replayData FROM league_replays
- WHERE league_id=? AND season_id=? AND replay_id NOT LIKE '\\\\_\\\\_%' ESCAPE '\\\\' LIMIT 1501`;
+ WHERE league_id=? AND season_id=? LIMIT 1501`;
  const primary=await db.prepare(sql).bind(leagueId,seasonId).all();
  const secondary=await db.prepare(`SELECT replay_id AS replayId,replay_data AS replayData FROM replays
  WHERE league_id=? AND season_id=? LIMIT 1501`).bind(leagueId,seasonId).all();
