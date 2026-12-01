@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {projectRosters,projectFreeAgency,projectMyRoster,reconcileOwnership} from '../worker/lamina-ownership.mjs';
+
+const snap=rosters=>({settings:{rosters,freeAgency:{mons:[{name:'Mew',points:11},{name:'Gengar',points:8},{name:'Mega Charizard X',points:20}]}}});
+const member=(name,id,participation='participating')=>({franchiseId:id,franchiseName:name,participation,conference:'East'});
+test('all page read paths share one exact species/form and cost projection',()=>{
+  const data=snap({Alpha:[{name:'Mew',points:11}],Beta:[{name:'Gengar',points:8}]});
+  const reconciled=reconcileOwnership(data,[member('Alpha','fran-a'),member('Beta','fran-b')]);
+  assert.equal(reconciled.status,'reconciled');
+  assert.deepEqual(reconciled.rosters.teams.map(x=>x.franchise.franchiseId),['fran-a','fran-b']);
+  assert.deepEqual(reconciled.freeAgency.pokemon.map(x=>x.availability),['taken','taken','available']);
+  assert.equal(reconciled.freeAgency.available,1);
+  assert.equal(projectMyRoster(data,{franchiseId:'fran-a',franchiseName:'Alpha'}).rosterPoints,11);
+});
+test('sitting out keeps published ownership reserved while suppressing public roster',()=>{
+  const data=snap({Alpha:[{name:'Mew'}],Beta:[{name:'Gengar'}]});
+  const reconciled=reconcileOwnership(data,[member('Alpha','fran-a','sitting_out'),member('Beta','fran-b')]);
+  assert.equal(reconciled.status,'reconciled');
+  assert.deepEqual(reconciled.rosters.teams.map(x=>x.franchiseName),['Beta']);
+  assert.equal(reconciled.freeAgency.pokemon.find(m=>m.name==='Mew').availability,'taken');
+});
+test('stale franchise rename forces unverified Free Agency instead of falsely available stock',()=>{
+  const data=snap({'Old Name':[{name:'Mew'}]});
+  const reconciled=reconcileOwnership(data,[member('New Name','same-id')]);
+  assert.equal(reconciled.status,'reconciliation_required');
+  assert.equal(reconciled.report.unmatchedSnapshotTeams,1);
+  assert.equal(reconciled.freeAgency.pokemon.find(x=>x.name==='Mega Charizard X').availability,'unknown');
+  assert.equal(reconciled.freeAgency.available,0);
+  assert.equal(reconciled.rosters.teams.length,0);
+});
+test('duplicate published species ownership is never treated as verified',()=>{
+  const data=snap({Alpha:['Mew'],Beta:['Mew']});
+  const reconciled=reconcileOwnership(data,[member('Alpha','a'),member('Beta','b')]);
+  assert.equal(reconciled.status,'reconciliation_required');
+  assert.equal(reconciled.report.contradictoryOwnership,true);
+  assert.equal(reconciled.freeAgency.pokemon.find(x=>x.name==='Mew').availability,'taken');
+  assert.equal(reconciled.freeAgency.pokemon.find(x=>x.name==='Mega Charizard X').availability,'unknown');
+});
+test('base and Mega are distinct; no approximate franchise mapping',()=>{
+  const data=snap({Alpha:['Mega Charizard X']});
+  const ok=reconcileOwnership(data,[member('Alpha','a')]);
+  assert.equal(ok.freeAgency.pokemon.find(x=>x.name==='Mega Charizard X').availability,'taken');
+  assert.equal(ok.freeAgency.pokemon.find(x=>x.name==='Mew').availability,'available');
+  const bad=reconcileOwnership(data,[member('ALPHA GUESS','a')]);
+  assert.equal(bad.status,'reconciliation_required');
+});
+test('shared implementation is imported by all relevant Workers; no duplicate normalizers',()=>{
+  const get=x=>readFileSync(new URL(x,import.meta.url),'utf8');
+  const read=get('../worker/lamina-read.mjs'),team=get('../worker/lamina-my-team.mjs');
+  assert.match(read,/from '\.\/lamina-ownership\.mjs'/);
+  assert.match(team,/projectMyRoster/);
+  assert.doesNotMatch(team,/function normalizeRoster/);
+  assert.doesNotMatch(read,/function projectRosters/);
+  assert.doesNotMatch(read,/function projectFreeAgency/);
+});
