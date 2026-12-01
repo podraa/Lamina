@@ -66,6 +66,8 @@ function updateAdminNav(){
  const league=canLeagueAdmin(),site=canSiteAdmin();
  $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
  $('adminNavGroup').hidden=!(league||site);
+ $('adminDock').hidden=!league;
+ $('siteAdminDock').hidden=!site;
 }
 
 function stamp(){return 'Staging snapshot · '+seasonText();}
@@ -118,6 +120,9 @@ function renderShell(){
  document.querySelectorAll('button[data-view]').forEach(b=>{
    if(b.dataset.view===s.view)b.setAttribute('aria-current','page');
    else b.removeAttribute('aria-current');
+ });
+ document.querySelectorAll('button[data-dock-view]').forEach(b=>{
+   b.setAttribute('aria-pressed',String(b.dataset.dockView===s.view));
  });
  const hero={
  home:[s.theme==='trainer'?'YOUR PERSONAL HEADQUARTERS':'WELCOME TO YOUR CLUBHOUSE',s.theme==='trainer'?'Welcome back.':s.leagueName||'Your league.','All your league data, rivalries and tools in one place.'],
@@ -530,6 +535,7 @@ function renderSiteAdmin(root,data){
 async function initialise(){
  setTheme(store.get('lamina:theme','trainer'));
  document.querySelectorAll('button[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
+ document.querySelectorAll('button[data-dock-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.dockView)));
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
  $('mobileMenu').addEventListener('click',()=>{const open=!document.body.classList.contains('menu-open');document.body.classList.toggle('menu-open',open);$('mobileMenu').setAttribute('aria-expanded',String(open));$('sidebarBackdrop').hidden=!open;});
