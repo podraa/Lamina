@@ -17,6 +17,7 @@ const JSON_HEADERS = {
   'x-robots-tag':'noindex, nofollow'
 };
 const reply = (status,body)=>new Response(JSON.stringify(body),{status,headers:JSON_HEADERS});
+const text=(x,max=140)=>typeof x==='string'&&x.trim()&&x.trim().length<=max?x.trim():null;
 async function activeSeason(db,leagueId){
   return db.prepare(`SELECT id AS seasonId, name AS seasonName, status AS seasonStatus, data AS seasonData
     FROM league_seasons WHERE league_id = ? AND status = 'active'
