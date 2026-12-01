@@ -1,0 +1,5 @@
+Lamina staging deployment check
+Repository: podraa/Lamina
+Branch: cloudflare-staging
+Release baseline: CP4.200
+This file contains no credentials or private data.
