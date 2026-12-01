@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#17211f">
+<title>Lamina / Studio: League workspace concept</title>
+<link rel="stylesheet" href="/css/pages/lamina-studio.css">
+<script src="/js/pages/lamina-studio.js" defer></script>
+</head>
+<body>
+<div class="workspace">
+  <aside class="rail" aria-label="League workspace">
+    <a class="brand" href="/lamina-leagues.html" aria-label="Lamina league selector">lamina.</a>
+    <div class="rail-current">
+      <span class="rail-label" style="margin:0">Your workspace</span>
+      <strong id="railLeague">League preview</strong>
+      <small id="railSeason">Exploring the new interface</small>
+    </div>
+    <span class="rail-label">Explore</span>
+    <nav class="nav-list" id="workspaceNav" aria-label="League sections">
+      <button type="button" class="nav-item" data-view="free-agency"><span class="nav-num">01</span>Free Agency</button>
+      <button type="button" class="nav-item" data-view="rosters"><span class="nav-num">02</span>Rosters</button>
+      <button type="button" class="nav-item" data-view="season"><span class="nav-num">03</span>Season</button>
+      <button type="button" class="nav-item" data-view="stats"><span class="nav-num">04</span>Statistics</button>
+      <button type="button" class="nav-item" data-view="replays"><span class="nav-num">05</span>Replays</button>
+    </nav>
+    <div class="rail-foot">
+      <p>Made for the moments between matches.</p>
+      <a id="backToCurrent" href="/free-agency.html">Return to current interface</a>
+    </div>
+  </aside>
+  <div class="stage">
+    <div class="topline">
+      <div class="crumb"><span class="strong" id="crumbLeague">Lamina</span><span class="sep">/</span><span id="crumbSection">Free Agency</span></div>
+      <div class="topline-tail">
+        <span class="mode-tag">Design study 01</span>
+        <button type="button" id="focusSearch" class="shortcut" title="Focus search">Search <kbd>/</kbd></button>
+        <button type="button" class="theme-switch" id="themeSwitch" aria-label="Switch light and dark mode" title="Switch light and dark mode">◐</button>
+        <a href="/auth-pilot.html" class="link" style="font-size:11px">Account</a>
+      </div>
+    </div>
+    <main class="canvas">
+      <header class="heading">
+        <div>
+          <p class="caps kicker" id="sectionKicker">01 / DISCOVERY</p>
+          <h1 id="pageHeading">Free agency.</h1>
+          <p class="descriptor" id="sectionDescription">Everything in play. Explore the published Pokémon pool, understand ownership, and discover your next move.</p>
+        </div>
+        <div class="heading-aside">
+          <p class="serif">The open field.</p>
+          <small>League data, without the busywork.</small>
+        </div>
+      </header>
+      <div class="status-line">
+        <span class="note" id="status" role="status" aria-live="polite">Opening your league workspace…</span>
+        <a id="signInLink" href="/auth-pilot.html" hidden>Sign in for league data</a>
+      </div>
+      <section class="metrics" aria-label="League at a glance" id="metrics">
+        <div class="metric"><span class="label">Dataset</span><strong class="number">—</strong><span class="sub">Loading</span></div>
+      </section>
+      <div class="section-title">
+        <h2 id="tableHeading">Pokémon index</h2><small id="tableCount"></small>
+        <span class="grow"></span>
+        <small id="seasonLabel"></small>
+      </div>
+      <div class="filters" id="agencyControls">
+        <label class="search" for="pokemonSearch">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.7" cy="10.7" r="6.5"/><path d="m16 16 5 5"/></svg>
+          <input id="pokemonSearch" type="search" autocomplete="off" placeholder="Search Pokémon or franchise" aria-label="Search Pokémon or franchise">
+          <kbd style="color:var(--muted);font:11px monospace">/</kbd>
+        </label>
+        <div class="segment" role="group" aria-label="Filter by availability">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="available" aria-pressed="false">Available</button>
+          <button type="button" data-filter="taken" aria-pressed="false">Rostered</button>
+          <button type="button" data-filter="unknown" aria-pressed="false">Unverified</button>
+        </div>
+        <div class="sort-wrap">
+          <select id="sortBy" aria-label="Sort Pokémon">
+            <option value="name">Name A–Z</option>
+            <option value="high">Points: high first</option>
+            <option value="low">Points: low first</option>
+          </select>
+        </div>
+      </div>
+      <details class="extra-filters" id="advancedFilters">
+        <summary>Additional filters</summary>
+        <div class="advanced">
+          <label>Min points <input id="minPoints" type="number" min="0" max="999" inputmode="numeric" placeholder="Any"></label>
+          <label>Max points <input id="maxPoints" type="number" min="0" max="999" inputmode="numeric" placeholder="Any"></label>
+          <label><input id="hideMegas" type="checkbox"> Hide Mega Evolutions</label>
+          <button id="clearFilters" type="button" class="load-more" style="margin:0;padding:7px 12px">Reset filters</button>
+        </div>
+      </details>
+      <div class="content-grid" id="contentGrid">
+        <section class="data-board" id="content" aria-label="League data" aria-live="polite"></section>
+        <aside class="detail" id="detail" aria-label="Selection details">
+          <div class="detail-top"><span class="caps">CONTEXT PANEL</span><span>01 / 01</span></div>
+          <div class="detail-sprite" aria-hidden="true"><span class="fallback">L</span></div>
+          <h3>Explore the index.</h3>
+          <p class="quiet">Select a Pokémon or franchise to see the relevant details without leaving the page.</p>
+        </aside>
+      </div>
+      <p class="footnote">An experimental Lamina design. No changes to Pokémon ownership, votes, trades, or league settings are made here. Real league data is read from protected staging endpoints when signed in. Sample data is clearly marked when used.</p>
+    </main>
+  </div>
+</div>
+</body>
+</html>
