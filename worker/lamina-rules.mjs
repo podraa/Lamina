@@ -12,7 +12,7 @@ const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
 }});
 const lower=x=>String(x||'').trim().toLowerCase();
 const safeNumber=(x,label,{integer=false,nullable=false}={})=>{
- if(nullable&&(x===null||x===undefined))return null;
+ if(nullable&&x===null)return null;
  if(x===null||x===undefined||x===''||typeof x==='boolean')throw Error('Missing '+label);
  const n=Number(x);
  if(!Number.isFinite(n)||n<0||n>100000||(integer&&!Number.isInteger(n)))throw Error('Invalid '+label);
