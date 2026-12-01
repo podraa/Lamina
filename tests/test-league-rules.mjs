@@ -85,7 +85,7 @@ test('existing UI consumes the same rules contract; no hardcoded cap or write bu
  const worker=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
  assert.match(js,/leagueRules/);
  assert.match(js,/Cap-free/);
- assert.match(js,/rules\\.rules\\.salaryCap/);
+ assert.match(js,/rules\.rules\.salaryCap/);
  assert.match(worker,/handlePilotLeagueRules/);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-rules.mjs',import.meta.url).pathname]);
  execFileSync(process.execPath,['--check',new URL('../public/js/pages/lamina-workspace.js',import.meta.url).pathname]);
