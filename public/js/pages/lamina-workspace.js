@@ -5,8 +5,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
-const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters','free-agency':'Free Agency',season:'Season',stats:'Statistics',replays:'Replays',prep:'Match Prep',mvp:'MVP Voting',settings:'Appearance'};
-const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
+const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters','free-agency':'Free Agency',season:'Season',stats:'Statistics',replays:'Replays',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
+const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,adminAccess:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
 const htmlText=x=>x==null?'':String(x);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=htmlText(text);return n;};
 const append=(parent,...children)=>{parent.append(...children);return parent;};
@@ -59,6 +59,15 @@ function detailsPanel(title,description,entries=[]){
 function activeMembership(){return (s.profile?.memberships||[]).find(m=>m.leagueId===s.leagueId&&m.membershipStatus==='active');}
 function activeAssignment(){return (s.profile?.franchiseAssignments||[]).find(a=>a.leagueId===s.leagueId&&a.assignmentStatus==='active')||null;}
 function seasonText(){return s.seasonName||'No active season';}
+function leagueAdminRole(){return s.adminAccess?.leagueAdministration?.find(x=>x.leagueId===s.leagueId)?.role||null;}
+function canSiteAdmin(){return s.adminAccess?.siteAdmin?.isSiteAdmin===true;}
+function canLeagueAdmin(){return leagueAdminRole()==='commissioner'||leagueAdminRole()==='manager';}
+function updateAdminNav(){
+ const league=canLeagueAdmin(),site=canSiteAdmin();
+ $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
+ $('adminNavGroup').hidden=!(league||site);
+}
+
 function stamp(){return 'Staging snapshot · '+seasonText();}
 function currentScope(){return s.profile?.accountId+'|'+s.leagueId;}
 function watchKey(){return 'lamina:watch:'+currentScope();}
@@ -120,6 +129,8 @@ function renderShell(){
  replays:['THE ARCHIVE','Match replays.','A record of every imported match.'],
  prep:['THE PLANNING ROOM','Match preparation.','Scout opposing rosters and keep your own notes.'],
  mvp:['THE COMMUNITY VOTE','MVP voting.','Celebrate the players who made an impact.'],
+ admin:['ADMINISTRATION','League administration.','Review franchise requests, members and your current season.'],
+ 'site-admin':['PLATFORM ADMINISTRATION','Site Admin Hub.','Monitor Lamina access and migration health without changing league data.'],
  settings:['MAKE IT YOURS','Your Lamina.','Two different moods. One connected league experience.']
  }[s.view];
  $('heroEyebrow').textContent=hero[0];$('heroTitle').textContent=hero[1];$('heroDescription').textContent=hero[2];
@@ -127,6 +138,8 @@ function renderShell(){
 }
 function setView(which,updateURL=true){
  if(!sectionTitles[which])which='home';
+ if(which==='admin'&&!canLeagueAdmin())which='home';
+ if(which==='site-admin'&&!canSiteAdmin())which='home';
  s.view=which;s.selected=null;s.renderId++;
  if(updateURL){
    const u=new URL(location.href);u.searchParams.set('view',which);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
@@ -144,6 +157,9 @@ async function refreshView(force=false){
  const id=++s.renderId,view=s.view,root=$('viewRoot');root.replaceChildren();
  if(!s.leagueId){childrenEmpty(root,'Sign in to see your league.','Your pilot account is required to access protected league data.').append(link('Open pilot sign-in','/auth-pilot.html','primary-action'));return;}
  if(view==='settings'){renderSettings(root);return;}
+ if(view==='admin'&&!canLeagueAdmin()||view==='site-admin'&&!canSiteAdmin()){
+   childrenEmpty(root,'Administrative access unavailable.','Your account does not have the required active role in this league.');return;
+ }
  loading(root);note('Reading '+sectionTitles[view]+' from your league snapshot…');
  try{
    let data;
@@ -155,10 +171,18 @@ async function refreshView(force=false){
    }else if(view==='my-team')data=await myTeam(force);
    else if(view==='prep')data={rosters:await readSection('rosters',force),team:await myTeam(force)};
    else if(view==='mvp')data={season:await readSection('season',force),team:await myTeam(force)};
+   else if(view==='admin'){
+     data=await request('/api/pilot/admin/overview/'+encodeURIComponent(s.leagueId));
+     if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('League admin scope check failed');
+   }
+   else if(view==='site-admin'){
+     data=await request('/api/pilot/admin/site');
+     if(data.readOnly!==true||data.siteAdmin?.isSiteAdmin!==true)throw Error('Site admin scope check failed');
+   }
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view)return;
    root.replaceChildren();
-   ({home:renderHome,'my-team':renderTeam,rosters:renderRosters,'free-agency':renderAgency,season:renderSeason,stats:renderStats,replays:renderReplays,prep:renderPrep,mvp:renderMvp})[view](root,data);
+   ({home:renderHome,'my-team':renderTeam,rosters:renderRosters,'free-agency':renderAgency,season:renderSeason,stats:renderStats,replays:renderReplays,prep:renderPrep,mvp:renderMvp,admin:renderAdmin,'site-admin':renderSiteAdmin})[view](root,data);
    $('sideSeason').textContent=seasonText();
    note(stamp()+' · '+(s.theme==='trainer'?'Trainer HQ':'Clubhouse')+' theme · read-only league data');
  }catch(e){
@@ -463,6 +487,46 @@ function renderSettings(root){
  }));
  root.append(privacy.panel);
 }
+function renderAdmin(root,data){
+ const t=data.totals||{};
+ root.append(heading('League Administration',data.league?.leagueName+' · '+data.role+' · Read-only migration dashboard'));
+ root.append(metrics([
+   ['Active members',fmt(t.activeMembers),'Joined league'],
+   ['Pending members',fmt(t.pendingMembers),'Join requests'],
+   ['Pending claims',fmt(t.pendingFranchiseClaims),'Franchise requests'],
+   ['Open MVP windows',fmt(t.openMvpWindows),'Current season']
+ ]));
+ const panels=el('div','card-grid');
+ const season=card('Current season','Recognised using your active league administration role.');
+ season.panel.append(smallLine('Season',data.season?.seasonName||'No active season'));
+ season.panel.append(smallLine('Franchises',fmt(t.activeFranchises)));
+ season.panel.append(smallLine('Manual roster transactions',fmt(t.manualRosterTransactions)));
+ panels.append(season.panel);
+ const actions=card('Commissioner tools','Migration progress, not operational write controls.');
+ actions.panel.append(smallLine('Franchise claim approvals','Not migrated'));
+ actions.panel.append(smallLine('Roster and Free Agency editor','Not migrated'));
+ actions.panel.append(smallLine('MVP voting windows','Not migrated'));
+ actions.panel.append(smallLine('Replay imports and review','Not migrated'));
+ panels.append(actions.panel);root.append(panels);
+ root.append(el('div','alert','Your active manager/commissioner role is confirmed server-side. These are safe read-only D1 counts. The existing Supabase Admin page is not connected to D1 and must not be used to edit staging records.'));
+}
+function renderSiteAdmin(root,data){
+ const t=data.totals||{};
+ root.append(heading('Site Admin Hub','Server-verified platform administration · Read-only migration dashboard'));
+ root.append(metrics([
+   ['Leagues',fmt(t.leagues),'Imported D1 rows'],
+   ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],
+   ['Active members',fmt(t.activeMemberships),'All leagues'],
+   ['Active franchises',fmt(t.activeFranchises),'All leagues']
+ ]));
+ const p=card('Privileged access','Site-wide powers are distinct from league commissioner permissions.');
+ p.panel.append(smallLine('Site admin',data.siteAdmin?.role||'Active'));
+ p.panel.append(smallLine('Private draft queue inspector','Disabled, pending explicit site-admin-only port'));
+ p.panel.append(smallLine('User management','Not yet migrated'));
+ p.panel.append(smallLine('League deletion','Disabled until audited and backed up'));
+ root.append(p.panel);
+ root.append(el('div','alert','This is not the old Supabase Admin Hub. Admin mutations, queue inspection, and account management remain intentionally unavailable in Cloudflare staging until their permission boundaries are tested.'));
+}
 async function initialise(){
  setTheme(store.get('lamina:theme','trainer'));
  document.querySelectorAll('button[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
@@ -485,8 +549,12 @@ async function initialise(){
    const select=$('leagueSelect');select.replaceChildren();
    for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
    select.value=s.leagueId;
-   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};store.set('lamina:last-league',s.leagueId);const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);setView('home');});
+   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};store.set('lamina:last-league',s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);setView('home');});
    store.set('lamina:last-league',s.leagueId);
+   s.adminAccess=await request('/api/pilot/admin/access').catch(()=>null);
+   if(s.adminAccess?.readOnly!==true)s.adminAccess=null;
+   updateAdminNav();
+   if(s.view==='admin'&&!canLeagueAdmin()||s.view==='site-admin'&&!canSiteAdmin())s.view='home';
    const overviewData=await overview().catch(()=>null);
    const current=overviewData?.seasons?.find(x=>x.seasonStatus==='active');
    s.seasonName=current?.seasonName||'No active season';
