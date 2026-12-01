@@ -178,7 +178,12 @@ async function refreshView(force=false){
      data=await request('/api/pilot/ladder/'+encodeURIComponent(s.leagueId));
      if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('Ladder response scope check failed');
    }else if(view==='my-team')data=await myTeam(force);
-   else if(view==='prep')data={rosters:await readSection('rosters',force),team:await myTeam(force)};
+   else if(view==='prep')data={
+     rosters:await readSection('rosters',force),
+     team:await myTeam(force),
+     note:await request('/api/pilot/personal/notes/'+encodeURIComponent(s.leagueId))
+       .catch(()=>({source:'unavailable',content:null}))
+   };
    else if(view==='mvp')data={season:await readSection('season',force),team:await myTeam(force)};
    else if(view==='admin'){
      data=await request('/api/pilot/admin/overview/'+encodeURIComponent(s.leagueId));
@@ -481,7 +486,7 @@ function renderReplays(root,data){
  root.append(list);
 }
 function renderPrep(root,data){
- root.append(heading('Match preparation','Scout current published rosters. Your personal notes stay in this browser.'));
+ root.append(heading('Match preparation','Scout current published rosters. Your private notes can sync with your D1 account.'));
  const teams=data.rosters?.teams||[];
  const grid=el('div','home-grid');
  const scout=card('Opponent scouting','Choose a participating franchise to explore its published roster.');
@@ -496,14 +501,36 @@ function renderPrep(root,data){
    if(!team)names.append(el('p','muted small','Select a participating franchise to inspect its team.'));
  });
  scout.panel.append(sel,names);grid.append(scout.panel);
- const noteCard=card('Private planning notes','Saved only in this browser on this device. Not yet synced to your account.');
+ const synced=data.note?.source==='cloudflare-d1';
+ const noteCard=card('Private planning notes',synced?'Private to your account, league and active season.':'D1 sync unavailable. An unsynced local fallback is available.');
  const textarea=el('textarea');textarea.rows=10;textarea.placeholder='Matchup ideas, potential threats, bring lists…';
  textarea.setAttribute('aria-label','Personal match preparation notes');
+ textarea.maxLength=10000;
  textarea.style.cssText='width:100%;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:13px;resize:vertical';
- textarea.value=store.get(notesKey(),'');
- let pending=false;const feedback=el('p','small muted','');
- const save=btn('Save private notes',()=>{
-   const ok=store.set(notesKey(),textarea.value);feedback.textContent=ok?'Saved to this browser.':'Unable to save. Your browser may block storage.';
+ const localNote=store.get(notesKey(),'');
+ textarea.value=synced?(data.note.content||localNote):localNote;
+ const feedback=el('p','small muted',
+   synced?(data.note.content?'Synced from D1.':localNote?'Local draft recovered. Save to sync it to D1.':'No saved notes yet.'):
+   'D1 notes unavailable. Local draft only; do not mistake this for an account save.');
+ const capturedLeague=s.leagueId;
+ const save=btn('Save private notes',async()=>{
+   const content=textarea.value;
+   save.disabled=true;feedback.textContent='Saving private notes…';
+   try{
+     const response=await fetch('/api/pilot/personal/notes/'+encodeURIComponent(capturedLeague),{
+       method:'PUT',credentials:'same-origin',cache:'no-store',
+       headers:{'content-type':'application/json','accept':'application/json'},
+       body:JSON.stringify({content})
+     });
+     const result=await response.json().catch(()=>({}));
+     if(!response.ok||result.source!=='cloudflare-d1'||result.leagueId!==capturedLeague)
+       throw Error(result.error||'Note save was not confirmed');
+     store.set(notesKey(),content);
+     feedback.textContent='Saved securely to your D1 account for '+(result.seasonName||'this season')+'.';
+   }catch(error){
+     const localSaved=store.set(notesKey(),content);
+     feedback.textContent='D1 save failed: '+(error.message||'unknown')+'. '+(localSaved?'A local unsynced copy is preserved.':'Your browser could not save a backup.');
+   }finally{save.disabled=false;}
  });
  noteCard.panel.append(textarea,save,feedback);grid.append(noteCard.panel);root.append(grid);
  root.append(el('div','alert','The complete damage calculator, role analysis, type matchup matrices and replay-driven scouting tools still depend on the original site. This preview is a roster-and-notes workspace, not full Match Prep parity.'));
@@ -532,11 +559,11 @@ function renderSettings(root){
    grid.append(b);
  }
  root.append(grid);root.append(el('p','theme-tip','Both themes use the same protected league data, tools and member permissions. Account-synced appearance preferences are planned; this setting currently stays on your device.'));
- const privacy=card('Saved personal data','Browser-local for now, never shared with other coaches.');
+ const privacy=card('Saved personal data','Watchlists and theme are device-local. Match Prep general notes are stored in D1 when saved successfully.');
  privacy.panel.append(smallLine('Watched Free Agency Pokémon',String(watched().length)));
- privacy.panel.append(smallLine('Match preparation notes',store.get(notesKey(),'')?'Saved locally':'Not saved'));
- privacy.panel.append(btn('Clear watchlist and notes',()=>{
-   store.remove(watchKey());store.remove(notesKey());renderSettings(root);note('Your local watchlist and notes have been cleared.');
+ privacy.panel.append(smallLine('Match preparation notes',store.get(notesKey(),'')?'Local cache exists; view Match Prep for D1 status':'Check Match Prep for current D1 status'));
+ privacy.panel.append(btn('Clear local watchlist and note cache',()=>{
+   store.remove(watchKey());store.remove(notesKey());renderSettings(root);note('Local watchlist and cached notes cleared. This does not delete D1 notes.');
  }));
  root.append(privacy.panel);
 }
