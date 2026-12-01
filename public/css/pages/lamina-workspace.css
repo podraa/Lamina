@@ -338,3 +338,19 @@ body[data-theme="clubhouse"] .quick-dock{box-shadow:0 12px 32px rgba(95,50,88,.1
   .quick-dock button{min-width:50px;padding:3px 7px}
   .quick-dock button>small{font-size:8px}
 }
+
+
+/* Ladder maintains the existing Trainer HQ / Clubhouse themes. */
+.ladder-panel{margin-bottom:16px}
+.ladder-scroll{overflow-x:auto;width:100%;scrollbar-width:thin}
+.ladder-table{width:100%;border-collapse:collapse;min-width:690px;font-variant-numeric:tabular-nums}
+.ladder-table th{text-align:right;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.03em;padding:10px 11px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ladder-table td{text-align:right;padding:12px 11px;border-bottom:1px solid var(--line);font-size:12px;white-space:nowrap}
+.ladder-table th:nth-child(2),.ladder-table td:nth-child(2){text-align:left}
+.ladder-table tr:last-child td{border-bottom:none}
+.ladder-table tr:hover td{background:var(--surface-2)}
+.ladder-table .ladder-rank{font-weight:780;color:var(--accent)}
+.ladder-table .ladder-team{font-weight:750}
+.ladder-table .ladder-team .chip{margin-left:8px}
+.ladder-table tr.ladder-finals td:first-child{border-left:3px solid var(--accent)}
+@media(max-width:600px){.ladder-table th,.ladder-table td{padding:10px 8px}}
