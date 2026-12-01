@@ -97,6 +97,8 @@ export async function handlePilotAdminPeople(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return respond(401,{error:'Sign in to the pilot first'});
  if(user.email.trim().toLowerCase()!==env.AUTH_PILOT_EMAIL.trim().toLowerCase())return respond(403,{error:'Outside pilot'});
  try{const result=await loadAdminPeople(env.AUTH_DB,user.id,user.email,match[1]);
+   if(result.status===200&&env.LAMINA_WRITE_PILOT_ENABLED==='true')
+     result.body.permissions.canApproveRequests=true;
    return respond(result.status,result.body);}
  catch(e){console.warn('[Lamina admin people] Directory unavailable:',e?.message||'unknown');
    return respond(503,{error:'Administrator directory unavailable'});}

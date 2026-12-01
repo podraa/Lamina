@@ -645,6 +645,25 @@ function renderSettings(root){
  }));
  root.append(privacy.panel);
 }
+async function submitClaimDecision(requestId,decision,control){
+ if(!requestId||!['approve','reject'].includes(decision))return;
+ control.disabled=true;
+ note((decision==='approve'?'Approving':'Rejecting')+' franchise claim…');
+ try{
+   const resp=await fetch('/api/pilot/admin/claim-decision/'+encodeURIComponent(s.leagueId),{
+     method:'POST',credentials:'same-origin',
+     headers:{'content-type':'application/json','accept':'application/json'},
+     body:JSON.stringify({requestId,decision})
+   });
+   const json=await resp.json().catch(()=>({}));
+   if(!resp.ok||json.committed!==true||json.leagueId!==s.leagueId)
+     throw Error(json.error||'The claim decision was not confirmed');
+   note('Franchise request '+json.status+' and recorded in D1.');
+   s.data={};await refreshView(true);
+ }catch(e){
+   note('Claim decision failed: '+(e?.message||'unknown'),true);
+ }finally{control.disabled=false;}
+}
 function renderAdmin(root,data){
  const t=data.totals||{};
  root.append(heading('League Administration',data.league?.leagueName+' · '+data.role+' · Read-only migration dashboard'));
@@ -677,8 +696,17 @@ function renderAdmin(root,data){
      members.panel.append(el('p','muted small','No pending join requests.'));
    open.append(members.panel);
    const claims=card('Pending franchise claims','Pending owner requests, without private email addresses.');
-   for(const c of people.pendingClaims||[])
+   for(const c of people.pendingClaims||[]){
      claims.panel.append(smallLine(c.username,c.franchiseName||'Unspecified franchise'));
+     if(people.permissions?.canApproveRequests===true&&c.requestId){
+       const controls=el('div','toolbar');
+       for(const [action,label] of [['approve','Approve'],['reject','Reject']]){
+         const button=btn(label,()=>submitClaimDecision(c.requestId,action,button));
+         controls.append(button);
+       }
+       claims.panel.append(controls);
+     }
+   }
    if(!(people.pendingClaims||[]).length)
      claims.panel.append(el('p','muted small','No outstanding franchise claims.'));
    open.append(claims.panel);root.append(open);
@@ -693,7 +721,9 @@ function renderAdmin(root,data){
      directory.panel.append(el('p','muted small','No active franchises recorded.'));
    root.append(directory.panel);
  }else root.append(el('div','alert','People & Franchises directory could not be verified in D1. No approval or assignment controls are enabled.'));
- root.append(el('div','alert','Your manager/commissioner role is confirmed on the server. Claim approvals, roster mutations and account assignments remain disabled until we can safely move write authority from Supabase to D1.'));
+ root.append(el('div','alert',people?.permissions?.canApproveRequests===true?
+   'Claim approvals are enabled for this staging Worker. Each decision is checked and recorded transactionally. Roster edits remain restricted.':
+   'Your manager/commissioner role is confirmed on the server. Claim approvals, roster mutations and account assignments remain disabled until we safely move write authority from Supabase to D1.'));
 }
 function renderSiteAdmin(root,data){
  const t=data.totals||{};
