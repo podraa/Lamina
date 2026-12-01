@@ -105,7 +105,6 @@
     $('sectionDescription').textContent=description;
     $('crumbSection').textContent=sectionNames[view];
     $('tableHeading').textContent=tableHeading;
-    $('headingNote').textContent=state.demo?'Illustrative / Demo':'Current season';
     $('agencyControls').hidden=view!=='free-agency';
     $('advancedFilters').hidden=view!=='free-agency';
     $('focusSearch').hidden=view!=='free-agency';
