@@ -106,6 +106,14 @@ async function myTeam(force=false){
  if(response.season?.name)s.seasonName=response.season.name;
  return response;
 }
+async function leagueRules(force=false){
+ if(!force&&s.data.leagueRules)return s.data.leagueRules;
+ const result=await request('/api/pilot/rules/'+encodeURIComponent(s.leagueId));
+ if(result.readOnly!==true||result.league?.leagueId!==s.leagueId)
+   throw Error('League rules response scope check failed');
+ s.data.leagueRules=result;
+ return result;
+}
 async function replayPerformance(force=false){
  if(!force&&s.data.replayPerformance)return s.data.replayPerformance;
  const result=await request('/api/pilot/replay-facts/'+encodeURIComponent(s.leagueId));
@@ -188,10 +196,15 @@ async function refreshView(force=false){
    }else if(view==='my-team'){
      data=await myTeam(force);
      data.performance=await replayPerformance(force).catch(()=>null);
+     data.leagueRules=await leagueRules(force).catch(()=>null);
    }
    else if(view==='stats'){
      data=await readSection('stats',force);
      data.performance=await replayPerformance(force).catch(()=>null);
+   }
+   else if(view==='free-agency'){
+     data=await readSection('free-agency',force);
+     data.leagueRules=await leagueRules(force).catch(()=>null);
    }
    else if(view==='prep')data={
      rosters:await readSection('rosters',force),
@@ -294,6 +307,23 @@ function renderTeam(root,data){
  if(data.rosterStatus!=='available'&&data.rosterStatus!=='empty'){
    root.append(el('div','alert','Current roster not available: '+(data.rosterStatus||'unknown')+'.'));
  }
+ const trade=data.leagueRules;
+ if(trade?.status==='configured'&&trade.rules){
+   const rule=trade.rules;
+   const override=a?.franchiseName&&Object.prototype.hasOwnProperty.call(rule.teamSalaryCaps||{},a.franchiseName);
+   const cap=override?rule.teamSalaryCaps[a.franchiseName]:rule.salaryCap;
+   const capDisplay=cap===null?'Cap-free':cap+' pts';
+   const rulesPanel=card('League roster rules','Configured in D1 for the active season.');
+   rulesPanel.panel.append(smallLine('Salary cap',capDisplay));
+   rulesPanel.panel.append(smallLine('Roster size',rule.minRosterSize+' to '+(rule.maxRosterSize===null?'unlimited':rule.maxRosterSize)));
+   rulesPanel.panel.append(smallLine('Team trade limit',String(rule.teamTradeLimit)));
+   rulesPanel.panel.append(smallLine('Free Agency limit',String(rule.freeAgencyTradeLimit)));
+   root.append(rulesPanel.panel);
+ }else{
+   root.append(el('div','alert',trade?.status==='not_configured'?
+     'League roster rules have not been configured. This is not a cap-free league declaration.':
+     'Configured trade rules could not be verified in D1. Do not assume a salary cap.'));
+ }
  const p=card('Published roster','Based on the active D1 season snapshot.');
  const list=el('div','roster-list');
  for(const mon of data.roster||[]){const m=el('div','roster-mon');append(m,el('span','',mon.name),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(m);}
@@ -347,6 +377,10 @@ function renderRosters(root,data){
 function renderAgency(root,data){
  const mons=data.pokemon||[];
  root.append(heading('Free Agency index','Names, current point costs and ownership as published in D1.'));
+ const rules=data.leagueRules;
+ if(rules?.status==='configured'&&rules.rules){
+   root.append(el('p','small muted','League salary cap: '+(rules.rules.salaryCap===null?'Cap-free':rules.rules.salaryCap+' points')+' · Minimum roster: '+rules.rules.minRosterSize));
+ }else root.append(el('div','alert','League trade/roster rules are not confirmed. Free Agency values remain read-only; no trades can be validated here yet.'));
  root.append(metrics([
    ['Total pool',fmt(mons.length),'Published species and forms'],
    ['Available',fmt(data.available),'Not on published rosters'],
