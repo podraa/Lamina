@@ -28,6 +28,7 @@ a {color:inherit;}
 .rail-label {opacity:.47;margin:15px 15px 10px;}
 .rail-current {margin:0 7px 26px;border-top:1px solid rgba(255,255,255,.13);border-bottom:1px solid rgba(255,255,255,.13);padding:15px 8px;display:grid;gap:2px;}
 .rail-current strong {font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.league-switch {margin-top:12px;width:100%;padding:7px;border:1px solid rgba(255,255,255,.25);background:#25332c;color:#f5f6ef;border-radius:3px;font-size:11px;}
 .rail-current small {color:#a6b9ae;font-size:11px;}
 .nav-list {display:grid;gap:2px;}
 .nav-item {display:flex;align-items:center;gap:10px;text-align:left;color:#acbdb1;background:none;border:0;border-radius:5px;padding:12px 13px;text-decoration:none;width:100%;font-size:13px;transition:background .14s,color .14s;}
