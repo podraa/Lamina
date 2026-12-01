@@ -66,7 +66,7 @@ function notesKey(){return 'lamina:notes:'+currentScope();}
 function watched(){try{const v=JSON.parse(store.get(watchKey(),'[]'));return Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,200):[];}catch{return [];}}
 function toggleWatch(name){
  const set=new Set(watched());if(set.has(name))set.delete(name);else set.add(name);
- store.set(watchKey(),JSON.stringify([...set].slice(0,200)));refreshView();
+ store.set(watchKey(),JSON.stringify([...set].slice(0,200)));
 }
 function setTheme(value){
  if(!['trainer','clubhouse'].includes(value))return;
@@ -322,7 +322,7 @@ function renderAgency(root,data){
      ['Point cost',x.points==null?'Unpriced':x.points+' pts'],
      ['Mega Evolution',x.isMega?'Yes':'No']
    ]));
-   right.append(btn(watched().includes(x.name)?'★ Remove from watchlist':'☆ Save to watchlist',()=>{toggleWatch(x.name);selection(x);}));
+   right.append(btn(watched().includes(x.name)?'★ Remove from watchlist':'☆ Save to watchlist',()=>{toggleWatch(x.name);paint();selection(x);}));
    catalog.querySelectorAll('.item-row').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.name===x.name)));
  };
  function paint(){
