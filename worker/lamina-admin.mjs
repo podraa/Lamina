@@ -1,0 +1,145 @@
+/**
+ * Lamina: Better Auth + D1 administrator recognition and scoped read-only summaries.
+ * This does NOT grant write access. League administration and site administration
+ * are separate permissions, verified from the authenticated user every request.
+ * Site-admin status NEVER grants private draft queue inspection to league admins.
+ */
+const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const JSON_HEADERS = {
+  'content-type':'application/json; charset=utf-8',
+  'cache-control':'private, no-store',
+  'vary':'Cookie',
+  'x-content-type-options':'nosniff',
+  'x-robots-tag':'noindex, nofollow',
+  'referrer-policy':'no-referrer'
+};
+const respond = (status,body)=>new Response(JSON.stringify(body),{status,headers:JSON_HEADERS});
+const siteRoles = new Set(['admin','super_admin','superadmin']);
+const isLeagueManager = role=>role==='commissioner'||role==='manager';
+const canon = value=>typeof value==='string'?value.trim().toLowerCase():'';
+
+async function linkedLegacyIdentity(db,userId,email) {
+  const row=await db.prepare('SELECT id FROM legacy_auth_users WHERE id = ? AND lower(email) = lower(?) LIMIT 1')
+    .bind(userId,email).first();
+  return !!row;
+}
+
+async function siteAdminFor(db,userId) {
+  const row=await db.prepare('SELECT role, status FROM site_admins WHERE user_id = ? LIMIT 1')
+    .bind(userId).first();
+  const role=canon(row?.role);
+  if(canon(row?.status)!=='active'||!siteRoles.has(role))return {isSiteAdmin:false,isSuperAdmin:false,role:null};
+  return {isSiteAdmin:true,isSuperAdmin:role==='super_admin'||role==='superadmin',role};
+}
+
+/** Publicly callable only through the auth-gated Worker handler below. */
+export async function loadAdminAccess(db,userId,email) {
+  if(!await linkedLegacyIdentity(db,userId,email))
+    return {status:409,body:{error:'Account identity mapping mismatch'}};
+  const site=await siteAdminFor(db,userId);
+  // Admin access is scoped exclusively to active league memberships.
+  const rows=await db.prepare(`
+    SELECT m.league_id AS leagueId, l.name AS leagueName, m.role AS role
+    FROM league_members m JOIN leagues l ON l.id=m.league_id
+    WHERE m.user_id = ? AND m.status='active'
+      AND (m.role='commissioner' OR m.role='manager')
+      AND l.status='active'
+    ORDER BY l.name COLLATE NOCASE LIMIT 150
+  `).bind(userId).all();
+  return {status:200,body:{
+    siteAdmin:site,
+    leagueAdministration:(rows.results||[]).map(x=>({leagueId:x.leagueId,leagueName:x.leagueName,role:x.role})),
+    source:'cloudflare-d1-staging',
+    readOnly:true
+  }};
+}
+async function count(db,query,...params) {
+  const result=await db.prepare(query).bind(...params).first();
+  return Math.max(0,Number(result?.total||0));
+}
+export async function loadLeagueAdminOverview(db,userId,email,leagueId){
+  if(!await linkedLegacyIdentity(db,userId,email))
+    return {status:409,body:{error:'Account identity mapping mismatch'}};
+  const membership=await db.prepare(`
+    SELECT l.id AS leagueId,l.name AS leagueName,m.role AS role
+    FROM league_members m JOIN leagues l ON l.id=m.league_id
+    WHERE m.league_id=? AND m.user_id=? AND m.status='active'
+      AND m.role IN ('commissioner','manager') AND l.status='active'
+    LIMIT 1
+  `).bind(leagueId,userId).first();
+  // 404 avoids revealing the existence of another league's admin resources.
+  if(!membership || !isLeagueManager(membership.role))
+    return {status:404,body:{error:'League administration not available'}};
+  const season=await db.prepare(`
+    SELECT id AS seasonId,name AS seasonName,status AS seasonStatus
+    FROM league_seasons WHERE league_id=? AND status='active'
+    ORDER BY created_at DESC,id DESC LIMIT 1
+  `).bind(leagueId).first();
+  const totals={
+    activeMembers:await count(db,`SELECT COUNT(*) AS total FROM league_members WHERE league_id=? AND status='active'`,leagueId),
+    pendingMembers:await count(db,`SELECT COUNT(*) AS total FROM league_members WHERE league_id=? AND status='pending'`,leagueId),
+    pendingFranchiseClaims:await count(db,`SELECT COUNT(*) AS total FROM franchise_requests WHERE league_id=? AND status='pending'`,leagueId),
+    activeFranchises:await count(db,`SELECT COUNT(*) AS total FROM franchises WHERE league_id=? AND status='active'`,leagueId),
+    manualRosterTransactions:season
+      ?await count(db,`SELECT COUNT(*) AS total FROM admin_roster_transactions WHERE league_id=? AND season_id=?`,leagueId,season.seasonId):0,
+    openMvpWindows:season
+      ?await count(db,`SELECT COUNT(*) AS total FROM sbl_mvp_matches WHERE league_id=? AND season_id=? AND voting_open=1`,leagueId,season.seasonId):0
+  };
+  return {status:200,body:{
+    league:{leagueId:membership.leagueId,leagueName:membership.leagueName},
+    role:membership.role,
+    season:season||null,
+    totals,
+    readOnly:true,
+    permissions:{canViewLeagueAdmin:true,canManageFranchiseClaims:false,canEditRosters:false,canSetMvpWindows:false,canInspectPrivateDraftQueues:false},
+    source:'cloudflare-d1-staging'
+  }};
+}
+export async function loadSiteAdminOverview(db,userId,email){
+  if(!await linkedLegacyIdentity(db,userId,email))
+    return {status:409,body:{error:'Account identity mapping mismatch'}};
+  const admin=await siteAdminFor(db,userId);
+  if(!admin.isSiteAdmin)
+    return {status:403,body:{error:'Site administration requires an active site-admin role'}};
+  return {status:200,body:{
+    siteAdmin:admin,
+    totals:{
+      leagues:await count(db,`SELECT COUNT(*) AS total FROM leagues`),
+      legacyAccounts:await count(db,`SELECT COUNT(*) AS total FROM legacy_auth_users`),
+      activeMemberships:await count(db,`SELECT COUNT(*) AS total FROM league_members WHERE status='active'`),
+      activeFranchises:await count(db,`SELECT COUNT(*) AS total FROM franchises WHERE status='active'`)
+    },
+    permissions:{canViewSiteAdmin:true,canInspectPrivateDraftQueues:false,canManageUsers:false,canDeleteLeagues:false},
+    readOnly:true,source:'cloudflare-d1-staging'
+  }};
+}
+
+/** All paths are GET-only, restricted to one authenticated pilot account. */
+export async function handlePilotAdmin(request,env,ctx,getSession){
+  if(request.method!=='GET')return respond(405,{error:'Method not allowed'});
+  if(env.AUTH_PILOT_ENABLED!=='true')return respond(404,{error:'Not found'});
+  if(!env.AUTH_DB||typeof env.AUTH_DB.prepare!=='function'||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
+    return respond(503,{error:'Administrator service unavailable'});
+  const path=new URL(request.url).pathname;
+  const leaguePath=path.match(/^\/api\/pilot\/admin\/overview\/([^/]+)$/);
+  if(path!=='/api/pilot/admin/access'&&path!=='/api/pilot/admin/site'&&!leaguePath)
+    return respond(404,{error:'Unknown administrator endpoint'});
+  if(leaguePath&&!UUID.test(leaguePath[1]))return respond(400,{error:'Invalid league identifier'});
+  let session;
+  try{session=await getSession(request,env,ctx);}catch{return respond(503,{error:'Session verification unavailable'});}
+  const user=session?.user;
+  if(!session?.session?.id||!user?.id||!user?.email)return respond(401,{error:'Sign in to the pilot first'});
+  if(user.email.trim().toLowerCase()!==env.AUTH_PILOT_EMAIL.trim().toLowerCase())
+    return respond(403,{error:'Outside pilot'});
+  try{
+    const result=path==='/api/pilot/admin/access'
+      ?await loadAdminAccess(env.AUTH_DB,user.id,user.email)
+      :path==='/api/pilot/admin/site'
+        ?await loadSiteAdminOverview(env.AUTH_DB,user.id,user.email)
+        :await loadLeagueAdminOverview(env.AUTH_DB,user.id,user.email,leaguePath[1]);
+    return respond(result.status,result.body);
+  }catch(e){
+    console.warn('[Lamina admin] Access summary failed:',e?.message||'unknown');
+    return respond(503,{error:'Administrator data unavailable'});
+  }
+}
