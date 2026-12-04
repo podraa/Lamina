@@ -234,11 +234,11 @@ async function refreshView(force=false){
      data={performance,rosters:rosters?.league?.leagueId===league?rosters:null,ladder:ladder?.league?.leagueId===league?ladder:null};
    }
    else if(view==='season'){
-     const [seasonData,ladder,editor,rosters]=await Promise.all([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null),canLeagueAdmin()?request('/api/pilot/fixture-editor/'+encodeURIComponent(league)).catch(()=>null):null,readSection('rosters',force).catch(()=>null)]);
+     const [seasonData,ladder,editor,rosters,mapper]=await Promise.all([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null),canLeagueAdmin()?request('/api/pilot/fixture-editor/'+encodeURIComponent(league)).catch(()=>null):null,readSection('rosters',force).catch(()=>null),canLeagueAdmin()?request('/api/pilot/admin/showdown-mapper/'+encodeURIComponent(league)).catch(()=>null):null]);
      data=seasonData;
      data.ladder=ladder?.league?.leagueId===s.leagueId&&ladder.season?.id===data.season?.id?ladder:null;
      data.results=data.ladder&&!ladder.partialReplayIndex?ladder.matchResults||[]:null;
-     data.editor=editor?.league?.leagueId===league?editor:null;data.rosters=rosters?.league?.leagueId===league?rosters:null;
+     data.editor=canLeagueAdmin()&&editor?.league?.leagueId===league&&editor.season?.id===data.season?.id?editor:null;data.fixtureMapper=canLeagueAdmin()&&mapper?.league?.leagueId===league&&mapper.season?.id===data.season?.id?mapper:null;data.rosters=rosters?.league?.leagueId===league?rosters:null;
    }
    else if(view==='rosters')data=await readSection('rosters',force);
    else if(view==='trades'){
@@ -560,45 +560,58 @@ function renderAgency(root,data){
  }
  paint();
 }
+function renderFixtureUploader(root,info,mapper){
+ if(!canLeagueAdmin()||!info?.writeAvailable||info.league?.leagueId!==s.leagueId)return;
+ const scope=currentScope(),league=info.league.leagueId,season=info.season.id,manual=window.SBL.fixtureManual,old=info.rounds||[];
+ const editor=el('details','fixture-editor-disclosure fixture-admin-editor'),summary=el('summary','fixture-admin-summary'),title=el('div');
+ title.append(el('strong','','Update fixtures'),el('span','small muted','Import or replace selected weeks'));summary.append(title,tag('Admin only'));editor.append(summary);
+ const body=el('section','fixture-admin-body');
+ body.append(el('h3','','Import a revised schedule'),el('p','muted small','Only uploaded weeks are replaced. Other weeks remain unchanged. Replay results and MVP voting records are protected.'));
+ const steps=el('div','fixture-import-steps');for(const [n,t] of [['1','Import'],['2','Review'],['3','Publish']]){const step=el('span','fixture-import-step');step.append(el('b','',n),el('span','',t));steps.append(step);}body.append(steps);
+ const activate=n=>[...steps.children].forEach((x,i)=>x.dataset.active=String(i+1===n));
+ const valid=()=>canLeagueAdmin()&&currentScope()===scope&&s.view==='season'&&editor.isConnected;
+ const file=el('input'),zone=el('label','fixture-upload-zone'),filename=el('span','small muted','Excel, CSV, TSV or TXT (up to 5 MB)');
+ file.type='file';file.accept='.xlsx,.xls,.csv,.tsv,.txt';file.setAttribute('aria-label','Choose fixture file');zone.append(el('strong','','Choose fixture file'),filename,file);body.append(zone);
+ const paste=el('details','fixture-paste'),area=el('textarea','fixture-textarea');area.rows=8;area.maxLength=200000;area.placeholder='Week,Home,Away\nWeek 2,Franchise A,Franchise B';area.setAttribute('aria-label','Fixture schedule text');paste.append(el('summary','','Paste or edit fixture text'),area);body.append(paste);
+ const csv=rounds=>['Week,Home,Away',...rounds.flatMap(r=>r.matches.map(m=>[r.week,m.home,m.away].map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')))].join('\n');
+ const status=el('p','fixture-import-status small muted');status.setAttribute('role','status');
+ const preview=el('div','fixture-import-preview');preview.hidden=true;
+ let plan=null,busy=false,reading=false,version=0;
+ const message=(t,error=false)=>{status.textContent=t;status.dataset.error=String(error);};
+ const edit=btn('Edit current fixture',()=>{if(!valid()||busy)return;version++;reading=false;file.value='';area.value=csv(old);paste.open=true;invalidate();});
+ const reset=btn('Clear import',()=>{if(!valid()||busy)return;version++;reading=false;file.value='';area.value='';filename.textContent='Excel, CSV, TSV or TXT (up to 5 MB)';invalidate();});
+ const review=btn('Review changes',()=>{if(!valid()||busy||reading)return;try{plan=manual.prepareImport(manual.parseText(area.value).rounds,old,info.participants||[],mapper);paint();}catch(e){invalidate();paste.open=true;message(safeMsg(e),true);}});
+ const publish=btn('Publish changes',async()=>{
+  if(!valid()||busy||!plan||!plan.added.length&&!plan.removed.length)return;
+  busy=true;sync();activate(3);message('Publishing fixture...');
+  try{const response=await fetch('/api/pilot/fixture-editor/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:season,rounds:plan.rounds,mode:'correct',previousRounds:old})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Publication not confirmed');s.data={};renderedViews.clear();readCache.clear();if(valid()){await refreshView(true);note('Fixture published: '+result.matchCount+' matches.');}}catch(e){if(valid()){activate(2);message(safeMsg(e),true);}}finally{busy=false;sync();}
+ },'small-button primary-action');
+ function sync(){review.disabled=busy||reading||!area.value.trim();publish.disabled=busy||reading||!plan||(!plan.added.length&&!plan.removed.length);file.disabled=busy;area.disabled=busy;edit.disabled=busy||!old.length;reset.disabled=busy;}
+ function invalidate(){plan=null;preview.hidden=true;preview.replaceChildren();publish.hidden=true;activate(1);message(area.value.trim()?'Ready to review. Nothing has been published.':'Choose a file or paste a fixture.');sync();}
+ function paint(){
+  preview.replaceChildren();preview.hidden=false;activate(2);
+  preview.append(el('h3','','Review schedule'),el('p','small muted',plan.rounds.length+' weeks · '+plan.rounds.reduce((n,r)=>n+r.matches.length,0)+' matches'));
+  const stats=el('div','fixture-preview-counts');for(const [name,n] of [['Imported weeks',plan.imported.length],['Preserved weeks',plan.preserved.length],['Added matches',plan.added.length],['Removed matches',plan.removed.length]]){const item=el('div','fixture-preview-stat');item.append(el('strong','',String(n)),el('span','small muted',name));stats.append(item);}preview.append(stats);
+  if(plan.preserved.length)preview.append(el('p','small','Preserved unchanged: '+plan.preserved.join(', ')));
+  if(plan.mappings.length){const d=el('details','fixture-preview-week');d.append(el('summary','','Resolved '+plan.mappings.length+' coach names'));for(const [a,b] of plan.mappings)d.append(el('p','small',a+' → '+b));preview.append(d);}
+  for(const w of plan.warnings)preview.append(el('p','fixture-import-warning small',w));
+  for(const week of plan.imported){const round=plan.rounds.find(r=>r.week===week),added=plan.added.filter(m=>m.week===week),removed=plan.removed.filter(m=>m.week===week),d=el('details','fixture-preview-week'),head=el('summary');head.append(el('strong','',week),el('span','small muted',round.matches.length+' matches · '+added.length+' added · '+removed.length+' removed'));d.append(head);
+   for(const m of round.matches){const row=el('div','fixture-preview-match');row.append(el('span','',m.home),el('span','muted','vs'),el('span','',m.away),tag(added.some(x=>x.home===m.home&&x.away===m.away)?'Added':'Kept'));d.append(row);}
+   for(const m of removed){const row=el('div','fixture-preview-match removed');row.append(el('span','',m.home),el('span','muted','vs'),el('span','',m.away),tag('Removed'));d.append(row);}d.open=plan.imported.length===1;preview.append(d);
+  }
+  publish.hidden=!plan.added.length&&!plan.removed.length;message(publish.hidden?'No changes to publish.':'Review the matchups, then publish when ready.');sync();
+ }
+ area.addEventListener('input',()=>{version++;reading=false;file.value='';invalidate();});
+ file.addEventListener('change',async()=>{if(!valid()||busy)return;const selected=file.files?.[0];if(!selected)return;const token=++version;reading=true;area.value='';invalidate();filename.textContent=selected.name;message('Reading file...');
+  try{if(selected.size>5000000)throw Error('Fixture file exceeds 5 MB.');let text;if(/\.xlsx?$/i.test(selected.name)){if(!window.XLSX)throw Error('Excel reader unavailable. Export as CSV.');text=csv(manual.parseWorkbook(window.XLSX.read(await selected.arrayBuffer(),{type:'array'}),window.XLSX).rounds);}else text=await selected.text();if(token!==version||!valid())return;if(text.length>200000)throw Error('Fixture text exceeds import limit.');area.value=text;reading=false;invalidate();review.click();}catch(e){if(token===version&&valid()){reading=false;invalidate();message(safeMsg(e),true);}}
+ });
+ const actions=el('div','toolbar fixture-import-actions');actions.append(edit,reset,review,publish);body.append(el('p','small muted','Use Week,Home,Away columns or week headings and Team A vs Team B. Existing mapped coach names are accepted.'),status,preview,actions);editor.append(body);root.append(editor);invalidate();
+}
 function renderSeason(root,data){
  const rounds=data.rounds||[];
  root.append(heading('Fixtures & results'));
  
- if(canLeagueAdmin()){
-   const info=data.editor,p=card('Upload or update fixture','Upload a full revised fixture. Existing replay and MVP matchups are protected.');
-   if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId)p.panel.append(el('p','muted small','Fixture publication unavailable until D1 writes are enabled.'));
-   else{
-     const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
-     const form=el('form','mvp-form'),area=el('textarea');area.rows=7;area.maxLength=200000;area.setAttribute('aria-label','Manual fixture text');
-     const quote=x=>'"'+String(x).replaceAll('"','""')+'"';
-     area.value=(info.rounds||[]).flatMap(r=>r.matches.map(m=>[r.week,m.home,m.away].map(quote).join(','))).join('\n');
-     const file=el('input');file.type='file';file.accept='.xlsx,.xls,.csv,.tsv,.txt';file.setAttribute('aria-label','Upload fixture file');
-     file.addEventListener('change',async()=>{const selected=file.files?.[0];if(!selected)return;if(selected.size>5000000){note('Fixture file too large.',true);return;}try{if(/\.xlsx?$/i.test(selected.name)){if(!window.XLSX)throw Error('Excel reader unavailable; save as CSV instead.');const wb=window.XLSX.read(await selected.arrayBuffer(),{type:'array'});const result=window.SBL.fixtureManual.parseWorkbook(wb,window.XLSX);area.value=result.rounds.flatMap(r=>r.matches.map(m=>[r.week,m.home,m.away].map(quote).join(','))).join('\n');}else area.value=await selected.text();}catch(err){note(safeMsg(err),true);}});
-     const submit=el('button','small-button','Publish fixture');submit.type='submit';form.append(area,file,submit);p.panel.append(form);
-     form.addEventListener('submit',async e=>{
-       e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='season')return;
-       let parsed;try{parsed=window.SBL.fixtureManual.parseText(area.value);}catch(err){note(safeMsg(err),true);return;}
-       for(const r of parsed.rounds){
-         const number=x=>String(x).match(/^(?:week\s*)?(\d+)$/i)?.[1];
-         const existing=(info.rounds||[]).filter(x=>number(x.week)&&number(x.week)===number(r.week));
-         if(existing.length===1)r.week=existing[0].week;
-       }
-       const matchKeys=rounds=>rounds.flatMap(r=>r.matches.map(m=>JSON.stringify([r.week,m.home,m.away])));
-       const before=new Set(matchKeys(info.rounds||[])),after=new Set(matchKeys(parsed.rounds));
-       const added=[...after].filter(k=>!before.has(k)),removed=[...before].filter(k=>!after.has(k));
-       const display=k=>{const [w,h,a]=JSON.parse(k);return w+': '+h+' vs '+a;};
-       if(!confirm('Publish revised fixture?\n'+added.length+' added / '+removed.length+' removed.\n'+[...removed.map(k=>'Remove: '+display(k)),...added.map(k=>'Add: '+display(k))].slice(0,30).join('\n')+(added.length+removed.length>30?'\nAdditional changes not listed.':'')))return;
-       submit.disabled=true;
-       try{
-         const response=await fetch('/api/pilot/fixture-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,rounds:parsed.rounds,mode:'correct',previousRounds:info.rounds||[]})});
-         const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Publication not confirmed');
-         if(s.leagueId===scope.leagueId&&s.view==='season'){s.data={};renderedViews.clear();readCache.clear();await refreshView(true);note('Fixture published.');}
-       }catch(err){if(s.leagueId===scope.leagueId&&s.view==='season')note('Fixture publication failed: '+safeMsg(err),true);}
-       finally{submit.disabled=false;}
-     });
-   }
-   const edit=el('details','fixture-editor-disclosure');edit.append(el('summary','','Upload / update fixture'),p.panel);root.append(edit);
- }
+ if(canLeagueAdmin()&&data.editor?.writeAvailable&&data.editor.league?.leagueId===s.leagueId&&data.editor.season?.id===data.season?.id)renderFixtureUploader(root,data.editor,data.fixtureMapper);
  if(!rounds.length){childrenEmpty(root,'No published fixtures yet.','Once your commissioner publishes fixtures they will appear here.');return;}
  const state=uiState('season'),wrap=el('section','fixture-schedule'),weeks=el('div','fixture-weeks'),matches=el('div','fixture-grid');
  const teamMap=new Map((data.rosters?.teams||[]).map(t=>[t.franchiseName,t]));

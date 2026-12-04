@@ -68,5 +68,38 @@
     if(!lines.length)throw Error('No fixture found. Use Week/Home/Away columns or Week blocks with VS between franchises.');
     const parsed=parseText(lines.join('\n'));parsed.rounds.sort((a,b)=>Number(a.week.match(/\d+/)[0])-Number(b.week.match(/\d+/)[0]));return parsed;
   }
-  window.SBL.fixtureManual={parseText,parseWorkbook};
+  function prepareImport(incoming,existing,participants,mapper){
+    const wk=w=>{const m=String(w).trim().match(/^(?:week|round|wk)?\s*(\d+)$/i);return m?String(Number(m[1])):String(w).trim().toLowerCase();};
+    const nk=x=>String(x??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+    const ak=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const allowed=new Set(participants),accounts=new Map((mapper?.accounts||[]).map(a=>[a.userId,a])),mapped=new Map();
+    const resolve=input=>{
+      if(allowed.has(input))return input;
+      const exact=participants.filter(n=>nk(n)===nk(input));
+      if(exact.length===1)return exact[0];
+      const explicit=(mapper?.aliases||[]).filter(a=>ak(a.username)===ak(input));
+      const known=explicit.length?explicit:(mapper?.known||[]).filter(a=>ak(a.username)===ak(input));
+      const ids=[...new Set(known.map(a=>a.userId))],account=accounts.get(ids[0]);
+      if(ids.length!==1||account?.participation!=='participating'||!allowed.has(account.franchiseName))throw Error('Cannot resolve "'+input+'" to one participating franchise. Check User Management > Showdown mapping.');
+      mapped.set(input,account.franchiseName);return account.franchiseName;
+    };
+    const original=new Map(existing.map(r=>[wk(r.week),r])),updates=new Map(),warnings=[];
+    if(original.size!==existing.length)throw Error('Published fixture contains duplicate weeks.');
+    for(const r of incoming){
+      const k=wk(r.week);if(updates.has(k))throw Error('Duplicate week: '+r.week);
+      const week=original.get(k)?.week||r.week,used=new Set();
+      const matches=r.matches.map(m=>{const home=resolve(m.home),away=resolve(m.away);if(home===away||used.has(home)||used.has(away))throw Error(week+': a franchise appears twice.');used.add(home);used.add(away);return {home,away};});
+      if(!matches.length)throw Error(week+': no matches.');
+      if(used.size<allowed.size)warnings.push(week+': '+(allowed.size-used.size)+' participating franchises have no match. Confirm any intended byes.');
+      updates.set(k,{week,matches});
+    }
+    if(!updates.size)throw Error('No matches to review.');
+    const rounds=existing.map(r=>updates.get(wk(r.week))||r);
+    rounds.push(...[...updates].filter(([k])=>!original.has(k)).map(([,r])=>r).sort((a,b)=>Number(wk(a.week))-Number(wk(b.week))));
+    const flat=rs=>rs.flatMap(r=>r.matches.map(m=>({week:r.week,home:m.home,away:m.away})));
+    const key=m=>JSON.stringify([m.week,m.home,m.away]),before=flat(existing),after=flat(rounds);
+    const oldKeys=new Set(before.map(key)),newKeys=new Set(after.map(key));
+    return {rounds,imported:[...updates.values()].map(r=>r.week),preserved:existing.filter(r=>!updates.has(wk(r.week))).map(r=>r.week),added:after.filter(m=>!oldKeys.has(key(m))),removed:before.filter(m=>!newKeys.has(key(m))),mappings:[...mapped],warnings};
+  }
+  window.SBL.fixtureManual={parseText,parseWorkbook,prepareImport};
 })();
