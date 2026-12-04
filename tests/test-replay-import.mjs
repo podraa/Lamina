@@ -18,7 +18,8 @@ function fixture(){
  CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);
  CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);
  CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
- CREATE TABLE showdown_account_aliases(id TEXT,league_id TEXT,user_id TEXT,showdown_username TEXT);
+ CREATE TABLE profiles(id TEXT,username TEXT);
+ CREATE TABLE showdown_account_aliases(id TEXT,league_id TEXT,user_id TEXT,showdown_username TEXT,username_key TEXT,created_by TEXT,UNIQUE(league_id,username_key));
  CREATE TABLE replay_parser_active(singleton INTEGER,parser_id TEXT);
  CREATE TABLE replay_parser_versions(id TEXT,version_label TEXT,sha256 TEXT,source_text TEXT,status TEXT);
  CREATE TABLE league_replays(league_id TEXT,replay_id TEXT,replay_data TEXT,season_id TEXT,PRIMARY KEY(league_id,replay_id));
@@ -30,7 +31,7 @@ function fixture(){
   d.prepare('INSERT INTO franchises VALUES (?,?,?,?)').run(id,A,team,'active');
   d.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?)').run(A,id,id,'active','2026-01-01');
   d.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(A,'s',id,'participating');
-  d.prepare('INSERT INTO showdown_account_aliases VALUES (?,?,?,?)').run(id,A,id,alias);
+  d.prepare('INSERT INTO showdown_account_aliases(id,league_id,user_id,showdown_username) VALUES (?,?,?,?)').run(id,A,id,alias);
  }
  d.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s',A,'Season','s','active',JSON.stringify({settings:{fixture:{rounds:[{week:'1',matches:[{home:payload.home,away:payload.away}]}]}}}),'2026-01-01','2026-01-01');
  d.prepare('INSERT INTO replay_parser_active VALUES (?,?)').run(1,'p');
@@ -166,3 +167,20 @@ test('season start persists with audit and does not change existing replay assig
  assert.equal(d.prepare('SELECT replay_data FROM league_replays').get().replay_data,before);
  assert.equal(d.prepare('SELECT COUNT(*) AS n FROM admin_logs').get().n,1);
 });
+
+test('normalized profile and imported team map restore aliases automatically before replay import',async()=>{
+ const {db,d}=fixture();d.exec('DELETE FROM showdown_account_aliases');
+ d.prepare('INSERT INTO profiles VALUES (?,?)').run(U,'Al_pha');
+ const data=JSON.parse(d.prepare('SELECT data FROM league_seasons').get().data);data.teamMap={beta:'Beta Team'};d.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify(data));
+ const r=await importReplay(db,U,E,A,payload,fetcher);assert.equal(r.status,201,JSON.stringify(r.body));
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM showdown_account_aliases').get().n,2);
+ assert.equal(d.prepare("SELECT COUNT(*) AS n FROM admin_logs WHERE action_type='showdown_alias_add'").get().n,1);
+});
+test('unrecorded participation is explained and not bypassed',async()=>{
+ const {db,d}=fixture();d.prepare('DELETE FROM league_season_memberships WHERE user_id=?').run(V);
+ const r=await importReplay(db,U,E,A,payload,fetcher);
+ assert.equal(r.status,409);assert.equal(r.body.code,'MAPPING_REQUIRED');
+ assert.ok(r.body.mappingIssues.some(x=>x.username==='Beta'&&x.status==='not_recorded'));
+});
+
+test('manual aliases are persisted, protected against normalized duplicates and scoped to admins',async()=>{const {db,d}=fixture();const {manageMapper,loadMapper}=await import('../worker/lamina-showdown-mapper.mjs');const p={seasonId:'s',operation:'add',userId:U,names:['New Alt','Another Alt']};assert.equal((await manageMapper(db,V,E,A,p)).status,404);assert.equal((await manageMapper(db,U,E,A,p)).status,200);assert.equal((await manageMapper(db,U,E,A,{...p,userId:V,names:['new_alt']})).status,409);const info=await loadMapper(db,U,E,A,true);assert.equal(info.body.aliases.length,4);const a=info.body.aliases.find(x=>x.username==='New Alt');assert.equal((await manageMapper(db,U,E,A,{seasonId:'s',operation:'remove',aliasId:a.id})).status,200);await importReplay(db,U,E,A,payload,fetcher);assert.equal((await manageMapper(db,U,E,A,{seasonId:'s',operation:'remove',aliasId:U})).status,409);});
