@@ -100,6 +100,7 @@ function setTheme(value){
 }
 const readCache=window.LaminaNavigationCache.create();
 const renderedViews=window.LaminaNavigationCache.createViews();
+const transitions=window.LaminaTransitions.create();
 const cacheable=window.LaminaNavigationCache.viewEligible;
 let cacheOwner=s.data;
 function syncCache(){if(cacheOwner!==s.data){readCache.clear();cacheOwner=s.data;}}
@@ -159,6 +160,7 @@ function renderShell(){
 }
 function normalizeView(view){return view==='replays'?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
+ transitions.cancel();
  const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='mvp'?'mvp':which==='settings'?'account':null;
  which=normalizeView(which);
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
@@ -178,7 +180,9 @@ function loading(root){
  const p=card('Loading current league data…');for(let i=0;i<4;i++)p.panel.append(el('div','loading-placeholder'));root.append(p.panel);
 }
 async function refreshView(force=false){
+ transitions.cancel();
  const id=++s.renderId,view=s.view,root=$('viewRoot'),league=s.leagueId,owner=s.data;
+ const valid=()=>id===s.renderId&&view===s.view&&league===s.leagueId&&owner===s.data;
  renderedViews.sync(currentScope(),s.data);
  if(force){readCache.clear();cacheOwner=s.data;renderedViews.clear();}
  const sameLeague=root.dataset.league===league;
@@ -186,12 +190,16 @@ async function refreshView(force=false){
  if(!sameLeague)root.replaceChildren();
  const cached=!force&&cacheable(view)?renderedViews.get(view):null;
  if(cached){
-   if(root.firstElementChild!==cached.node)root.replaceChildren(cached.node);
-   root.dataset.league=league;root.dataset.view=view;
-   root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');
-   if(view==='stats')s.subview=uiState(view).tab||null;
-   if(window.scrollY!==cached.scroll)window.scrollTo({top:cached.scroll,behavior:'instant'});
-   note('');return;
+   root.inert=true;
+   await transitions.swap(()=>{
+     if(root.firstElementChild!==cached.node)root.replaceChildren(cached.node);
+     root.dataset.league=league;root.dataset.view=view;
+     root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');
+     if(view==='stats')s.subview=uiState(view).tab||null;
+     if(window.scrollY!==cached.scroll)window.scrollTo({top:cached.scroll,behavior:'instant'});
+     note('');
+   },{valid,animate:sameLeague&&previousView!==view,target:()=>root.firstElementChild});
+   return;
  }
  root.inert=true;root.setAttribute('aria-busy','true');document.body.classList.add('view-pending');
  const finish=()=>{if(id===s.renderId){root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');}};
@@ -270,16 +278,18 @@ async function refreshView(force=false){
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
      if(data.readOnly!==true||data.siteAdmin?.isSiteAdmin!==true)throw Error('Site admin scope check failed');
+     data.mvpSetup=await request('/api/pilot/admin/mvp-setup').catch(()=>null);
    }
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view||league!==s.leagueId||owner!==s.data)return;
    const next=el('div','view-content');
    ({home:renderHome,'my-team':renderTeamPage,rosters:renderRosters,'free-agency':renderAgency,season:renderSeasonPage,ladder:renderLadder,stats:renderStats,replays:renderReplays,trades:renderTrades,prep:renderPrep,mvp:renderMvp,admin:renderAdminPage,'site-admin':renderSiteAdmin})[view](next,data);
-   root.replaceChildren(next);root.dataset.league=league;root.dataset.view=view;
-   if(cacheable(view))renderedViews.put(view,next);
-   if(previousView!==view||!sameLeague){if(window.scrollY!==0)window.scrollTo({top:0,behavior:'instant'});}
-   $('sideSeason').textContent=seasonText();
-   note('');
+   await transitions.swap(()=>{
+     root.replaceChildren(next);root.dataset.league=league;root.dataset.view=view;
+     if(cacheable(view))renderedViews.put(view,next);
+     if(previousView!==view||!sameLeague){if(window.scrollY!==0)window.scrollTo({top:0,behavior:'instant'});}
+     $('sideSeason').textContent=seasonText();note('');
+   },{valid,animate:!force&&sameLeague&&previousView!==view&&!!previousView,target:()=>next});
  }catch(e){
    if(id!==s.renderId)return;
    if(e?.status===401||e?.status===403){renderedViews.clear();readCache.clear();root.replaceChildren();childrenEmpty(root,'Access unavailable.',safeMsg(e));}
@@ -344,13 +354,17 @@ function pageTabs(root,items,initial,paint){
  const tabs=el('div','section-tabs'),body=el('div','section-body'),panels=new Map();
  const select=key=>{
    if(!items.some(x=>x[0]===key))return;
-   if(panels.has(key)&&!panels.get(key).hidden){rememberTab(key);updateLocation();return;}
-   let panel=panels.get(key);
-   if(!panel){panel=el('div','section-pane');paint(panel,key);panels.set(key,panel);body.append(panel);}
-   rememberTab(key);updateLocation();
-   for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===key));
-   for(const [k,p] of panels)p.hidden=k!==key;
-   // Swap mounted tab panes directly, without fading or shifting them.
+   if(panels.has(key)&&!panels.get(key).hidden){transitions.cancel();rememberTab(key);updateLocation();return;}
+   const scope=currentScope(),id=s.renderId;
+   const update=()=>{
+     let panel=panels.get(key);
+     if(!panel){panel=el('div','section-pane');paint(panel,key);panels.set(key,panel);body.append(panel);}
+     rememberTab(key);updateLocation();
+     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===key));
+     for(const [k,p] of panels)p.hidden=k!==key;
+   };
+   if(!root.isConnected||!panels.size){update();return;}
+   void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));
  };
  for(const [key,label] of items){const b=btn(label,()=>select(key),'section-tab');b.dataset.section=key;tabs.append(b);}
  root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
@@ -813,7 +827,7 @@ function renderMvpManagement(root,data){
  const write=data.writeAvailable===true&&data.readOnly===false,scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
  p.panel.append(smallLine('Assigned games',fmt(data.assignedMatches)+' / '+data.matches.length));
  for(const a of data.reviewerWorkloads||[])p.panel.append(smallLine(a.label+(a.mine?' (you)':''),a.count+' games'));
- if(!write)p.panel.append(el('p','muted','Voting remains locked until the MVP publication and audit migrations and write access are enabled.'));
+ if(!write){const a=data.activation;p.panel.append(el('p','muted',a&&!a.enabled?'MVP writes are disabled.':a&&(!a.auditInstalled||!a.publicationInstalled)?'MVP schema needs setup in Admin Hub.':'Voting is currently unavailable.'));}
  else p.panel.append(btn('Auto-assign independent admins',e=>submitMvp(scope,'assign',{}, {},e.currentTarget)));
  const list=el('details','diagnostics');list.append(el('summary','','Manage voting windows & release results'));
  for(const m of data.matches||[]){
@@ -1044,7 +1058,17 @@ function renderAdmin(root,data){
 }
 function renderSiteAdmin(root,data){
  const t=data.totals||{};
- root.append(heading('Site Admin Hub','Server-verified platform administration · Read-only migration dashboard'));
+ root.append(heading('Site Admin Hub','Platform administration'));
+ const setup=card('MVP activation','Install the required privacy and audit schema on staging D1.');
+ const info=data.mvpSetup;
+ if(!info)setup.panel.append(el('p','muted','Setup status unavailable.'));
+ else{setup.panel.append(smallLine('Audit schema',info.auditInstalled?'Installed':'Required'),smallLine('Publication schema',info.publicationInstalled?'Installed':'Required'),smallLine('MVP voting',info.ready?'Enabled':'Not ready'));
+ if(!info.auditInstalled||!info.publicationInstalled)setup.panel.append(btn('Install MVP schema',async e=>{
+   if(!confirm('Install the reviewed MVP schema in staging? Existing votes remain unchanged and private.'))return;
+   const button=e.currentTarget;button.disabled=true;
+   try{const r=await fetch('/api/pilot/admin/mvp-setup',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-confirm':'install-mvp-schema'},body:'{}'});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Setup not confirmed');await refreshView(true);note('MVP schema installed.');}catch(err){note('MVP setup failed: '+safeMsg(err),true);}finally{button.disabled=false;}
+ }));}
+ root.append(setup.panel);
  root.append(metrics([
    ['Leagues',fmt(t.leagues),'Imported D1 rows'],
    ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],
@@ -1084,7 +1108,7 @@ async function initialise(){
    const select=$('leagueSelect');select.replaceChildren();
    for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
    select.value=s.leagueId;
-   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set('lamina:last-league',s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);setView('home');});
+   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set('lamina:last-league',s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);setView('home');});
    store.set('lamina:last-league',s.leagueId);
    s.adminAccess=await request('/api/pilot/admin/access').catch(()=>null);
    if(s.adminAccess?.readOnly!==true)s.adminAccess=null;
