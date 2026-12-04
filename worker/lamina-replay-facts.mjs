@@ -6,6 +6,7 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
  * No raw replay JSON, private account IDs, or parser internals leave the Worker.
  */
 import {loadPilotLeague} from './lamina-league.mjs';
+import {buildStatsDetail} from './lamina-stats-detail.mjs';
 
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const norm=x=>String(x??'').trim().toLowerCase();
@@ -107,12 +108,14 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
      let entry=output.get(compound);
      if(!entry){
        entry={franchiseId:franchise.franchiseId,franchiseName:franchise.franchiseName,
-         formId:key,species:label,games:0,kills:0,deaths:0,damageDealt:0,damageTaken:0,assists:0};
+         formId:key,species:label,games:0,kills:0,deaths:0,damageDealt:0,damageTaken:0,assists:0,directDamage:0,indirectDamage:0,damageSplitKnown:true};
        output.set(compound,entry);
      }
      entry.games+=games;
      for(const col of ['kills','deaths','damageDealt','damageTaken','assists'])
        entry[col]+=integer(stats[col]);
+     entry.directDamage+=integer(stats.directDamage);entry.indirectDamage+=integer(stats.indirectDamage);
+     if(stats.damageSplitKnown===false)entry.damageSplitKnown=false;
    };
    if(hasBrought){
      for(const item of brought){
@@ -127,10 +130,14 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
    }else partialRows++;
    for(const m of mons){
      const key=actual(formId(m.species));
-     const stat={
-       kills:m.kills,deaths:m.deaths,damageDealt:m.damageDealt,
-       damageTaken:m.damageTaken,assists:m.assists??(Array.isArray(m.assistLog)?m.assistLog.length:0)
-     };
+     // Match original Stats damage semantics. Legacy parser versions assigned
+     // all damage to direct; current versions explicitly record both classes.
+     const legacy=Number(r.parserVersion||0)<3;
+     const known=legacy||(m.directDamage!=null&&m.indirectDamage!=null&&Number.isFinite(Number(m.directDamage))&&Number(m.directDamage)>=0&&Number.isFinite(Number(m.indirectDamage))&&Number(m.indirectDamage)>=0);
+     const direct=legacy?integer(m.damageDealt):integer(m.directDamage),indirect=legacy?0:integer(m.indirectDamage);
+     const stat={kills:m.kills,deaths:m.deaths,damageDealt:known?direct+indirect:m.damageDealt,
+       directDamage:direct,indirectDamage:indirect,damageSplitKnown:known,
+       damageTaken:m.damageTaken,assists:Array.isArray(m.assistLog)?m.assistLog.length:m.assists};
      // Without a submitted roster, rely only on documented parser appearance.
      const games=hasBrought?0:Math.min(1,integer(m.appearances));
      add(key,key===formId(m.species)?m.species:mons.find(x=>formId(x.species)===key)?.species||m.species,stat,games);
@@ -145,7 +152,7 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
    pokemon:entries.slice(0,2500),truncated:entries.length>2500,
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
-export async function loadPilotReplayFacts(db,userId,email,leagueId){
+export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const row=await db.prepare(`SELECT id AS seasonId,name AS seasonName FROM league_seasons
@@ -156,7 +163,7 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId){
  const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId);
  const facts=projectReplayFacts(raw.rows,raw.aliases);
  return {status:200,body:{league,readOnly:true,season:{id:row.seasonId,name:row.seasonName},
-   ...facts,partialImport:raw.partial,source:'cloudflare-d1-staging'}};
+   ...facts,...(detail?{detail:buildStatsDetail(raw.rows,raw.aliases,projectReplayFacts,resolvedAliases,formId)}:{}),partialImport:raw.partial,source:'cloudflare-d1-staging'}};
 }
 export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(request.method!=='GET')return resp(405,{error:'Method not allowed'});
@@ -170,7 +177,7 @@ export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return resp(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,user)))return resp(403,{error:'Outside pilot'});
  try{
-   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1]);
+   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{detail:new URL(request.url).searchParams.get('detail')==='1'});
    return resp(result.status,result.body);
  }catch(e){console.warn('[Lamina replay facts] Request failed:',e?.message||'unknown');
    return resp(503,{error:'Replay facts unavailable'});}

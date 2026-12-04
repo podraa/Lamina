@@ -25,6 +25,6 @@
    }
    return {read,clear};
  }
- const eligible=path=>/^\/api\/pilot\/(?:read\/(?:rosters|free-agency|season|stats|replays)|my-team|rules|ladder|replay-facts|trade-history)\/[a-f0-9-]{36}$/i.test(path);
+ const eligible=path=>/^\/api\/pilot\/(?:read\/(?:rosters|free-agency|season|stats|replays)|my-team|rules|ladder|replay-facts|trade-history)\/[a-f0-9-]{36}$/i.test(path)||/^\/api\/pilot\/replay-facts\/[a-f0-9-]{36}\?detail=1$/i.test(path);
  window.LaminaNavigationCache={create,eligible};
 })();
