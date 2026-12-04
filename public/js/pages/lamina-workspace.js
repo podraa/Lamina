@@ -217,6 +217,13 @@ async function refreshView(force=false){
      note:await request('/api/pilot/personal/notes/'+encodeURIComponent(s.leagueId))
        .catch(()=>({source:'unavailable',content:null}))
    };
+   else if(view==='replays'){
+     data=await readSection('replays',force);
+     if(canLeagueAdmin()){
+       data.importInfo=await request('/api/pilot/replay-import/'+encodeURIComponent(s.leagueId)).catch(()=>null);
+       if(data.importInfo?.league?.leagueId!==s.leagueId)data.importInfo=null;
+     }
+   }
    else if(view==='mvp'){
      data=await request('/api/pilot/mvp/'+encodeURIComponent(s.leagueId));
      if(data.league?.leagueId!==s.leagueId||typeof data.readOnly!=='boolean'||!Array.isArray(data.matches))throw Error('MVP response scope check failed');
@@ -561,8 +568,34 @@ function renderReplays(root,data){
    ['Replays',fmt(data.reportedCount),'Deduplicated records'],
    ['Displayed',fmt(replays.length),'Maximum 100'],
    ['Scope',seasonText(),'Current season'],
-   ['Parser','Pending','Detailed analysis not migrated']
+   ['Parser',data.importInfo?.parser?.version||'Imported','Canonical parser registry']
  ]));
+ if(canLeagueAdmin()){
+   const info=data.importInfo,p=card('Import Showdown replay','Select the published fixture, then enter its replay URL or ID.');
+   if(!info?.writeAvailable)p.panel.append(el('p','muted small',info?'Import unavailable: '+info.parser.status+'. D1 writes must also be enabled.':'Replay import service unavailable.'));
+   else{
+     const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
+     const form=el('form','mvp-form'),select=el('select'),input=el('input');
+     select.required=true;select.setAttribute('aria-label','Published fixture');select.append(new Option('Select fixture',''));
+     (info.matches||[]).forEach((m,i)=>select.append(new Option('Week '+m.week+': '+m.home+' vs '+m.away,String(i))));
+     input.required=true;input.maxLength=300;input.placeholder='Showdown replay URL or ID';input.setAttribute('aria-label','Replay URL or ID');
+     const submit=el('button','small-button','Import replay');submit.type='submit';
+     form.append(select,input,submit);p.panel.append(form);
+     form.addEventListener('submit',async e=>{
+       e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='replays'||select.value==='')return;
+       const m=info.matches[Number(select.value)];if(!m)return;
+       submit.disabled=true;note('Fetching and validating replay…');
+       try{
+         const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...m,seasonId:scope.seasonId,replay:input.value})});
+         const result=await response.json();
+         if(!response.ok||result.saved!==true)throw Error(result.error||'Import not confirmed');
+         if(s.leagueId===scope.leagueId&&s.view==='replays'){await refreshView(true);note('Replay imported. Stats and ladder use the saved replay.');}
+       }catch(err){if(s.leagueId===scope.leagueId&&s.view==='replays')note('Import failed: '+safeMsg(err),true);}
+       finally{submit.disabled=false;}
+     });
+   }
+   root.append(p.panel);
+ }
  if(data.partial)root.append(el('div','alert','Only part of the replay index is shown. Full historical paging remains to be implemented.'));
  const list=el('div','directory');
  for(const replay of replays){
