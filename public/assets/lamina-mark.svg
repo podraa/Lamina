@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Lamina">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#71d8ea"/><stop offset="1" stop-color="#8a75d9"/></linearGradient></defs>
-<rect width="64" height="64" rx="15" fill="#112c3a"/>
-<path d="M12 48 38 12l13 5-22 31H12Zm22 0 18-14v14H34Z" fill="url(#g)"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="48" rx="8" fill="#8b929a"/></svg>

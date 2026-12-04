@@ -47,7 +47,8 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);
   assert.match(js,/!write\|\|!allowed\|\|!m\.votingOpen/);
   assert.match(html,/noindex,nofollow/);
-  assert.match(js,/No demo data is substituted/);
+  assert.match(js,/No invented league records/);
+  assert.match(js,/Sign in with your league account to open your workspace/);
 });
 test('watchlist, theme, and notes remain browser-local and are scoped to the account and league',()=>{
   assert.match(js,/s\.profile\?\.accountId\+'\|'\+s\.leagueId/);
