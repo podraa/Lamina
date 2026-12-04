@@ -159,6 +159,10 @@ function createPilotAuth(env, ctx, nativeRegistration=false) {
   });
 }
 
+// Always forward the same canonical email checked by the access gate.
+export function passwordResetPayload(data,baseURL){
+ return {email:typeof data?.email==='string'?data.email.trim().toLowerCase():'',redirectTo:new URL('/auth-pilot.html',baseURL).href};
+}
 export async function handlePilotAuth(request, env, ctx) {
   const url = new URL(request.url);
   const failedChecks = configurationFailures(env, request.url);
@@ -216,6 +220,7 @@ export async function handlePilotAuth(request, env, ctx) {
       if(url.pathname.endsWith('sign-in/email')&&registrationEnabled(env)&&await pendingNativeUser(env.AUTH_DB,email))return json(403,{error:'Verify your email first, then sign in. You can resend the verification link below.'});
       // Do not reveal if a different email has an existing legacy account.
       if (url.pathname.endsWith('request-password-reset')) {
+        console.info('[Lamina auth] PASSWORD_RESET_ACCESS_NOT_ELIGIBLE');
         return json(200, { status: true });
       }
       console.warn('[Lamina auth] SIGN_IN_ACCESS_REJECTED');
@@ -227,8 +232,8 @@ export async function handlePilotAuth(request, env, ctx) {
     }
     if (url.pathname.endsWith('request-password-reset')) {
       // Ignore client-supplied redirectTo: only our staging pilot UI is allowed.
-      data.redirectTo = new URL('/auth-pilot.html', env.AUTH_BASE_URL).href;
-      request = new Request(request, { body: JSON.stringify(data) });
+      console.info('[Lamina auth] PASSWORD_RESET_ACCESS_VERIFIED');
+      request = new Request(request, { body: JSON.stringify(passwordResetPayload(data,env.AUTH_BASE_URL)) });
     }
   }
     if(url.pathname==='/api/auth/change-password'){
@@ -240,6 +245,7 @@ export async function handlePilotAuth(request, env, ctx) {
       request=new Request(request,{body:JSON.stringify({currentPassword:data.currentPassword,newPassword:data.newPassword,revokeOtherSessions:true})});
     }
     const response = nativeRegistration?await createPilotAuth(env, ctx,true).handler(request):await createPilotAuth(env, ctx).handler(request);
+    if(url.pathname==='/api/auth/request-password-reset')console.info('[Lamina auth] PASSWORD_RESET_PROVIDER_STATUS',response.status);
     if(url.pathname==='/api/auth/sign-in/email'&&!response.ok)console.warn('[Lamina auth] SIGN_IN_PROVIDER_REJECTED',response.status);
     const headers = new Headers(response.headers);
     headers.set('cache-control', 'no-store');
@@ -247,6 +253,7 @@ export async function handlePilotAuth(request, env, ctx) {
     return new Response(response.body, {status: response.status, statusText: response.statusText, headers});
   } catch {
     if(url.pathname==='/api/auth/sign-in/email')console.error('[Lamina auth] SIGN_IN_HANDLER_FAILED');
+    if(url.pathname==='/api/auth/request-password-reset')console.error('[Lamina auth] PASSWORD_RESET_HANDLER_FAILED');
     // No sensitive auth errors or token contents are exposed to clients.
     return json(503, { error: 'Pilot authentication temporarily unavailable' });
   }
