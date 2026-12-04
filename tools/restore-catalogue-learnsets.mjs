@@ -39,10 +39,10 @@ function exec(cmd,args,options={}){
 }
 function wrangler(args){return exec(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'d1','execute',DATABASE,'--remote',...args]);}
 function query(sql){const result=JSON.parse(wrangler(['--json','--command',sql]));const list=Array.isArray(result)?result:[result];if(list.some(x=>x.success===false))throw Error('D1 query failed');return list.flatMap(x=>x.results||[]);}
-export function verifyActiveManifest(meta,counts,actual=null){
+export function verifyActiveManifest(meta,counts,actual){
  if(!meta?.version||!Number.isSafeInteger(Number(meta.expected))||Number(meta.expected)<=0)throw Error('Active catalogue manifest unavailable');
  if(!Object.hasOwn(counts,meta.version)||counts[meta.version]!==Number(meta.expected))throw Error('Archive does not match active catalogue learnset manifest; no automatic reconciliation');
- if(actual!==null&&Number(actual)!==Number(meta.expected))throw Error('Live active catalogue learnset count does not match manifest');
+ if(arguments.length===3&&(actual==null||Number(actual)!==Number(meta.expected)))throw Error('Live active catalogue learnset count does not match manifest');
  return {version:meta.version,expected:Number(meta.expected)};
 }
 export function main(args=process.argv.slice(2)){
@@ -71,7 +71,7 @@ export function main(args=process.argv.slice(2)){
  const missing=rows.filter(r=>!parents.get(r.source_version).species.has(r.pokemon_id)||!parents.get(r.source_version).moves.has(r.move_id));
  if(missing.length)throw Error(missing.length+' source rows lack exact existing species/move parents. No data imported.');
  const existing=query('SELECT COUNT(*) AS n FROM pokemon_learnsets WHERE source_version='+quote(expected.version))[0]?.n;
- if(!Number.isSafeInteger(Number(existing))||Number(existing)>expected.expected)throw Error('Live catalogue exceeds active manifest; review before import');
+ if(existing==null||!Number.isSafeInteger(Number(existing))||Number(existing)<0||Number(existing)>expected.expected)throw Error('Live catalogue exceeds active manifest; review before import');
  console.log('Active version '+expected.version+': '+existing+' of '+expected.expected+' learnsets present. Parent checks passed.');
  if(!apply){console.log('Read-only remote preflight passed; no data imported.');return;}
  // Keep old rows intact. Re-runs insert only missing keys. Never switch active version.
