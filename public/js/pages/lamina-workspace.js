@@ -579,11 +579,15 @@ function renderAgency(root,data){
  const reset=btn('Clear filters',()=>{for(const [key,node] of Object.entries(fields)){filters[key]=['availability','mega'].includes(key)?'all':key==='sort'?'points':'';node.value=filters[key];}paint();});
  controls.append(basic,advanced,reset,message);root.append(controls,result);
  const dex=window.SBL.laminaFaFilters;
- let loaded=null,loading=false,limit=state.limit||120;
+ let loaded=null,loading=false,movePending=null,moveTimer=null,limit=state.limit||120;
  advanced.open=!!state.advanced;advanced.addEventListener('toggle',()=>{state.advanced=advanced.open;});
  const requiresDex=()=>!!(filters.type||filters.move||filters.ability||filters.stat||filters.sort==='stat'||filters.statMin!==''||filters.statMax!=='');
  function paint(){
    if(requiresDex()&&!loaded&&!loading){loading=true;dex.load().then(value=>{loaded=value;}).catch(()=>{loaded={dex:null,learnsets:null};}).finally(()=>{loading=false;paint();});}
+   if(loaded&&filters.move&&loaded.moveData?.term!==filters.move&&movePending!==filters.move){
+     const term=filters.move;movePending=term;clearTimeout(moveTimer);
+     moveTimer=setTimeout(async()=>{try{const result=await dex.searchMoves(term,loaded);if(filters.move===term)loaded={...loaded,moveData:result};}catch{if(filters.move===term)loaded={...loaded,moveData:{term,known:new Set(),matches:new Set()}};}finally{if(movePending===term)movePending=null;if(result.isConnected)paint();}},300);
+   }
    let unknown=0;
    const rows=mons.filter(m=>{
      const q=filters.query.trim().toLowerCase();
@@ -596,7 +600,7 @@ function renderAgency(root,data){
    });
    rows.sort((a,b)=>filters.sort==='name'?a.name.localeCompare(b.name):filters.sort==='low'?(a.points??9999)-(b.points??9999)||a.name.localeCompare(b.name):filters.sort==='stat'?(dex.stat(b,filters.stat,loaded)??-1)-(dex.stat(a,filters.stat,loaded)??-1)||a.name.localeCompare(b.name):(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name));
    result.replaceChildren();
-   message.textContent=loading?'Loading Pokémon reference data…':rows.length+' matching Pokémon'+(unknown?' · '+unknown+' entries lack the required reference data':'');
+   message.textContent=loading||movePending?'Loading Pokémon reference data…':rows.length+' matching Pokémon'+(unknown?' · '+unknown+' entries lack the required reference data':'');
    if(!rows.length){childrenEmpty(result,loading?'Loading filters…':'No matching Pokémon',unknown?'Some reference data is unavailable; unknown entries are not guessed.':'Change your search or filters.');return;}
    const grid=el('div','fa-grid');
    for(const m of rows.slice(0,limit)){
@@ -858,54 +862,102 @@ function renderReplays(root,data){
  root.append(list);
 }
 function renderPrep(root,data){
- root.append(heading('Match Prep'));
- const teams=data.rosters?.teams||[];
- const grid=el('div','home-grid');
- const scout=card('Opponent scouting','Choose a participating franchise to explore its published roster.');
- const sel=el('select');sel.setAttribute('aria-label','Select opponent franchise');sel.style.cssText='width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--ink);margin-bottom:12px';
- sel.append(new Option('Choose a franchise',''));
- for(const t of teams)sel.append(new Option(t.franchiseName,t.franchiseName));
- const names=el('div','roster-list');
- sel.addEventListener('change',()=>{
-   names.replaceChildren();
-   const team=teams.find(x=>x.franchiseName===sel.value);
-   for(const m of team?.pokemon||[]){const row=el('div','roster-mon');append(row,el('span','',m.name),el('span','',m.points==null?'—':m.points+' pts'));names.append(row);}
-   if(!team)names.append(el('p','muted small','Select a participating franchise to inspect its team.'));
- });
- scout.panel.append(sel,names);grid.append(scout.panel);
+ root.append(heading('Match Prep','Scout the current opponent using verified roster and catalogue data.'));
+ const teams=(data.rosters?.teams||[]).filter(t=>t.franchise?.participation==='participating'),own=data.team?.roster||[],mine=data.team?.activeFranchise?.franchiseId;
+ const state=uiState('prep'),catalogue=window.SBL.laminaCatalogue,mechanics=window.SBL.matchups;
+ const availableWidgets=[['overview','Opponent roster'],['threats','Threat board'],['typechart','Type weaknesses'],['coverage','STAB coverage'],['switch','Switch-in comparison'],['speed','Speed tiers'],['notebook','Private notes']];
+ let enabled=new Set(data.team?.preferences?.widgets??availableWidgets.map(x=>x[0]));
+ const control=card('Matchup','Choose an opponent. All analysis uses the active season roster.');
+ const sel=el('select');sel.setAttribute('aria-label','Select opponent franchise');sel.append(new Option('Choose an opponent',''));
+ for(const t of teams.filter(t=>t.franchise?.franchiseId!==mine))sel.append(new Option(t.franchiseName,t.franchise.franchiseId));
+ sel.value=state.opponent||'';
+ const settings=el('details','prep-widget-settings');settings.append(el('summary','','Customise analysis panels'));
+ for(const [id,label] of availableWidgets){
+   const wrap=el('label','prep-widget-option'),check=el('input');check.type='checkbox';check.checked=enabled.has(id);wrap.append(check,document.createTextNode(label));settings.append(wrap);
+   check.addEventListener('change',()=>{if(check.checked)enabled.add(id);else enabled.delete(id);void persistPreference({widgets:[...enabled]}).catch(()=>{});void paint();});
+ }
+ control.panel.append(sel,settings);root.append(control.panel);
+ const grid=el('div','prep-analysis-grid'),notes=renderPrepNotes(data);root.append(grid);
+ const scope=currentScope();let sequence=0;
+ const typeLabel=p=>p?.types?.join(' / ')||'Typing unavailable';
+ const ratio=x=>x===null?'Unknown':x+'×';
+ const show=(id,panel)=>{if(enabled.has(id))grid.append(panel);};
+ async function paint(){
+   const token=++sequence;state.opponent=sel.value;grid.replaceChildren();
+   const team=teams.find(t=>t.franchise?.franchiseId===sel.value);
+   if(!team){grid.append(el('p','muted','Choose an opponent to begin scouting.'));show('notebook',notes);return;}
+   const opponents=team.pokemon||[],all=[...own,...opponents];
+   const loading=el('p','small muted','Loading exact-form catalogue profiles…');grid.append(loading);
+   let profiles;try{profiles=await catalogue.profiles(all.map(x=>x.name));}catch{profiles={version:null,entries:new Map()};}
+   if(token!==sequence||scope!==currentScope()||!grid.isConnected)return;
+   grid.replaceChildren();
+   const get=m=>profiles.entries.get(catalogue.key(m.name))||null,missing=all.filter(m=>!get(m)).length;
+   grid.append(el('p','small muted',profiles.version?'Catalogue '+profiles.version+(missing?' · '+missing+' roster entries unavailable':''):'Catalogue data unavailable. Unknown forms will not be estimated.'));
+   const overview=card('Opponent roster',team.franchiseName+' · '+opponents.length+' Pokémon');
+   const sprites=el('div','prep-roster-grid');
+   for(const m of opponents){
+     const p=get(m),tile=el('details','prep-mon-tile'),summary=el('summary');summary.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',typeLabel(p)));tile.append(summary);
+     if(p){const stats=el('div','prep-base-stats');for(const k of ['hp','atk','def','spa','spd','spe'])stats.append(el('span','',k.toUpperCase()+' '+p.stats[k]));tile.append(stats,el('p','small muted',p.abilities.join(', ')||'Abilities unavailable'));
+       const moves=btn('View catalogue moves',async e=>{const button=e.currentTarget;button.disabled=true;try{const r=await request('/api/pilot/catalogue?learnset='+encodeURIComponent(p.id));if(!tile.isConnected||scope!==currentScope())return;const text=r.version===profiles.version&&r.available?r.moves.map(m=>m.name).join(', '):'Exact-form learnset unavailable.';tile.append(el('p','small muted',text));}catch{tile.append(el('p','small muted','Learnset unavailable.'));}finally{button.disabled=false;}});tile.append(moves);
+     }else tile.append(el('p','small muted','Exact catalogue form missing.'));
+     sprites.append(tile);
+   }
+   overview.panel.append(sprites);show('overview',overview.panel);
+   const threat=card('Threat board','Type-only STAB pressure against your roster; not a prediction of moves, sets or outcomes.');
+   const ranked=opponents.map(m=>{const p=get(m),values=own.map(x=>catalogue.typeOnly(p,get(x))).filter(x=>x!==null);return {m,known:values.length,weak:values.filter(x=>x>1).length,max:values.length?Math.max(...values):null};}).sort((a,b)=>b.weak-a.weak||(b.max??-1)-(a.max??-1));
+   for(const x of ranked){const row=el('div','prep-analysis-row');row.append(selectedSprite(x.m.name),el('span','small',x.known?x.weak+'/'+x.known+' vulnerable · '+ratio(x.max)+' maximum':'Unknown matchup'));threat.panel.append(row);}
+   show('threats',threat.panel);
+   const types=card('Type weaknesses','Defensive type chart. Ability, item and field immunities are not assumed.');
+   for(const t of mechanics.types){const values=own.map(m=>get(m)?mechanics.defense(t,get(m).types):null),known=values.filter(x=>x!==null);const row=el('div','prep-analysis-row');row.append(el('strong','',t),el('span','small muted',known.length?known.filter(x=>x>1).length+' weak · '+known.filter(x=>x<1).length+' resist/immune · '+(values.length-known.length)+' unknown':'Unknown'));types.panel.append(row);}
+   show('typechart',types.panel);
+   const coverage=card('STAB coverage','Best available type-only STAB multiplier from your roster against each opposing form. Does not establish move legality.');
+   for(const m of opponents){const values=own.map(x=>catalogue.typeOnly(get(x),get(m))).filter(x=>x!==null);coverage.panel.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small',values.length?ratio(Math.max(...values))+' best · '+values.filter(x=>x>1).length+' super effective':'Unknown')));}
+   show('coverage',coverage.panel);
+   const sw=card('Switch-in comparison','Select an opposing Pokémon to compare defensive type matchups.');
+   const target=el('select'),switchRows=el('div');target.setAttribute('aria-label','Opposing attacker');for(const m of opponents)target.append(new Option(m.name,m.name));
+   function switchPaint(){switchRows.replaceChildren();const attacker=opponents.find(m=>m.name===target.value);for(const m of [...own].sort((a,b)=>(catalogue.typeOnly(get(attacker||{}),get(a))??99)-(catalogue.typeOnly(get(attacker||{}),get(b))??99))){switchRows.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small',ratio(catalogue.typeOnly(get(attacker||{}),get(m))))));}}
+   target.addEventListener('change',switchPaint);sw.panel.append(target,switchRows);switchPaint();show('switch',sw.panel);
+   const speed=card('Speed tiers','Level 100, 31 IV. Neutral 0 EV to positive-nature 252 EV. No held items or field effects.');
+   for(const m of [...all].sort((a,b)=>(get(b)?.stats?.spe??-1)-(get(a)?.stats?.spe??-1))){const base=get(m)?.stats?.spe;speed.panel.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small muted',base?catalogue.speed(base)+'–'+catalogue.speed(base,{ev:252,nature:1.1}):'Unknown'),tag(own.includes(m)?'Your roster':'Opponent')));}
+   show('speed',speed.panel);show('notebook',notes);
+ }
+ sel.addEventListener('change',()=>void paint());void paint();
+}
+function renderPrepNotes(data){
  const synced=data.note?.source==='cloudflare-d1';
  const noteCard=card('Private planning notes',synced?'Private to your account, league and active season.':'D1 sync unavailable. An unsynced local fallback is available.');
  const textarea=el('textarea');textarea.rows=10;textarea.placeholder='Matchup ideas, potential threats, bring lists…';
  textarea.setAttribute('aria-label','Personal match preparation notes');
  textarea.maxLength=10000;
  textarea.style.cssText='width:100%;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:13px;resize:vertical';
- const localNote=store.get(notesKey(),'');
- textarea.value=synced?(data.note.content||localNote):localNote;
+ const capturedScope=currentScope(),capturedLeague=s.leagueId,capturedSeason=data.team?.season?.id;
+ const localKey=notesKey()+'|'+(capturedSeason||'none');
+ const localNote=store.get(localKey,'');
+ textarea.value=synced?data.note.content:localNote;
  const feedback=el('p','small muted',
    synced?(data.note.content?'Synced from D1.':localNote?'Local draft recovered. Save to sync it to D1.':'No saved notes yet.'):
    'D1 notes unavailable. Local draft only; do not mistake this for an account save.');
- const capturedLeague=s.leagueId;
  const save=btn('Save private notes',async()=>{
+   if(capturedScope!==currentScope()||!capturedSeason)return;
    const content=textarea.value;
    save.disabled=true;feedback.textContent='Saving private notes…';
    try{
      const response=await fetch('/api/pilot/personal/notes/'+encodeURIComponent(capturedLeague),{
        method:'PUT',credentials:'same-origin',cache:'no-store',
        headers:{'content-type':'application/json','accept':'application/json'},
-       body:JSON.stringify({content})
+       body:JSON.stringify({content,seasonId:capturedSeason})
      });
      const result=await response.json().catch(()=>({}));
-     if(!response.ok||result.source!=='cloudflare-d1'||result.leagueId!==capturedLeague)
+     if(!response.ok||result.source!=='cloudflare-d1'||result.leagueId!==capturedLeague||result.seasonId!==capturedSeason)
        throw Error(result.error||'Note save was not confirmed');
-     store.set(notesKey(),content);
+     store.set(localKey,content);
      feedback.textContent='Saved securely to your D1 account for '+(result.seasonName||'this season')+'.';
    }catch(error){
-     const localSaved=store.set(notesKey(),content);
+     const localSaved=store.set(localKey,content);
      feedback.textContent='D1 save failed: '+(error.message||'unknown')+'. '+(localSaved?'A local unsynced copy is preserved.':'Your browser could not save a backup.');
    }finally{save.disabled=false;}
  });
- noteCard.panel.append(textarea,save,feedback);grid.append(noteCard.panel);root.append(grid);
- root.append(el('p','small muted','Opponent scouting and private notes are available. Damage calculation is not yet available.'));
+ noteCard.panel.append(textarea,save,feedback);return noteCard.panel;
 }
 async function submitMvp(scope,operation,match,extra,control){
  if(s.leagueId!==scope.leagueId||!['my-team','admin'].includes(s.view)||s.userPreview&&operation!=='coach-ballot')return;
