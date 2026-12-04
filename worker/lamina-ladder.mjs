@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina ladder: verified, fixture-driven read model.
  * A replay must be explicitly mapped to both fixture franchises and have
@@ -202,7 +203,7 @@ export async function handlePilotLadder(request,env,ctx,getSession){
  let session;
  try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session verification unavailable'});}
  if(!session?.session?.id||!session.user?.id||!session.user?.email)return reply(401,{error:'Sign in to the pilot first'});
- if(canon(session.user.email)!==canon(env.AUTH_PILOT_EMAIL))return reply(403,{error:'Outside pilot'});
+ if (!(await authorizedPilotAccount(env,session.user)))return reply(403,{error:'Outside pilot'});
  try{
   const result=await loadLadder(env.AUTH_DB,session.user.id,session.user.email,match[1]);
   return reply(result.status,result.body);

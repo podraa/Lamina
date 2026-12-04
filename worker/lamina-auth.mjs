@@ -4,6 +4,7 @@
  * Do not enable without AUTH_DB and the verified, one-account seed.
  */
 import { betterAuth } from 'better-auth';
+import {allowedLoginEmail,authorizedPilotAccount} from './lamina-account-access.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status,
@@ -75,7 +76,7 @@ async function sendPilotEmail(env, userEmail, link) {
     console.error('[Lamina auth pilot] EMAIL_DELIVERY_CONFIG_MISSING:', failedDeliveryChecks.join(', '));
     throw new Error('Password recovery delivery is not configured');
   }
-  if (userEmail.toLowerCase() !== env.AUTH_PILOT_EMAIL.trim().toLowerCase()) {
+  if (!(await allowedLoginEmail(env,userEmail))) {
     console.warn('[Lamina auth pilot] EMAIL_RECIPIENT_OUTSIDE_PILOT');
     throw new Error('Recipient outside auth pilot');
   }
@@ -174,7 +175,7 @@ export async function handlePilotAuth(request, env, ctx) {
     let data;
     try { data = await request.clone().json(); } catch { return json(400, { error: 'Invalid JSON' }); }
     const email = String(data?.email || '').trim().toLowerCase();
-    if (!email || email !== env.AUTH_PILOT_EMAIL.trim().toLowerCase()) {
+    if (!(await allowedLoginEmail(env,email))) {
       // Do not reveal if a different email has an existing legacy account.
       if (url.pathname.endsWith('request-password-reset')) {
         return json(200, { status: true });
@@ -207,5 +208,6 @@ export async function getPilotSession(request, env, ctx) {
   if (env.AUTH_PILOT_ENABLED !== 'true' || !configurationValid(env, request.url)) {
     return null;
   }
-  return createPilotAuth(env, ctx).api.getSession({ headers: request.headers });
+  const session=await createPilotAuth(env, ctx).api.getSession({ headers: request.headers });
+  return session?.user&&await authorizedPilotAccount(env,session.user)?session:null;
 }

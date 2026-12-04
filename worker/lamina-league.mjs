@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina CP4.197: pilot-only authenticated, league-scoped, read-only overview.
  * Client-supplied league ID is a requested resource, never an authorization.
@@ -92,7 +93,7 @@ export async function handlePilotLeague(request, env, ctx, getSession) {
   if (!session?.session?.id || !user?.id || !user?.email) {
     return json(401, { error: 'Sign in to the pilot first' });
   }
-  if (user.email.trim().toLowerCase() !== env.AUTH_PILOT_EMAIL.trim().toLowerCase()) {
+  if (!(await authorizedPilotAccount(env,user))) {
     return json(403, { error: 'Outside pilot' });
   }
   try {

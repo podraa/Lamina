@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina: Better Auth + D1 administrator recognition and scoped read-only summaries.
  * This does NOT grant write access. League administration and site administration
@@ -129,7 +130,7 @@ export async function handlePilotAdmin(request,env,ctx,getSession){
   try{session=await getSession(request,env,ctx);}catch{return respond(503,{error:'Session verification unavailable'});}
   const user=session?.user;
   if(!session?.session?.id||!user?.id||!user?.email)return respond(401,{error:'Sign in to the pilot first'});
-  if(user.email.trim().toLowerCase()!==env.AUTH_PILOT_EMAIL.trim().toLowerCase())
+  if (!(await authorizedPilotAccount(env,user)))
     return respond(403,{error:'Outside pilot'});
   try{
     const result=path==='/api/pilot/admin/access'
