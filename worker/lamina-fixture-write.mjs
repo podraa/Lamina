@@ -27,7 +27,15 @@ export function planFixture(snapshot,rounds,participants){
    }
  }
  if(flatten(current.rounds).some(m=>!seen.has(key(m))))throw Error('Existing published matches cannot be removed or renamed');
- data.settings.fixture={...(data.settings.fixture||{}),rounds:next.rounds};
+ if(current.rounds.some((r,i)=>next.rounds[i]?.week!==r.week))throw Error('Existing round order cannot change');
+ const rawRounds=data.settings.fixture?.rounds||[];
+ const preserved=next.rounds.map((r,i)=>{
+   const old=rawRounds[i],projected=current.rounds[i];
+   if(!old||!projected)return r;
+   const oldMatches=new Map(projected.matches.map((m,j)=>[key({...m,week:r.week}),old.matches[j]]));
+   return {...old,matches:r.matches.map(m=>oldMatches.get(key({...m,week:r.week}))||m)};
+ });
+ data.settings.fixture={...(data.settings.fixture||{}),rounds:preserved};
  return {data,matchCount:next.matchCount,previousCount:current.matchCount};
 }
 async function context(db,userId,email,leagueId){

@@ -492,13 +492,19 @@ function renderSeason(root,data){
    else{
      const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
      const form=el('form','mvp-form'),area=el('textarea');area.rows=7;area.maxLength=200000;area.setAttribute('aria-label','Manual fixture text');
-     area.value=(info.rounds||[]).flatMap(r=>[r.week,...r.matches.map(m=>m.home+' vs '+m.away)]).join('\n');
+     const quote=x=>'"'+String(x).replaceAll('"','""')+'"';
+     area.value=(info.rounds||[]).flatMap(r=>r.matches.map(m=>[r.week,m.home,m.away].map(quote).join(','))).join('\n');
      const file=el('input');file.type='file';file.accept='.csv,.tsv,.txt';file.setAttribute('aria-label','Import fixture text file');
      file.addEventListener('change',async()=>{const selected=file.files?.[0];if(!selected)return;if(selected.size>200000){note('Fixture file too large.',true);return;}area.value=await selected.text();});
      const submit=el('button','small-button','Publish fixture');submit.type='submit';form.append(area,file,submit);p.panel.append(form);
      form.addEventListener('submit',async e=>{
        e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='season')return;
        let parsed;try{parsed=window.SBL.fixtureManual.parseText(area.value);}catch(err){note(safeMsg(err),true);return;}
+       for(const r of parsed.rounds){
+         const number=x=>String(x).match(/^(?:week\s*)?(\d+)$/i)?.[1];
+         const existing=(info.rounds||[]).filter(x=>number(x.week)&&number(x.week)===number(r.week));
+         if(existing.length===1)r.week=existing[0].week;
+       }
        if(!confirm('Publish '+parsed.rounds.reduce((n,r)=>n+r.matches.length,0)+' fixture matches?'))return;
        submit.disabled=true;
        try{
