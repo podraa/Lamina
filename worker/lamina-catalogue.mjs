@@ -20,6 +20,14 @@ export async function catalogueProfiles(db,names){
  const learnsets=await db.prepare('SELECT EXISTS(SELECT 1 FROM pokemon_learnsets WHERE source_version=?) AS available').bind(meta.version).first();
  return {version:meta.version,profiles,missing:ids.filter(k=>!present.has(k)),learnsetsAvailable:!!learnsets?.available};
 }
+export async function catalogueLearnset(db,name){
+ const id=ownershipKey(name);
+ const meta=await db.prepare('SELECT active_version AS version FROM pokemon_catalog_meta WHERE singleton=1').first();
+ if(!meta?.version||!id)return {version:meta?.version??null,id,available:false,moves:[]};
+ const rows=(await db.prepare(`SELECT m.move_id AS id,m.name,m.type,m.category,m.base_power AS power,l.sources FROM pokemon_learnsets l JOIN pokemon_moves m ON m.move_id=l.move_id AND m.source_version=l.source_version WHERE l.pokemon_id=? AND l.source_version=? ORDER BY m.name LIMIT 1201`).bind(id,meta.version).all()).results||[];
+ if(rows.length>1200)throw Error('Learnset limit');
+ return {version:meta.version,id,available:rows.length>0,moves:rows.map(x=>({...x,sources:decode(x.sources,[])}))};
+}
 export async function handleCatalogue(req,env,ctx,getSession){
  if(req.method!=='GET')return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
@@ -27,7 +35,9 @@ export async function handleCatalogue(req,env,ctx,getSession){
  const session=await getSession(req,env,ctx),u=session?.user;
  if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
- const names=new URL(req.url).searchParams.getAll('name');
+ const params=new URL(req.url).searchParams,learnset=params.get('learnset');
+ if(learnset!==null){if(!learnset.trim()||learnset.length>120)return reply(400,{error:'Invalid exact form'});return reply(200,await catalogueLearnset(env.AUTH_DB,learnset));}
+ const names=params.getAll('name');
  if(names.length>100||names.some(x=>!x.trim()||x.length>120))return reply(400,{error:'Request up to 100 exact Pokémon names'});
  return reply(200,await catalogueProfiles(env.AUTH_DB,names));
  }catch{return reply(503,{error:'Catalogue unavailable'});}
