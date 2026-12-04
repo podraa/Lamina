@@ -25,6 +25,14 @@
  const types=()=>SBL.matchups.types;
  function speed(base,{level=100,iv=31,ev=0,nature=1}={}){if(!Number.isFinite(base)||base<=0)return null;return Math.floor((Math.floor((2*base+iv+Math.floor(ev/4))*level/100)+5)*nature);}
  function typeOnly(attacking,defending){if(!attacking||!defending)return null;return SBL.matchups.bestStabMultiplier(attacking.types,defending.types);}
+ // Explicit fixed-power model only; no hidden set, item, ability, weather,
+ // variable power, multi-hit or special move mechanics are inferred.
+ function fixedPowerDamage({power,attack,defense,hp,level=100,stab=1,effectiveness=1}){
+  if(![power,attack,defense,hp,level].every(x=>Number.isInteger(x)&&x>0)||level>100||power>250||![1,1.5].includes(stab)||![0,.25,.5,1,2,4].includes(effectiveness))return null;
+  const base=Math.floor(Math.floor(Math.floor(2*level/5+2)*power*attack/defense)/50)+2;
+  const rolls=Array.from({length:16},(_,i)=>effectiveness===0?0:Math.max(1,Math.floor(Math.floor(Math.floor(base*(85+i)/100)*stab)*effectiveness)));
+  return {min:rolls[0],max:rolls[15],minPercent:100*rolls[0]/hp,maxPercent:100*rolls[15]/hp};
+ }
  function interconference(a,b){const n=x=>typeof x==='string'?x.trim().toLowerCase():'';a=n(a);b=n(b);return !!a&&!!b&&!['unassigned','unknown','none','not_recorded'].includes(a)&&!['unassigned','unknown','none','not_recorded'].includes(b)&&a!==b;}
- SBL.laminaCatalogue={key,profiles,types,speed,typeOnly,interconference};
+ SBL.laminaCatalogue={key,profiles,types,speed,typeOnly,interconference,fixedPowerDamage};
 })();
