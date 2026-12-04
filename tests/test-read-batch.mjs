@@ -166,3 +166,17 @@ test('replay index remains available when unrelated season snapshot is malformed
  assert.equal(replay.body.reportedCount,1);
  await assert.rejects(loadReadSection(db,MY,EMAIL,SBL,'rosters'));
 });
+
+test('malformed pool does not hide valid rosters; malformed rosters do not hide valid catalogue',async()=>{
+ const {db,sql}=database();
+ const invalidPool=structuredClone(SNAP);invalidPool.settings.freeAgency.mons.push({name:'Mew'});
+ sql.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify(invalidPool));
+ const rosters=await loadReadSection(db,MY,EMAIL,SBL,'rosters');
+ assert.equal(rosters.status,200);assert.equal(rosters.body.status,'published');
+ const stats=await loadReadSection(db,MY,EMAIL,SBL,'stats');
+ assert.equal(stats.body.metrics.freeAgencyPool,null);assert.ok(stats.body.projectionWarnings.includes('pool_projection_failed'));
+ const invalidRoster=structuredClone(SNAP);invalidRoster.settings.rosters.Rivals=[{name:''}];
+ sql.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify(invalidRoster));
+ const pool=await loadReadSection(db,MY,EMAIL,SBL,'free-agency');
+ assert.equal(pool.body.pokemon.length,4);assert.equal(pool.body.available,0);assert.equal(pool.body.unknown,4);
+});

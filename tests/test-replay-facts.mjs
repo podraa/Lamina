@@ -118,7 +118,7 @@ test('new Worker depends on processed replay data; not Supabase or a second uplo
  const browser=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
  assert.match(browser,/replayPerformance/);
  assert.match(browser,/Your season performance/);
- assert.match(browser,/Most used Pokémon/);
+ assert.match(browser,/Pokémon performance/);
  assert.doesNotMatch(js,/supabase|fetch\s*\(\s*'https:|eval\s*\(/i);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-replay-facts.mjs',import.meta.url).pathname]);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-ladder.mjs',import.meta.url).pathname]);

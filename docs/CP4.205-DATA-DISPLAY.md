@@ -1,0 +1,2 @@
+# CP4.205
+Isolate roster and FA projection failures, preserve independent replay statistics, display searchable full projected Pokémon stats and verified fixture scores, invalidate cached reads after replay import. Do not guess aliases from franchise names. Explicit unavailable league routes fail closed. No live database changes or production cutover. Partial and missing data are labelled, not replaced with demo rows.
