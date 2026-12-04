@@ -37,7 +37,7 @@ export function buildFiles(rows){
 function exec(cmd,args,options={}){
  const r=spawnSync(cmd,args,{encoding:'utf8',maxBuffer:32*1024*1024,...options});if(r.error||r.status!==0)throw Error(cmd+' failed: '+(r.error?.message||r.stderr||r.stdout||r.status));return r.stdout||'';
 }
-function wrangler(args){const runner=process.platform==='win32'?'npm.cmd':'npm';return exec(runner,['exec','--','wrangler','d1','execute',DATABASE,'--remote',...args],{shell:process.platform==='win32'});}
+function wrangler(args){return exec(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'d1','execute',DATABASE,'--remote',...args]);}
 function query(sql){const result=JSON.parse(wrangler(['--json','--command',sql]));const list=Array.isArray(result)?result:[result];if(list.some(x=>x.success===false))throw Error('D1 query failed');return list.flatMap(x=>x.results||[]);}
 export function main(args=process.argv.slice(2)){
  const arg=k=>{const i=args.indexOf(k);return i>=0?args[i+1]:null;};
@@ -62,7 +62,7 @@ export function main(args=process.argv.slice(2)){
  const missing=rows.filter(r=>!parents.get(r.source_version).species.has(r.pokemon_id)||!parents.get(r.source_version).moves.has(r.move_id));
  if(missing.length)throw Error(missing.length+' source rows lack exact existing species/move parents. No data imported.');
  // Keep old rows intact. Re-runs insert only missing keys. Never switch active version.
- for(const path of paths){wrangler(['--file',path]);console.log('Imported '+path.split(/[\\/]/).at(-1));}
+ for(const path of paths){wrangler(['--yes','--file',path]);console.log('Imported '+path.split(/[\\/]/).at(-1));}
  const meta=query('SELECT active_version AS version,learnset_count AS expected FROM pokemon_catalog_meta WHERE singleton=1')[0];
  for(const [v,n] of Object.entries(counts)){const actual=query('SELECT COUNT(*) AS n FROM pokemon_learnsets WHERE source_version='+quote(v))[0]?.n;console.log(v+': backup='+n+', live='+actual);if(Number(actual)<n)throw Error('Learnset counts incomplete');}
  console.log('Active version remains '+(meta?.version||'none')+'. Compare live active count to its manifest in Site Admin.');
