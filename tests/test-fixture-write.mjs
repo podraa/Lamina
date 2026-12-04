@@ -45,3 +45,11 @@ test('fixture write and audit commit together; stale season or wrong role cannot
 });
 
 test('fixture write gate is independent and defaults off',()=>{assert.equal(fixtureWritesEnabled({}),false);assert.equal(fixtureWritesEnabled({LAMINA_FIXTURE_WRITE_ENABLED:'true'}),true);assert.equal(fixtureWritesEnabled({LAMINA_FIXTURE_WRITE_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);});
+
+test('explicit corrections preserve unaffected match metadata and require review',()=>{
+ const old={settings:{fixture:{rounds:[{week:'Week 1',matches:[{home:'Alpha',away:'Beta',note:'retained'},{home:'Gamma',away:'Delta'}]}]}}};
+ const next=[{week:'Week 1',matches:[{home:'Alpha',away:'Beta'},{home:'Gamma',away:'Epsilon'}]}];
+ const p=planFixture(old,next,['Alpha','Beta','Gamma','Delta','Epsilon'],{allowCorrections:true});
+ assert.deepEqual(p.removed,[{week:'Week 1',home:'Gamma',away:'Delta'}]);
+ assert.equal(p.data.settings.fixture.rounds[0].matches[0].note,'retained');
+});

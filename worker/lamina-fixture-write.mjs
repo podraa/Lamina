@@ -10,15 +10,16 @@ const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'c
 const changed=r=>Number(r?.meta?.changes??r?.changes??0);
 const key=m=>JSON.stringify([m.week,m.home,m.away]);
 const flatten=rounds=>rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})));
-export function planFixture(snapshot,rounds,participants){
+export function planFixture(snapshot,rounds,participants,{allowCorrections=false}={}){
  const data=typeof snapshot==='string'?JSON.parse(snapshot):structuredClone(snapshot);
  if(!data?.settings||typeof data.settings!=='object'||Array.isArray(data.settings))throw Error('Season settings unavailable');
  const current=projectPublishedFixtures(data),next=projectPublishedFixtures({settings:{fixture:{rounds}}});
  if(!next.matchCount)throw Error('At least one fixture match required');
  const allowed=new Set(participants),seen=new Set(),roundKeys=new Set();
  for(const round of next.rounds){
-   if(roundKeys.has(round.week))throw Error('Duplicate round');
-   roundKeys.add(round.week);
+   const weekKey=String(round.week).toLowerCase().replace(/^week\s*/,'').trim();
+   if(roundKeys.has(weekKey))throw Error('Duplicate round');
+   roundKeys.add(weekKey);
    const teams=new Set();
    for(const m of round.matches){
      if(m.home===m.away||!allowed.has(m.home)||!allowed.has(m.away))throw Error('Fixture must use participating franchise names');
@@ -26,7 +27,8 @@ export function planFixture(snapshot,rounds,participants){
      teams.add(m.home);teams.add(m.away);seen.add(key({...m,week:round.week}));
    }
  }
- if(flatten(current.rounds).some(m=>!seen.has(key(m))))throw Error('Existing published matches cannot be removed or renamed');
+ const removed=flatten(current.rounds).filter(m=>!seen.has(key(m)));
+ if(removed.length&&!allowCorrections)throw Error('Existing published matches cannot be removed or renamed without review');
  if(current.rounds.some((r,i)=>next.rounds[i]?.week!==r.week))throw Error('Existing round order cannot change');
  const rawRounds=data.settings.fixture?.rounds||[];
  const preserved=next.rounds.map((r,i)=>{
@@ -36,7 +38,7 @@ export function planFixture(snapshot,rounds,participants){
    return {...old,matches:r.matches.map(m=>oldMatches.get(key({...m,week:r.week}))||m)};
  });
  data.settings.fixture={...(data.settings.fixture||{}),rounds:preserved};
- return {data,matchCount:next.matchCount,previousCount:current.matchCount};
+ return {data,matchCount:next.matchCount,previousCount:current.matchCount,removed};
 }
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
@@ -58,7 +60,28 @@ export async function publishFixture(db,userId,email,leagueId,payload){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,participants}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
- let plan;try{plan=planFixture(season.seasonData,payload.rounds,participants);}catch(e){return res(400,{error:e.message});}
+ const current=projectPublishedFixtures(season.seasonData);
+ const correction=payload.mode==='correct';
+ if(correction&&JSON.stringify(payload.previousRounds)!==JSON.stringify(current.rounds))return res(409,{error:'Published fixture changed since the editor was opened; refresh'});
+ let plan;try{plan=planFixture(season.seasonData,payload.rounds,participants,{allowCorrections:correction});}catch(e){return res(400,{error:e.message});}
+ // Replay attribution is week + franchise pair. Unknown mappings protect the entire replay week.
+ const removed=JSON.stringify(plan.removed.map(m=>[m.week,m.home,m.away]));
+ const tables=plan.removed.length?new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('lamina_mvp_assignments','lamina_mvp_publications')").bind().all()).results.map(x=>x.name)):new Set();
+ const guards=[];const guardArgs=[];
+ if(plan.removed.length){
+  const exact=t=>"EXISTS(SELECT 1 FROM json_each(?) x JOIN "+t+" v ON v.week=json_extract(x.value,'$[0]') AND v.home_team=json_extract(x.value,'$[1]') AND v.away_team=json_extract(x.value,'$[2]') WHERE v.league_id=league_seasons.league_id AND v.season_id=league_seasons.id)";
+  for(const t of ['sbl_mvp_ballots','sbl_mvp_matches',...(tables.has('lamina_mvp_publications')?['lamina_mvp_publications']:[])]){
+   guards.push(' AND NOT '+exact(t));guardArgs.push(removed);
+  }
+  const wk=x=>"replace(replace(lower(trim("+x+")),'week',''),' ','')";
+  const normalized=x=>"lower(replace(replace(replace(replace(replace("+x+",' ',''),'_',''),'-',''),'.',''),'''',''))";
+  const mapped=side=>"SELECT DISTINCT f.name FROM showdown_account_aliases a JOIN franchise_assignments fa ON fa.league_id=a.league_id AND fa.user_id=a.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE a.league_id=r.league_id AND "+normalized("a.showdown_username")+"="+normalized("json_extract(r.replay_data,'$.players."+side+"')");
+  for(const t of ['league_replays','replays']){
+   const a=mapped('p1'),b=mapped('p2');
+   guards.push(" AND NOT EXISTS(SELECT 1 FROM json_each(?) x JOIN "+t+" r ON r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id WHERE substr(r.replay_id,1,2)<>'__' AND (NOT json_valid(r.replay_data) OR json_extract(r.replay_data,'$.week') IS NULL OR ("+wk("json_extract(r.replay_data,'$.week')")+"="+wk("json_extract(x.value,'$[0]')")+" AND ((SELECT COUNT(*) FROM ("+a+"))<>1 OR (SELECT COUNT(*) FROM ("+b+"))<>1 OR (("+a+") IN (json_extract(x.value,'$[1]'),json_extract(x.value,'$[2]')) AND ("+b+") IN (json_extract(x.value,'$[1]'),json_extract(x.value,'$[2]')))))))");
+   guardArgs.push(removed);
+  }
+ }
  if(typeof db.batch!=='function')return res(503,{error:'Transactional writes unavailable'});
  const token=crypto.randomUUID();
  plan.data.settings.fixture.publicationId=token;
@@ -75,13 +98,14 @@ export async function publishFixture(db,userId,email,leagueId,payload){
   JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=league_seasons.id AND sm.status='participating'
   WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.name=expected.value))`;
  const used=[...new Set(flatten(plan.data.settings.fixture.rounds).flatMap(m=>[m.home,m.away]))];
- const audit=JSON.stringify({seasonId:season.seasonId,publicationId:token,previousMatches:plan.previousCount,publishedMatches:plan.matchCount});
+ const audit=JSON.stringify({seasonId:season.seasonId,publicationId:token,previousMatches:plan.previousCount,publishedMatches:plan.matchCount,removed:plan.removed,previousRounds:current.rounds});
  const results=await db.batch([
-  db.prepare(q).bind(updated,leagueId,season.seasonId,season.seasonData,userId,JSON.stringify(used)),
+  db.prepare(q+guards.join('')).bind(updated,leagueId,season.seasonId,season.seasonData,userId,JSON.stringify(used),...guardArgs),
+  ...(plan.removed.length&&tables.has('lamina_mvp_assignments')?[db.prepare("DELETE FROM lamina_mvp_assignments WHERE league_id=? AND season_id=? AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.id=lamina_mvp_assignments.season_id AND s.league_id=lamina_mvp_assignments.league_id AND json_extract(s.data,'$.settings.fixture.publicationId')=?) AND EXISTS(SELECT 1 FROM json_each(?) x WHERE week=json_extract(x.value,'$[0]') AND home_team=json_extract(x.value,'$[1]') AND away_team=json_extract(x.value,'$[2]'))").bind(leagueId,season.seasonId,token,removed)]:[]),
   db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'fixture_publish','Manual fixture published',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.fixture.publicationId')=?").bind(userId,audit,leagueId,season.seasonId,token)
  ]);
- if(changed(results[0])!==1)return res(409,{error:'Season, fixture or participation changed; refresh'});
- if(changed(results[1])!==1)return res(503,{error:'Fixture audit not confirmed'});
+ if(changed(results[0])!==1)return res(409,{error:'Fixture changed, participation changed, or a removed matchup has a replay or MVP voting record. Review affected matches and refresh.'});
+ if(changed(results.at(-1))!==1)return res(503,{error:'Fixture audit not confirmed'});
  return res(200,{saved:true,matchCount:plan.matchCount});
 }
 export function fixtureWritesEnabled(env){return env.LAMINA_FIXTURE_WRITE_ENABLED!=='false'&&(env.LAMINA_FIXTURE_WRITE_ENABLED==='true'||env.LAMINA_WRITE_PILOT_ENABLED==='true');}
