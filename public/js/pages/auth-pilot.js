@@ -7,7 +7,7 @@ function show(section,title,intro){for(const toggle of document.querySelectorAll
 function message(t){$('message').textContent=t;}
 async function call(path,payload){
  const r=await fetch('/api/auth/'+path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});let data={};try{data=await r.json();}catch{}
- if(!r.ok)throw Error(data?.message||data?.error||'Request failed ('+r.status+')');return data;
+ if(!r.ok)throw Error(r.status===429?'Too many attempts. Please try again in 15 minutes.':data?.message||data?.error||'Request failed ('+r.status+')');return data;
 }
 function submit(form,fn){form.addEventListener('submit',async e=>{e.preventDefault();const b=form.querySelector('button[type=submit]');if(b.disabled)return;b.disabled=true;message('');try{await fn();}catch(e){message(e.message||'Unable to complete request.');}finally{b.disabled=false;}});}
 function password(a,b){const value=$(a).value;if(value.length<12||value.length>128||value!==$(b).value)throw Error('Use 12 to 128 characters and matching passwords.');return value;}
@@ -20,7 +20,7 @@ async function joinCall(payload){const r=await fetch('/api/pilot/onboarding',{me
 async function showMemberships(p){$('openLeagues').hidden=!(p.memberships||[]).some(x=>x.membershipStatus==='active');try{const data=await joinCall();$('joinStatus').textContent=data.memberships.map(x=>x.leagueName+': '+x.status+(x.franchiseName?' ('+x.franchiseName+')':'')).join(' · ')||'Enter a join code provided by your league admin.';}catch(e){$('joinStatus').textContent=e.message;}}
 submit($('joinForm'),async()=>{const code=$('joinCode').value.trim(),data=await joinCall({action:'preview',code});selectedCode=code;$('joinLeagueName').textContent=data.leagueName;$('claimFranchise').replaceChildren(new Option('Membership only (no franchise)',''));for(const f of data.franchises)$('claimFranchise').append(new Option(f.name,f.id));$('claimForm').hidden=false;});
 submit($('claimForm'),async()=>{const r=await joinCall({action:'join',code:selectedCode,franchiseId:$('claimFranchise').value||null});$('claimForm').hidden=true;message('Request submitted to '+r.leagueName+'. Your league admin must approve it.');await showMemberships(await verified());});
-submit($('requestForm'),async()=>{await call('request-password-reset',{email:$('email').value.trim()});message('If this email is activated, a secure password link will arrive shortly. Check your spam folder too.');});
+submit($('requestForm'),async()=>{await call('request-password-reset',{email:$('email').value.trim()});message('If this email belongs to an eligible account, a password link will arrive shortly. Check spam. Returning players should use their original league email. If no link arrives, contact your league admin.');});
 submit($('resetForm'),async()=>{if(!token)throw Error('A valid password link is required.');await call('reset-password',{token,newPassword:password('newPassword','confirmPassword')});$('resetForm').reset();show('signInSection','Sign in','Your password has been set. Sign in below.');});
 submit($('changeForm'),async()=>{await call('change-password',{currentPassword:$('currentPassword').value,newPassword:password('changePassword','changeConfirm')});$('changeForm').reset();message('Password changed. Other sessions have been signed out.');});
 $('signOut').addEventListener('click',async()=>{try{await call('sign-out',{});location.replace('/');}catch(e){message(e.message);}});
