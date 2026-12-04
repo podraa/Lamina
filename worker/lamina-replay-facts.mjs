@@ -6,7 +6,8 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
  * No raw replay JSON, private account IDs, or parser internals leave the Worker.
  */
 import {loadPilotLeague} from './lamina-league.mjs';
-import {buildStatsDetail} from './lamina-stats-detail.mjs';
+import {buildStatsDetail,publicStatsDetail} from './lamina-stats-detail.mjs';
+import {siteAdminFor} from './lamina-admin.mjs';
 
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const norm=x=>String(x??'').trim().toLowerCase();
@@ -152,7 +153,7 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
    pokemon:entries.slice(0,2500),truncated:entries.length>2500,
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
-export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false}={}){
+export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const row=await db.prepare(`SELECT id AS seasonId,name AS seasonName FROM league_seasons
@@ -160,10 +161,11 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  const league={leagueId,leagueName:access.body.league.leagueName};
  if(!row)return {status:200,body:{league,readOnly:true,status:'no_active_season',
    season:null,pokemon:[],source:'cloudflare-d1-staging'}};
+ const showDiagnostics=detail&&diagnostics===true&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
  const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId);
  const facts=projectReplayFacts(raw.rows,raw.aliases);
  return {status:200,body:{league,readOnly:true,season:{id:row.seasonId,name:row.seasonName},
-   ...facts,...(detail?{detail:buildStatsDetail(raw.rows,raw.aliases,projectReplayFacts,resolvedAliases,formId)}:{}),partialImport:raw.partial,source:'cloudflare-d1-staging'}};
+   ...facts,...(detail?{detail:publicStatsDetail(buildStatsDetail(raw.rows,raw.aliases,projectReplayFacts,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),partialImport:raw.partial,source:'cloudflare-d1-staging'}};
 }
 export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(request.method!=='GET')return resp(405,{error:'Method not allowed'});
@@ -177,7 +179,7 @@ export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return resp(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,user)))return resp(403,{error:'Outside pilot'});
  try{
-   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{detail:new URL(request.url).searchParams.get('detail')==='1'});
+   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{detail:new URL(request.url).searchParams.get('detail')==='1',diagnostics:new URL(request.url).searchParams.get('diagnostics')==='1'});
    return resp(result.status,result.body);
  }catch(e){console.warn('[Lamina replay facts] Request failed:',e?.message||'unknown');
    return resp(503,{error:'Replay facts unavailable'});}

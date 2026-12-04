@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {projectReplayFacts,formId} from '../worker/lamina-replay-facts.mjs';
-import {buildStatsDetail,luckScore,projectAuditEvent} from '../worker/lamina-stats-detail.mjs';
+import {buildStatsDetail,luckScore,projectAuditEvent,publicStatsDetail} from '../worker/lamina-stats-detail.mjs';
 const source=readFileSync(new URL('../public/js/services/lamina-stats-ui.js',import.meta.url),'utf8');
 const sandbox={window:{}};vm.runInNewContext(source,sandbox);
 const {aggregate,aggregateLuck,rankMisc,definitions}=sandbox.window.LaminaStatsUI;
@@ -70,4 +70,8 @@ test('audit attributes implicit actors, distinguishes missing damage from actual
  const a=projectAuditEvent('assist',mon,{turn:40,killer:'Rillaboom',victim:'Alomomola',damage:0,percent:0,cause:'item removal'},'Azure',formId);assert.equal(a.species,'Latios');assert.equal(a.damage,0);assert.equal(a.percent,0);assert.equal(a.damageMeaning,'assist_contribution');assert.equal(a.damageField,'damage');
  const missing=projectAuditEvent('assist',mon,{victim:'Mew',damage:null,percent:''},'Azure',formId);assert.equal(missing.damage,null);assert.equal(missing.percent,null);assert.equal(missing.turn,null);
  const r=replay('gen9-test-7'),raw=JSON.parse(r.replayData);raw.parserRelease='2.7';raw.mons.a.killLog=[{turn:2,victim:'Gengar',cause:'Flamethrower'}];r.replayData=JSON.stringify(raw);const game=buildStatsDetail([r],aliases,projectReplayFacts,resolve,formId).games[0];assert.equal(game.parserRelease,'2.7');assert.equal(game.events.find(e=>e.kind==='kill').damage,null);assert.equal(game.pokemon.find(p=>p.formId==='charizard-mega-x').damageDealt,100);
+});
+
+test('normal event projection excludes technical provenance while preserving real event facts',()=>{
+ const raw=JSON.parse(replay('gen9-test-8').replayData);raw.parserRelease='2.7';raw.mons.a.killLog=[{turn:2,victim:'Gengar',cause:'Flamethrower'}];const full=buildStatsDetail([{replayId:'gen9-test-8',replayData:JSON.stringify(raw)}],aliases,projectReplayFacts,resolve,formId);const view=publicStatsDetail(full);assert.equal(view.games[0].events[0].killer,'Charizard-Mega-X');assert.equal(view.games[0].events[0].damage,null);for(const k of ['parserRelease','parserVersion','sourceLog','damageField','damageMeaning'])assert.ok(!JSON.stringify(view).includes('"'+k+'"'));assert.equal(publicStatsDetail(full,true).games[0].events[0].sourceLog,'killLog');
 });

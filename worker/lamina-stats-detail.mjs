@@ -44,6 +44,10 @@ function misc(r,teams){
  return {counters,events,singles,pokemon,turns:m.longestBattle==null?null:num(m.longestBattle),switches:m.mostSwitchesInBattle?.count==null?null:num(m.mostSwitchesInBattle.count),
    comebacks:arr(m.comebackSides).map(x=>teams[x?.side]).filter(Boolean)};
 }
+export function publicStatsDetail(detail,diagnostics=false){
+ if(diagnostics===true)return detail;
+ return {...detail,games:detail.games.map(({parserRelease,parserVersion,events,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event)}))};
+}
 export function buildStatsDetail(rows,aliases,project,resolve,formId){
  const map=resolve(aliases),games=[],seen=new Set();let excluded=0,limited=false;
  // A bounded detailed view protects Worker response size. The existing
