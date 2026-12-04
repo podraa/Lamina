@@ -670,6 +670,14 @@ function renderReplays(root,data){
  
  if(canLeagueAdmin()){
    const info=data.importInfo,p=card('Import Showdown replay','Paste replay links. Lamina identifies the franchises and fixture automatically.');
+   if(info?.calendarWriteAvailable){
+     const form=el('form','replay-calendar'),label=el('label'),date=el('input'),save=el('button','small-button','Save start date'),hint=el('p','small muted','Week 1 starts at midnight UTC on this date. Every seven days starts a new week. Existing results are unchanged.');
+     const league=info.league.leagueId,season=info.season.id;let previous=info.startDate??null;
+     date.type='date';date.required=true;date.min='2000-01-01';date.max='2100-12-31';date.value=previous||'';label.textContent='Season start date';label.append(date);save.type='submit';form.append(label,save,hint);p.panel.append(form);
+     form.addEventListener('submit',async e=>{e.preventDefault();if(save.disabled||s.leagueId!==league||s.view!=='admin'||s.subview!=='replays')return;save.disabled=true;date.disabled=true;
+       try{const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'set-season-start',seasonId:season,startDate:date.value,previousStartDate:previous})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Save failed');previous=result.startDate;s.data={};renderedViews.clear();readCache.clear();hint.textContent='Saved: '+previous+' (UTC). Future imports use this date.';note('Season start date saved.');}catch(err){note(safeMsg(err),true);}finally{save.disabled=false;date.disabled=false;}
+     });
+   }
    if(!info?.writeAvailable)p.panel.append(el('p','muted small',!info?'Replay import service unavailable.':!info.writesEnabled?'Replay writes are disabled in the deployed Worker.':!info.season?'No active season.':'Active parser unavailable: '+info.parser.status));
    else{
      const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
@@ -702,7 +710,7 @@ function renderReplays(root,data){
              if(result.saved){saved++;record('Saved · '+result.home+' vs '+result.away+' · '+result.week,'success');}
              else if(result.candidates?.length){
                ambiguous++;remaining.push(replay);
-               const row=addLine(replay+' · Choose week','pending'),select=el('select'),retry=el('button','small-button','Import this match');retry.type='button';
+               const row=addLine(replay+' · '+(result.error||'Choose week'),'pending'),select=el('select'),retry=el('button','small-button','Import this match');retry.type='button';
                for(const m of result.candidates)select.append(new Option(m.week+' · '+m.home+' vs '+m.away,m.week));
                select.setAttribute('aria-label','Choose fixture week');
                retry.addEventListener('click',async()=>{if(!valid()||retry.disabled||submit.disabled)return;retry.disabled=true;try{const r=await send(replay,select.value);if(!r.saved)throw Error(r.error||'Import not confirmed');row.replaceChildren(el('span','','Saved · '+r.home+' vs '+r.away+' · '+r.week));(ui[reportKey]||(ui[reportKey]=[])).push({message:row.textContent,kind:'success'});input.value=input.value.split(/\r?\n/).filter(x=>x.trim()!==replay).join('\n');note('Replay saved. Stats and Ladder updated.');}catch(err){note(safeMsg(err),true);retry.disabled=false;}});
@@ -852,7 +860,12 @@ function renderMvpManagement(root,data){
  if(!data||!Array.isArray(data.matches)){p.panel.append(el('p','muted','MVP data unavailable.'));root.append(p.panel);return;}
  const write=data.writeAvailable===true&&data.readOnly===false,scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
  p.panel.append(smallLine('Assigned games',fmt(data.assignedMatches)+' / '+data.matches.length));
- for(const a of data.reviewerWorkloads||[])p.panel.append(smallLine(a.label+(a.mine?' (you)':''),a.count+' games'));
+ if(data.reviewerWorkloads?.length){
+   const form=el('form','mvp-reviewer-pool'),options=el('div','mvp-reviewer-options'),checks=[];
+   form.append(el('h4','','Eligible MVP reviewers'),el('p','small muted','Select the league admins who can award independent MVP votes. Coach votes and submitted ballots are unchanged. After saving, auto-assign to rebalance unsubmitted games.'));
+   for(const a of data.reviewerWorkloads){const row=el('label','mvp-reviewer-option'),check=el('input');check.type='checkbox';check.checked=a.selected!==false;check.disabled=!write;checks.push([a.adminId,check]);row.append(check,el('span','',a.label+(a.mine?' (you)':'')),el('small','muted',a.count+' assigned'));options.append(row);}
+   form.append(options);if(write){const save=el('button','small-button','Save reviewer selection');save.type='submit';form.append(save);form.addEventListener('submit',e=>{e.preventDefault();if(!save.disabled)void submitMvp(scope,'reviewers',{}, {reviewerIds:checks.filter(([,x])=>x.checked).map(([id])=>id),previousReviewerIds:data.reviewerSelection??null},save);});}p.panel.append(form);
+ }
  if(!write){const a=data.activation;p.panel.append(el('p','muted',a&&!a.enabled?'MVP writes are disabled.':a&&(!a.auditInstalled||!a.publicationInstalled)?'MVP schema needs setup in Admin Hub.':'Voting is currently unavailable.'));}
  else p.panel.append(btn('Auto-assign independent admins',e=>submitMvp(scope,'assign',{}, {},e.currentTarget)));
  const list=el('details','diagnostics');list.append(el('summary','','Manage voting windows & release results'));

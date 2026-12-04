@@ -79,6 +79,24 @@ async function context(db,userId,email,leagueId){
  const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
  return res(200,{season,league:access.body.league});
 }
+export function validStartDate(x){
+ return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>='2000-01-01'&&x<='2100-12-31'&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+}
+function startDate(season){try{const s=JSON.parse(season?.seasonData||'{}').settings;return validStartDate(s?.seasonStartDate)?s.seasonStartDate:null;}catch{return null;}}
+export async function saveSeasonStart(db,userId,email,leagueId,payload){
+ if(!validStartDate(payload.startDate))return res(400,{error:'Enter a valid season start date'});
+ const ctx=await context(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
+ const {season}=ctx.body;
+ if(!season||season.seasonId!==payload.seasonId||startDate(season)!==payload.previousStartDate)return res(409,{error:'Season or start date changed; refresh'});
+ let data;try{data=JSON.parse(season.seasonData);}catch{return res(409,{error:'Invalid season data'});}
+ if(!data?.settings||typeof data.settings!=='object'||Array.isArray(data.settings))return res(409,{error:'Season settings unavailable'});
+ const token=crypto.randomUUID();data.settings.seasonStartDate=payload.startDate;data.settings.seasonCalendarRevision=token;
+ const out=await db.batch([
+ db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId),
+ db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'season_start_date','Season start date updated',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.seasonCalendarRevision')=?").bind(userId,JSON.stringify({seasonId:season.seasonId,startDate:payload.startDate,previousStartDate:payload.previousStartDate}),leagueId,season.seasonId,token)
+ ]);
+ return changed(out[0])===1&&changed(out[1])===1?res(200,{saved:true,startDate:payload.startDate}):res(409,{error:'Season calendar change not confirmed; refresh'});
+}
 export async function loadReplayImport(db,userId,email,leagueId,enabled){
  const ctx=await context(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
  const {season,league}=ctx.body;
@@ -86,7 +104,7 @@ export async function loadReplayImport(db,userId,email,leagueId,enabled){
  const fixture=season?projectPublishedFixtures(season.seasonData):{rounds:[]};
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:season?{id:season.seasonId,name:season.seasonName}:null,
   parser:{status:parser.status,version:parser.version||null},writesEnabled:!!enabled,writeAvailable:!!(enabled&&season&&parser.status==='ready'),
-  autoMatch:true,matches:fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})))});
+  startDate:startDate(season),calendarWriteAvailable:!!(enabled&&season),autoMatch:true,matches:fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})))});
 }
 const aliasSql=String.raw`SELECT a.id AS aliasId,a.showdown_username AS username,f.id AS franchiseId,f.name AS franchiseName
  FROM showdown_account_aliases a
@@ -104,6 +122,12 @@ export function resolveImportFixture(matches,p1,p2,parsed,settings,previous=[],o
  const candidates=matches.filter(m=>pair(m.home,m.away)===pair(p1,p2));
  if(!candidates.length)return {error:'These franchises have no published fixture in the selected season'};
  if(override){const selected=candidates.filter(m=>weekKey(m.week)===weekKey(override));return selected.length===1?{match:selected[0]}:{error:'Selected week does not identify a unique fixture',candidates};}
+ if(validStartDate(settings?.seasonStartDate)){
+   const n=Math.floor((stamp(parsed.uploadtime)-Date.parse(settings.seasonStartDate+'T00:00:00Z'))/WEEK)+1;
+   const selected=candidates.filter(m=>weekKey(m.week)===String(n));
+   if(Number.isFinite(n)&&n>0&&selected.length===1)return {match:selected[0]};
+   return {error:Number.isFinite(n)?(n<1?'Replay predates season start. Confirm fixture week.':'Replay date indicates Week '+n+'. Confirm fixture week.'):'Replay timestamp missing. Confirm fixture week.',candidates};
+ }
  if(candidates.length===1)return {match:candidates[0]};
  let start=monday(stamp(settings?.weekStartDate));
  if(!Number.isFinite(start)){
@@ -200,7 +224,7 @@ export async function handleReplayImport(request,env,ctx,getSession){
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
    let body;try{body=JSON.parse(await boundedText(request,2000));}catch{return reply(400,{error:'Invalid or oversized request'});}
-   result=await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body);
+   result=body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body);
   }
   return reply(result.status,result.body);
  }catch(e){console.warn('[Lamina replay import]',e?.message||'unknown');return reply(503,{error:'Replay import unavailable'});}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture} from '../worker/lamina-replay-import.mjs';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate} from '../worker/lamina-replay-import.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
 const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
 const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
@@ -148,3 +148,5 @@ test('public replay fetch uses compatible manual redirect mode and refuses redir
  }),e=>e.code==='REDIRECT_BLOCKED');
  assert.equal(calls,2);
 });
+
+test('explicit non-Monday season start uses exact seven-day intervals',()=>{const matches=[{week:'1',home:'Alpha',away:'Beta'},{week:'2',home:'Beta',away:'Alpha'}],settings={seasonStartDate:'2026-11-27'};assert.equal(validStartDate('2026-02-30'),false);assert.equal(resolveImportFixture(matches,'Alpha','Beta',{uploadtime:Date.parse('2026-12-03T23:59:59Z')},settings).match.week,'1');assert.equal(resolveImportFixture(matches,'Alpha','Beta',{uploadtime:Date.parse('2026-12-04T00:00:00Z')},settings).match.week,'2');assert.equal(resolveImportFixture(matches.slice(0,1),'Alpha','Beta',{uploadtime:Date.parse('2026-12-04')},settings).candidates.length,1);});
