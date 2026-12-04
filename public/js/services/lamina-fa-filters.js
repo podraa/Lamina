@@ -2,17 +2,13 @@
 (()=>{
  const SBL=window.SBL=window.SBL||{};
  const norm=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'');
- let cached=null,expires=0,pending=null;
  async function load(){
-  if(cached&&Date.now()<expires)return cached;
-  if(pending)return pending;
-  pending=(async()=>{const r=await fetch('/api/pilot/catalogue?all=1',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Catalogue unavailable');const d=await r.json();cached={version:d.version,dex:new Map((d.profiles||[]).map(p=>[p.id,p])),moveData:null,learnsetsAvailable:d.learnsetsAvailable};expires=Date.now()+120000;return cached;})();
-  try{return await pending;}finally{pending=null;}
+  const d=await SBL.laminaCatalogue.allProfiles();
+  return {version:d.version,dex:new Map((d.profiles||[]).map(p=>[p.id,p])),moveData:null,learnsetsAvailable:d.learnsetsAvailable};
  }
  async function searchMoves(term,data){
   if(!data?.learnsetsAvailable)return {term,known:new Set(),matches:new Set()};
-  const r=await fetch('/api/pilot/catalogue?move='+encodeURIComponent(term),{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Learnsets unavailable');const d=await r.json();
-  if(d.version!==data.version)throw Error('Catalogue version changed');
+  const d=await SBL.laminaCatalogue.searchMoves(term,data.version);
   return {term,known:new Set(d.known),matches:new Set(d.matches)};
  }
  const id=m=>SBL.laminaCatalogue.key(m.name);
