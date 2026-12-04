@@ -88,7 +88,7 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const {season,directory,rules,league}=c.body;
  const ownership=reconcileOwnership(season.seasonData,directory);
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
-  teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
+  teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
   status:ownership.status,rulesConfigured:!!rules});
