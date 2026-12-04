@@ -1,0 +1,2 @@
+# CP4.224
+Renames Damage Board to Damage Leaderboard. Restores season-scoped legacy settings.teamColors in User Management, including per-franchise colour picker, clear, auto-assign missing and explicit save. Roster cards, selected roster and Stats receive subtle theme-compatible highlights; ambiguous multi-franchise stats remain neutral. Existing migrated colours are reused, no data backfill or domain change performed.

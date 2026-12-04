@@ -1,3 +1,4 @@
+import {fixtureAliases,knownMapping} from './lamina-showdown-mapper.mjs';
 /** Commissioner-only fixture publication. Explicit reviewed corrections may
  * replace unplayed fixtures, with transactional replay and MVP guards. */
 import {loadPilotLeague} from './lamina-league.mjs';
@@ -49,6 +50,18 @@ async function context(db,userId,email,leagueId){
  if(participants.length>200||new Set(participants).size!==participants.length)return res(409,{error:'Franchise directory requires reconciliation'});
  return res(200,{season,participants,league:access.body.league});
 }
+export function resolveFixtureNames(rounds,participants,mapping){
+ const allowed=new Set(participants),norm=x=>String(x??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+ const resolve=value=>{
+  if(allowed.has(value))return value;
+  const exact=participants.filter(n=>norm(n)===norm(value));
+  if(exact.length===1)return exact[0];
+  const result=knownMapping(value,mapping.accounts,mapping.aliases,mapping.teamMap);
+  if(result.account?.participation==='participating'&&allowed.has(result.account.franchiseName))return result.account.franchiseName;
+  throw Error('Cannot resolve "'+String(value)+'" to a participating franchise ('+result.status+'). Check User Management > Showdown mapping or use the exact franchise name.');
+ };
+ return rounds.map(r=>({...r,matches:r.matches.map(m=>({...m,home:resolve(m.home),away:resolve(m.away)}))}));
+}
 export async function loadFixtureEditor(db,userId,email,leagueId,enabled){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,participants,league}=c.body;
@@ -62,7 +75,15 @@ export async function publishFixture(db,userId,email,leagueId,payload){
  const current=projectPublishedFixtures(season.seasonData);
  const correction=payload.mode==='correct';
  if(correction&&JSON.stringify(payload.previousRounds)!==JSON.stringify(current.rounds))return res(409,{error:'Published fixture changed since the editor was opened; refresh'});
- let plan;try{plan=planFixture(season.seasonData,payload.rounds,participants,{allowCorrections:correction});}catch(e){return res(400,{error:e.message});}
+ let plan;try{
+  let rounds=payload.rounds;
+  const projected=projectPublishedFixtures({settings:{fixture:{rounds}}});
+  if(projected.rounds.some(r=>r.matches.some(m=>!participants.includes(m.home)||!participants.includes(m.away)))){
+   const mapping=await fixtureAliases(db,userId,email,leagueId,season.seasonId);
+   rounds=resolveFixtureNames(projected.rounds,participants,mapping);
+  }
+  plan=planFixture(season.seasonData,rounds,participants,{allowCorrections:correction});
+ }catch(e){return res(400,{error:e.message});}
  // Replay attribution is week + franchise pair. Unknown mappings protect the entire replay week.
  const removed=JSON.stringify(plan.removed.map(m=>[m.week,m.home,m.away]));
  const tables=plan.removed.length?new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('lamina_mvp_assignments','lamina_mvp_publications')").bind().all()).results.map(x=>x.name)):new Set();

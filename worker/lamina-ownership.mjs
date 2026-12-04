@@ -1,3 +1,4 @@
+import {franchiseColour} from './lamina-colours.mjs';
 /**
  * One owner for current-season roster and Free Agency interpretation.
  * Canonical franchise identity comes from D1 league-scoped franchise rows;
@@ -39,7 +40,8 @@ export function projectRosters(data) {
       if (!name) throw new Error('Invalid Pokémon entry');
       return {name, points:num(typeof item==='string'?null:item?.points)};
     });
-    teams.push({franchiseName,pokemon,pokemonCount:pokemon.length,knownPoints:pokemon.reduce((a,x)=>a+(x.points||0),0)});
+    const colour=franchiseColour(data.settings,franchiseName);
+    teams.push({franchiseName,pokemon,pokemonCount:pokemon.length,knownPoints:pokemon.reduce((a,x)=>a+(x.points||0),0),...(colour?{colour}:{})});
   }
   return {status:'published',teams:teams.sort((a,b)=>a.franchiseName.localeCompare(b.franchiseName))};
 }

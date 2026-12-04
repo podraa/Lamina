@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {planFixture,publishFixture,handleFixtureWrite,fixtureWritesEnabled} from '../worker/lamina-fixture-write.mjs';
+import {planFixture,publishFixture,loadFixtureEditor,handleFixtureWrite,fixtureWritesEnabled} from '../worker/lamina-fixture-write.mjs';
 const rounds=[{week:'Week 1',matches:[{home:'Alpha',away:'Beta'}]}];
 const snap={settings:{rosters:{Alpha:['Mew']},fixture:{rounds},privateDraft:{secret:true}}};
 test('manual fixture plan preserves other season settings and existing match identities',()=>{
@@ -34,6 +34,7 @@ test('fixture write and audit commit together; stale season or wrong role cannot
  d.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s',league,'Season','s','active',JSON.stringify(snap),'2026-01-01','2026-01-01');
  const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}},run(){return d.prepare(q).run(...a)}}}}},async batch(commands){d.exec('BEGIN');try{const r=commands.map(x=>x.run());d.exec('COMMIT');return r;}catch(e){d.exec('ROLLBACK');throw e;}}};
  const payload={seasonId:'s',rounds:[...rounds,{week:'Week 2',matches:[{home:'Beta',away:'Alpha'}]}]};
+ assert.equal((await loadFixtureEditor(db,'v',email,league,true)).status,404);
  assert.equal((await publishFixture(db,'v',email,league,payload)).status,404);
  assert.equal((await publishFixture(db,user,email,league,{...payload,seasonId:'old'})).status,409);
  assert.equal((await publishFixture(db,user,email,league,payload)).status,200);
