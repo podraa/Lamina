@@ -106,7 +106,7 @@ function rejectBatch(db,{leagueId,requestId,adminId,reason,newHistoryId}){
      updated_at=CURRENT_TIMESTAMP
      WHERE league_id=? AND id=? AND status='pending'`,
        reason,adminId,leagueId,requestId),
-   step(db,`UPDATE league_members SET status='rejected',requested_franchise_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND status='pending' AND user_id=(SELECT user_id FROM franchise_requests WHERE ${approvedWhere})`,leagueId,leagueId,requestId,adminId),
+   step(db,`UPDATE league_members SET status='rejected',requested_franchise_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND status='pending' AND user_id=(SELECT r.user_id FROM franchise_requests r WHERE ${approvedWhere})`,leagueId,leagueId,requestId,adminId),
    step(db,`INSERT INTO franchise_claim_history
      (id,league_id,user_id,franchise_id,from_status,to_status,
        changed_by,request_id,event_type,reason,metadata)
