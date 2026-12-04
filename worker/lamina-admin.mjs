@@ -153,16 +153,30 @@ export async function loadLeagueDataHealth(db,userId,email,leagueId){
   if(access.status!==200)return access;
   const {loadReadSection}=await import('./lamina-read.mjs');
   const sections={};
-  for(const section of ['rosters','free-agency','season','replays']){
+  const active=access.body.season;
+  let snapshot=null;
+  if(active){
+    const row=await db.prepare("SELECT data,updated_at AS updatedAt FROM league_seasons WHERE league_id=? AND id=?").bind(leagueId,active.seasonId).first();
+    try{
+      const raw=typeof row?.data==='string'?JSON.parse(row.data):row?.data;
+      const settings=raw?.settings;
+      snapshot={status:settings&&typeof settings==='object'&&!Array.isArray(settings)?'settings_present':'settings_missing',
+        updatedAt:row?.updatedAt||null,rosterKeys:settings?.rosters&&typeof settings.rosters==='object'&&!Array.isArray(settings.rosters)?Object.keys(settings.rosters).length:null,
+        poolEntries:Array.isArray(settings?.freeAgency?.mons)?settings.freeAgency.mons.length:null,
+        fixtureRounds:Array.isArray(settings?.fixture?.rounds)?settings.fixture.rounds.length:null};
+    }catch{snapshot={status:'invalid_json'};}
+  }
+  const seasons=await db.prepare("SELECT id AS seasonId,name AS seasonName,status AS seasonStatus,updated_at AS updatedAt FROM league_seasons WHERE league_id=? ORDER BY created_at DESC LIMIT 30").bind(leagueId).all();
+  for(const section of ['rosters','free-agency','season','replays','stats']){
     try{
       const result=await loadReadSection(db,userId,email,leagueId,section);
       if(result.status!==200){sections[section]={status:'unavailable',count:null};continue;}
       const p=result.body;
-      const count=section==='rosters'?p.teams?.length:section==='free-agency'?p.pokemon?.length:section==='season'?p.matchCount:p.reportedCount;
+      const count=section==='rosters'?p.teams?.length:section==='free-agency'?p.pokemon?.length:section==='season'?p.matchCount:section==='stats'?p.metrics?.rosteredPokemon:p.reportedCount;
       sections[section]={status:p.dataStatus||p.status||p.fixtureStatus||'unknown',count:count??null};
       if(section==='rosters'&&p.reconciliation)sections[section].reconciliation=p.reconciliation;
     }catch{sections[section]={status:'projection_failed',count:null};}
   }
   return {status:200,body:{league:access.body.league,season:access.body.season,
-    sections,totals:access.body.totals,readOnly:true,source:'cloudflare-d1-staging'}};
+    snapshot,seasons:seasons.results||[],sections,totals:access.body.totals,readOnly:true,source:'cloudflare-d1-staging'}};
 }

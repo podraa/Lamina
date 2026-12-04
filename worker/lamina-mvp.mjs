@@ -46,15 +46,19 @@ async function scoped(db,userId,email,leagueId){
  const participating=access.body.seasons.some(s=>s.seasonId===season.seasonId&&s.myParticipationStatus==='participating');
  return result(200,{access:access.body,season,published,participating});
 }
-export async function loadPilotMvp(db,userId,email,leagueId){
+export async function loadPilotMvp(db,userId,email,leagueId,{writeAvailable=false}={}){
  const ctx=await scoped(db,userId,email,leagueId);
  if(ctx.status!==200||!ctx.body.season)return ctx;
  const {access,season,published,participating}=ctx.body;
- const [windows,votes]=await Promise.all([
-  db.prepare("SELECT week,home_team AS home,away_team AS away,voting_open AS isOpen FROM sbl_mvp_matches WHERE league_id=? AND season_id=? LIMIT 2001")
+ const [windows,votes,closed]=await Promise.all([
+  db.prepare("SELECT w.week,w.home_team AS home,w.away_team AS away,w.voting_open AS isOpen, EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='admin') AS hasAdminBallot FROM sbl_mvp_matches w WHERE w.league_id=? AND w.season_id=? LIMIT 2001")
     .bind(leagueId,season.seasonId).all(),
   db.prepare("SELECT week,home_team AS home,away_team AS away,voter_role AS role,first_pick AS firstPick,second_pick AS secondPick,third_pick AS thirdPick,submitted_at AS submittedAt FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? AND voter_id=? LIMIT 2001")
-    .bind(leagueId,season.seasonId,userId).all()
+    .bind(leagueId,season.seasonId,userId).all(),
+  db.prepare(`SELECT b.week,b.home_team AS home,b.away_team AS away,b.first_pick AS firstPick,b.second_pick AS secondPick,b.third_pick AS thirdPick
+    FROM sbl_mvp_ballots b JOIN sbl_mvp_matches w ON w.league_id=b.league_id AND w.season_id=b.season_id AND w.week=b.week AND w.home_team=b.home_team AND w.away_team=b.away_team
+    WHERE b.league_id=? AND b.season_id=? AND w.voting_open=0 LIMIT 6001`)
+    .bind(leagueId,season.seasonId).all()
  ]);
  const windowMap=new Map((windows.results||[]).map(w=>[key(w),w]));
  const mine=new Map();
@@ -63,17 +67,32 @@ export async function loadPilotMvp(db,userId,email,leagueId){
   mine.get(k).push({role:v.role,firstPick:v.firstPick,secondPick:v.secondPick,thirdPick:v.thirdPick,submittedAt:v.submittedAt});
  }
  const own=access.activeFranchise?.franchiseName;
+ const manager=['commissioner','manager'].includes(access.league.role);
  const matches=published.map(m=>{
   const canCoachVote=!!own&&participating&&(m.home===own||m.away===own);
   const approved=verifyAvailableCandidates(season.seasonData,m);
-  return {...m,votingOpen:windowMap.get(key(m))?.isOpen===1,
-   canCoachVote,ownBallots:mine.get(key(m))||[],
-   candidates:canCoachVote?approved:[]};
+  const ownBallots=mine.get(key(m))||[],window=windowMap.get(key(m));
+  const canAdminVote=manager&&(!window?.hasAdminBallot||ownBallots.some(b=>b.role==='admin'));
+  return {...m,votingOpen:window?.isOpen===1,
+   canCoachVote,canAdminVote,canManageWindow:manager,ownBallots,
+   candidates:canCoachVote?approved:[],adminCandidates:canAdminVote?approved:[]};
  });
+ const publishedKeys=new Set(published.map(key)),totals=new Map();
+ const truncated=(closed.results||[]).length>6000;
+ if(!truncated)for(const b of closed.results||[]){
+   if(!publishedKeys.has(key(b)))continue;
+   for(const [name,points] of [[b.firstPick,3],[b.secondPick,2],[b.thirdPick,1]]){
+     const k=canon(name);if(!k)continue;
+     const row=totals.get(k)||{name,points:0,firsts:0,votes:0};
+     row.points+=points;row.firsts+=points===3?1:0;row.votes++;totals.set(k,row);
+   }
+ }
  return result(200,{league:{leagueId,leagueName:access.league.leagueName},
   season:{id:season.seasonId,name:season.seasonName},matches,
-  readOnly:true,writeAvailable:false,source:'cloudflare-d1-staging',
-  notice:'Pilot MVP preview. Continue voting on the existing site until the backend cutover.'});
+  totals:truncated?[]:[...totals.values()].sort((a,b)=>b.points-a.points||b.firsts-a.firsts||a.name.localeCompare(b.name)),
+  totalsStatus:truncated?'limit_exceeded':'closed_windows_only',
+  readOnly:!writeAvailable,writeAvailable,source:'cloudflare-d1-staging',
+  notice:writeAvailable?'D1 pilot voting enabled. Only closed matches contribute to totals.':'Pilot MVP preview. Continue voting on the existing site until the backend cutover.'});
 }
 function verifyAvailableCandidates(snapshot,match){
  const teams=projectRosters(readSeasonSnapshot(snapshot)).teams;
@@ -89,6 +108,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload){
  if(ctx.status!==200)return ctx;
  const {season,published,access,participating}=ctx.body;
  if(!season)return result(409,{error:'No active season'});
+ if(payload.seasonId!==season.seasonId)return result(409,{error:'Active season changed; refresh before voting'});
  const match=findMatch(published,payload);
  if(!match)return result(404,{error:'Published fixture match not found'});
  if(!participating || !access.activeFranchise ||
@@ -111,7 +131,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload){
  JOIN franchise_assignments fa ON fa.league_id=w.league_id AND fa.user_id=lm.user_id AND fa.status='active'
  JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=w.league_id AND f.status='active'
  WHERE w.league_id=? AND w.season_id=? AND w.week=? AND w.home_team=? AND w.away_team=?
-   AND w.voting_open=1 AND f.name IN(w.home_team,w.away_team)
+   AND w.voting_open=1 AND f.name IN(w.home_team,w.away_team) AND s.data=?
    AND EXISTS (
      SELECT 1 FROM json_each(json_extract(s.data,'$.settings.fixture.rounds')) AS round,
        json_each(json_extract(round.value,'$.matches')) AS game
@@ -127,7 +147,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload){
     AND w.home_team=excluded.home_team AND w.away_team=excluded.away_team AND w.voting_open=1)
 `;
  const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,
-  match.week,match.home,match.away).run();
+  match.week,match.home,match.away,season.seasonData).run();
  return changed(out)===1?result(200,{saved:true,source:'cloudflare-d1-staging',match:{...match},points:[3,2,1]})
   :result(409,{error:'Voting has closed or eligibility changed'});
 }
@@ -138,6 +158,7 @@ export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
  if(ctx.status!==200)return ctx;
  const {season,published,access}=ctx.body;
  if(!season)return result(409,{error:'No active season'});
+ if(payload.seasonId!==season.seasonId)return result(409,{error:'Active season changed; refresh before updating'});
  if(!['commissioner','manager'].includes(access.league.role))
   return result(404,{error:'League management not available'});
  const match=findMatch(published,payload);
@@ -146,7 +167,8 @@ export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
  const sql=String.raw`
  INSERT INTO sbl_mvp_matches(league_id,season_id,week,home_team,away_team,voting_open,updated_by)
  SELECT s.league_id,s.id,?,?,?, ?,?
- FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active'
+ FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=?
+ AND EXISTS (SELECT 1 FROM league_members lm WHERE lm.league_id=s.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('commissioner','manager'))
  AND EXISTS (
    SELECT 1 FROM json_each(json_extract(s.data,'$.settings.fixture.rounds')) AS round,
      json_each(json_extract(round.value,'$.matches')) AS game
@@ -157,9 +179,40 @@ export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
  DO UPDATE SET voting_open=excluded.voting_open,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP
 `;
  const out=await db.prepare(sql).bind(match.week,match.home,match.away,payload.open?1:0,userId,
-  leagueId,season.seasonId,match.week,match.home,match.away).run();
+  leagueId,season.seasonId,season.seasonData,userId,match.week,match.home,match.away).run();
  return changed(out)===1?result(200,{saved:true,votingOpen:payload.open,match})
   :result(409,{error:'Published fixture or active season changed'});
+}
+// A single admin ballot per match. Only its original author may replace it;
+// no silent takeover by a second commissioner. The partial unique index is
+// the database backstop and the conditional INSERT handles a concurrent vote.
+export async function castPilotAdminBallot(db,userId,email,leagueId,payload){
+ if(!payload||typeof payload!=='object'||Array.isArray(payload))return result(400,{error:'Invalid admin ballot'});
+ const ctx=await scoped(db,userId,email,leagueId);
+ if(ctx.status!==200)return ctx;
+ const {season,published,access}=ctx.body;
+ if(!season||payload.seasonId!==season.seasonId)return result(409,{error:'Active season changed; refresh before voting'});
+ if(!['commissioner','manager'].includes(access.league.role))return result(404,{error:'League management not available'});
+ const match=findMatch(published,payload);
+ if(!match)return result(404,{error:'Published fixture match not found'});
+ const picks=verifyPicks(season.seasonData,match,payload.picks);
+ if(!picks)return result(400,{error:'Select three distinct Pokémon from the two published rosters'});
+ const sql=`
+ INSERT INTO sbl_mvp_ballots(league_id,season_id,week,home_team,away_team,voter_id,voter_role,first_pick,second_pick,third_pick)
+ SELECT w.league_id,w.season_id,w.week,w.home_team,w.away_team,?,'admin',?,?,?
+ FROM sbl_mvp_matches w JOIN league_seasons s ON s.id=w.season_id AND s.league_id=w.league_id AND s.status='active'
+ JOIN league_members lm ON lm.league_id=w.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('commissioner','manager')
+ WHERE w.league_id=? AND w.season_id=? AND w.week=? AND w.home_team=? AND w.away_team=? AND w.voting_open=1 AND s.data=?
+ AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='admin' AND b.voter_id<>?)
+ ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)
+ DO UPDATE SET first_pick=excluded.first_pick,second_pick=excluded.second_pick,third_pick=excluded.third_pick,submitted_at=CURRENT_TIMESTAMP`;
+ const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,match.week,match.home,match.away,season.seasonData,userId).run();
+ return changed(out)===1?result(200,{saved:true,source:'cloudflare-d1-staging',match,points:[3,2,1]})
+  :result(409,{error:'Voting closed, season changed, or an admin ballot already exists'});
+}
+async function auditReady(db){
+ const row=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE (type='table' AND name='sbl_mvp_event_log') OR (type='trigger' AND name IN ('mvp_vote_insert_audit','mvp_vote_update_audit','mvp_window_insert_audit','mvp_window_update_audit'))").bind().first();
+ return Number(row?.n)===5;
 }
 export async function handlePilotMvp(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
@@ -177,14 +230,21 @@ export async function handlePilotMvp(request,env,ctx,getSession){
  if(canon(user.email)!==canon(env.AUTH_PILOT_EMAIL))return reply(403,{error:'Outside pilot'});
  try{
   let r;
-  if(request.method==='GET')r=await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1]);
+  const enabled=env.LAMINA_WRITE_PILOT_ENABLED==='true';
+  const ready=enabled&&await auditReady(env.AUTH_DB);
+  if(request.method==='GET')r=await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready});
   else {
+   if(!ready)return reply(423,{error:'MVP audit migration must be installed before writes'});
+   if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid request origin'});
+   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
    const raw=await request.text();
    if(raw.length>1800)return reply(413,{error:'Request too large'});
    let payload;
    try{payload=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
    r=payload?.operation==='coach-ballot'
     ?await castPilotCoachBallot(env.AUTH_DB,user.id,user.email,match[1],payload)
+    :payload?.operation==='admin-ballot'
+      ?await castPilotAdminBallot(env.AUTH_DB,user.id,user.email,match[1],payload)
     :payload?.operation==='window'
       ?await setPilotMvpWindow(env.AUTH_DB,user.id,user.email,match[1],payload)
       :result(400,{error:'Unsupported MVP operation'});

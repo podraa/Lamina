@@ -62,6 +62,9 @@ export async function loadReadSection(db,userId,email,leagueId,section){
   const season=seasonRow?{id:seasonRow.seasonId,name:seasonRow.seasonName,status:seasonRow.seasonStatus}:null;
   const base={league,season,readOnly:true,source:'cloudflare-d1-staging',section};
   if (!seasonRow) return {status:200,body:{...base,status:'no_active_season',items:[]}};
+  // Replay metadata is independent of the roster/fixture JSON. A damaged
+  // season snapshot must not hide already imported replay IDs.
+  if (section==='replays') return {status:200,body:{...base,status:'metadata_only',...await replayMetadata(db,leagueId,season.id)}};
   const data=readSeasonSnapshot(seasonRow.seasonData);
   if (section==='rosters' || section==='free-agency') {
     const ownership=reconcileOwnership(data,await directory(db,leagueId,season.id));
@@ -72,9 +75,6 @@ export async function loadReadSection(db,userId,email,leagueId,section){
   }
   if (section==='season') {
     return {status:200,body:{...base,...projectPublishedFixtures(data)}};
-  }
-  if (section==='replays') {
-    return {status:200,body:{...base,status:'metadata_only',...await replayMetadata(db,leagueId,season.id)}};
   }
   if (section==='stats') {
     const ownership=reconcileOwnership(data,await directory(db,leagueId,season.id));

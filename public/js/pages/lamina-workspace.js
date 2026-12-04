@@ -217,7 +217,10 @@ async function refreshView(force=false){
      note:await request('/api/pilot/personal/notes/'+encodeURIComponent(s.leagueId))
        .catch(()=>({source:'unavailable',content:null}))
    };
-   else if(view==='mvp')data={season:await readSection('season',force),team:await myTeam(force)};
+   else if(view==='mvp'){
+     data=await request('/api/pilot/mvp/'+encodeURIComponent(s.leagueId));
+     if(data.league?.leagueId!==s.leagueId||typeof data.readOnly!=='boolean'||!Array.isArray(data.matches))throw Error('MVP response scope check failed');
+   }
    else if(view==='admin'){
      data=await request('/api/pilot/admin/overview/'+encodeURIComponent(s.leagueId));
      if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('League admin scope check failed');
@@ -570,7 +573,7 @@ function renderReplays(root,data){
      const a=link('Open replay ↗','https://replay.pokemonshowdown.com/'+replay.replayId);
      a.target='_blank';a.rel='noopener noreferrer';actions.append(a);
    }
-   p.append(icon('available',replay.replayId),name,actions);list.append(p);
+   p.append(name,actions);list.append(p);
  }
  if(!replays.length)childrenEmpty(list,'No replay records yet.','There are no current season replay entries in the D1 snapshot.');
  root.append(list);
@@ -625,16 +628,58 @@ function renderPrep(root,data){
  noteCard.panel.append(textarea,save,feedback);grid.append(noteCard.panel);root.append(grid);
  root.append(el('div','alert','The complete damage calculator, role analysis, type matchup matrices and replay-driven scouting tools still depend on the original site. This preview is a roster-and-notes workspace, not full Match Prep parity.'));
 }
+async function submitMvp(scope,operation,match,extra,control){
+ if(s.leagueId!==scope.leagueId||s.view!=='mvp')return;
+ control.disabled=true;
+ try{
+   const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId),{
+     method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json'},
+     body:JSON.stringify({operation,seasonId:scope.seasonId,week:match.week,home:match.home,away:match.away,...extra})
+   });
+   const body=await response.json().catch(()=>({}));
+   if(!response.ok||body.saved!==true)throw Error(body.error||'MVP change was not confirmed');
+   if(s.leagueId===scope.leagueId&&s.view==='mvp'){await refreshView(true);note('MVP change saved in D1.');}
+ }catch(e){if(s.leagueId===scope.leagueId&&s.view==='mvp')note('MVP change failed: '+safeMsg(e),true);}
+ finally{control.disabled=false;}
+}
 function renderMvp(root,data){
- root.append(heading('MVP voting','Essential feature, with verified vote submission still being migrated.'));
- const rounds=data.season?.rounds||[];
- root.append(metrics([['Published matches',fmt(data.season?.matchCount),'Season fixture list'],['Voting','Not yet enabled','Cloudflare migration'],['Ballots','Not connected','No fake totals'],['Season',seasonText(),'Current league']]));
- root.append(el('div','alert','<none>'));
- const a=root.lastChild;a.replaceChildren();
- a.append(el('strong','','Votes are not being accepted on Cloudflare yet. '),document.createTextNode('The original Supabase MVP system used server-enforced eligibility, open voting windows and unique 3/2/1 ballots. We will preserve those rules before enabling submissions here. We will not display a working submit button until the new backend actually records votes.'));
- const p=card('Published match list','MVP voting windows are not yet migrated, so match visibility does not mean voting is open.');
- for(const r of rounds.slice(0,3))for(const m of (r.matches||[]).slice(0,5))p.panel.append(smallLine(m.home+' vs '+m.away,'Week '+r.week));
- root.append(p.panel);
+ const matches=data.matches||[],write=data.writeAvailable===true&&data.readOnly===false;
+ const scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
+ root.append(heading('MVP voting','Three, two and one points per ballot. Only closed matches contribute to the leaderboard.'));
+ root.append(metrics([['Matches',fmt(matches.length),'Published fixtures'],['Open',fmt(matches.filter(m=>m.votingOpen).length),'Voting windows'],['My ballots',fmt(matches.reduce((n,m)=>n+(m.ownBallots||[]).length,0)),'Recorded votes'],['Mode',write?'Pilot writes':'Read only','Current D1 season']]));
+ if(!write)root.append(el('div','alert','Vote submission still being migrated. Existing votes and windows are shown; D1 writes remain disabled until the cutover and audit migration are verified.'));
+ const standings=card('Season MVP leaderboard','Closed voting windows only.');
+ if(data.totalsStatus==='limit_exceeded')standings.panel.append(el('p','muted small','Totals unavailable: result limit exceeded.'));
+ else if(!data.totals?.length)standings.panel.append(el('p','muted small','No closed-window votes recorded.'));
+ else for(const row of data.totals)standings.panel.append(smallLine(row.name,row.points+' pts · '+row.firsts+' first-place votes'));
+ root.append(standings.panel);
+ if(!matches.length){childrenEmpty(root,'No published fixtures.','Publish the current-season fixture before opening MVP voting.');return;}
+ const visible=matches.filter(m=>m.canCoachVote||m.canManageWindow||m.ownBallots?.length);
+ if(!visible.length)childrenEmpty(root,'No eligible match votes.','Your current franchise has no eligible published matches.');
+ for(const m of visible){
+   const p=card('Week '+m.week+': '+m.home+' vs '+m.away,m.votingOpen?'Voting open':'Voting closed');
+   if(write&&m.canManageWindow)p.panel.append(btn(m.votingOpen?'Close voting':'Open voting',e=>submitMvp(scope,'window',m,{open:!m.votingOpen},e.currentTarget)));
+   for(const [role,allowed,candidates] of [['coach',m.canCoachVote,m.candidates],['admin',m.canAdminVote,m.adminCandidates]]){
+     const existing=m.ownBallots?.find(b=>b.role===role);
+     if(existing)p.panel.append(smallLine(role==='admin'?'Your admin ballot':'Your coach ballot',[existing.firstPick,existing.secondPick,existing.thirdPick].join(' / ')));
+     if(!write||!allowed||!m.votingOpen||!Array.isArray(candidates)||candidates.length<3)continue;
+     const form=el('form','mvp-form');
+     const fields=['firstPick','secondPick','thirdPick'].map((key,i)=>{
+       const label=el('label','mvp-pick',String(3-i)+' points');
+       const select=el('select');select.required=true;select.append(new Option('Select Pokémon',''));
+       for(const name of candidates)select.append(new Option(name,name));
+       select.value=existing?.[key]||'';label.append(select);form.append(label);return select;
+     });
+     const submit=el('button','small-button',existing?'Replace '+role+' ballot':'Save '+role+' ballot');submit.type='submit';form.append(submit);
+     form.addEventListener('submit',e=>{
+       e.preventDefault();const picks=fields.map(x=>x.value);
+       if(picks.some(x=>!x)||new Set(picks).size!==3){note('Choose three distinct Pokémon.',true);return;}
+       void submitMvp(scope,role+'-ballot',m,{picks},submit);
+     });
+     p.panel.append(form);
+   }
+   root.append(p.panel);
+ }
 }
 function renderSettings(root){
  root.replaceChildren();root.append(heading('Choose your Lamina','Same features and data, two distinct looks. Your choice is saved locally.'));
@@ -694,13 +739,22 @@ function renderAdmin(root,data){
  const actions=card('Commissioner tools','Migration progress, not operational write controls.');
  actions.panel.append(smallLine('Franchise claim approvals','Not migrated'));
  actions.panel.append(smallLine('Roster and Free Agency editor','Not migrated'));
- actions.panel.append(smallLine('MVP voting windows','Not migrated'));
+ actions.panel.append(link('MVP voting and windows','/lamina-workspace.html?view=mvp&league='+encodeURIComponent(s.leagueId)));
  actions.panel.append(smallLine('Replay imports and review','Not migrated'));
  panels.append(actions.panel);root.append(panels);
  const health=data.health;
  if(health){
    const h=card('Data health','Current D1 snapshot checks, not proof of live Supabase parity.');
    h.panel.append(smallLine('Active season',health.season?.seasonName||'None'));
+   if(health.snapshot){
+     const x=health.snapshot;
+     h.panel.append(smallLine('Snapshot shape',x.status));
+     h.panel.append(smallLine('Snapshot updated',x.updatedAt||'Unknown'));
+     h.panel.append(smallLine('Raw roster keys',fmt(x.rosterKeys)));
+     h.panel.append(smallLine('Raw FA entries',fmt(x.poolEntries)));
+     h.panel.append(smallLine('Raw fixture rounds',fmt(x.fixtureRounds)));
+   }
+   for(const season of health.seasons||[])h.panel.append(smallLine(season.seasonName,season.seasonStatus+' · '+(season.updatedAt||'Unknown date')));
    for(const [name,result] of Object.entries(health.sections||{})){
      h.panel.append(smallLine(name.replaceAll('-',' '),result.status+(result.count==null?'':' · '+fmt(result.count)+' entries')));
      if(result.reconciliation)for(const [key,label] of [['snapshotFranchises','Published roster keys'],['snapshotPokemon','Published Pokémon'],['verifiedD1Franchises','Assigned franchises'],['unmatchedSnapshotTeams','Unmatched roster keys'],['participationUnrecorded','Missing participation']])
