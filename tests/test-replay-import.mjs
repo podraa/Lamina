@@ -202,3 +202,19 @@ test('manual replay week and deletion preserve parser data and enforce league ro
  assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
  assert.equal(d.prepare('SELECT COUNT(*) AS n FROM admin_logs').get().n,2);
 });
+
+test('reprocess uses selected parser, preserves fixture and winner, rejects failed or stale operations',async()=>{
+ const {db,d}=fixture();await importReplay(db,U,E,A,payload,fetcher);
+ const old=JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data);
+ const newer=readFileSync(new URL('../public/parser-v2.8.js',import.meta.url),'utf8'),hash=createHash('sha256').update(newer).digest('hex');
+ d.prepare('INSERT INTO replay_parser_versions VALUES (?,?,?,?,?)').run('p2','2.8',hash,newer,'deployed');d.prepare('UPDATE replay_parser_active SET parser_id=?').run('p2');
+ const request={action:'reprocess-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,confirm:true,parserSha:hash};
+ assert.equal((await manageReplay(db,V,E,A,request,fetcher)).status,404);
+ assert.equal((await manageReplay(db,U,E,A,{...request,parserSha:sha},fetcher)).status,409);
+ assert.equal((await manageReplay(db,U,E,A,request,async()=>new Response('',{status:404}))).status,422);
+ assert.deepEqual(JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data),old);
+ assert.equal((await manageReplay(db,U,E,A,request,async()=>new Response(JSON.stringify({id:'gen9-test-123',log:log.replace('|win|Alpha','|win|Beta')})))).status,409);
+ const done=await manageReplay(db,U,E,A,request,fetcher);assert.equal(done.status,200,JSON.stringify(done.body));assert.equal(done.body.reprocessed,true);
+ const updated=JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data);assert.equal(updated.parserVersionLabel,'2.8');assert.equal(updated.parserSourceSha256,hash);assert.equal(updated.week,old.week);assert.equal(updated.weekOverride,old.weekOverride);assert.equal(updated.winner,old.winner);
+ assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs WHERE action_type='reprocess_replay'").get().n,1);
+});
