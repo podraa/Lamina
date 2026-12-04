@@ -5,10 +5,10 @@ import {Miniflare} from 'miniflare';
 import {handlePilotAuth,getPilotSession} from '../worker/lamina-auth.mjs';
 import {allowedLoginEmail} from '../worker/lamina-account-access.mjs';
 test('native signup, mocked email verification, sign-in and account activation using local D1', {timeout:30000}, async()=>{
- const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("ok")}}',compatibilityDate:'2026-11-26',d1Databases:['DB']});
+ const mf=new Miniflare({workers:[{name:'onboarding',modules:true,script:'export default {fetch(){return new Response("ok")}}',compatibilityDate:'2026-11-26',d1Databases:{DB:'onboarding-test'}}]});
  const originalFetch=globalThis.fetch;
  try{
-  const db=await mf.getD1Database('DB');
+  const db=await mf.getD1Database('DB','onboarding');
   for(const name of ['001_staging_schema.sql','002_auth_pilot_schema.sql','004_account_access.sql']){
    const sql=readFileSync(new URL('../d1/'+name,import.meta.url),'utf8').split('\n').filter(l=>!l.trim().startsWith('--')).join('\n');
    const statements=sql.split(';').map(x=>x.trim()).filter(Boolean);
