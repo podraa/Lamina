@@ -49,6 +49,8 @@ function fixture(){
   async all(){return {results:sqlite.prepare(sql).all(...args)}},
   async run(){return sqlite.prepare(sql).run(...args)}
  }}}}};
+ sqlite.exec('CREATE TABLE admin_logs(admin_id TEXT,action_type TEXT,message TEXT,metadata TEXT,league_id TEXT)');
+ db.batch=async stmts=>{sqlite.exec('BEGIN');try{const out=[];for(const s of stmts)out.push(await s.run());sqlite.exec('COMMIT');return out;}catch(e){sqlite.exec('ROLLBACK');throw e;}};
  return {sqlite,db};
 }
 const ballot={operation:'coach-ballot',seasonId:'s1',week:'1',home:'Alpha',away:'Beta',picks:['Pikachu','Dragonite','Ditto']};
@@ -176,3 +178,25 @@ test('admin playing a fixture has a personal ballot but cannot be its reviewer',
 
 test('independent MVP gate and emergency stop',()=>{assert.equal(mvpWritesEnabled({}),false);assert.equal(mvpWritesEnabled({LAMINA_MVP_WRITE_ENABLED:'true'}),true);assert.equal(mvpWritesEnabled({LAMINA_MVP_WRITE_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);});
 test('independent MVP gate retains private votes and requires installed schemas',async()=>{const {db,sqlite}=fixture();const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:EMAIL,AUTH_DB:db,LAMINA_MVP_WRITE_ENABLED:'true'};const get=()=>handlePilotMvp(request('GET'),env,{},auth(COACH));assert.equal((await (await get()).json()).writeAvailable,true);sqlite.exec('DROP TRIGGER mvp_vote_insert_audit');const r=await (await get()).json();assert.equal(r.writeAvailable,false);assert.equal(r.activation.auditInstalled,false);assert.deepEqual(r.totals,[]);});
+
+test('selected reviewer pool excludes unselected admins without changing coach eligibility',async()=>{const {db,sqlite}=fixture();sqlite.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify({...JSON.parse(seasonData),settings:{...JSON.parse(seasonData).settings,mvpReviewerIds:[]}}));const res=await loadPilotMvp(db,ADMIN,EMAIL,A);assert.deepEqual(res.body.reviewerSelection,[]);assert.equal(res.body.reviewerWorkloads[0].selected,false);assert.equal((await setPilotMvpWindow(db,ADMIN,EMAIL,A,win)).status,409);assert.equal((await loadPilotMvp(db,COACH,EMAIL,A)).body.matches[0].canCoachVote,true);});
+
+test('reviewer selection saves atomically, clears unsubmitted assignments and preserves cast ballots',async()=>{
+ const {db,sqlite}=fixture();
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ const body={operation:'reviewers',seasonId:'s1',reviewerIds:[],previousReviewerIds:null};
+ assert.equal((await manageMvpPolicy(db,COACH,EMAIL,A,body)).status,404);
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,{...body,reviewerIds:[COACH]})).status,400);
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,body)).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM lamina_mvp_assignments').get().n,0);
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,body)).status,409);
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,{...body,reviewerIds:[ADMIN],previousReviewerIds:[]})).status,200);
+ await manageMvpPolicy(db,ADMIN,EMAIL,A,{operation:'assign',seasonId:'s1'});
+ assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,ballot)).status,200);
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,{...body,previousReviewerIds:[ADMIN]})).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM lamina_mvp_assignments').get().n,1);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM sbl_mvp_ballots').get().n,1);
+ assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,ballot)).status,403);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
+ assert.deepEqual((await loadPilotMvp(db,COACH,EMAIL,A)).body.totals,[]);
+});

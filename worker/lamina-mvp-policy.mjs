@@ -12,17 +12,20 @@ const adminSql="SELECT m.user_id AS adminId,f.name AS franchise FROM league_memb
 const assignSql="SELECT week,home_team AS home,away_team AS away,admin_id AS adminId FROM lamina_mvp_assignments WHERE league_id=? AND season_id=?";
 const ballotSql="SELECT week,home_team AS home,away_team AS away,voter_id AS adminId FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? AND voter_role='admin'";
 export async function policyState(db,leagueId,seasonId){
- const [dir,assignments,legacy,publications]=await Promise.all([
+ const [dir,assignments,legacy,publications,season]=await Promise.all([
  db.prepare(adminSql+' ORDER BY m.user_id,f.name LIMIT 401').bind(leagueId).all(),
  db.prepare(assignSql+' LIMIT 2001').bind(leagueId,seasonId).all(),
  db.prepare(ballotSql+' LIMIT 2001').bind(leagueId,seasonId).all(),
- db.prepare("SELECT week,home_team AS home,away_team AS away,released_at AS releasedAt FROM lamina_mvp_publications WHERE league_id=? AND season_id=? LIMIT 2001").bind(leagueId,seasonId).all()
+ db.prepare("SELECT week,home_team AS home,away_team AS away,released_at AS releasedAt FROM lamina_mvp_publications WHERE league_id=? AND season_id=? LIMIT 2001").bind(leagueId,seasonId).all(),
+ db.prepare('SELECT data FROM league_seasons WHERE league_id=? AND id=?').bind(leagueId,seasonId).first()
  ]);
  const rows=dir.results||[];
  if(rows.length>400||[assignments,legacy,publications].some(x=>(x.results||[]).length>2000))throw Error('MVP policy limit exceeded');
  const map=new Map();
  for(const row of rows){if(!map.has(row.adminId))map.set(row.adminId,{adminId:row.adminId,franchises:[]});if(row.franchise)map.get(row.adminId).franchises.push(row.franchise);}
- return {rows,admins:[...map.values()],assignments:assignments.results||[],legacy:legacy.results||[],publications:publications.results||[]};
+ const configured=JSON.parse(season?.data||'{}').settings?.mvpReviewerIds;
+ const selection=Array.isArray(configured)?configured:null;
+ return {rows,admins:[...map.values()].map(a=>({...a,selected:selection===null||selection.includes(a.adminId)})),selection,assignments:assignments.results||[],legacy:legacy.results||[],publications:publications.results||[]};
 }
 export const eligible=(a,m)=>!!a&&!a.franchises.some(f=>[norm(m.home),norm(m.away)].includes(norm(f)));
 export function balanceReviewers(matches,admins,existing=[],legacy=[]){
@@ -39,7 +42,7 @@ export function balanceReviewers(matches,admins,existing=[],legacy=[]){
   if(!m||!eligible(byAdmin.get(row.adminId),m)||fixed.has(k)&&fixed.get(k)!==row.adminId)throw Error('Imported admin ballot needs reconciliation');
   if(!fixed.has(k)){fixed.set(k,row.adminId);loads.set(row.adminId,loads.get(row.adminId)+1);}
  }
- const allowed=m=>admins.filter(a=>eligible(a,m)).map(a=>a.adminId).sort();
+ const allowed=m=>admins.filter(a=>a.selected!==false&&eligible(a,m)).map(a=>a.adminId).sort();
  const unavailable=[];
  // Augment through unpublished assignments to find the least-loaded reachable
  // reviewer. Existing persisted assignments are never silently changed.
@@ -59,6 +62,28 @@ export function balanceReviewers(matches,admins,existing=[],legacy=[]){
  }
  const additions=[...fixed,...pending].filter(([k])=>!persisted.has(k)).map(([k,adminId])=>({...byMatch.get(k),adminId}));
  return {additions,unavailable,workloads:admins.map(a=>({adminId:a.adminId,count:loads.get(a.adminId)})),assigned:fixed.size+pending.size};
+}
+export async function saveReviewerSelection(db,userId,leagueId,ctx,payload){
+ const {access,season}=ctx;
+ if(!manager(access))return result(404,{error:'League management not available'});
+ if(!season)return result(409,{error:'No active season'});
+ const ids=payload.reviewerIds;
+ if(!Array.isArray(ids)||ids.length>200||ids.some(x=>typeof x!=='string'||x.length>100)||new Set(ids).size!==ids.length)return result(400,{error:'Invalid reviewer selection'});
+ const state=await policyState(db,leagueId,season.seasonId);
+ if(ids.some(id=>!state.admins.some(a=>a.adminId===id)))return result(400,{error:'Only active league admins may review'});
+ const key=x=>x===null?null:JSON.stringify([...x].sort());
+ if(payload.previousReviewerIds!==null&&!Array.isArray(payload.previousReviewerIds))return result(400,{error:'Selection revision required'});
+ if(key(payload.previousReviewerIds)!==key(state.selection))return result(409,{error:'Reviewer selection changed; refresh'});
+ if(key(ids)===key(state.selection))return result(200,{saved:true});
+ const data=JSON.parse(season.seasonData),token=crypto.randomUUID();
+ if(!data.settings||Array.isArray(data.settings)||typeof data.settings!=='object')return result(409,{error:'Season settings unavailable'});
+ data.settings.mvpReviewerIds=[...ids].sort();data.settings.mvpReviewerRevision=token;
+ const out=await db.batch([
+ db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=x.value AND m.status='active' AND m.role IN ('commissioner','manager')))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId,JSON.stringify(ids)),
+ db.prepare("DELETE FROM lamina_mvp_assignments WHERE league_id=? AND season_id=? AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.id=lamina_mvp_assignments.season_id AND s.league_id=lamina_mvp_assignments.league_id AND json_extract(s.data,'$.settings.mvpReviewerRevision')=?) AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=lamina_mvp_assignments.league_id AND b.season_id=lamina_mvp_assignments.season_id AND b.week=lamina_mvp_assignments.week AND b.home_team=lamina_mvp_assignments.home_team AND b.away_team=lamina_mvp_assignments.away_team AND b.voter_role='admin') AND NOT EXISTS(SELECT 1 FROM lamina_mvp_publications p WHERE p.league_id=lamina_mvp_assignments.league_id AND p.season_id=lamina_mvp_assignments.season_id AND p.week=lamina_mvp_assignments.week AND p.home_team=lamina_mvp_assignments.home_team AND p.away_team=lamina_mvp_assignments.away_team)").bind(leagueId,season.seasonId,token),
+ db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'mvp_reviewer_selection','MVP reviewer pool updated',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.mvpReviewerRevision')=?").bind(userId,JSON.stringify({seasonId:season.seasonId,reviewerIds:ids}),leagueId,season.seasonId,token)
+ ]);
+ return changes(out[0])===1&&changes(out[2])===1?result(200,{saved:true,removedUnsubmitted:changes(out[1])}):result(409,{error:'Reviewer selection change not confirmed; refresh'});
 }
 export async function autoAssign(db,userId,leagueId,ctx){
  const {access,season,published}=ctx;
