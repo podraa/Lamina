@@ -144,3 +144,17 @@ test('unified view avoids Supabase and unsafe HTML rendering; protects old pages
   for(const page of ['rosters.html','free-agency.html','season.html','stats.html'])
     assert.match(readFileSync(new URL('../public/'+page,import.meta.url),'utf8'),/sbl-supabase\.js/);
 });
+
+test('read endpoint reports missing snapshot instead of false verified empty pool',async()=>{
+ const result=await loadReadSection(database({snapshot:{settings:{}}}).db,MY,EMAIL,SBL,'free-agency');
+ assert.equal(result.body.status,'not_published');
+ assert.equal(result.body.dataStatus,'missing_snapshot_data');
+});
+test('workspace includes functional sprite service and tolerates removed decorative header',()=>{
+ const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
+ const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ assert.doesNotMatch(html,/id="heroSide"|class="hero-art"/);
+ assert.match(html,/js\/services\/pokemon\.js/);
+ assert.match(js,/spriteUrlCandidates/);
+ assert.doesNotMatch(js,/heroSide/);
+});

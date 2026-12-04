@@ -55,3 +55,19 @@ test('shared implementation is imported by all relevant Workers; no duplicate no
   assert.doesNotMatch(read,/function projectRosters/);
   assert.doesNotMatch(read,/function projectFreeAgency/);
 });
+
+test('missing participation labels assigned roster without marking unowned picks available',()=>{
+ const result=reconcileOwnership(snap({Alpha:['Mew'],Beta:['Gengar']}),[member('Alpha','a','participating'),member('Beta','b',null)]);
+ assert.equal(result.rosters.teams.length,2);
+ assert.equal(result.rosters.teams.find(x=>x.franchiseName==='Beta').franchise.participation,'not_recorded');
+ assert.deepEqual(result.rosters.participatingFranchises,['Alpha']);
+ assert.equal(result.report.participationUnrecorded,1);
+ assert.equal(result.status,'reconciliation_required');
+ assert.equal(result.freeAgency.pokemon.find(x=>x.name==='Gengar').availability,'taken');
+ assert.equal(result.freeAgency.pokemon.find(x=>x.name==='Mega Charizard X').availability,'unknown');
+});
+test('missing pool remains not published, even if ownership is unreconciled',()=>{
+ const result=reconcileOwnership({settings:{}},[]);
+ assert.equal(result.freeAgency.status,'not_published');
+ assert.equal(result.report.poolPublished,false);
+});

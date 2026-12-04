@@ -354,3 +354,17 @@ body[data-theme="clubhouse"] .quick-dock{box-shadow:0 12px 32px rgba(95,50,88,.1
 .ladder-table .ladder-team .chip{margin-left:8px}
 .ladder-table tr.ladder-finals td:first-child{border-left:3px solid var(--accent)}
 @media(max-width:600px){.ladder-table th,.ladder-table td{padding:10px 8px}}
+
+/* CP4.202: compact, information-first workspace. */
+.hero{min-height:0;background:var(--surface);border-bottom:1px solid var(--line)}
+.hero-art,.hero-side{display:none!important}
+.hero-contents{padding:24px clamp(18px,3.3vw,54px) 22px;min-height:0}
+.hero h1{font-size:clamp(24px,2.9vw,34px);margin:5px 0;letter-spacing:-.035em}
+.hero p{font-size:13px;font-weight:450}
+.theme-preview,.theme-card.clubhouse .theme-preview{background-image:none!important;background:var(--surface-2);min-height:90px}
+.hero-actions button{min-height:64px;padding:11px 10px}
+
+/* Functional Pokémon sprites, not decorative artwork. */
+.workspace-sprite{width:32px;height:32px;object-fit:contain;display:block}
+.mon-name{display:flex;align-items:center;gap:8px;min-width:0}
+.mon-name .mon-glyph{flex:none;width:36px;height:36px;background:transparent;border:0}

@@ -49,7 +49,8 @@ export default {
     // UI visibility is not authorization: all admin endpoints enforce D1 roles.
     if (url.pathname === '/api/pilot/admin/access' ||
         url.pathname === '/api/pilot/admin/site' ||
-        url.pathname.startsWith('/api/pilot/admin/overview/')) {
+        url.pathname.startsWith('/api/pilot/admin/overview/') ||
+        url.pathname.startsWith('/api/pilot/admin/data-health/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handlePilotAdmin } = await import('./lamina-admin.mjs');
       return handlePilotAdmin(request, env, ctx, getPilotSession);
