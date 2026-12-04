@@ -5,6 +5,15 @@ const res=(status,body)=>({status,body});
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export const widgets=['overview','threats','typechart','coverage','switch','speed','damage','notebook','checklist'];
+const prepTools=new Set(['overview','threats','planner','typechart','coverage','switch','speed','matches','notebook','checklist','findings','gameplan']);
+const prepPages=new Set(['overview','scouting','analysis','prep']);
+const defaults={overview:'overview',threats:'scouting',matches:'scouting',planner:'analysis',typechart:'analysis',coverage:'analysis',switch:'analysis',speed:'analysis',notebook:'prep',checklist:'prep',findings:'prep',gameplan:'prep'};
+export function cleanPrepLayout(raw){
+ if(!Array.isArray(raw))return null;
+ const seen=new Set(),out=[];
+ for(const w of raw){if(!prepTools.has(w?.id)||seen.has(w.id))continue;seen.add(w.id);out.push({id:w.id,width:w.width==='half'?'half':'full',page:prepPages.has(w.page)?w.page:defaults[w.id]});}
+ return out;
+}
 const safeList=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=120);
 const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
 function signature(roster,name){const matches=roster.filter(m=>ownershipKey(m.name)===ownershipKey(name));return typeof name==='string'&&name.trim()&&matches.length===1?matches[0].name:null;}
@@ -30,7 +39,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -58,6 +67,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
  else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
+ else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width))){const clean=cleanPrepLayout(v),row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first(),prior=decode(row?.layout),old=cleanPrepLayout(prior.laminaPreferences?.prepLayout)??cleanPrepLayout(prior.widgets)??[];patch={prepLayout:[...clean,...old.filter(x=>['checklist','findings','gameplan'].includes(x.id)&&!clean.some(w=>w.id===x.id))]};}
  else return res(400,{error:'Invalid preference value'});
  // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
  const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')

@@ -12,7 +12,7 @@ export default {
     }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.236', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.237', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         productionDomainActive: productionDomainActive(env),
         registrationEnabled: env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true',
@@ -125,6 +125,7 @@ export default {
       return handlePilotLeagueRules(request, env, ctx, getPilotSession);
     }
     // Feature-gated current-season MVP voting migration. No production write cutover.
+    if(url.pathname==='/api/pilot/admin/infrastructure'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleInfrastructure}=await import('./lamina-infrastructure.mjs');return handleInfrastructure(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/parsers'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserAdmin}=await import('./lamina-parser-admin.mjs');return handleParserAdmin(request,env,ctx,getPilotSession);}
     if (url.pathname === '/api/pilot/admin/mvp-setup') {
       const { getPilotSession } = await import('./lamina-auth.mjs');
@@ -209,7 +210,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.236');
+      headers.set('x-lamina-workspace-release','CP4.237');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);

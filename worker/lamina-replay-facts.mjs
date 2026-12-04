@@ -80,9 +80,9 @@ export async function readSeasonReplayInputs(db,leagueId,seasonId){
  return {rows,aliases:aliases.results||[],
    partial:(primary.results||[]).length>1500||(secondary.results||[]).length>1500||(aliases.results||[]).length>500};
 }
-export function projectReplayFacts(replayRows,aliasRows=[]){
+export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
- let attributed=0,skipped=0,partialRows=0;
+ let attributed=0,skipped=0,partialRows=0;const history=[],observations=new Map();
  for(const raw of replayRows||[]){
   const id=String(raw.replayId||raw.replay_id||'');
   if(!id||id.startsWith('__')||seen.has(id))continue;
@@ -91,6 +91,7 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
   const p1=map.get(showdown(r?.players?.p1)),p2=map.get(showdown(r?.players?.p2));
   if(!r?.mons||typeof r.mons!=='object'||!p1||!p2||p1.franchiseId===p2.franchiseId){skipped++;continue;}
   attributed++;
+  if(scouting&&/^[a-z0-9-]{5,180}$/i.test(id))history.push({id,week:String(r.week??'Unassigned').slice(0,80),teams:[p1.franchiseName,p2.franchiseName],franchiseIds:[p1.franchiseId,p2.franchiseId],winner:showdown(r.winner)===showdown(r.players.p1)?p1.franchiseName:showdown(r.winner)===showdown(r.players.p2)?p2.franchiseName:null});
   for(const [side,franchise] of [['p1',p1],['p2',p2]]){
    const mons=Object.values(r.mons).filter(m=>m&&m.side===side&&typeof m.species==='string'&&formId(m.species));
    const specials=new Map(),ambiguous=new Set();
@@ -129,8 +130,10 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
        add(key,observed?.species||name,{},1);
      }
    }else partialRows++;
+   const gameMoves=new Map();
    for(const m of mons){
      const key=actual(formId(m.species));
+     if(scouting){const k=franchise.franchiseId+'|'+key,perGame=gameMoves.get(k)||new Map();for(const [name,uses] of Object.entries(m.moves||{}).slice(0,150)){if(typeof name!=='string'||name.length>100||!name.trim()||integer(uses)===0)continue;const mid=showdown(name),prior=perGame.get(mid)||{name,uses:0};prior.uses+=integer(uses);perGame.set(mid,prior);}gameMoves.set(k,perGame);}
      // Match original Stats damage semantics. Legacy parser versions assigned
      // all damage to direct; current versions explicitly record both classes.
      const legacy=Number(r.parserVersion||0)<3;
@@ -143,17 +146,19 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
      const games=hasBrought?0:Math.min(1,integer(m.appearances));
      add(key,key===formId(m.species)?m.species:mons.find(x=>formId(x.species)===key)?.species||m.species,stat,games);
    }
+   if(scouting)for(const [k,moves] of gameMoves){const total=observations.get(k)||new Map();for(const [id,m] of moves){const v=total.get(id)||{name:m.name,uses:0,games:0};v.uses+=m.uses;v.games++;total.set(id,v);}observations.set(k,total);}
   }
  }
  const entries=[...output.values()].map(row=>({...row,
+   ...(scouting?{observedMoves:[...(observations.get(row.franchiseId+'|'+row.formId)?.values()||[])].sort((a,b)=>b.games-a.games||b.uses-a.uses).slice(0,80)}:{}),
    kdRatio:row.deaths===0?null:Math.round(row.kills/row.deaths*100)/100
  })).sort((a,b)=>b.games-a.games||b.kills-a.kills||a.franchiseName.localeCompare(b.franchiseName)||a.formId.localeCompare(b.formId));
  return {status:seen.size===0?'no_replays':skipped||partialRows?'partial':'projected',
    replaysInspected:seen.size,replaysAttributed:attributed,unattributedReplays:skipped,partialSideRosters:partialRows,
-   pokemon:entries.slice(0,2500),truncated:entries.length>2500,
+   pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500)}:{}),
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
-export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false}={}){
+export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false,scouting=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const row=await db.prepare(`SELECT id AS seasonId,name AS seasonName FROM league_seasons
@@ -163,7 +168,7 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
    season:null,pokemon:[],source:'cloudflare-d1-staging'}};
  const showDiagnostics=detail&&diagnostics===true&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
  const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId);
- const facts=projectReplayFacts(raw.rows,raw.aliases);
+ const facts=projectReplayFacts(raw.rows,raw.aliases,{scouting});
  return {status:200,body:{league,readOnly:true,season:{id:row.seasonId,name:row.seasonName},
    ...facts,...(detail?{detail:publicStatsDetail(buildStatsDetail(raw.rows,raw.aliases,projectReplayFacts,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),partialImport:raw.partial,source:'cloudflare-d1-staging'}};
 }
@@ -179,7 +184,7 @@ export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return resp(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,user)))return resp(403,{error:'Outside pilot'});
  try{
-   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{detail:new URL(request.url).searchParams.get('detail')==='1',diagnostics:new URL(request.url).searchParams.get('diagnostics')==='1'});
+   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{scouting:new URL(request.url).searchParams.get('scouting')==='1',detail:new URL(request.url).searchParams.get('detail')==='1',diagnostics:new URL(request.url).searchParams.get('diagnostics')==='1'});
    return resp(result.status,result.body);
  }catch(e){console.warn('[Lamina replay facts] Request failed:',e?.message||'unknown');
    return resp(503,{error:'Replay facts unavailable'});}

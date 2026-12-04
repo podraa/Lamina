@@ -30,6 +30,8 @@ test('D1 catalogue is exact-form and versioned; account preferences are scoped a
  assert.equal((await save({watchlist:['Pikachu']})).status,200);
  assert.equal((await save({watchlist:['Eevee']},other)).status,200);
  assert.equal((await save({widgets:['speed','coverage']})).status,200);
+ assert.equal((await save({prepLayout:[{id:'planner',width:'full',page:'analysis'},{id:'overview',width:'half',page:'overview'}]})).status,200);
+ assert.deepEqual((await loadPreferences(db,a,email,league)).body.prepLayout,[{id:'planner',width:'full',page:'analysis'},{id:'overview',width:'half',page:'overview'}]);
  assert.equal((await save({signature:{name:'Mew',seasonId:season}})).status,400);
  assert.equal((await save({signature:{name:'Pikachu',seasonId:season}})).status,200);
  const one=(await loadPreferences(db,a,email,league)).body,two=(await loadPreferences(db,a,email,other)).body,spectator=(await loadPreferences(db,b,be,league)).body;

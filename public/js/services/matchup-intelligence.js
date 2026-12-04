@@ -7,13 +7,13 @@
   'use strict';
   window.SBL=window.SBL||{};
   const SBL=window.SBL;
-  const id=value=>SBL.domain?.pokemonCatalogId?.(value)||String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const id=value=>SBL.laminaCatalogue?.key?.(value)||SBL.domain?.pokemonCatalogId?.(value)||String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const typesOf=mon=>SBL.matchups?.normalizedTypes?.(mon?.types||[])||[];
   const seenOf=mon=>new Set((mon?.observedMoves||[]).map(id));
   // Custom Z-Mega forms have no universal National Dex legality contract.
   // An indexed cross-generation learnset is NOT evidence of legality in the
   // league's ruleset. Only observed moves may be scored by default.
-  const unverifiedCustomForm=mon=>/(?:-mega-z)$/.test(SBL.domain?.pokemonKey?.(mon?.species)||'') &&
+  const unverifiedCustomForm=mon=>/(?:megaz)$/.test(id(mon?.species)) &&
     mon?.verifiedRulesetMoves!==true;
   const finite=n=>Number.isFinite(Number(n))&&Number(n)>0?Number(n):null;
   function statsOf(mon){

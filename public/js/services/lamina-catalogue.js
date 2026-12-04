@@ -1,7 +1,7 @@
 /* Exact D1 catalogue lookup, shared by all new analysis panels. No base-form fallback. */
 (()=>{
  const SBL=window.SBL=window.SBL||{};
- const key=x=>String(x||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2').replace(/^mega[ -]+(.+)$/,'$1-mega').replace(/[^a-z0-9]/g,'');
+ const key=x=>String(x||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^primal[ -]+(kyogre|groudon)$/,'$1-primal').replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2').replace(/^mega[ -]+(.+)$/,'$1-mega').replace(/[^a-z0-9]/g,'');
  const cache=new Map();let version=null,expires=0,serial=Promise.resolve();
  async function profiles(names){
    const ids=[...new Set(names.map(key).filter(Boolean))];
@@ -13,7 +13,7 @@
        const r=await fetch('/api/pilot/catalogue?'+q,{credentials:'same-origin',cache:'no-store'});
        if(!r.ok)throw Error('Catalogue unavailable');
        const data=await r.json();
-       if(version&&data.version!==version){cache.clear();throw Error('Catalogue version changed. Retry.');}
+       if(version&&data.version!==version){cache.clear();version=null;expires=0;throw Error('Catalogue version changed. Retry.');}
        version=data.version;for(const id of part)cache.set(id,null);
        for(const p of data.profiles||[])cache.set(p.id,p);
        expires=Date.now()+120000;
