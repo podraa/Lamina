@@ -182,3 +182,5 @@ test('unrecorded participation is explained and not bypassed',async()=>{
  assert.equal(r.status,409);assert.equal(r.body.code,'MAPPING_REQUIRED');
  assert.ok(r.body.mappingIssues.some(x=>x.username==='Beta'&&x.status==='not_recorded'));
 });
+
+test('manual aliases are persisted, protected against normalized duplicates and scoped to admins',async()=>{const {db,d}=fixture();const {manageMapper,loadMapper}=await import('../worker/lamina-showdown-mapper.mjs');const p={seasonId:'s',operation:'add',userId:U,names:['New Alt','Another Alt']};assert.equal((await manageMapper(db,V,E,A,p)).status,404);assert.equal((await manageMapper(db,U,E,A,p)).status,200);assert.equal((await manageMapper(db,U,E,A,{...p,userId:V,names:['new_alt']})).status,409);const info=await loadMapper(db,U,E,A,true);assert.equal(info.body.aliases.length,4);const a=info.body.aliases.find(x=>x.username==='New Alt');assert.equal((await manageMapper(db,U,E,A,{seasonId:'s',operation:'remove',aliasId:a.id})).status,200);await importReplay(db,U,E,A,payload,fetcher);assert.equal((await manageMapper(db,U,E,A,{seasonId:'s',operation:'remove',aliasId:U})).status,409);});

@@ -145,7 +145,7 @@ async function existingSeasonResults(db,leagueId,seasonId){
  if(primary.length>1500||legacy.length>1500)return null;
  return {rows:[...primary,...legacy],primaryCount:primary.length,legacyCount:legacy.length};
 }
-export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetch){
+export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetch,autoMapping=true){
  const id=replayId(payload?.replay);
  if(!id||typeof payload?.seasonId!=='string'||(payload.week!=null&&(typeof payload.week!=='string'||payload.week.length>80)))return res(400,{error:'Valid Showdown replay link and active season required'});
  const ctx=await context(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
@@ -167,8 +167,9 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  if(!parsed?.players?.p1||!parsed?.players?.p2||!parsed?.mons||!parsed?.luck||!parsed?.winner||!['p1','p2'].some(side=>userKey(parsed.players[side])===userKey(parsed.winner)))return res(422,{error:'Incomplete parsed replay'});
  let aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
  if(aliases.length>500)return res(409,{error:'Alias directory exceeds verification limit'});
- const resolve=name=>{const rows=aliases.filter(a=>userKey(a.username)===userKey(name));return rows.length===1?rows[0]:null;};
+ const resolve=name=>{const rows=aliases.filter(a=>userKey(a.username)===userKey(name));return rows.length&&rows.every(a=>a.franchiseId===rows[0].franchiseId&&a.franchiseName===rows[0].franchiseName)?rows[0]:null;};
  let p1=resolve(parsed.players.p1),p2=resolve(parsed.players.p2);
+ if((!p1||!p2)&&!autoMapping)return res(409,{code:'MAPPING_REQUIRED',error:'Showdown aliases or participation require review; automatic mapping is disabled',mappingIssues:[]});
  if(!p1||!p2){const mapping=await resolveMissingAliases(db,userId,email,leagueId,parsed);aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
  if(aliases.length>500)return res(409,{error:'Alias directory exceeds verification limit'});
  p1=resolve(parsed.players.p1);p2=resolve(parsed.players.p2);
@@ -196,10 +197,11 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  AND (SELECT COUNT(*) FROM league_replays r WHERE r.league_id=s.league_id AND r.season_id=s.id)=?
  AND (SELECT COUNT(*) FROM replays r WHERE r.league_id=s.league_id AND r.season_id=s.id)=?
  AND (SELECT COUNT(*) FROM (${aliasSql}) x)=?
+ AND NOT EXISTS(SELECT json_array(x.aliasId,x.username,x.franchiseId,x.franchiseName) FROM (${aliasSql}) x EXCEPT SELECT value FROM json_each(?))
  AND EXISTS(SELECT 1 FROM (${aliasSql}) x WHERE x.aliasId=? AND x.username=? AND x.franchiseId=? AND x.franchiseName=?)
  AND EXISTS(SELECT 1 FROM (${aliasSql}) x WHERE x.aliasId=? AND x.username=? AND x.franchiseId=? AND x.franchiseName=?)
  ON CONFLICT(league_id,replay_id) DO NOTHING`;
- const args=[id,record,leagueId,season.seasonId,season.seasonData,userId,parser.id,parser.sha,id,previous.primaryCount,previous.legacyCount,season.seasonId,leagueId,aliases.length];
+ const args=[id,record,leagueId,season.seasonId,season.seasonData,userId,parser.id,parser.sha,id,previous.primaryCount,previous.legacyCount,season.seasonId,leagueId,aliases.length,season.seasonId,leagueId,JSON.stringify(aliases.map(a=>[a.aliasId,a.username,a.franchiseId,a.franchiseName]))];
  for(const p of [p1,p2])args.push(season.seasonId,leagueId,p.aliasId,p.username,p.franchiseId,p.franchiseName);
  const out=await db.prepare(sql).bind(...args).run();
  return changed(out)===1?res(201,{saved:true,replayId:id,seasonId:season.seasonId,parserVersion:parser.version,week:match.week,home:match.home,away:match.away}):res(409,{error:'Replay already exists or league, season, parser or alias changed'});
@@ -229,7 +231,7 @@ export async function handleReplayImport(request,env,ctx,getSession){
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
    let body;try{body=JSON.parse(await boundedText(request,2000));}catch{return reply(400,{error:'Invalid or oversized request'});}
-   result=body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body);
+   result=body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body,fetch,env.LAMINA_SHOWDOWN_MAPPING_ENABLED==='true');
   }
   return reply(result.status,result.body);
  }catch(e){console.warn('[Lamina replay import]',e?.message||'unknown');return reply(503,{error:'Replay import unavailable'});}
