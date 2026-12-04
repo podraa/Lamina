@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina CP4.200 read-first batch. Deliberately scoped to the one-account staging
  * pilot. The API projects public league information; it never returns raw season
@@ -123,7 +124,7 @@ export async function handlePilotRead(request,env,ctx,getSession){
   try {session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
   if(!session?.session?.id||!session?.user?.id||!session?.user?.email)
     return reply(401,{error:'Sign in to the pilot first'});
-  if(session.user.email.trim().toLowerCase()!==env.AUTH_PILOT_EMAIL.trim().toLowerCase())
+  if (!(await authorizedPilotAccount(env,session.user)))
     return reply(403,{error:'Outside pilot'});
   try{
     const result=await loadReadSection(env.AUTH_DB,session.user.id,session.user.email,leagueId,section);
