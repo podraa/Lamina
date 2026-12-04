@@ -696,6 +696,23 @@ function renderLadder(root,data){
 function renderStats(root,data){
  window.LaminaStatsUI.render(root,data,{el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin});
 }
+function renderReplayReprocess(root,info){
+ const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
+ const items=[...new Map(info.replayWeeks.map(x=>[x.replayId,x])).values()];
+ const p=card('Reprocess season replays','Refresh derived statistics with active parser v'+info.parser.version+'. Fixture weeks, winner and MVP ballots are preserved. Failed replays retain their original records.');
+ const report=el('div','replay-import-report'),status=el('p','small muted',items.length+' replay(s) in the active season'),start=btn('Reprocess all replays',run,'primary-action'),stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
+ let cancelled=false,running=false;stop.hidden=true;start.disabled=!items.length;report.setAttribute('aria-live','polite');
+ const valid=()=>scope===currentScope()&&s.view==='admin'&&s.subview==='replays'&&p.panel.isConnected;
+ async function run(){
+  if(running||!valid()||!confirm('Reprocess all '+items.length+' current-season replays using parser v'+info.parser.version+'?'))return;
+  running=true;cancelled=false;start.disabled=true;stop.hidden=false;stop.disabled=false;report.replaceChildren();let saved=0,failed=0,done=0;
+  try{for(const m of items){if(cancelled||!valid())break;
+   try{const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,parserSha:info.parser.sha,confirm:true})});const x=await r.json();if(!r.ok||!x.saved||!x.reprocessed)throw Error(x.error||'Reprocessing not confirmed');saved++;}catch(e){failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(e)));}
+   done++;status.textContent=done+' / '+items.length+' processed · '+saved+' saved · '+failed+' failed';
+  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved){readCache.clear();renderedViews.clear();}if(valid())note('Reprocessing finished: '+saved+' saved, '+failed+' failed. Refresh to see updated statistics.');}
+ }
+ p.panel.append(status,start,stop,report);root.append(p.panel);
+}
 function renderReplays(root,data){
  const replays=data.replays||[];
  root.append(heading('Replays',seasonText()));
@@ -756,6 +773,7 @@ function renderReplays(root,data){
      });
    }
    root.append(p.panel);
+   if(info?.writeAvailable&&info.replayAdminAvailable)renderReplayReprocess(root,info);
  }
  if(data.partial)root.append(el('div','alert','Only part of the replay index is shown. Full historical paging remains to be implemented.'));
  const list=el('div','directory replay-directory');
@@ -778,10 +796,11 @@ function renderReplays(root,data){
      async function change(action,extra={}){
        if(pending||currentScope()!==scope||s.view!=='admin'||s.subview!=='replays')return;
        pending=true;for(const control of actions.querySelectorAll('button,select'))control.disabled=true;
-       try{const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(info.league.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action,seasonId:info.season.id,replayId:replay.replayId,previousWeek:meta.week,previousOverride:meta.weekOverride,...extra})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Replay change not confirmed');s.data={};renderedViews.clear();readCache.clear();if(currentScope()===scope){await refreshView(true);note(result.deleted?'Replay deleted.':'Replay week updated.');}}catch(err){if(currentScope()===scope)note(safeMsg(err),true);}finally{pending=false;for(const control of actions.querySelectorAll('button,select'))control.disabled=false;}
+       try{const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(info.league.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action,seasonId:info.season.id,replayId:replay.replayId,previousWeek:meta.week,previousOverride:meta.weekOverride,...extra})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Replay change not confirmed');s.data={};renderedViews.clear();readCache.clear();if(currentScope()===scope){await refreshView(true);note(result.deleted?'Replay deleted.':result.reprocessed?'Replay reprocessed using v'+result.parserVersion+'.':'Replay week updated.');}}catch(err){if(currentScope()===scope)note(safeMsg(err),true);}finally{pending=false;for(const control of actions.querySelectorAll('button,select'))control.disabled=false;}
      }
      actions.append(select,btn('Save week',()=>{if(select.value)void change('set-replay-week',{week:select.value});else note('Select a fixture week.',true);},'small-button'));
      if(meta.weekOverride)actions.append(btn('Auto',()=>void change('set-replay-week',{auto:true}),'small-button'));
+     if(info.writeAvailable)actions.append(btn('Reprocess',()=>{if(confirm('Reprocess this replay with v'+info.parser.version+'? Existing fixture and MVP votes will remain.'))void change('reprocess-replay',{confirm:true,parserSha:info.parser.sha});},'small-button'));
      actions.append(btn('Delete replay',()=>{if(confirm('Delete this replay and its contribution to results and stats? Fixture and MVP votes remain.'))void change('delete-replay');},'small-button'));
    }
    if(/^[a-z0-9-]{5,180}$/i.test(replay.replayId)&&!replay.replayId.startsWith('__')){
