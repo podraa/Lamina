@@ -47,6 +47,19 @@
    learnsetCache.set(k,entry);return entry.promise;
  }
  async function searchMoves(term,expected){return fetchCatalogue('move='+encodeURIComponent(term),expected);}
+ // A failed request, a missing exact-form learnset and a populated learnset
+ // are distinct. Replay observations are not inferred from catalogue entries.
+ async function moveEvidence(mon,expected){
+   if(!mon?.profile?.id||!expected)return {status:'unavailable',moves:[]};
+   try{
+     const d=await learnset(mon.profile.id,expected);
+     if(!d.available||!Array.isArray(d.moves)||!d.moves.length)return {status:'unavailable',moves:[]};
+     const observed=new Set((mon.observedMoves||[]).map(key)),seen=new Set();
+     const moves=d.moves.filter(m=>m&&typeof m.name==='string'&&key(m.name)&&!seen.has(key(m.name))&&seen.add(key(m.name)))
+       .map(m=>({...m,evidence:observed.has(key(m.name))?'observed':'catalogued'}));
+     return {status:moves.length?'available':'unavailable',moves};
+   }catch{return {status:'request_failed',moves:[]};}
+ }
  const types=()=>SBL.matchups.types;
  function speed(base,{level=100,iv=31,ev=0,nature=1}={}){if(!Number.isFinite(base)||base<=0)return null;return Math.floor((Math.floor((2*base+iv+Math.floor(ev/4))*level/100)+5)*nature);}
  function typeOnly(attacking,defending){if(!attacking||!defending)return null;return SBL.matchups.bestStabMultiplier(attacking.types,defending.types);}
@@ -63,5 +76,5 @@
    const r=await fetch('/api/pilot/battle-mechanics',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(scenario)});
    const d=await r.json();if(!r.ok)throw Error(d.error||'Calculator unavailable');return d;
  }
- SBL.laminaCatalogue={key,profiles,allProfiles,learnset,searchMoves,types,speed,typeOnly,interconference,fixedPowerDamage,calculateDamage};
+ SBL.laminaCatalogue={key,profiles,allProfiles,learnset,searchMoves,moveEvidence,types,speed,typeOnly,interconference,fixedPowerDamage,calculateDamage};
 })();
