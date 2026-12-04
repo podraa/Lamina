@@ -1,3 +1,4 @@
+import {readReplayIndex} from './lamina-replay-index.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina CP4.200 read-first batch. Deliberately scoped to the one-account staging
@@ -37,22 +38,9 @@ async function directory(db,leagueId,seasonId){
   return rows.results||[];
 }
 async function replayMetadata(db,leagueId,seasonId) {
-  // The migration contains two distinct replay tables. Do not add counts
-  // blindly; dedupe by replay_id and never mix in legacy-season records.
-  const a=await db.prepare(`SELECT replay_id AS replayId, created_at AS createdAt, 'league_replays' AS source
-    FROM league_replays WHERE league_id = ? AND season_id = ?
-    ORDER BY created_at DESC LIMIT 201`).bind(leagueId,seasonId).all();
-  const b=await db.prepare(`SELECT replay_id AS replayId, created_at AS createdAt, 'replays' AS source
-    FROM replays WHERE league_id = ? AND season_id = ?
-    ORDER BY created_at DESC LIMIT 201`).bind(leagueId,seasonId).all();
-  const seen=new Map();
-  for(const row of [...(a.results||[]),...(b.results||[])]){
-    const id=text(row.replayId,220);
-    if(!id || id.startsWith('__') || seen.has(id)) continue;
-    seen.set(id,{replayId:id,createdAt:text(row.createdAt,80),source:row.source});
-  }
-  const entries=[...seen.values()].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
-  return {replays:entries.slice(0,100),reportedCount:entries.length,partial:entries.length>100||(a.results||[]).length===201||(b.results||[]).length===201};
+  const index=await readReplayIndex(db,leagueId,seasonId,{metadata:true});
+  const entries=index.entries.map(e=>({replayId:e.replayId,createdAt:text(e.createdAt,80),source:e.source,conflict:e.conflict})).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+  return {replays:entries.slice(0,100),reportedCount:entries.length,conflictCount:index.conflictIds.length,partial:index.truncated||entries.length>100||index.conflictIds.length>0};
 }
 
 export async function loadReadSection(db,userId,email,leagueId,section){
