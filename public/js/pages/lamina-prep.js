@@ -20,6 +20,7 @@ function cleanLayout(raw){
 }
 function render(root,data,ui){
  const {el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,valid,notes,state}=ui;
+ const persist=patch=>persistPreference(patch,scope.split('|').at(-1));
  const C=SBL.laminaCatalogue,M=SBL.matchups,I=SBL.matchupIntelligence;
  const teams=(data.rosters?.teams||[]).filter(t=>t.franchise?.participation==='participating'&&t.franchise.franchiseId);
  const rosterId=t=>t.franchise.franchiseId;
@@ -41,7 +42,7 @@ function render(root,data,ui){
  workspace.panel.append(append(el('div','lp-toolbar'),status,edit),tabs,editor);root.append(workspace.panel,grid);
  const notePanel=notes();
  let queue=Promise.resolve(),revision=0;
- function saveLayout(){const v=++revision,payload=layout.map(x=>({...x}));status.textContent='Saving layout…';queue=queue.catch(()=>{}).then(()=>persistPreference({prepLayout:payload}));queue.then(()=>{if(v===revision)status.textContent='Layout saved';},()=>{if(v===revision)status.textContent='Layout not synced';});}
+ function saveLayout(){const v=++revision,payload=layout.map(x=>({...x}));status.textContent='Saving layout…';queue=queue.catch(()=>{}).then(()=>persist({prepLayout:payload}));queue.then(()=>{if(v===revision)status.textContent='Layout saved';},()=>{if(v===revision)status.textContent='Layout not synced';});}
  function changeLayout(next){layout=cleanLayout(next);layoutPaint();saveLayout();}
  function layoutPaint(){
   state.page=page;tabs.replaceChildren();edit.textContent=editing?'Done editing':'Edit layout';edit.setAttribute('aria-pressed',String(editing));
@@ -149,8 +150,8 @@ function render(root,data,ui){
   atk.addEventListener('change',()=>void loadMoves());swControls.addEventListener('input',swPaint);swControls.addEventListener('change',swPaint);
   swControls.append(labelInput('Attacker Pokémon',atk),labelInput('Damaging move',mv),labelInput('Offensive EVs',off),labelInput('Defensive EVs',def),labelInput('HP EVs',hp));sw.panel.append(swapRole,swControls,swBody,el('p','small muted','Level 100, neutral nature, 31 IV; no abilities, items, weather, terrain or special mechanics. Not a full battle calculation.'));set('switch',sw);
   const matches=panel('matches','Attributed current-season replay history for the selected opponent.');
-  const games=(data.detail?.detail?.games||[]).filter(g=>[g.home,g.away,g.p1Team,g.p2Team,g.teams?.p1,g.teams?.p2,g.players?.p1?.franchiseName,g.players?.p2?.franchiseName].includes(right.franchiseName));
-  for(const g of games){const id=g.replayId||g.id;if(id&&/^[a-z0-9-]+$/i.test(id))matches.panel.append(link(id,'https://replay.pokemonshowdown.com/'+id));}
+  const games=(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right)));
+  for(const g of games){const id=g.replayId||g.id;if(id&&/^[a-z0-9-]+$/i.test(id))matches.panel.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),link('Watch replay','https://replay.pokemonshowdown.com/'+id)));}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));set('matches',matches);
   function updateSelection(){state.selections[selectionKey]=[...selected];plannerPaint();threatPaint();matrixPaint();swPaint();}
   plannerPaint();threatPaint();matrixPaint();speedPaint();fillAttack();layoutPaint();

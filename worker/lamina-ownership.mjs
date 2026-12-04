@@ -8,7 +8,7 @@ import {franchiseColour} from './lamina-colours.mjs';
 const own = (o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const text = (x,max=140)=> typeof x==='string' && x.trim() && x.trim().length<=max ? x.trim() : null;
 export const ownershipKey = value => {
-  let x=String(value||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m');
+  let x=String(value||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^primal[ -]+(kyogre|groudon)$/,'$1-primal');
   // Preserve distinct forms. Support common Showdown Mega spellings without
   // treating base and Mega species as the same owned Pokémon.
   x=x.replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2')

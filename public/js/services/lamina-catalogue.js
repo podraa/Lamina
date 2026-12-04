@@ -1,7 +1,7 @@
 /* Exact D1 catalogue lookup, shared by all new analysis panels. No base-form fallback. */
 (()=>{
  const SBL=window.SBL=window.SBL||{};
- const key=x=>String(x||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2').replace(/^mega[ -]+(.+)$/,'$1-mega').replace(/[^a-z0-9]/g,'');
+ const key=x=>String(x||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^primal[ -]+(kyogre|groudon)$/,'$1-primal').replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2').replace(/^mega[ -]+(.+)$/,'$1-mega').replace(/[^a-z0-9]/g,'');
  const cache=new Map();let version=null,expires=0,serial=Promise.resolve();
  async function profiles(names){
    const ids=[...new Set(names.map(key).filter(Boolean))];

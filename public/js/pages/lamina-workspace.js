@@ -290,8 +290,8 @@ async function refreshView(force=false){
      const [pool,rules]=await Promise.all([readSection('free-agency',force),leagueRules(force).catch(()=>null)]);data={...pool,leagueRules:rules};
    }
    else if(view==='prep'){
-     const [rosters,team,note]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null}))]);
-     data={rosters,team,note};
+     const [rosters,team,note,performance]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1').catch(()=>null)]);
+     data={rosters,team,note,performance:performance?.league?.leagueId===league?performance:null};
    }
    else if(view==='replays'){
      data=await readSection('replays',force);
@@ -862,83 +862,8 @@ function renderReplays(root,data){
  root.append(list);
 }
 function renderPrep(root,data){
- root.append(heading('Match Prep','Scout the current opponent using verified roster and catalogue data.'));
- const teams=(data.rosters?.teams||[]).filter(t=>t.franchise?.participation==='participating'),own=data.team?.roster||[],mine=data.team?.activeFranchise?.franchiseId;
- const state=uiState('prep'),catalogue=window.SBL.laminaCatalogue,mechanics=window.SBL.matchups;
- const availableWidgets=[['overview','Opponent roster'],['threats','Threat board'],['typechart','Type weaknesses'],['coverage','STAB coverage'],['switch','Switch-in comparison'],['speed','Speed tiers'],['damage','Damage estimate'],['notebook','Private notes']];
- let enabled=new Set(data.team?.preferences?.widgets??availableWidgets.map(x=>x[0]));
- const control=card('Matchup','Choose an opponent. All analysis uses the active season roster.');
- const sel=el('select');sel.setAttribute('aria-label','Select opponent franchise');sel.append(new Option('Choose an opponent',''));
- for(const t of teams.filter(t=>t.franchise?.franchiseId!==mine))sel.append(new Option(t.franchiseName,t.franchise.franchiseId));
- sel.value=state.opponent||'';
- const settings=el('details','prep-widget-settings');settings.append(el('summary','','Customise analysis panels'));
- for(const [id,label] of availableWidgets){
-   const wrap=el('label','prep-widget-option'),check=el('input');check.type='checkbox';check.checked=enabled.has(id);wrap.append(check,document.createTextNode(label));settings.append(wrap);
-   check.addEventListener('change',()=>{if(check.checked)enabled.add(id);else enabled.delete(id);void persistPreference({widgets:[...enabled]}).catch(()=>{});void paint();});
- }
- control.panel.append(sel,settings);root.append(control.panel);
- const grid=el('div','prep-analysis-grid'),notes=renderPrepNotes(data);root.append(grid);
- const scope=currentScope();let sequence=0;
- const typeLabel=p=>p?.types?.join(' / ')||'Typing unavailable';
- const ratio=x=>x===null?'Unknown':x+'×';
- const show=(id,panel)=>{if(enabled.has(id))grid.append(panel);};
- async function paint(){
-   const token=++sequence;state.opponent=sel.value;grid.replaceChildren();
-   const team=teams.find(t=>t.franchise?.franchiseId===sel.value);
-   if(!team){grid.append(el('p','muted','Choose an opponent to begin scouting.'));show('notebook',notes);return;}
-   const opponents=team.pokemon||[],all=[...own,...opponents];
-   const loading=el('p','small muted','Loading exact-form catalogue profiles…');grid.append(loading);
-   let profiles;try{profiles=await catalogue.profiles(all.map(x=>x.name));}catch{profiles={version:null,entries:new Map()};}
-   if(token!==sequence||scope!==currentScope()||!grid.isConnected)return;
-   grid.replaceChildren();
-   const get=m=>profiles.entries.get(catalogue.key(m.name))||null,missing=all.filter(m=>!get(m)).length;
-   grid.append(el('p','small muted',profiles.version?'Catalogue '+profiles.version+(missing?' · '+missing+' roster entries unavailable':''):'Catalogue data unavailable. Unknown forms will not be estimated.'));
-   const overview=card('Opponent roster',team.franchiseName+' · '+opponents.length+' Pokémon');
-   const sprites=el('div','prep-roster-grid');
-   for(const m of opponents){
-     const p=get(m),tile=el('details','prep-mon-tile'),summary=el('summary');summary.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',typeLabel(p)));tile.append(summary);
-     if(p){const stats=el('div','prep-base-stats');for(const k of ['hp','atk','def','spa','spd','spe'])stats.append(el('span','',k.toUpperCase()+' '+p.stats[k]));tile.append(stats,el('p','small muted',p.abilities.join(', ')||'Abilities unavailable'));
-       const moves=btn('View catalogue moves',async e=>{const button=e.currentTarget;button.disabled=true;try{const r=await request('/api/pilot/catalogue?learnset='+encodeURIComponent(p.id));if(!tile.isConnected||scope!==currentScope())return;const text=r.version===profiles.version&&r.available?r.moves.map(m=>m.name).join(', '):'Exact-form learnset unavailable.';tile.append(el('p','small muted',text));}catch{tile.append(el('p','small muted','Learnset unavailable.'));}finally{button.disabled=false;}});tile.append(moves);
-     }else tile.append(el('p','small muted','Exact catalogue form missing.'));
-     sprites.append(tile);
-   }
-   overview.panel.append(sprites);show('overview',overview.panel);
-   const threat=card('Threat board','Type-only STAB pressure against your roster; not a prediction of moves, sets or outcomes.');
-   const ranked=opponents.map(m=>{const p=get(m),values=own.map(x=>catalogue.typeOnly(p,get(x))).filter(x=>x!==null);return {m,known:values.length,weak:values.filter(x=>x>1).length,max:values.length?Math.max(...values):null};}).sort((a,b)=>b.weak-a.weak||(b.max??-1)-(a.max??-1));
-   for(const x of ranked){const row=el('div','prep-analysis-row');row.append(selectedSprite(x.m.name),el('span','small',x.known?x.weak+'/'+x.known+' vulnerable · '+ratio(x.max)+' maximum':'Unknown matchup'));threat.panel.append(row);}
-   show('threats',threat.panel);
-   const types=card('Type weaknesses','Defensive type chart. Ability, item and field immunities are not assumed.');
-   for(const t of mechanics.types){const values=own.map(m=>get(m)?mechanics.defense(t,get(m).types):null),known=values.filter(x=>x!==null);const row=el('div','prep-analysis-row');row.append(el('strong','',t),el('span','small muted',known.length?known.filter(x=>x>1).length+' weak · '+known.filter(x=>x<1).length+' resist/immune · '+(values.length-known.length)+' unknown':'Unknown'));types.panel.append(row);}
-   show('typechart',types.panel);
-   const coverage=card('STAB coverage','Best available type-only STAB multiplier from your roster against each opposing form. Does not establish move legality.');
-   for(const m of opponents){const values=own.map(x=>catalogue.typeOnly(get(x),get(m))).filter(x=>x!==null);coverage.panel.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small',values.length?ratio(Math.max(...values))+' best · '+values.filter(x=>x>1).length+' super effective':'Unknown')));}
-   show('coverage',coverage.panel);
-   const sw=card('Switch-in comparison','Select an opposing Pokémon to compare defensive type matchups.');
-   const target=el('select'),switchRows=el('div');target.setAttribute('aria-label','Opposing attacker');for(const m of opponents)target.append(new Option(m.name,m.name));
-   function switchPaint(){switchRows.replaceChildren();const attacker=opponents.find(m=>m.name===target.value);for(const m of [...own].sort((a,b)=>(catalogue.typeOnly(get(attacker||{}),get(a))??99)-(catalogue.typeOnly(get(attacker||{}),get(b))??99))){switchRows.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small',ratio(catalogue.typeOnly(get(attacker||{}),get(m))))));}}
-   target.addEventListener('change',switchPaint);sw.panel.append(target,switchRows);switchPaint();show('switch',sw.panel);
-   const speed=card('Speed tiers','Level 100, 31 IV. Neutral 0 EV to positive-nature 252 EV. No held items or field effects.');
-   for(const m of [...all].sort((a,b)=>(get(b)?.stats?.spe??-1)-(get(a)?.stats?.spe??-1))){const base=get(m)?.stats?.spe;speed.panel.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small muted',base?catalogue.speed(base)+'–'+catalogue.speed(base,{ev:252,nature:1.1}):'Unknown'),tag(own.includes(m)?'Your roster':'Opponent')));}
-   show('speed',speed.panel);
-   const damage=card('Conditional damage estimate','Single-hit fixed-power baseline only. Level 100, 31 IV, neutral nature. Choose a type and power manually; move legality is not inferred. Excludes abilities, items, critical hits, weather, terrain, variable-power effects and other battle modifiers.');
-   const fields=el('div','prep-damage-fields');
-   function field(label,node){const wrap=el('label','txn-label',label);wrap.append(node);fields.append(wrap);return node;}
-   function selectField(label,options){const n=el('select');for(const [v,t] of options)n.append(new Option(t,v));return field(label,n);}
-   const atk=selectField('Attacking Pokémon',own.map(m=>[m.name,m.name])),def=selectField('Defending Pokémon',opponents.map(m=>[m.name,m.name]));
-   const type=selectField('Move type',mechanics.types.map(t=>[t,t])),category=selectField('Category',[['physical','Physical'],['special','Special']]);
-   function numeric(label,value,max,min=0){const n=el('input');n.type='number';n.min=String(min);n.max=String(max);n.step='1';n.value=String(value);return field(label,n);}
-   const power=numeric('Base power',80,250,1),offEV=numeric('Offensive EVs',252,252),defEV=numeric('Defensive EVs',0,252),hpEV=numeric('HP EVs',0,252);
-   const output=el('p','prep-damage-output');
-   function estimate(){
-     const a=own.find(m=>m.name===atk.value),d=opponents.find(m=>m.name===def.value),ap=a&&get(a),dp=d&&get(d);
-     if(!ap||!dp||[power,offEV,defEV,hpEV].some(n=>n.value===''||!n.checkValidity())||Number(defEV.value)+Number(hpEV.value)>510){output.textContent='Choose verified forms and valid inputs.';return;}
-     const phys=category.value==='physical',attack=catalogue.speed(ap.stats[phys?'atk':'spa'],{ev:Number(offEV.value)}),defense=catalogue.speed(dp.stats[phys?'def':'spd'],{ev:Number(defEV.value)}),hp=2*dp.stats.hp+31+Math.floor(Number(hpEV.value)/4)+110;
-     const result=catalogue.fixedPowerDamage({power:Number(power.value),attack,defense,hp,stab:ap.types.includes(type.value)?1.5:1,effectiveness:mechanics.defense(type.value,dp.types)});
-     output.textContent=result?result.min+'–'+result.max+' HP ('+result.minPercent.toFixed(1)+'–'+result.maxPercent.toFixed(1)+'%) under the stated assumptions':'Estimate unavailable.';
-   }
-   fields.addEventListener('input',estimate);fields.addEventListener('change',estimate);damage.panel.append(fields,output);estimate();show('damage',damage.panel);show('notebook',notes);
- }
- sel.addEventListener('change',()=>void paint());void paint();
+ const scope=currentScope();
+ window.SBL.laminaPrep.render(root,data,{el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,valid:()=>scope===currentScope()&&s.view==='prep',notes:()=>renderPrepNotes(data),state:uiState('prep')});
 }
 function renderPrepNotes(data){
  const synced=data.note?.source==='cloudflare-d1'&&data.note.seasonId===data.team?.season?.id;
