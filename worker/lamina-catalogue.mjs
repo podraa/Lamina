@@ -31,11 +31,16 @@ export async function catalogueLearnset(db,name){
  return {version:meta.version,id,available:rows.length>0,moves:rows.map(x=>({...x,sources:decode(x.sources,[])}))};
 }
 export async function catalogueMoveSearch(db,term){
- const meta=await db.prepare('SELECT active_version AS version FROM pokemon_catalog_meta WHERE singleton=1').first();
+ const meta=await db.prepare('SELECT active_version AS version,learnset_count AS expected FROM pokemon_catalog_meta WHERE singleton=1').first();
  const key=ownershipKey(term);if(!key||!meta?.version)return {version:meta?.version??null,known:[],matches:[]};
- const rows=(await db.prepare(`SELECT l.pokemon_id AS id,MAX(CASE WHEN instr(l.move_id,?)>0 THEN 1 ELSE 0 END) AS matched FROM pokemon_learnsets l JOIN pokemon_moves m ON m.move_id=l.move_id AND m.source_version=l.source_version WHERE l.source_version=? GROUP BY l.pokemon_id LIMIT 3501`).bind(key,meta.version).all()).results||[];
+ const rows=(await db.prepare(`SELECT l.pokemon_id AS id,MAX(CASE WHEN instr(l.move_id,?)>0 THEN 1 ELSE 0 END) AS matched,COUNT(*) AS evidence_count FROM pokemon_learnsets l JOIN pokemon_moves m ON m.move_id=l.move_id AND m.source_version=l.source_version JOIN pokemon_catalog p ON p.pokemon_id=l.pokemon_id AND p.source_version=l.source_version WHERE l.source_version=? GROUP BY l.pokemon_id LIMIT 3501`).bind(key,meta.version).all()).results||[];
  if(rows.length>3500)throw Error('Learnset limit');
- return {version:meta.version,known:rows.map(r=>r.id),matches:rows.filter(r=>r.matched===1).map(r=>r.id)};
+ // Positive evidence remains useful during a partial import. Absence is not
+ // evidence until the active manifest and joined learnset row count agree.
+ const matches=rows.filter(r=>r.matched===1).map(r=>r.id);
+ const actual=rows.reduce((n,r)=>n+Number(r.evidence_count),0);
+ const complete=Number(meta.expected)>0&&actual===Number(meta.expected);
+ return {version:meta.version,complete,known:complete?rows.map(r=>r.id):matches,matches};
 }
 export async function handleCatalogue(req,env,ctx,getSession){
  if(req.method!=='GET')return reply(405,{error:'Method not allowed'});
