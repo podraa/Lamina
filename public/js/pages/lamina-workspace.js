@@ -161,6 +161,7 @@ function setView(which,updateURL=true){
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
  if(which==='site-admin'&&!canSiteAdmin())which='home';
+ if(s.view===which&&$('viewRoot').dataset.view===which&&$('viewRoot').dataset.league===s.leagueId&&!$('viewRoot').inert){const existing=[...$('viewRoot').querySelectorAll('.section-tab')].find(b=>b.dataset.section===s.subview);if(existing){existing.click();return;}if(!tab)return;}
  s.view=which;s.selected=uiState(which).selected||null;s.renderId++;
  if(updateURL)updateLocation();
  renderShell();refreshView();
@@ -247,7 +248,7 @@ async function refreshView(force=false){
        readSection('replays',force).catch(()=>null),request('/api/pilot/replay-import/'+encodeURIComponent(league)).catch(()=>null)
      ]);
      const scoped=x=>x?.league?.leagueId===league?x:null;
-     data.people=scoped(people);data.mvp=scoped(mvp);data.rosterEditor=scoped(rosterEditor);data.repair=scoped(repair);data.health=scoped(health);
+     data.people=people?.readOnly===true?scoped(people):null;data.mvp=scoped(mvp);data.rosterEditor=scoped(rosterEditor);data.repair=scoped(repair);data.health=health?.readOnly===true?scoped(health):null;
      data.replayData=scoped(replays);
      if(data.replayData)data.replayData.importInfo=scoped(importInfo);
    }
@@ -326,6 +327,7 @@ function pageTabs(root,items,initial,paint){
  const tabs=el('div','section-tabs'),body=el('div','section-body'),panels=new Map();
  const select=key=>{
    if(!items.some(x=>x[0]===key))return;
+   if(panels.has(key)&&!panels.get(key).hidden){rememberTab(key);updateLocation();return;}
    let panel=panels.get(key);
    if(!panel){panel=el('div','section-pane');paint(panel,key);panels.set(key,panel);body.append(panel);}
    rememberTab(key);updateLocation();
@@ -918,7 +920,8 @@ function renderAdminPage(root,data){
  root.append(heading('League Admin',s.leagueName));
  pageTabs(root,[['overview','League management'],['replays','Replay management']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
-   else renderReplays(body,data.replayData||{replays:[],importInfo:null});
+   else if(data.replayData)renderReplays(body,data.replayData);
+   else childrenEmpty(body,'Replay management unavailable','Refresh to retry the replay service.');
  });
 }
 function renderAdmin(root,data){
