@@ -57,7 +57,13 @@ test('preferences and notes retain account/league-scoped local fallback',()=>{
   assert.match(js,/lamina:watch:/);
   assert.match(js,/lamina:notes:/);
   assert.match(js,/lamina:theme/);
-  assert.match(js,/\/api\/pilot\/personal\/preferences\//);
+  const service=readFileSync(new URL('../public/js/services/lamina-preferences.js',import.meta.url),'utf8');
+  assert.match(service,/\/api\/pilot\/personal\/preferences\//);
+  assert.match(js,/SBL\.laminaPreferences\.create/);
+  assert.match(js,/preferenceService\.save/);
+  assert.match(js,/preferenceService\.load/);
+  assert.ok(html.indexOf('/js/services/lamina-preferences.js')>=0&&html.indexOf('/js/services/lamina-preferences.js')<html.indexOf('/js/pages/lamina-workspace.js'));
+  assert.doesNotMatch(js,/\/api\/pilot\/personal\/preferences\//);
 });
 test('accessible, responsive and motion-reduced UI safeguards',()=>{
   assert.match(html,/aria-live="polite"/);
