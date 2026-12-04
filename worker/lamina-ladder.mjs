@@ -1,3 +1,4 @@
+import {readConfig,qualify} from './lamina-finals-rules.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina ladder: verified, fixture-driven read model.
@@ -171,6 +172,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
   differential:t.diff,damageDealt:Math.round(t.damageDealt*10)/10,recent:t.form.slice(-4),unverified:t.unverified,
   finalsPlace:code!=='unassigned'&&i<Math.max(0,Math.min(32,Number(config.qualificationPlaces)||6))
  }))})).filter(group=>group.standings.length);
+ const finals=readConfig(config);if(finals){const seeds=new Map((config.laminaFinals?.seeds?.map((team,i)=>({team,seed:i+1}))||qualify(groups,finals)).map(t=>[t.team,t.seed]));for(const g of groups)for(const t of g.standings){const seed=seeds.get(t.team);t.finalsPlace=!!seed;t.playIn=!!seed&&seed>finals.mainDraw-finals.playIns;}}
  return {status:'verified_fixture_based',groups,matchResults,playedMatches:played,
   unverifiedMatches:unverified,unreadableReplayCount,manualCorrections:corrected,
   replayRowsInspected:seen.size,
