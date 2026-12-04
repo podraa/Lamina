@@ -90,16 +90,9 @@ function currentScope(){return s.profile?.accountId+'|'+s.leagueId;}
 function watchKey(){return 'lamina:watch:'+currentScope();}
 function notesKey(){return 'lamina:notes:'+currentScope();}
 function watched(){try{const v=JSON.parse(store.get(watchKey(),'[]'));return Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,200):[];}catch{return [];}}
-let preferenceQueue=Promise.resolve();
-async function persistPreference(patch,league=s.leagueId){
- const scope=currentScope(),job=async()=>{
-  const r=await fetch('/api/pilot/personal/preferences/'+encodeURIComponent(league),{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(patch)});
-  const x=await r.json();if(!r.ok||x.saved!==true)throw Error(x.error||'Preference save not confirmed');return x;
- };
- const next=preferenceQueue.then(job,job);preferenceQueue=next.catch(()=>{});
- try{return await next;}catch(e){if(scope===currentScope())note('Account preference not synced: '+safeMsg(e),true);throw e;}
-}
-async function fetchPreferences(league=s.leagueId){const x=await request('/api/pilot/personal/preferences/'+encodeURIComponent(league));return x.leagueId===league?x:null;}
+const preferenceService=window.SBL.laminaPreferences.create({account:()=>s.profile?.accountId,league:()=>s.leagueId,onError:e=>note('Account preference not synced: '+safeMsg(e),true)});
+const persistPreference=(patch,league=s.leagueId)=>preferenceService.save(patch,league);
+const fetchPreferences=(league=s.leagueId)=>preferenceService.load(league);
 async function hydratePreferences(){
  const scope=currentScope(),league=s.leagueId;
  try{const p=await fetchPreferences(league);if(scope!==currentScope()||!p)return;

@@ -41,8 +41,8 @@ function render(root,data,ui){
  const status=el('span','small muted'),edit=btn('Edit layout',()=>{editing=!editing;layoutPaint();}),tabs=el('nav','lp-pages'),editor=el('div','lp-editor'),grid=el('div','lp-widget-grid'),widgets=new Map();
  workspace.panel.append(append(el('div','lp-toolbar'),status,edit),tabs,editor);root.append(workspace.panel,grid);
  const notePanel=notes();
- let queue=Promise.resolve(),revision=0;
- function saveLayout(){const v=++revision,payload=layout.map(x=>({...x}));status.textContent='Saving layout…';queue=queue.catch(()=>{}).then(()=>persist({prepLayout:payload}));queue.then(()=>{if(v===revision)status.textContent='Layout saved';},()=>{if(v===revision)status.textContent='Layout not synced';});}
+ let revision=0;
+ function saveLayout(){if(!valid())return;const v=++revision,payload=layout.map(x=>({...x}));status.textContent='Saving layout…';persist({prepLayout:payload}).then(()=>{if(valid()&&v===revision)status.textContent='Layout saved';},()=>{if(valid()&&v===revision)status.textContent='Layout not synced';});}
  function changeLayout(next){layout=cleanLayout(next);layoutPaint();saveLayout();}
  function layoutPaint(){
   state.page=page;tabs.replaceChildren();edit.textContent=editing?'Done editing':'Edit layout';edit.setAttribute('aria-pressed',String(editing));
