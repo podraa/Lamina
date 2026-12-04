@@ -1,0 +1,2 @@
+# CP4.207
+Manual fixture text/CSV/TSV publication for commissioners/managers. Existing fixture identities are append-only to preserve replay and MVP references. Validates participating franchises and one match per franchise per round, preserves unrelated season settings, uses a compare-and-swap D1 batch with admin audit. Default-off write flag. Does not support destructive fixture correction, native XLSX import or live cutover.
