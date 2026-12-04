@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {franchiseColour,planColours,normalizeColour,handleColours} from '../worker/lamina-colours.mjs';
+import {projectRosters} from '../worker/lamina-ownership.mjs';
+const snapshot={settings:{teamColors:{' BLUE  Team ':'#abc','Old Team':'#111111'},rosters:{'Blue Team':['Mew'],'Red Team':['Pikachu']},fixture:{rounds:[]},privateDraft:{secret:true}}};
+const franchises=[{id:'a',name:'Blue Team'},{id:'b',name:'Red Team'}];
+test('legacy colours retain normalization and roster projection',()=>{assert.equal(franchiseColour(snapshot.settings,'blue team'),'#aabbcc');assert.equal(projectRosters(snapshot).teams[0].colour,'#aabbcc');assert.equal(projectRosters(snapshot).teams[1].colour,undefined);assert.equal(normalizeColour('red'),null);});
+test('only selected valid colours change, unrelated season data and legacy entries remain',()=>{const plan=planColours(snapshot,franchises,[{franchiseId:'a',previous:'#aabbcc',colour:null},{franchiseId:'b',previous:null,colour:'#123456'}]);assert.deepEqual(plan.data.settings.teamColors,{'Old Team':'#111111','Red Team':'#123456'});assert.deepEqual(plan.data.settings.rosters,snapshot.settings.rosters);assert.deepEqual(plan.data.settings.privateDraft,snapshot.settings.privateDraft);assert.throws(()=>planColours(snapshot,franchises,[{franchiseId:'a',previous:null,colour:'#abcdef'}]),/changed/);assert.throws(()=>planColours(snapshot,franchises,[{franchiseId:'z',previous:null,colour:'#abcdef'}]),/franchise/);assert.throws(()=>planColours(snapshot,franchises,[{franchiseId:'b',previous:null,colour:'red'}]),/Invalid colour/);});
+test('colour writes default off before accessing database',async()=>{const r=await handleColours(new Request('https://test.example/api/pilot/admin/colours/11111111-1111-4111-8111-111111111111',{method:'POST'}),{AUTH_PILOT_ENABLED:'true'},null,async()=>null);assert.equal(r.status,423);});
