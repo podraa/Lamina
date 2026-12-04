@@ -222,7 +222,45 @@ test('automatic voting closes only by authorized season action, cannot be manual
  const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:EMAIL,AUTH_DB:db,LAMINA_MVP_WRITE_ENABLED:'true',LAMINA_MVP_SEASON_VOTING_ENABLED:'true'};
  const post=(id,p)=>handlePilotMvp(new Request('https://example.test/api/pilot/mvp/'+A,{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify(p)}),env,{},auth(id));
  assert.equal((await post(COACH,ballot)).status,200);const p={operation:'close-season',seasonId:'s1',confirm:true};
- assert.equal((await post(COACH,p)).status,404);assert.equal((await post(ADMIN,p)).status,200);
+ assert.equal((await post(COACH,p)).status,404);assert.equal((await post(ADMIN,p)).status,409);
+ assert.equal((await post(ADMIN,{operation:'assign',seasonId:'s1'})).status,200);
+ assert.equal((await post(RIVAL,ballot)).status,200);
+ assert.equal((await post(ADMIN,{...ballot,operation:'admin-ballot'})).status,200);
+ assert.equal((await post(ADMIN,p)).status,200);
  assert.equal((await post(COACH,ballot)).status,409);assert.equal((await post(ADMIN,win)).status,409);
  assert.equal(sqlite.prepare('SELECT voting_open FROM sbl_mvp_matches').get().voting_open,0);
+});
+
+test('two playing admins are player voters; a sitting-out third admin is the sole independent reviewer',async()=>{
+ const {db,sqlite}=fixture();
+ sqlite.prepare("UPDATE league_members SET role='manager' WHERE user_id IN (?,?)").run(COACH,RIVAL);
+ sqlite.prepare("UPDATE league_season_memberships SET status='sitting_out' WHERE user_id=?").run(ADMIN);
+ assert.equal((await setPilotMvpWindow(db,ADMIN,EMAIL,A,win)).status,200);
+ const review=await loadPilotMvp(db,ADMIN,EMAIL,A,{writeAvailable:true});
+ assert.equal(review.body.viewer.participating,false);
+ assert.equal(review.body.matches[0].canCoachVote,false);
+ assert.equal(review.body.matches[0].canAdminVote,true);
+ assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,ballot)).status,403);
+ for(const id of [COACH,RIVAL]){
+  assert.equal((await castPilotCoachBallot(db,id,EMAIL,A,ballot)).status,200);
+  assert.equal((await castPilotAdminBallot(db,id,EMAIL,A,ballot)).status,403);
+ }
+ assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,ballot)).status,200);
+ const status=(await loadPilotMvp(db,ADMIN,EMAIL,A)).body;
+ assert.deepEqual(status.matches[0].ballotProgress,{coaches:2,admins:1,complete:true});
+ assert.equal(status.allBallotsComplete,true);
+ assert.equal((await loadPilotMvp(db,COACH,EMAIL,A)).body.matches[0].ownBallots.length,1);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM sbl_mvp_ballots').get().n,3);
+});
+test('a second owner of the same franchise cannot submit an extra coach ballot',async()=>{
+ const {db,sqlite}=fixture();
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ await castPilotCoachBallot(db,COACH,EMAIL,A,ballot);
+ const duplicate='66666666-6666-4666-8666-666666666666';
+ sqlite.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(duplicate,EMAIL);
+ sqlite.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(A,duplicate,'player','active','player');
+ sqlite.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(A,'s1',duplicate,'participating');
+ sqlite.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?)').run(A,'f1',duplicate,'active','2026-01-01');
+ assert.equal((await castPilotCoachBallot(db,duplicate,EMAIL,A,ballot)).status,409);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM sbl_mvp_ballots').get().n,1);
 });

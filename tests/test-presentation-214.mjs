@@ -26,7 +26,7 @@ test('roster list has no duplicate sprites and shares aligned panels',()=>{
 test('replay management is inside League Admin, not Season',()=>{
  assert.doesNotMatch(block('function renderSeasonPage','function renderRosters'),/Replay management|renderReplays/);
  assert.match(block('function renderAdminPage','function renderAdmin(root'),/Replay management/);
- assert.match(js,/\['replays','users'\]\.includes\(view\)\?'admin'/);
+ assert.match(js,/\['replays','users','admin-mvp','admin-rosters'\]\.includes\(view\)\?'admin'/);
  assert.match(js,/s\.view==='admin'&&s\.subview==='replays'/);
 });
 test('navigation has no timed clearing, layout-moving entry transform or flowing notices',()=>{

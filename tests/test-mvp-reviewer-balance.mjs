@@ -17,3 +17,10 @@ test('no independent admin means no assignment; imported conflicting ballots fai
  assert.equal(balanceReviewers([m],admins).unavailable.length,1);
  assert.throws(()=>balanceReviewers([m],admins,[],[{...m,adminId:'a'}]),/reconciliation/);
 });
+
+test('games between two playing admins require a third eligible reviewer',()=>{
+ const match={week:'1',home:'A',away:'B'},a={adminId:'a',franchises:['A']},b={adminId:'b',franchises:['B']},c={adminId:'c',franchises:[]};
+ assert.equal(balanceReviewers([match],[a,b]).unavailable.length,1);
+ assert.equal(balanceReviewers([match],[a,b,c]).additions[0].adminId,'c');
+ assert.equal(balanceReviewers([match],[a,b,{...c,selected:false}]).unavailable.length,1);
+});
