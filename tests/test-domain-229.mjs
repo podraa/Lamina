@@ -38,7 +38,7 @@ test('old API writes and reads do not cross origins; health remains accessible f
  assert.equal(legacyDomainRedirect(new Request(previousOrigin+'/api/pilot/me'),live),null);
  for(const origin of [previousOrigin,productionOrigin]){
   const r=await worker.fetch(new Request(origin+'/api/health'),live,{});
-  const h=await r.json();assert.equal(h.workspaceRelease,'CP4.231');assert.equal(h.productionDomainActive,true);assert.equal(h.registrationEnabled,true);assert.equal(h.multiAccountEnabled,true);
+  const h=await r.json();assert.equal(h.workspaceRelease,'CP4.232');assert.equal(h.productionDomainActive,true);assert.equal(h.registrationEnabled,true);assert.equal(h.multiAccountEnabled,true);
  }
  const r=await worker.fetch(new Request(previousOrigin+'/api/health'),old,{});assert.equal((await r.json()).productionDomainActive,false);
 });
