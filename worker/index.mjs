@@ -2,9 +2,14 @@
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if((request.method==='GET'||request.method==='HEAD')&&['/','/index.html'].includes(url.pathname)&&env.LAMINA_LANDING_ENABLED==='true'){
+      const asset=await env.ASSETS.fetch(new Request(new URL('/lamina-landing.html',url),request));
+      const headers=new Headers(asset.headers);headers.set('cache-control','no-store');headers.set('referrer-policy','no-referrer');
+      return new Response(asset.body,{status:asset.status,headers});
+    }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.225', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.226', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         replayImportEnabled: env.LAMINA_REPLAY_IMPORT_ENABLED !== 'false' && (env.LAMINA_REPLAY_IMPORT_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
         mvpWriteEnabled: env.LAMINA_MVP_WRITE_ENABLED !== 'false' && (env.LAMINA_MVP_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
@@ -182,7 +187,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.225');
+      headers.set('x-lamina-workspace-release','CP4.226');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);

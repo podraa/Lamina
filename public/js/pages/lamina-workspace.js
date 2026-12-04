@@ -203,7 +203,7 @@ async function refreshView(force=false){
  }
  root.inert=true;root.setAttribute('aria-busy','true');document.body.classList.add('view-pending');
  const finish=()=>{if(id===s.renderId){root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');}};
- if(!s.leagueId){root.replaceChildren();finish();childrenEmpty(root,'Sign in to see your league.','Your pilot account is required to access protected league data.').append(link('Open pilot sign-in','/auth-pilot.html','primary-action'));return;}
+ if(!s.leagueId){root.replaceChildren();finish();childrenEmpty(root,'Sign in to see your league.','Sign in with your activated league account.').append(link('Sign in','/auth-pilot.html','primary-action'));return;}
  if(view==='settings'){renderSettings(root);finish();note('');return;}
  if(view==='admin'&&!canLeagueAdmin()||view==='site-admin'&&!canSiteAdmin()){
    root.replaceChildren();finish();childrenEmpty(root,'Administrative access unavailable.','Your account does not have the required active role in this league.');return;
@@ -1285,10 +1285,10 @@ async function initialise(){
    s.seasonName=current?.seasonName||'No active season';
    renderShell();refreshView();
  }catch(e){
-   note('Sign in to the pilot or check your league access: '+safeMsg(e),true);
+   note('Sign in or check your league access: '+safeMsg(e),true);
    $('viewRoot').replaceChildren();
-   const blank=childrenEmpty($('viewRoot'),'Sign in to open Lamina.','This real-data staging workspace requires a verified pilot login. No demo data is substituted.');
-   blank.append(link('Open pilot sign-in','/auth-pilot.html','primary-action'));
+   const blank=childrenEmpty($('viewRoot'),'Sign in to open Lamina.','Sign in with your league account to open your workspace.');
+   blank.append(link('Sign in','/auth-pilot.html','primary-action'));
  }
 }
 initialise();

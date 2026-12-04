@@ -18,7 +18,8 @@ export function pilotRouteAllowed(pathname, method) {
     'POST /api/auth/sign-out',
     'GET /api/auth/get-session',
     'POST /api/auth/request-password-reset',
-    'POST /api/auth/reset-password'
+    'POST /api/auth/reset-password',
+    'POST /api/auth/change-password'
   ]);
   if (paths.has(`${method} ${pathname}`)) return true;
   // Better Auth validates single-use tokens before redirecting to the UI.
@@ -128,7 +129,8 @@ function createPilotAuth(env, ctx) {
       customRules: {
         '/request-password-reset': { window: 900, max: 3 },
         '/sign-in/email': { window: 60, max: 5 },
-        '/reset-password': { window: 60, max: 5 }
+        '/reset-password': { window: 60, max: 5 },
+        '/change-password': { window: 60, max: 5 }
       }
     },
     advanced: {
@@ -189,6 +191,14 @@ export async function handlePilotAuth(request, env, ctx) {
     }
   }
   try {
+    if(url.pathname==='/api/auth/change-password'){
+      if(request.headers.get('origin')!==url.origin)return json(403,{error:'Invalid origin'});
+      if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return json(415,{error:'JSON required'});
+      if(!await getPilotSession(request,env,ctx))return json(401,{error:'Sign in first'});
+      let data;try{data=await request.clone().json();}catch{return json(400,{error:'Invalid JSON'});}
+      if(typeof data?.currentPassword!=='string'||data.currentPassword.length>128||typeof data.newPassword!=='string'||data.newPassword.length<12||data.newPassword.length>128)return json(400,{error:'Use a valid current password and a new password of 12 to 128 characters.'});
+      request=new Request(request,{body:JSON.stringify({currentPassword:data.currentPassword,newPassword:data.newPassword,revokeOtherSessions:true})});
+    }
     const response = await createPilotAuth(env, ctx).handler(request);
     const headers = new Headers(response.headers);
     headers.set('cache-control', 'no-store');

@@ -1,0 +1,2 @@
+# CP4.226
+Public landing page behind LAMINA_LANDING_ENABLED, real sign in, account setup/recovery, authenticated password change with other sessions revoked, logout. Imported account grants remain explicit. No public registration or automatic account activation. Existing reset link path retained. Landing does not change DNS or legacy production. Real email delivery, credential migration and multiple-role browser checks remain mandatory.
