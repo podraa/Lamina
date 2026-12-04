@@ -73,7 +73,7 @@ function canLeagueAdmin(){return !s.userPreview&&actualLeagueAdmin();}
 function updateAdminNav(){
  const league=canLeagueAdmin(),site=canSiteAdmin();
  $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
- const toggle=$('userPreviewToggle'),banner=$('userPreviewBanner');toggle.hidden=!(actualSiteAdmin()||actualLeagueAdmin()||s.userPreview);toggle.textContent=s.userPreview?'Exit user view':'View as user';toggle.setAttribute('aria-pressed',String(!!s.userPreview));banner.hidden=!s.userPreview;
+ const toggle=$('userPreviewToggle'),banner=$('userPreviewBanner');toggle.hidden=!(actualSiteAdmin()||actualLeagueAdmin()||s.userPreview);toggle.textContent=s.userPreview?'Exit preview':'View as user';toggle.setAttribute('aria-pressed',String(!!s.userPreview));banner.hidden=!s.userPreview;
 
 
 }
