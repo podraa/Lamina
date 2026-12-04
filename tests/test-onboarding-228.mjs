@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {activateVerifiedRegistration,pendingNativeUser,registrationConflict} from '../worker/lamina-registration.mjs';
 import {allowedLoginEmail} from '../worker/lamina-account-access.mjs';
 import {handleOnboarding,submitJoin} from '../worker/lamina-onboarding.mjs';
+import {loadMemberDirectory,removeLeagueMember,handleMemberRemoval} from '../worker/lamina-member-removal.mjs';
 import {decideClaim,decideMembership} from '../worker/lamina-claims-write.mjs';
 import {loadPilotLeague} from '../worker/lamina-league.mjs';
 import {pilotRouteAllowed,handlePilotAuth} from '../worker/lamina-auth.mjs';
@@ -31,3 +32,38 @@ test('join code restricts franchise to its own league; pending requests do not g
 test('membership-only request requires commissioner approval and grants no franchise',async()=>{const f=fixture();await f.activate();assert.equal((await submitJoin(f.db,f.user,'test-join',null)).status,200);const m=f.d.prepare('SELECT id FROM league_members WHERE user_id=?').get(f.user);assert.equal((await decideMembership(f.db,f.user,f.league,{requestId:m.id,decision:'approve'})).status,409);assert.equal((await decideMembership(f.db,f.admin,f.league,{requestId:m.id,decision:'approve'})).status,200);assert.equal((await loadPilotLeague(f.db,f.user,email,f.league)).status,200);assert.equal(f.d.prepare('SELECT COUNT(*) n FROM franchise_assignments WHERE user_id=?').get(f.user).n,0);});
 test('rejected franchise claim can be submitted again; onboarding requires authentication and same origin',async()=>{const f=fixture();await f.activate();await submitJoin(f.db,f.user,'test-join',f.franchise);const r=f.d.prepare('SELECT id FROM franchise_requests WHERE user_id=?').get(f.user);assert.equal((await decideClaim(f.db,f.admin,f.league,{requestId:r.id,decision:'reject'},{onboarding:true})).status,200);assert.equal((await submitJoin(f.db,f.user,'test-join',f.franchise)).status,200);const req=new Request('https://example.test/api/pilot/onboarding',{method:'POST',headers:{origin:'https://other.test','content-type':'application/json'},body:'{}'});assert.equal((await handleOnboarding(req,f.env,{},async()=>null)).status,401);assert.equal((await handleOnboarding(req,f.env,{},async()=>({session:{id:'s'},user:{id:f.user,email}}))).status,403);});
 test('registration endpoints remain disabled by default and are enabled only with both flags',()=>{assert.equal(pilotRouteAllowed('/api/auth/sign-up/email','POST'),false);assert.equal(pilotRouteAllowed('/api/auth/sign-up/email','POST',true),true);assert.equal(pilotRouteAllowed('/api/auth/delete-user','POST',true),false);});
+
+test('membership removal is league-scoped, audited and preserves account and other league access',async()=>{
+ const f=fixture();await f.activate();await submitJoin(f.db,f.user,'test-join',null);
+ const m=f.d.prepare('SELECT id FROM league_members WHERE user_id=? AND league_id=?').get(f.user,f.league);
+ await decideMembership(f.db,f.admin,f.league,{requestId:m.id,decision:'approve'});
+ f.d.prepare("INSERT INTO league_members(id,league_id,user_id,role,status) VALUES (?,?,?,'player','active')").run(id(),f.other,f.user);
+ const directory=await loadMemberDirectory(f.db,f.admin,f.league,'commissioner');
+ assert.equal(directory.length,2);assert.equal(directory.find(x=>x.membershipId===m.id).canRemove,true);
+ assert.equal((await removeLeagueMember(f.db,f.user,email,f.league,{membershipId:m.id,confirm:true})).status,404);
+ assert.equal((await removeLeagueMember(f.db,f.admin,adminEmail,f.league,{membershipId:m.id})).status,400);
+ assert.equal((await removeLeagueMember(f.db,f.admin,adminEmail,f.league,{membershipId:m.id,confirm:true})).status,200);
+ assert.equal((await loadPilotLeague(f.db,f.user,email,f.league)).status,404);
+ assert.equal((await loadPilotLeague(f.db,f.user,email,f.other)).status,200);
+ assert.equal(await allowedLoginEmail(f.env,email),true);
+ assert.equal((await submitJoin(f.db,f.user,'test-join',null)).status,409);
+ assert.equal(f.d.prepare("SELECT COUNT(*) n FROM admin_logs WHERE league_id=? AND action_type='league_member_removed'").get(f.league).n,1);
+ assert.equal((await removeLeagueMember(f.db,f.admin,adminEmail,f.league,{membershipId:m.id,confirm:true})).status,409);
+});
+test('removal protects franchise owners and commissioners and cancels unresolved pending claims',async()=>{
+ const f=fixture();await f.activate();await submitJoin(f.db,f.user,'test-join',f.franchise);
+ const m=f.d.prepare('SELECT id FROM league_members WHERE user_id=?').get(f.user);
+ const own=f.d.prepare('SELECT id FROM league_members WHERE user_id=?').get(f.admin);
+ assert.equal((await removeLeagueMember(f.db,f.admin,adminEmail,f.league,{membershipId:own.id,confirm:true})).status,403);
+ const request=f.d.prepare('SELECT id FROM franchise_requests WHERE user_id=?').get(f.user);
+ assert.equal((await removeLeagueMember(f.db,f.admin,adminEmail,f.league,{membershipId:m.id,confirm:true})).status,200);
+ assert.equal(f.d.prepare('SELECT status FROM franchise_requests WHERE id=?').get(request.id).status,'cancelled');
+ const g=fixture();await g.activate();await submitJoin(g.db,g.user,'test-join',g.franchise);
+ const rr=g.d.prepare('SELECT id FROM franchise_requests WHERE user_id=?').get(g.user);
+ await decideClaim(g.db,g.admin,g.league,{requestId:rr.id,decision:'approve'},{onboarding:true});
+ const mm=g.d.prepare('SELECT id FROM league_members WHERE user_id=?').get(g.user);
+ assert.equal((await removeLeagueMember(g.db,g.admin,adminEmail,g.league,{membershipId:mm.id,confirm:true})).status,409);
+ assert.equal((await loadPilotLeague(g.db,g.user,email,g.league)).status,200);
+ const req=new Request('https://example.test/api/pilot/admin/members/remove/'+g.league,{method:'POST',headers:{origin:'https://other.test','content-type':'application/json'},body:'{}'});
+ assert.equal((await handleMemberRemoval(req,g.env,{},async()=>null)).status,403);
+});

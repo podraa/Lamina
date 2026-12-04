@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),token=params.get('token'),error=params.get('error');
 const mode=params.get('mode'),sections=['signInSection','requestSection','resetSection','accountSection','registerSection','verifySection'];
 if(token||error)history.replaceState(null,'',location.pathname);
-function show(section,title,intro){for(const id of sections)$(id).hidden=id!==section;$('pageTitle').textContent=title;$('intro').textContent=intro;}
+function show(section,title,intro){for(const toggle of document.querySelectorAll('[data-password-targets]')){toggle.checked=false;for(const id of toggle.dataset.passwordTargets.split(' '))$(id).type='password';}for(const id of sections)$(id).hidden=id!==section;$('pageTitle').textContent=title;$('intro').textContent=intro;}
 function message(t){$('message').textContent=t;}
 async function call(path,payload){
  const r=await fetch('/api/auth/'+path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});let data={};try{data=await r.json();}catch{}
@@ -32,5 +32,6 @@ async function initialise(){
  if(error||mode==='recover'){show('requestSection','Set up or reset password','Request a secure link using your account email.');if(error)message('This link was invalid or expired. Request a new one.');return;}
  try{const p=await verified();if(p){show('accountSection','Account','Manage your account and password.');$('accountStatus').textContent=(p.memberships||[]).filter(x=>x.membershipStatus==='active').length+' active league memberships.';await showMemberships(p);}}catch{message('Account service unavailable. Try again.');}
 }
+for(const toggle of document.querySelectorAll('[data-password-targets]'))toggle.addEventListener('change',()=>{for(const id of toggle.dataset.passwordTargets.split(' '))$(id).type=toggle.checked?'text':'password';});
 void initialise();
 })();

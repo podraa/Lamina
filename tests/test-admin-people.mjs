@@ -35,6 +35,7 @@ function fixture(role='commissioner'){
  sqlite.prepare('INSERT INTO profiles VALUES (?,?,?)').run(USER,'Coach','private@example.test');
  sqlite.prepare('INSERT INTO profiles VALUES (?,?,?)').run('applicant','Applicant','applicant-secret@example.test');
  sqlite.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(LEAGUE,'season-1',USER,'participating');
+ sqlite.exec("ALTER TABLE league_members ADD COLUMN franchise_id TEXT; ALTER TABLE league_members ADD COLUMN member_type TEXT DEFAULT 'player'; ALTER TABLE league_members ADD COLUMN created_at TEXT;");
  const queries=[];
  const db={prepare(sql){return{bind(...args){queries.push({sql,args});const stmt=sqlite.prepare(sql);return{
    async first(){return stmt.get(...args)||null},
@@ -47,6 +48,9 @@ test('commissioner sees pending claims, join requests, and stable franchise IDs 
  const r=await loadAdminPeople(db,USER,EMAIL,LEAGUE);
  assert.equal(r.status,200);
  assert.equal(r.body.readOnly,true);
+ assert.equal(r.body.members.length,2);
+ assert.equal(r.body.members.find(x=>x.username==='Coach').canRemove,false);
+ assert.equal(r.body.members.find(x=>x.username==='Applicant').canRemove,true);
  assert.equal(r.body.pendingMembers.length,1);
  assert.equal(r.body.pendingMembers[0].requestedFranchise,'Red Team');
  assert.equal(r.body.pendingClaims.length,1);

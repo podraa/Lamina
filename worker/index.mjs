@@ -12,7 +12,7 @@ export default {
     }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.229', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.230', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         productionDomainActive: productionDomainActive(env),
         registrationEnabled: env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true',
@@ -62,6 +62,9 @@ export default {
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handleColours}=await import('./lamina-colours.mjs');
       return handleColours(request,env,ctx,getPilotSession);
+    }
+    if(url.pathname.startsWith('/api/pilot/admin/members/remove/')){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {handleMemberRemoval}=await import('./lamina-member-removal.mjs');return handleMemberRemoval(request,env,ctx,getPilotSession);
     }
     if (url.pathname.startsWith('/api/pilot/admin/people/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
@@ -197,7 +200,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.229');
+      headers.set('x-lamina-workspace-release','CP4.230');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);
