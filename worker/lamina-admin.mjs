@@ -121,10 +121,10 @@ export async function handlePilotAdmin(request,env,ctx,getSession){
   if(!env.AUTH_DB||typeof env.AUTH_DB.prepare!=='function'||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
     return respond(503,{error:'Administrator service unavailable'});
   const path=new URL(request.url).pathname;
-  const leaguePath=path.match(/^\/api\/pilot\/admin\/overview\/([^/]+)$/);
+  const leaguePath=path.match(/^\/api\/pilot\/admin\/(overview|data-health)\/([^/]+)$/);
   if(path!=='/api/pilot/admin/access'&&path!=='/api/pilot/admin/site'&&!leaguePath)
     return respond(404,{error:'Unknown administrator endpoint'});
-  if(leaguePath&&!UUID.test(leaguePath[1]))return respond(400,{error:'Invalid league identifier'});
+  if(leaguePath&&!UUID.test(leaguePath[2]))return respond(400,{error:'Invalid league identifier'});
   let session;
   try{session=await getSession(request,env,ctx);}catch{return respond(503,{error:'Session verification unavailable'});}
   const user=session?.user;
@@ -136,10 +136,33 @@ export async function handlePilotAdmin(request,env,ctx,getSession){
       ?await loadAdminAccess(env.AUTH_DB,user.id,user.email)
       :path==='/api/pilot/admin/site'
         ?await loadSiteAdminOverview(env.AUTH_DB,user.id,user.email)
-        :await loadLeagueAdminOverview(env.AUTH_DB,user.id,user.email,leaguePath[1]);
+        :leaguePath[1]==='data-health'
+          ?await loadLeagueDataHealth(env.AUTH_DB,user.id,user.email,leaguePath[2])
+          :await loadLeagueAdminOverview(env.AUTH_DB,user.id,user.email,leaguePath[2]);
     return respond(result.status,result.body);
   }catch(e){
     console.warn('[Lamina admin] Access summary failed:',e?.message||'unknown');
     return respond(503,{error:'Administrator data unavailable'});
   }
+}
+
+// Commissioner/manager only. Each read is independently inspected so a malformed
+// projection cannot turn all other data sources into an apparently empty season.
+export async function loadLeagueDataHealth(db,userId,email,leagueId){
+  const access=await loadLeagueAdminOverview(db,userId,email,leagueId);
+  if(access.status!==200)return access;
+  const {loadReadSection}=await import('./lamina-read.mjs');
+  const sections={};
+  for(const section of ['rosters','free-agency','season','replays']){
+    try{
+      const result=await loadReadSection(db,userId,email,leagueId,section);
+      if(result.status!==200){sections[section]={status:'unavailable',count:null};continue;}
+      const p=result.body;
+      const count=section==='rosters'?p.teams?.length:section==='free-agency'?p.pokemon?.length:section==='season'?p.matchCount:p.reportedCount;
+      sections[section]={status:p.dataStatus||p.status||p.fixtureStatus||'unknown',count:count??null};
+      if(section==='rosters'&&p.reconciliation)sections[section].reconciliation=p.reconciliation;
+    }catch{sections[section]={status:'projection_failed',count:null};}
+  }
+  return {status:200,body:{league:access.body.league,season:access.body.season,
+    sections,totals:access.body.totals,readOnly:true,source:'cloudflare-d1-staging'}};
 }

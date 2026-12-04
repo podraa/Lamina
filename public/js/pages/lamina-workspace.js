@@ -42,8 +42,14 @@ function link(text,url,cls='link-action'){
   const a=el('a',cls,text);a.href=url;return a;
 }
 function icon(availability='unknown',name='?'){
- const k=el('span','mon-glyph '+availability,name.slice(0,1).toUpperCase());
- k.setAttribute('aria-hidden','true');return k;
+ const k=el('span','mon-glyph '+availability);
+ k.setAttribute('aria-hidden','true');
+ const urls=window.SBL?.pokemon?.spriteUrlCandidates?.(name)||[];
+ if(!urls.length){k.textContent=name.slice(0,1).toUpperCase();return k;}
+ const img=el('img','workspace-sprite');img.alt='';img.loading='lazy';img.decoding='async';
+ let i=0;
+ img.addEventListener('error',()=>{if(++i<urls.length)img.src=urls[i];else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
+ k.append(img);img.src=urls[0];return k;
 }
 function tag(text,kind=''){return el('span','chip '+kind,text);}
 function line(label,value){
@@ -156,7 +162,7 @@ function renderShell(){
  settings:['MAKE IT YOURS','Your Lamina.','Two different moods. One connected league experience.']
  }[s.view];
  $('heroEyebrow').textContent=hero[0];$('heroTitle').textContent=hero[1];$('heroDescription').textContent=hero[2];
- $('heroSide').setAttribute('aria-hidden','true');
+ $('heroSide')?.setAttribute('aria-hidden','true');
 }
 function setView(which,updateURL=true){
  if(!sectionTitles[which])which='home';
@@ -219,6 +225,8 @@ async function refreshView(force=false){
      data.people=await request('/api/pilot/admin/people/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      if(data.people&&(data.people.readOnly!==true||data.people.league?.leagueId!==s.leagueId))
        data.people=null;
+     data.health=await request('/api/pilot/admin/data-health/'+encodeURIComponent(s.leagueId)).catch(()=>null);
+     if(data.health&&(data.health.readOnly!==true||data.health.league?.leagueId!==s.leagueId))data.health=null;
    }
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
@@ -329,7 +337,7 @@ function renderTeam(root,data){
  }
  const p=card('Published roster','Based on the active D1 season snapshot.');
  const list=el('div','roster-list');
- for(const mon of data.roster||[]){const m=el('div','roster-mon');append(m,el('span','',mon.name),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(m);}
+ for(const mon of data.roster||[]){const m=el('div','roster-mon');append(m,append(el('span','mon-name'),icon('taken',mon.name),el('span','',mon.name)),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(m);}
  if(!list.children.length)childrenEmpty(list,'No published roster','There are no Pokémon recorded for this franchise in the current season.');
  p.panel.append(list);root.append(p.panel);
  if(a?.franchiseId){
@@ -348,17 +356,17 @@ function franchiseCard(t,onClick){
  const b=el('button','roster-card');b.type='button';
  b.append(el('span','franchise-symbol',t.franchiseName.slice(0,1).toUpperCase()));
  b.append(el('strong','',t.franchiseName));
- b.append(el('small','',(t.pokemonCount||0)+' Pokémon · '+fmt(t.knownPoints)+' known pts'));
+ b.append(el('small','',(t.pokemonCount||0)+' Pokémon · '+fmt(t.knownPoints)+' known pts'+(t.franchise?.participation==='not_recorded'?' · Participation unconfirmed':'')));
  b.addEventListener('click',onClick);return b;
 }
 function renderRosters(root,data){
  const teams=data.teams||[];
  root.append(heading('Franchises & rosters','Browse participating franchises. Sitting-out rosters stay private.'));
  root.append(metrics([
-   ['Participating',fmt(teams.length),'Published franchises'],
+   ['Displayed',fmt(teams.length),'Includes labelled unconfirmed participation'],
    ['Pokémon',fmt(teams.reduce((n,t)=>n+(t.pokemonCount||0),0)),'Roster entries'],
-   ['Hidden',fmt(data.excludedCount||0),'Not participating'],
-   ['Ownership','Published','Current season snapshot']
+   ['Hidden',fmt(data.excludedCount),'Sit-outs or unmatched assignments'],
+   ['Ownership',data.reconciliationStatus==='reconciled'?'Verified':'Unverified','Imported season snapshot']
  ]));
  const layout=el('div','two-column'),cards=el('div','roster-cards'),detail=el('div');
  detail.append(detailsPanel('Select a franchise.','See its published Pokémon and points.'));
@@ -368,13 +376,17 @@ function renderRosters(root,data){
      detail.replaceChildren();
      const panel=card(t.franchiseName,(t.pokemonCount||0)+' Pokémon · '+fmt(t.knownPoints)+' known points');
      const list=el('div','roster-list');
-     for(const mon of t.pokemon||[]){const item=el('div','roster-mon');append(item,el('span','',mon.name),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(item);}
+     for(const mon of t.pokemon||[]){const item=el('div','roster-mon');append(item,append(el('span','mon-name'),icon('taken',mon.name),el('span','',mon.name)),el('span','',mon.points==null?'—':mon.points+' pts'));list.append(item);}
      if(!list.children.length)list.append(el('p','small muted','No recorded Pokémon.'));
      panel.panel.append(list);detail.append(panel.panel);
    });
    cards.append(b);
  }
- if(!teams.length)childrenEmpty(cards,'No participating rosters.','No participating franchise rosters are published in this snapshot.');
+ if(data.reconciliationStatus==='reconciliation_required'){
+   const r=data.reconciliation||{};
+   root.append(el('div','alert','D1 reconciliation required: '+fmt(r.snapshotFranchises)+' published roster keys, '+fmt(r.unmatchedSnapshotTeams)+' unmatched keys, '+fmt(r.participationUnrecorded)+' missing participation records. Unconfirmed rosters are labelled.'));
+ }
+ if(!teams.length)childrenEmpty(cards,'No rosters can be displayed.',data.status==='no_active_season'?'No active D1 season is recorded.':data.status==='not_published'?'The active D1 season has no published roster snapshot.':'Check League Admin > Data health for missing or unmatched records.');
  layout.append(cards,detail);root.append(layout);
 }
 function renderAgency(root,data){
@@ -413,7 +425,8 @@ function renderAgency(root,data){
  const megas=el('label','check-line');const toggle=el('input');toggle.type='checkbox';toggle.checked=s.filters.hideMegas;
  toggle.addEventListener('change',()=>{s.filters.hideMegas=toggle.checked;paint();});
  append(megas,toggle,el('span','','Hide Megas'));controls.append(megas);root.append(controls);
- if(data.status==='ownership_unverified'||(data.unknown||0)>0)root.append(el('div','alert','Availability comes from the published season roster snapshot. Unverified entries are not automatically available. Changes agreed outside Lamina may not yet be reflected here.'));
+ if(data.status==='ownership_unverified'||(data.unknown||0)>0)root.append(el('div','alert','Imported ownership or participation is incomplete. Unverified Pokémon cannot safely be assumed available.'));
+ if(!mons.length)root.append(el('div','alert',data.status==='no_active_season'?'No active D1 season is recorded.':data.status==='not_published'?'No Free Agency pool is published in the active D1 season.':'The imported Free Agency pool is empty. Check League Admin > Data health.'));
  const layout=el('div','two-column'),catalog=el('div','catalog'),right=el('div');layout.append(catalog,right);root.append(layout);
  const selection=x=>{
    s.selected=x.name;
@@ -685,6 +698,17 @@ function renderAdmin(root,data){
  actions.panel.append(smallLine('MVP voting windows','Not migrated'));
  actions.panel.append(smallLine('Replay imports and review','Not migrated'));
  panels.append(actions.panel);root.append(panels);
+ const health=data.health;
+ if(health){
+   const h=card('Data health','Current D1 snapshot checks, not proof of live Supabase parity.');
+   h.panel.append(smallLine('Active season',health.season?.seasonName||'None'));
+   for(const [name,result] of Object.entries(health.sections||{})){
+     h.panel.append(smallLine(name.replaceAll('-',' '),result.status+(result.count==null?'':' · '+fmt(result.count)+' entries')));
+     if(result.reconciliation)for(const [key,label] of [['snapshotFranchises','Published roster keys'],['snapshotPokemon','Published Pokémon'],['verifiedD1Franchises','Assigned franchises'],['unmatchedSnapshotTeams','Unmatched roster keys'],['participationUnrecorded','Missing participation']])
+       h.panel.append(smallLine(label,fmt(result.reconciliation[key])));
+   }
+   root.append(h.panel);
+ }else root.append(el('div','alert','D1 data health is unavailable. An empty page does not prove the database is empty.'));
  const people=data.people;
  if(people){
    if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));

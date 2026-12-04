@@ -124,23 +124,25 @@ export function reconcileOwnership(snapshot,directoryRows=[]){
  });
  const excluded=rosters.teams.length-visible.length;
  const pool=projectFreeAgency(readSeasonSnapshot(snapshot),rosters);
+ const poolPublished=pool.status!=='not_published';
  if(!verified){
    // Do not infer available Pokémon while active franchise names or
    // duplicated owners remain unresolved.
    pool.pokemon=pool.pokemon.map(mon=>mon.availability==='available'?{...mon,availability:'unknown'}:mon);
    pool.available=0;pool.unknown=pool.pokemon.filter(x=>x.availability==='unknown').length;
-   pool.status='ownership_unverified';
+   if(poolPublished)pool.status='ownership_unverified';
  }
  return {
    status:verified?'reconciled':'reconciliation_required',
    rosters:{status:rosters.status,teams:visible,excludedCount:excluded,
-     participatingFranchises:visible.map(x=>x.franchiseName)},
+     participatingFranchises:visible.filter(x=>x.franchise.participation==='participating').map(x=>x.franchiseName)},
    freeAgency:pool,
    report:{unmatchedSnapshotTeams:unmatched.length,contradictoryOwnership:contradictory,
      participationUnrecorded,snapshotFranchises:rosters.teams.length,
      snapshotPokemon:rosters.teams.reduce((n,t)=>n+t.pokemonCount,0),
      verifiedD1Franchises:byId.size,
-     shownUnconfirmed:visible.filter(t=>t.franchise.participation==='not_recorded').length},
+     shownUnconfirmed:visible.filter(t=>t.franchise.participation==='not_recorded').length,
+     poolPublished},
    ownershipSource:'season_roster_snapshot_checked_against_d1_franchise_assignments'
  };
 }

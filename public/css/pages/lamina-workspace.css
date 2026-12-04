@@ -363,3 +363,8 @@ body[data-theme="clubhouse"] .quick-dock{box-shadow:0 12px 32px rgba(95,50,88,.1
 .hero p{font-size:13px;font-weight:450}
 .theme-preview,.theme-card.clubhouse .theme-preview{background-image:none!important;background:var(--surface-2);min-height:90px}
 .hero-actions button{min-height:64px;padding:11px 10px}
+
+/* Functional Pokémon sprites, not decorative artwork. */
+.workspace-sprite{width:32px;height:32px;object-fit:contain;display:block}
+.mon-name{display:flex;align-items:center;gap:8px;min-width:0}
+.mon-name .mon-glyph{flex:none;width:36px;height:36px;background:transparent;border:0}
