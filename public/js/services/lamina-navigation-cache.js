@@ -26,5 +26,15 @@
    return {read,clear};
  }
  const eligible=path=>/^\/api\/pilot\/(?:read\/(?:rosters|free-agency|season|stats|replays)|my-team|rules|ladder|replay-facts|trade-history)\/[a-f0-9-]{36}$/i.test(path)||/^\/api\/pilot\/replay-facts\/[a-f0-9-]{36}\?detail=1$/i.test(path);
- window.LaminaNavigationCache={create,eligible};
+ function createViews({now=()=>Date.now(),ttl=30000,max=5}={}){
+   let scope=null,owner=null;const entries=new Map();
+   function sync(nextScope,nextOwner){if(scope!==nextScope||owner!==nextOwner){entries.clear();scope=nextScope;owner=nextOwner;}}
+   function clear(){entries.clear();}
+   function get(key){const entry=entries.get(key);if(!entry)return null;if(now()-entry.at>=ttl){entries.delete(key);return null;}entries.delete(key);entries.set(key,entry);return entry;}
+   function put(key,node){entries.delete(key);entries.set(key,{node,at:now(),scroll:0});while(entries.size>max)entries.delete(entries.keys().next().value);}
+   function scroll(key,value){const entry=entries.get(key);if(entry)entry.scroll=value;}
+   return {sync,clear,get,put,scroll};
+ }
+ const viewEligible=view=>['rosters','free-agency','stats','trades'].includes(view);
+ window.LaminaNavigationCache={create,eligible,createViews,viewEligible};
 })();
