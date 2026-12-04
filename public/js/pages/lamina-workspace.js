@@ -235,6 +235,8 @@ async function refreshView(force=false){
      data.people=await request('/api/pilot/admin/people/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      if(data.people&&(data.people.readOnly!==true||data.people.league?.leagueId!==s.leagueId))
        data.people=null;
+     data.mvp=await request('/api/pilot/mvp/'+encodeURIComponent(s.leagueId)).catch(()=>null);
+     if(data.mvp?.league?.leagueId!==s.leagueId)data.mvp=null;
      data.rosterEditor=await request('/api/pilot/roster-editor/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      data.repair=await request('/api/pilot/admin/participation-repair/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      data.health=await request('/api/pilot/admin/data-health/'+encodeURIComponent(s.leagueId)).catch(()=>null);
@@ -752,20 +754,23 @@ async function submitMvp(scope,operation,match,extra,control){
 function renderMvp(root,data){
  const matches=data.matches||[],write=data.writeAvailable===true&&data.readOnly===false;
  const scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
- root.append(heading('MVP voting','Three, two and one points per ballot. Only closed matches contribute to the leaderboard.'));
- root.append(metrics([['Matches',fmt(matches.length),'Published fixtures'],['Open',fmt(matches.filter(m=>m.votingOpen).length),'Voting windows'],['My ballots',fmt(matches.reduce((n,m)=>n+(m.ownBallots||[]).length,0)),'Recorded votes'],['Mode',write?'Pilot writes':'Read only','Current D1 season']]));
+ root.append(heading('MVP voting','Your ballots are private. Results appear only after admin release.'));
+ const eligibleMatches=matches.filter(m=>m.canCoachVote||m.canAdminVote||m.ownBallots?.length);
+ root.append(metrics([['My matches',fmt(eligibleMatches.filter(m=>m.canCoachVote).length),''],['Admin assignments',fmt(eligibleMatches.filter(m=>m.canAdminVote).length),''],['Open ballots',fmt(eligibleMatches.filter(m=>m.votingOpen&&!m.ownBallots?.length).length),''],['My ballots',fmt(matches.reduce((n,m)=>n+(m.ownBallots||[]).length,0)),'']]));
  if(!write)root.append(el('div','alert','Vote submission still being migrated. Existing votes and windows are shown; D1 writes remain disabled until the cutover and audit migration are verified.'));
- const standings=card('Season MVP leaderboard','Closed voting windows only.');
+ const standings=card('Season MVP leaderboard','Released results only.');
  if(data.totalsStatus==='limit_exceeded')standings.panel.append(el('p','muted small','Totals unavailable: result limit exceeded.'));
- else if(!data.totals?.length)standings.panel.append(el('p','muted small','No closed-window votes recorded.'));
+ else if(!data.totals?.length)standings.panel.append(el('p','muted small','No results released yet.'));
  else for(const row of data.totals)standings.panel.append(smallLine(row.name,row.points+' pts · '+row.firsts+' first-place votes'));
  root.append(standings.panel);
  if(!matches.length){childrenEmpty(root,'No published fixtures.','Publish the current-season fixture before opening MVP voting.');return;}
- const visible=matches.filter(m=>m.canCoachVote||m.canManageWindow||m.ownBallots?.length);
+ const visible=eligibleMatches;
  if(!visible.length)childrenEmpty(root,'No eligible match votes.','Your current franchise has no eligible published matches.');
  for(const m of visible){
-   const p=card('Week '+m.week+': '+m.home+' vs '+m.away,m.votingOpen?'Voting open':'Voting closed');
-   if(write&&m.canManageWindow)p.panel.append(btn(m.votingOpen?'Close voting':'Open voting',e=>submitMvp(scope,'window',m,{open:!m.votingOpen},e.currentTarget)));
+   const p=card((/^week\b/i.test(m.week)?m.week:'Week '+m.week)+': '+m.home+' vs '+m.away,m.releasedAt?'Released':m.votingOpen?'Voting open':'Voting closed');
+   if(m.result?.length)for(const row of m.result)p.panel.append(smallLine(row.name,row.points+' pts'));
+   if(m.canAdminVote)p.panel.append(tag('Independent admin review'));
+   if(m.canCoachVote)p.panel.append(tag('Coach vote'));
    for(const [role,allowed,candidates] of [['coach',m.canCoachVote,m.candidates],['admin',m.canAdminVote,m.adminCandidates]]){
      const existing=m.ownBallots?.find(b=>b.role===role);
      if(existing)p.panel.append(smallLine(role==='admin'?'Your admin ballot':'Your coach ballot',[existing.firstPick,existing.secondPick,existing.thirdPick].join(' / ')));
@@ -787,6 +792,39 @@ function renderMvp(root,data){
    }
    root.append(p.panel);
  }
+ const published=matches.filter(m=>m.releasedAt&&!visible.includes(m));
+ if(published.length){
+   const archive=el('details','diagnostics');archive.append(el('summary','','Other released match results'));
+   for(const m of published){
+     const p=card(m.week+' · '+m.home+' vs '+m.away);
+     for(const row of m.result||[])p.panel.append(smallLine(row.name,row.points+' pts'));
+     archive.append(p.panel);
+   }
+   root.append(archive);
+ }
+}
+function renderMvpManagement(root,data){
+ const p=card('MVP administration','Assign independent reviewers, open or close voting, then release completed results.');
+ if(!data||!Array.isArray(data.matches)){p.panel.append(el('p','muted','MVP data unavailable.'));root.append(p.panel);return;}
+ const write=data.writeAvailable===true&&data.readOnly===false,scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
+ p.panel.append(smallLine('Assigned games',fmt(data.assignedMatches)+' / '+data.matches.length));
+ for(const a of data.reviewerWorkloads||[])p.panel.append(smallLine(a.label+(a.mine?' (you)':''),a.count+' games'));
+ if(!write)p.panel.append(el('p','muted','Voting remains locked until the MVP publication and audit migrations and write access are enabled.'));
+ else p.panel.append(btn('Auto-assign independent admins',e=>submitMvp(scope,'assign',{}, {},e.currentTarget)));
+ const list=el('details','diagnostics');list.append(el('summary','','Manage voting windows & release results'));
+ for(const m of data.matches||[]){
+   const row=el('div','mvp-admin-row'),label=el('div');
+   label.append(el('strong','',m.week+' · '+m.home+' vs '+m.away),el('p','small muted',m.releasedAt?'Released':(m.votingOpen?'Voting open':'Voting closed')+' · '+(m.reviewerAssigned?'Reviewer assigned':'No reviewer')));
+   row.append(label);
+   if(write&&!m.releasedAt){
+     const controls=el('div','toolbar');
+     controls.append(btn(m.votingOpen?'Close':'Open',e=>submitMvp(scope,'window',m,{open:!m.votingOpen},e.currentTarget)));
+     if(!m.votingOpen)controls.append(btn('Release results',e=>{if(confirm('Release the completed result to league members? Released votes cannot change.'))submitMvp(scope,'release',m,{},e.currentTarget);}));
+     row.append(controls);
+   }
+   list.append(row);
+ }
+ p.panel.append(list);root.append(p.panel);
 }
 function renderSettings(root){
  root.replaceChildren();root.append(heading('Choose your Lamina','Same features and data, two distinct looks. Your choice is saved locally.'));
@@ -909,10 +947,11 @@ function renderAdmin(root,data){
  const actions=card('Commissioner tools');
  actions.panel.append(smallLine('Franchise claims',data.people?.permissions?.canApproveRequests?'Available':'Read only'));
  actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
- actions.panel.append(link('MVP voting and windows','/lamina-workspace.html?view=mvp&league='+encodeURIComponent(s.leagueId)));
+ actions.panel.append(btn('My MVP ballots',()=>setView('mvp')));
  actions.panel.append(btn('Replays',()=>setView('replays')));
  actions.panel.append(btn('Fixtures',()=>setView('season')));
  panels.append(actions.panel);root.append(panels);
+ renderMvpManagement(root,data.mvp);
  renderRosterEditor(root,data.rosterEditor);
  const health=data.health;
  if(health){
