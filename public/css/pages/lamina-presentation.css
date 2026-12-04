@@ -146,3 +146,9 @@ html.lamina-roster-crossfade .roster-selected{view-transition-name:lamina-roster
 .user-preview-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin:0 0 14px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:9px;font-size:13px}.user-preview-banner[hidden],#userPreviewToggle[hidden]{display:none!important}#userPreviewToggle[aria-pressed=true]{border-color:var(--accent)}@media(max-width:600px){.user-preview-banner{flex-wrap:wrap}}
 
 .stat-audit-diagnostics{margin:0 14px 12px;padding:10px;border-top:1px solid var(--line)}.stat-audit-diagnostics summary{cursor:pointer}.stat-audit-event:not(:has(.stat-audit-damage)){grid-template-columns:95px minmax(0,1fr)}@media(max-width:600px){.stat-audit-event:not(:has(.stat-audit-damage)){grid-template-columns:72px minmax(0,1fr)}}
+
+/* Text actions must not inherit the square icon-button dimensions. */
+.top-actions #userPreviewToggle{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:auto;min-width:max-content;min-height:34px;height:34px;padding:0 10px;white-space:nowrap;font-size:12px;font-weight:650;line-height:1.2}
+.user-preview-banner>span{min-width:0;overflow-wrap:anywhere}.user-preview-banner #exitUserPreview{flex:0 0 auto;white-space:nowrap}
+@media(max-width:780px){.top-actions{flex-wrap:wrap;max-width:100%;justify-content:flex-end}.top-actions #userPreviewToggle{padding:0 8px}.user-preview-banner #exitUserPreview{margin-left:auto}}
+@media(max-width:480px){.header-inner .top-actions{flex:1 1 100%;margin-left:0;justify-content:flex-end}}
