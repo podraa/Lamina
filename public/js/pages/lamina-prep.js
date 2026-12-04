@@ -74,11 +74,9 @@ function render(root,data,ui){
  const perf=data.performance?.season?.id===data.rosters?.season?.id?data.performance:null;
  const evidence=new Map((perf?.pokemon||[]).map(x=>[x.franchiseId+'|'+C.key(x.species),x]));
  const stat=(id,name)=>evidence.get(id+'|'+C.key(name))||{};
- const listCache=new Map();
  async function movesFor(mon,version){
   if(!mon.profile)return [];
-  const key=version+'|'+mon.profile.id;if(!listCache.has(key))listCache.set(key,request('/api/pilot/catalogue?learnset='+encodeURIComponent(mon.profile.id)).then(r=>r.version===version&&r.available?r.moves:[]).catch(()=>[]));
-  return listCache.get(key);
+  try{const r=await C.learnset(mon.profile.id,version);return r.available?r.moves:[];}catch{return [];}
  }
  async function load(){
   const run=++token;state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';
