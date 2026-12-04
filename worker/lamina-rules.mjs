@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Canonical, immutable league + active season roster/trade rule read contract.
  * No hardcoded cap, minimum or trade limit. Missing rules != cap-free.
@@ -96,7 +97,7 @@ export async function handlePilotLeagueRules(request,env,ctx,getSession){
  try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session verification unavailable'});}
  const user=session?.user;
  if(!session?.session?.id||!user?.id||!user?.email)return reply(401,{error:'Sign in to the pilot first'});
- if(lower(user.email)!==lower(env.AUTH_PILOT_EMAIL))return reply(403,{error:'Outside pilot'});
+ if (!(await authorizedPilotAccount(env,user)))return reply(403,{error:'Outside pilot'});
  try{const result=await loadPilotLeagueRules(env.AUTH_DB,user.id,user.email,match[1]);
    return reply(result.status,result.body);}
  catch(e){console.warn('[Lamina rules] Unavailable:',e?.message||'unknown');

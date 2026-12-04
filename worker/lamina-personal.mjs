@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Staging pilot: private, account-owned Match Prep general notes in D1.
  * No cross-account reads, no client-supplied user or season identifiers,
@@ -57,7 +58,7 @@ export async function handlePilotPersonal(request,env,ctx,getSession){
  let session;
  try{session=await getSession(request,env,ctx);}catch{return response(503,{error:'Session verification unavailable'});}
  if(!session?.session?.id||!session.user?.id||!session.user?.email)return response(401,{error:'Sign in to the pilot first'});
- if(canonical(session.user.email)!==canonical(env.AUTH_PILOT_EMAIL))return response(403,{error:'Outside pilot'});
+ if (!(await authorizedPilotAccount(env,session.user)))return response(403,{error:'Outside pilot'});
  try{
   const result=await noteContext(env.AUTH_DB,session.user.id,session.user.email,match[1]);
   if(result.status!==200)return response(result.status,result.body);

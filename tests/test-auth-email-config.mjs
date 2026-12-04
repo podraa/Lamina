@@ -19,6 +19,6 @@ test('reset request rejects missing delivery configuration before minting tokens
 
 test('no email provider secrets or recipient values are written to logs', () => {
   assert.doesNotMatch(source, /console\.(?:info|error|warn|log)\([^\n]*(?:env\.RESEND_API_KEY|env\.RESEND_FROM|env\.AUTH_PILOT_EMAIL|userEmail|user\.email|\blink\b)/);
-  assert.match(source, /if \(userEmail\.toLowerCase\(\) !== env\.AUTH_PILOT_EMAIL\.trim\(\)\.toLowerCase\(\)\)/);
+  assert.match(source, /if \(!\(await allowedLoginEmail\(env,userEmail\)\)\)/);
   assert.match(source, /ctx\.waitUntil\(Promise\.resolve\(promise\)/);
 });

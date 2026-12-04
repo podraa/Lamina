@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina canonical replay fact read model.
  * Input is ONLY previously processed replays from D1, never a second parser.
@@ -167,7 +168,7 @@ export async function handlePilotReplayFacts(request,env,ctx,getSession){
  try{session=await getSession(request,env,ctx);}catch{return resp(503,{error:'Session verification unavailable'});}
  const user=session?.user;
  if(!session?.session?.id||!user?.id||!user?.email)return resp(401,{error:'Sign in to the pilot first'});
- if(norm(user.email)!==norm(env.AUTH_PILOT_EMAIL))return resp(403,{error:'Outside pilot'});
+ if (!(await authorizedPilotAccount(env,user)))return resp(403,{error:'Outside pilot'});
  try{
    const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1]);
    return resp(result.status,result.body);

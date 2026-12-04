@@ -21,6 +21,6 @@ test('email tracing includes no addresses, tokens, links, or response body', () 
 test('pilot scope and no-open-registration invariants are retained', () => {
   assert.match(source, /disableSignUp: true/);
   assert.match(source, /EMAIL_RECIPIENT_OUTSIDE_PILOT/);
-  assert.match(source, /AUTH_PILOT_EMAIL\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(source, /allowedLoginEmail\(env,email\)/);
   assert.match(source, /WAITUNTIL_CONTEXT_UNAVAILABLE/);
 });

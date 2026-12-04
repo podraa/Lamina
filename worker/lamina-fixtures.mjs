@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * CP4.199: read-only published fixture schedule, scoped to one authorised league.
  * Never return raw league_seasons.data or unpublished import/preview documents.
@@ -83,7 +84,7 @@ export async function handlePilotFixtures(request, env, ctx, getSession) {
   if (!session?.session?.id || !session?.user?.id || !session?.user?.email) {
     return response(401,{error:'Sign in to the pilot first'});
   }
-  if (session.user.email.trim().toLowerCase() !== env.AUTH_PILOT_EMAIL.trim().toLowerCase()) {
+  if (!(await authorizedPilotAccount(env,session.user))) {
     return response(403,{error:'Outside pilot'});
   }
   try {

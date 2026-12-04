@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Replay ingestion: authoritative D1 parser registry + reviewed static parser
  * bytes, official Showdown JSON, explicit fixture and active season.
@@ -130,7 +131,7 @@ export async function handleReplayImport(request,env,ctx,getSession){
  let session;try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
  const user=session?.user;
  if(!session?.session?.id||!user?.id||!user?.email)return reply(401,{error:'Sign in first'});
- if(canon(user.email)!==canon(env.AUTH_PILOT_EMAIL))return reply(403,{error:'Outside pilot'});
+ if (!(await authorizedPilotAccount(env,user)))return reply(403,{error:'Outside pilot'});
  try{
   let result;
   if(request.method==='GET')result=await loadReplayImport(env.AUTH_DB,user.id,user.email,leagueId,enabled);

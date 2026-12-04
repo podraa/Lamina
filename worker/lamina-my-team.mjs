@@ -1,3 +1,4 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina CP4.198: first My Team projection from D1.
  * Scope: signed-in pilot user, active membership, active franchise, chosen league's
@@ -78,7 +79,7 @@ export async function handlePilotMyTeam(request, env, ctx, getSession) {
   if (!session?.session?.id || !user?.id || !user?.email) {
     return json(401, { error: 'Sign in to the pilot first' });
   }
-  if (user.email.trim().toLowerCase() !== env.AUTH_PILOT_EMAIL.trim().toLowerCase()) {
+  if (!(await authorizedPilotAccount(env,user))) {
     return json(403, { error: 'Outside pilot' });
   }
   try {
