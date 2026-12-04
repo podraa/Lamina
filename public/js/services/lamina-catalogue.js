@@ -10,9 +10,7 @@
      const pending=ids.filter(x=>!cache.has(x));
      for(let i=0;i<pending.length;i+=100){
        const part=pending.slice(i,i+100),q=new URLSearchParams();for(const id of part)q.append('name',id);
-       const r=await fetch('/api/pilot/catalogue?'+q,{credentials:'same-origin',cache:'no-store'});
-       if(!r.ok)throw Error('Catalogue unavailable');
-       const data=await r.json();
+       const data=await fetchCatalogue(q);
        if(version&&data.version!==version){cache.clear();version=null;expires=0;throw Error('Catalogue version changed. Retry.');}
        version=data.version;for(const id of part)cache.set(id,null);
        for(const p of data.profiles||[])cache.set(p.id,p);
@@ -22,6 +20,33 @@
    };
    const next=serial.then(job,job);serial=next.catch(()=>{});return next;
  }
+ // Shared request boundary for Free Agency and Match Prep. Version mismatches
+ // must never silently mix profiles and moves from different snapshots.
+ const allCache={value:null,expires:0,pending:null};
+ const learnsetCache=new Map();
+ async function fetchCatalogue(query,expected){
+   const r=await fetch('/api/pilot/catalogue?'+query,{credentials:'same-origin',cache:'no-store'});
+   if(!r.ok)throw Error('Catalogue unavailable');
+   const data=await r.json();
+   if(expected!==undefined&&data.version!==expected)throw Error('Catalogue version changed');
+   return data;
+ }
+ async function allProfiles(){
+   if(allCache.value&&Date.now()<allCache.expires)return allCache.value;
+   if(allCache.pending)return allCache.pending;
+   allCache.pending=fetchCatalogue('all=1').then(d=>{allCache.value=d;allCache.expires=Date.now()+120000;return d;});
+   try{return await allCache.pending;}finally{allCache.pending=null;}
+ }
+ async function learnset(name,expected){
+   const id=key(name);if(!id||!expected)throw Error('Exact form and catalogue version required');
+   const k=expected+'|'+id,old=learnsetCache.get(k);
+   if(old&&old.expires>Date.now())return old.promise;
+   if(learnsetCache.size>=256)learnsetCache.clear();
+   const entry={expires:Date.now()+120000,promise:null};
+   entry.promise=fetchCatalogue('learnset='+encodeURIComponent(id),expected).catch(e=>{if(learnsetCache.get(k)===entry)learnsetCache.delete(k);throw e;});
+   learnsetCache.set(k,entry);return entry.promise;
+ }
+ async function searchMoves(term,expected){return fetchCatalogue('move='+encodeURIComponent(term),expected);}
  const types=()=>SBL.matchups.types;
  function speed(base,{level=100,iv=31,ev=0,nature=1}={}){if(!Number.isFinite(base)||base<=0)return null;return Math.floor((Math.floor((2*base+iv+Math.floor(ev/4))*level/100)+5)*nature);}
  function typeOnly(attacking,defending){if(!attacking||!defending)return null;return SBL.matchups.bestStabMultiplier(attacking.types,defending.types);}
@@ -38,5 +63,5 @@
    const r=await fetch('/api/pilot/battle-mechanics',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(scenario)});
    const d=await r.json();if(!r.ok)throw Error(d.error||'Calculator unavailable');return d;
  }
- SBL.laminaCatalogue={key,profiles,types,speed,typeOnly,interconference,fixedPowerDamage,calculateDamage};
+ SBL.laminaCatalogue={key,profiles,allProfiles,learnset,searchMoves,types,speed,typeOnly,interconference,fixedPowerDamage,calculateDamage};
 })();
