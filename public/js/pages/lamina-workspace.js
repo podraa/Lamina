@@ -442,13 +442,14 @@ function renderRosters(root,data){
  const layout=el('div','roster-board'),picker=el('div','team-card-list'),detail=el('section','roster-selected panel'),search=el('input','roster-search');
  search.type='search';search.placeholder='Find franchise';search.setAttribute('aria-label','Find franchise');search.value=uiState('rosters').query||'';
  const left=el('section','team-browser panel');left.append(el('h3','','Active franchises'),search,picker);
- let displayed=null;
+ let displayed=null,requested=null;
  const choose=t=>{
-   if(displayed===t.franchiseName)return;
-   const was=displayed;displayed=t.franchiseName;
+   if(requested===t.franchiseName&&displayed===t.franchiseName)return;
+   const was=displayed;requested=t.franchiseName;
+   const update=()=>{
+   displayed=t.franchiseName;
    s.selected=t.franchiseName;uiState('rosters').selected=t.franchiseName;
    for(const b of picker.querySelectorAll('button[data-franchise]'))b.setAttribute('aria-pressed',String(b.dataset.franchise===t.franchiseName));
-   const update=()=>{
    detail.replaceChildren();
    const header=el('div','selected-roster-header');header.append(el('h3','',t.franchiseName),el('p','muted',t.pokemonCount+' Pokémon · '+fmt(t.knownPoints)+' pts'));detail.append(header);
    const grid=el('div','selected-roster-grid');
@@ -458,7 +459,7 @@ function renderRosters(root,data){
    detail.append(grid);
    if(was&&detail.isConnected&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)for(const [i,tile] of [...grid.children].entries()){tile.querySelector('.mon-glyph')?.animate?.([{opacity:.15,transform:'translateY(9px) scale(.94)'},{opacity:1,transform:'translateY(0) scale(1)'}],{duration:300,delay:Math.min(i*14,100),easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'});}
    };
-   if(!was||!detail.isConnected)update();else void transitions.swap(update,{valid:()=>detail.isConnected&&displayed===t.franchiseName&&s.view==='rosters',target:()=>detail,kind:'roster'}).catch(e=>note(safeMsg(e),true));
+   if(!was||!detail.isConnected)update();else void transitions.swap(update,{valid:()=>detail.isConnected&&requested===t.franchiseName&&s.view==='rosters',target:()=>detail,kind:'roster'}).catch(e=>note(safeMsg(e),true));
  };
  const paint=()=>{uiState('rosters').query=search.value;picker.replaceChildren();
  const rows=teams.filter(t=>t.franchiseName.toLowerCase().includes(search.value.trim().toLowerCase()));
@@ -914,7 +915,7 @@ async function submitClaimDecision(requestId,decision,control){
 function renderRosterEditor(root,info){
  const p=card('Manual roster transactions','Record agreed trades or Free Agency changes. No automated trade negotiation or trade-credit deduction.');
  if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){
-   p.panel.append(el('p','muted small','Roster writes require verified ownership, a published FA pool, configured rules and the D1 write flag.'));root.append(p.panel);return;
+   p.panel.append(el('p','muted small',!info?'Roster editor unavailable.':!info.writesEnabled?'Roster writes disabled.':!info.rulesConfigured?'Season roster rules need configuration.':info.status!=='reconciled'?'Restore or reconcile season participation and roster ownership first.':'Published Free Agency pool required.'));root.append(p.panel);return;
  }
  const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
  const form=el('form','mvp-form'),kind=el('select');
@@ -1016,7 +1017,7 @@ function renderAdmin(root,data){
    for(const season of health.seasons||[])h.panel.append(smallLine(season.seasonName,season.seasonStatus+' · '+(season.updatedAt||'Unknown date')));
    for(const [name,result] of Object.entries(health.sections||{})){
      h.panel.append(smallLine(name.replaceAll('-',' '),result.status+(result.count==null?'':' · '+fmt(result.count)+' entries')));
-     if(result.reconciliation)for(const [key,label] of [['snapshotFranchises','Published roster keys'],['snapshotPokemon','Published Pokémon'],['verifiedD1Franchises','Assigned franchises'],['unmatchedSnapshotTeams','Unmatched roster keys'],['participationUnrecorded','Missing participation']])
+     if(result.reconciliation)for(const [key,label] of [['snapshotFranchises','Published roster keys'],['snapshotPokemon','Published Pokémon'],['verifiedD1Franchises','Assigned franchises'],['unmatchedSnapshotTeams','Unmatched roster keys'],['participationUnrecorded','Missing participation'],['missingParticipatingRosters','Participating franchises without rosters']])
        h.panel.append(smallLine(label,fmt(result.reconciliation[key])));
    }
    const diagnostics=el('details','diagnostics');diagnostics.append(el('summary','','Data health details'),h.panel);root.append(diagnostics);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {planRosterTransaction,applyRosterTransaction,handleRosterWrite} from '../worker/lamina-roster-write.mjs';
+import {planRosterTransaction,applyRosterTransaction,handleRosterWrite,rosterWritesEnabled} from '../worker/lamina-roster-write.mjs';
 const snapshot={settings:{rosters:{Alpha:[{name:'Mew',points:10,custom:'keep'}],Beta:[{name:'Gengar',points:8}]},freeAgency:{mons:[{name:'Mew',points:10},{name:'Gengar',points:8},{name:'Pikachu',points:5}]},privateDraft:{secret:true}}};
 const directory=['Alpha','Beta'].map((franchiseName,i)=>({franchiseName,franchiseId:String(i),participation:'participating'}));
 const rules={salaryCap:20,teamSalaryCaps:{},minRosterSize:1,maxRosterSize:3};
@@ -55,3 +55,5 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  await assert.rejects(applyRosterTransaction(db,user,email,league,{seasonId:'s',kind:'free_agency',reason:'Acquire',operations:[{franchise:'Alpha',remove:[],add:['Pikachu']}]}));
  assert.equal(d.prepare('SELECT data FROM league_seasons').get().data,saved);
 });
+
+test('roster activation is independent and rejects incomplete ownership',()=>{assert.equal(rosterWritesEnabled({}),false);assert.equal(rosterWritesEnabled({LAMINA_ROSTER_WRITE_ENABLED:'true'}),true);assert.equal(rosterWritesEnabled({LAMINA_ROSTER_WRITE_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);assert.throws(()=>planRosterTransaction(snapshot,[...directory,{franchiseId:'c',franchiseName:'Gamma',participation:'participating'}],rules,trade),/reconciled/);});

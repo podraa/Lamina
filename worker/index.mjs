@@ -7,7 +7,9 @@ export default {
         status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.218', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         replayImportEnabled: env.LAMINA_REPLAY_IMPORT_ENABLED !== 'false' && (env.LAMINA_REPLAY_IMPORT_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
-        mvpWriteEnabled: env.LAMINA_MVP_WRITE_ENABLED !== 'false' && (env.LAMINA_MVP_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true')
+        mvpWriteEnabled: env.LAMINA_MVP_WRITE_ENABLED !== 'false' && (env.LAMINA_MVP_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
+        fixtureWriteEnabled: env.LAMINA_FIXTURE_WRITE_ENABLED !== 'false' && (env.LAMINA_FIXTURE_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
+        rosterWriteEnabled: env.LAMINA_ROSTER_WRITE_ENABLED !== 'false' && (env.LAMINA_ROSTER_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true')
       }), { status: 200, headers: {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store', 'x-content-type-options': 'nosniff'

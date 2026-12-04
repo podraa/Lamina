@@ -118,7 +118,9 @@ export function reconcileOwnership(snapshot,directoryRows=[],{includePool=true}=
    if(seenSpecies.has(monKey)&&seenSpecies.get(monKey)!==team.franchiseName)contradictory=true;
    seenSpecies.set(monKey,team.franchiseName);
  }
- const verified=rosters.status==='published'&&unmatched.length===0&&!contradictory&&participationUnrecorded===0;
+ const publishedNames=new Set(rosters.teams.map(t=>normalName(t.franchiseName)));
+ const missingParticipatingRosters=[...byName.entries()].filter(([n,d])=>d.participation==='participating'&&!publishedNames.has(n)).length;
+ const verified=rosters.status==='published'&&unmatched.length===0&&!contradictory&&participationUnrecorded===0&&missingParticipatingRosters===0;
  const visible=rosters.teams.filter(t=>{
    const dir=byName.get(normalName(t.franchiseName));
    return dir&&(dir.participation==='participating'||dir.participation==null||dir.participation==='not_recorded');
@@ -143,7 +145,7 @@ export function reconcileOwnership(snapshot,directoryRows=[],{includePool=true}=
      participatingFranchises:visible.filter(x=>x.franchise.participation==='participating').map(x=>x.franchiseName)},
    freeAgency:pool,
    report:{unmatchedSnapshotTeams:unmatched.length,contradictoryOwnership:contradictory,
-     participationUnrecorded,snapshotFranchises:rosters.teams.length,
+     participationUnrecorded,missingParticipatingRosters,snapshotFranchises:rosters.teams.length,
      snapshotPokemon:rosters.teams.reduce((n,t)=>n+t.pokemonCount,0),
      verifiedD1Franchises:byId.size,
      shownUnconfirmed:visible.filter(t=>t.franchise.participation==='not_recorded').length,
