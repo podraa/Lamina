@@ -5,6 +5,7 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
  * snapshot JSON are returned. Mutations remain disabled until cutover gates.
  */
 import {loadLeagueAdminOverview} from './lamina-admin.mjs';
+import {loadMemberDirectory,memberRemovalEnabled} from './lamina-member-removal.mjs';
 
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const respond=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
@@ -17,6 +18,7 @@ export async function loadAdminPeople(db,userId,email,leagueId){
  const access=await loadLeagueAdminOverview(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const season=access.body.season;
+ const directory=await loadMemberDirectory(db,userId,leagueId,access.body.role);
  const [members,claims,franchises]=await Promise.all([
   db.prepare(`SELECT lm.id AS requestId,p.username AS username,
     f.name AS requestedFranchise,lm.requested_at AS requestedAt
@@ -78,10 +80,10 @@ export async function loadAdminPeople(db,userId,email,leagueId){
  }));
  return {status:200,body:{
   league:access.body.league,season:season?{id:season.seasonId,name:season.seasonName}:null,
-  pendingMembers,pendingClaims,franchises:assigned,
+  pendingMembers,pendingClaims,franchises:assigned,members:directory,
   partial:(members.results||[]).length>150||(claims.results||[]).length>150||(franchises.results||[]).length>300,
   readOnly:true,permissions:{
-   canReviewRequests:true,canApproveRequests:false,canAssignFranchises:false,
+   canReviewRequests:true,canApproveRequests:false,canAssignFranchises:false,canRemoveMembers:false,
    canInspectPrivateDraftQueues:false
   },source:'cloudflare-d1-staging'
  }};
@@ -98,7 +100,7 @@ export async function handlePilotAdminPeople(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return respond(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,user)))return respond(403,{error:'Outside pilot'});
  try{const result=await loadAdminPeople(env.AUTH_DB,user.id,user.email,match[1]);
-   if(result.status===200){const onboarding=env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true';if(env.LAMINA_WRITE_PILOT_ENABLED==='true'||onboarding)result.body.permissions.canApproveRequests=true;if(onboarding){result.body.permissions.canReviewMembership=true;const l=await env.AUTH_DB.prepare('SELECT join_code AS joinCode FROM leagues WHERE id=?').bind(match[1]).first();result.body.joinCode=l?.joinCode||null;}}
+   if(result.status===200){result.body.permissions.canRemoveMembers=memberRemovalEnabled(env);const onboarding=env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true';if(env.LAMINA_WRITE_PILOT_ENABLED==='true'||onboarding)result.body.permissions.canApproveRequests=true;if(onboarding){result.body.permissions.canReviewMembership=true;const l=await env.AUTH_DB.prepare('SELECT join_code AS joinCode FROM leagues WHERE id=?').bind(match[1]).first();result.body.joinCode=l?.joinCode||null;}}
    return respond(result.status,result.body);}
  catch(e){console.warn('[Lamina admin people] Directory unavailable:',e?.message||'unknown');
    return respond(503,{error:'Administrator directory unavailable'});}

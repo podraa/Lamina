@@ -1194,9 +1194,45 @@ function renderFranchiseColours(root,info){
  if(!teams.length){p.panel.append(el('p','small muted','No active franchises.'));return;}
  paint();const toolbar=el('div','toolbar');toolbar.append(auto,save);p.panel.append(grid,toolbar,status);
 }
+async function removeLeagueMember(member,control,leagueId){
+ if(s.leagueId!==leagueId||!member.canRemove)return;
+ if(!window.confirm('Remove '+member.username+' from this league? Their Lamina account and other leagues will remain unchanged. They will not be able to rejoin using the join code.'))return;
+ control.disabled=true;
+ try{
+   const r=await fetch('/api/pilot/admin/members/remove/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify({membershipId:member.membershipId,confirm:true})});
+   const data=await r.json().catch(()=>({}));
+   if(!r.ok||data.committed!==true||data.leagueId!==leagueId||data.membershipId!==member.membershipId)throw Error(data.error||'Removal not confirmed');
+   note('Member removed from this league.');
+   if(s.leagueId===leagueId){s.data={};await refreshView(true);}
+ }catch(e){note('Removal failed: '+safeMsg(e),true);}finally{control.disabled=false;}
+}
+function renderLeagueMemberDirectory(root,people){
+ const all=people.members||[],leagueId=people.league?.leagueId;
+ const p=card('League members','Search every league membership, including pending and removed users. Account and other league access are not changed by removal.');
+ const tools=el('div','member-directory-tools'),search=el('input'),filter=el('select'),count=el('span','muted small'),list=el('div','member-directory-list');
+ search.type='search';search.placeholder='Search username or franchise';search.setAttribute('aria-label','Search league members');
+ for(const [v,t] of [['all','All statuses'],['active','Active'],['pending','Pending'],['removed','Removed'],['rejected','Rejected'],['cancelled','Cancelled']])filter.append(new Option(t,v));
+ filter.setAttribute('aria-label','Filter membership status');
+ function paint(){
+   list.replaceChildren();
+   const term=search.value.trim().toLowerCase(),rows=all.filter(m=>(filter.value==='all'||m.status===filter.value)&&[m.username,m.franchiseName,m.role,m.memberType].some(v=>String(v||'').toLowerCase().includes(term)));
+   count.textContent=rows.length+' of '+all.length+' memberships';
+   if(!rows.length){list.append(el('p','muted small','No matching members.'));return;}
+   for(const m of rows){
+     const row=el('div','member-directory-row'),person=el('div','member-directory-person'),meta=el('div','member-directory-meta'),action=el('div','member-directory-action');
+     person.append(el('strong','',m.username),el('span','muted small',m.franchiseName||'No franchise'));
+     meta.append(tag(m.status),el('span','muted small',[m.role,m.memberType].filter(Boolean).join(' · ')));
+     if(people.permissions?.canRemoveMembers&&m.canRemove&&leagueId)action.append(btn('Remove',e=>removeLeagueMember(m,e.currentTarget,leagueId),'small-button member-remove'));
+     else if(m.removalBlocked&&['active','pending'].includes(m.status))action.append(el('span','muted small',m.removalBlocked));
+     row.append(person,meta,action);list.append(row);
+   }
+ }
+ search.addEventListener('input',paint);filter.addEventListener('change',paint);tools.append(search,filter,count);p.panel.append(tools,list);paint();root.append(p.panel);
+}
 function renderAdminPeople(root,people){
  if(people){
    if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));
+   renderLeagueMemberDirectory(root,people);
    const open=el('div','card-grid');
    const members=card('Pending league members','Requests awaiting an authorised commissioner decision.');
    if(people.joinCode)members.panel.append(smallLine('League join code',people.joinCode));

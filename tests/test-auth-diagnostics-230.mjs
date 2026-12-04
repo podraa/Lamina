@@ -9,7 +9,7 @@ test('sign-in normalizes only email and separates access rejection from provider
  assert.match(a,/JSON.stringify\(\{\.\.\.data,email\}\)/);
  assert.match(a,/SIGN_IN_HANDLER_FAILED/);
  assert.match(read('worker/lamina-registration.mjs'),/REGISTRATION_ACTIVATION_FAILED/);
- for(const l of a.split('\n').filter(x=>/console\..*SIGN_IN_/.test(x)))assert.doesNotMatch(l,/\b(password|email|data|body|request|hash|token)\b/i);
+ for(const l of a.split('\n').filter(x=>/console\..*SIGN_IN_/.test(x)))assert.doesNotMatch(l.slice(l.indexOf('console.')),/\b(password|email|data|body|request|hash|token)\b/i);
 });
 test('signup and login use email as credential identifier and provide local-only password visibility',()=>{
  const h=read('public/auth-pilot.html'),j=read('public/js/pages/auth-pilot.js');

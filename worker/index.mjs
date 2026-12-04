@@ -63,6 +63,9 @@ export default {
       const {handleColours}=await import('./lamina-colours.mjs');
       return handleColours(request,env,ctx,getPilotSession);
     }
+    if(url.pathname.startsWith('/api/pilot/admin/members/remove/')){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {handleMemberRemoval}=await import('./lamina-member-removal.mjs');return handleMemberRemoval(request,env,ctx,getPilotSession);
+    }
     if (url.pathname.startsWith('/api/pilot/admin/people/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handlePilotAdminPeople } = await import('./lamina-admin-people.mjs');
