@@ -1,0 +1,105 @@
+// Independent, balanced league-admin review. Never expose private ballot picks.
+export const matchKey=m=>JSON.stringify([m.week,m.home,m.away]);
+const norm=x=>String(x??'').trim().toLowerCase();
+const changes=r=>Number(r?.meta?.changes??r?.changes??0);
+const result=(status,body)=>({status,body});
+const manager=a=>['commissioner','manager'].includes(a?.league?.role);
+export async function policyReady(db){
+ const r=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE (type='table' AND name IN ('lamina_mvp_assignments','lamina_mvp_publications')) OR (type='trigger' AND name IN ('lamina_mvp_lock_reopen','lamina_mvp_lock_insert','lamina_mvp_lock_update'))").bind().first();
+ return Number(r?.n)===5;
+}
+const adminSql="SELECT m.user_id AS adminId,f.name AS franchise FROM league_members m LEFT JOIN franchise_assignments a ON a.league_id=m.league_id AND a.user_id=m.user_id AND a.status='active' LEFT JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' AND m.role IN ('commissioner','manager')";
+const assignSql="SELECT week,home_team AS home,away_team AS away,admin_id AS adminId FROM lamina_mvp_assignments WHERE league_id=? AND season_id=?";
+const ballotSql="SELECT week,home_team AS home,away_team AS away,voter_id AS adminId FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? AND voter_role='admin'";
+export async function policyState(db,leagueId,seasonId){
+ const [dir,assignments,legacy,publications]=await Promise.all([
+ db.prepare(adminSql+' ORDER BY m.user_id,f.name LIMIT 401').bind(leagueId).all(),
+ db.prepare(assignSql+' LIMIT 2001').bind(leagueId,seasonId).all(),
+ db.prepare(ballotSql+' LIMIT 2001').bind(leagueId,seasonId).all(),
+ db.prepare("SELECT week,home_team AS home,away_team AS away,released_at AS releasedAt FROM lamina_mvp_publications WHERE league_id=? AND season_id=? LIMIT 2001").bind(leagueId,seasonId).all()
+ ]);
+ const rows=dir.results||[];
+ if(rows.length>400||[assignments,legacy,publications].some(x=>(x.results||[]).length>2000))throw Error('MVP policy limit exceeded');
+ const map=new Map();
+ for(const row of rows){if(!map.has(row.adminId))map.set(row.adminId,{adminId:row.adminId,franchises:[]});if(row.franchise)map.get(row.adminId).franchises.push(row.franchise);}
+ return {rows,admins:[...map.values()],assignments:assignments.results||[],legacy:legacy.results||[],publications:publications.results||[]};
+}
+export const eligible=(a,m)=>!!a&&!a.franchises.some(f=>[norm(m.home),norm(m.away)].includes(norm(f)));
+export function balanceReviewers(matches,admins,existing=[],legacy=[]){
+ const byMatch=new Map(matches.map(m=>[matchKey(m),m])),byAdmin=new Map(admins.map(a=>[a.adminId,a]));
+ if(byMatch.size!==matches.length||byAdmin.size!==admins.length)throw Error('Ambiguous fixtures or admins');
+ const fixed=new Map(),persisted=new Map(),pending=new Map(),loads=new Map(admins.map(a=>[a.adminId,0]));
+ for(const row of existing){
+  const k=matchKey(row),m=byMatch.get(k);
+  if(!m||fixed.has(k)||!eligible(byAdmin.get(row.adminId),m))throw Error('Existing admin assignment needs reconciliation');
+  fixed.set(k,row.adminId);persisted.set(k,row.adminId);loads.set(row.adminId,loads.get(row.adminId)+1);
+ }
+ for(const row of legacy){
+  const k=matchKey(row),m=byMatch.get(k);
+  if(!m||!eligible(byAdmin.get(row.adminId),m)||fixed.has(k)&&fixed.get(k)!==row.adminId)throw Error('Imported admin ballot needs reconciliation');
+  if(!fixed.has(k)){fixed.set(k,row.adminId);loads.set(row.adminId,loads.get(row.adminId)+1);}
+ }
+ const allowed=m=>admins.filter(a=>eligible(a,m)).map(a=>a.adminId).sort();
+ const unavailable=[];
+ // Augment through unpublished assignments to find the least-loaded reachable
+ // reviewer. Existing persisted assignments are never silently changed.
+ for(const [k,m] of byMatch){
+  if(fixed.has(k))continue;
+  const paths=new Map(),queue=[];
+  for(const a of allowed(m)){paths.set(a,{from:null,game:k});queue.push(a);}
+  if(!queue.length){unavailable.push(m);continue;}
+  for(let i=0;i<queue.length;i++){
+   const current=queue[i];
+   for(const [game,owner] of pending)if(owner===current)
+    for(const next of allowed(byMatch.get(game)))if(!paths.has(next)){paths.set(next,{from:current,game});queue.push(next);}
+  }
+  queue.sort((a,b)=>loads.get(a)-loads.get(b)||a.localeCompare(b));
+  let current=queue[0];loads.set(current,loads.get(current)+1);
+  while(current!==null){const p=paths.get(current);pending.set(p.game,current);current=p.from;}
+ }
+ const additions=[...fixed,...pending].filter(([k])=>!persisted.has(k)).map(([k,adminId])=>({...byMatch.get(k),adminId}));
+ return {additions,unavailable,workloads:admins.map(a=>({adminId:a.adminId,count:loads.get(a.adminId)})),assigned:fixed.size+pending.size};
+}
+export async function autoAssign(db,userId,leagueId,ctx){
+ const {access,season,published}=ctx;
+ if(!manager(access))return result(404,{error:'League management not available'});
+ if(!season)return result(409,{error:'No active season'});
+ const state=await policyState(db,leagueId,season.seasonId);
+ let plan;try{plan=balanceReviewers(published,state.admins,state.assignments,state.legacy);}catch(e){return result(409,{error:e.message});}
+ if(!plan.additions.length)return result(200,{saved:true,assigned:plan.assigned,unassigned:plan.unavailable.length,added:0});
+ const encode=rows=>JSON.stringify(rows.map(r=>[r.week,r.home,r.away,r.adminId]));
+ const directory=JSON.stringify(state.rows.map(r=>[r.adminId,r.franchise??null]));
+ const values=JSON.stringify(plan.additions.map(r=>[r.week,r.home,r.away,r.adminId]));
+ const sql="WITH admins AS ("+adminSql+"), prior AS ("+assignSql+"), ballots AS ("+ballotSql+"), valid AS ("+
+ "SELECT s.id,s.league_id FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? "+
+ "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) "+
+ "AND (SELECT COUNT(*) FROM admins)=json_array_length(?) AND NOT EXISTS(SELECT json_array(adminId,franchise) FROM admins EXCEPT SELECT value FROM json_each(?)) "+
+ "AND (SELECT COUNT(*) FROM prior)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM prior EXCEPT SELECT value FROM json_each(?)) "+
+ "AND (SELECT COUNT(*) FROM ballots)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM ballots EXCEPT SELECT value FROM json_each(?))) "+
+ "INSERT INTO lamina_mvp_assignments(league_id,season_id,week,home_team,away_team,admin_id,assigned_by) "+
+ "SELECT valid.league_id,valid.id,json_extract(v.value,'$[0]'),json_extract(v.value,'$[1]'),json_extract(v.value,'$[2]'),json_extract(v.value,'$[3]'),? FROM valid CROSS JOIN json_each(?) v";
+ const prior=encode(state.assignments),ballots=encode(state.legacy);
+ const out=await db.prepare(sql).bind(leagueId,leagueId,season.seasonId,leagueId,season.seasonId,
+ leagueId,season.seasonId,season.seasonData,userId,directory,directory,prior,prior,ballots,ballots,userId,values).run();
+ return changes(out)===plan.additions.length?result(200,{saved:true,assigned:plan.assigned,unassigned:plan.unavailable.length,added:plan.additions.length}):result(409,{error:'Assignments or season changed; refresh'});
+}
+export async function releaseResult(db,userId,leagueId,ctx,match){
+ const {access,season}=ctx;
+ if(!manager(access))return result(404,{error:'League management not available'});
+ if(!match)return result(404,{error:'Published fixture not found'});
+ // Require both coaches plus the assigned independent reviewer. Release does
+ // not expose individual voter identities; the API returns aggregate scores.
+ const sql="INSERT INTO lamina_mvp_publications(league_id,season_id,week,home_team,away_team,released_by) "+
+ "SELECT w.league_id,w.season_id,w.week,w.home_team,w.away_team,? FROM sbl_mvp_matches w "+
+ "JOIN league_seasons s ON s.id=w.season_id AND s.league_id=w.league_id AND s.status='active' "+
+ "JOIN lamina_mvp_assignments a ON a.league_id=w.league_id AND a.season_id=w.season_id AND a.week=w.week AND a.home_team=w.home_team AND a.away_team=w.away_team "+
+ "WHERE w.league_id=? AND w.season_id=? AND w.week=? AND w.home_team=? AND w.away_team=? AND w.voting_open=0 AND s.data=? "+
+ "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=w.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) "+
+ "AND EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='admin' AND b.voter_id=a.admin_id) "+
+ "AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='coach' AND b.voter_id=a.admin_id) "+
+ "AND (SELECT COUNT(DISTINCT f.name) FROM sbl_mvp_ballots b JOIN franchise_assignments fa ON fa.league_id=b.league_id AND fa.user_id=b.voter_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=b.league_id AND f.status='active' JOIN league_members lm ON lm.league_id=b.league_id AND lm.user_id=b.voter_id AND lm.status='active' JOIN league_season_memberships sm ON sm.league_id=b.league_id AND sm.season_id=b.season_id AND sm.user_id=b.voter_id AND sm.status='participating' WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='coach' AND f.name IN(w.home_team,w.away_team))=2 "+
+ "AND (SELECT COUNT(*) FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team)=3 "+
+ "ON CONFLICT(league_id,season_id,week,home_team,away_team) DO NOTHING";
+ const out=await db.prepare(sql).bind(userId,leagueId,season.seasonId,match.week,match.home,match.away,season.seasonData,userId).run();
+ return changes(out)===1?result(200,{saved:true,released:true,match}):result(409,{error:'Close voting and collect both coaches and the assigned independent admin ballot before release'});
+}

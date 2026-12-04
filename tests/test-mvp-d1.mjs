@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {loadPilotMvp,castPilotCoachBallot,castPilotAdminBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks} from '../worker/lamina-mvp.mjs';
+import {loadPilotMvp,castPilotCoachBallot,castPilotAdminBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks,manageMvpPolicy} from '../worker/lamina-mvp.mjs';
 const A='11111111-1111-4111-8111-111111111111';
 const B='22222222-2222-4222-8222-222222222222';
 const COACH='33333333-3333-4333-8333-333333333333';
@@ -43,6 +43,7 @@ function fixture(){
  sqlite.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s1',A,'s1','Season 1','active',seasonData,'2026-01-01','2026-01-01');
  const audit=readFileSync(new URL('../d1/003_mvp_audit.sql',import.meta.url),'utf8');
  sqlite.exec(audit);
+ sqlite.exec(readFileSync(new URL('../d1/005_mvp_publication.sql',import.meta.url),'utf8'));
  const db={prepare(sql){return{bind(...args){return{
   async first(){return sqlite.prepare(sql).get(...args)||null},
   async all(){return {results:sqlite.prepare(sql).all(...args)}},
@@ -124,13 +125,20 @@ test('admin ballot is unique, only its author can replace it, and closed totals 
  assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
  assert.deepEqual((await loadPilotMvp(db,RIVAL,EMAIL,A)).body.totals,[]);
  sqlite.prepare("UPDATE league_members SET role='manager' WHERE user_id=?").run(RIVAL);
- assert.equal((await castPilotAdminBallot(db,RIVAL,EMAIL,A,ballot)).status,409);
+ assert.equal((await castPilotAdminBallot(db,RIVAL,EMAIL,A,ballot)).status,403);
  assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,{...ballot,picks:['Mew','Eevee','Gengar']})).status,200);
  await setPilotMvpWindow(db,ADMIN,EMAIL,A,{...win,open:false});
  assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,ballot)).status,409);
+ assert.deepEqual((await loadPilotMvp(db,RIVAL,EMAIL,A)).body.totals,[]);
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,{...win,operation:'release'})).status,409);
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ await castPilotCoachBallot(db,RIVAL,EMAIL,A,{...ballot,picks:['Mew','Gengar','Eevee']});
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,{...win,open:false});
+ assert.equal((await manageMvpPolicy(db,ADMIN,EMAIL,A,{...win,operation:'release'})).status,200);
  const totals=(await loadPilotMvp(db,RIVAL,EMAIL,A)).body.totals;
- assert.equal(totals.reduce((n,x)=>n+x.points,0),12);
- assert.equal(totals.find(x=>x.name==='Mew').points,3);
+ assert.equal(totals.reduce((n,x)=>n+x.points,0),18);
+ assert.equal(totals.find(x=>x.name==='Mew').points,6);
+ assert.equal((await setPilotMvpWindow(db,ADMIN,EMAIL,A,win)).status,409);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sbl_mvp_ballots WHERE voter_role='admin'").get().n,1);
 });
 test('stale season payloads and missing audit migration fail closed',async()=>{
@@ -144,4 +152,24 @@ test('stale season payloads and missing audit migration fail closed',async()=>{
  sqlite.exec('DROP TRIGGER mvp_vote_insert_audit');
  assert.equal((await (await handlePilotMvp(request('GET'),env,{},auth(COACH))).json()).writeAvailable,false);
  assert.equal((await handlePilotMvp(request('POST',ballot),env,{},auth(COACH))).status,423);
+});
+
+test('without publication migration, closed ballots never leak',async()=>{
+ const {db,sqlite}=fixture();
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ await castPilotCoachBallot(db,COACH,EMAIL,A,ballot);
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,{...win,open:false});
+ sqlite.exec('DROP TABLE lamina_mvp_publications');
+ const response=await loadPilotMvp(db,RIVAL,EMAIL,A,{writeAvailable:true});
+ assert.deepEqual(response.body.totals,[]);assert.equal(response.body.writeAvailable,false);
+ assert.deepEqual(response.body.matches[0].ownBallots,[]);
+});
+test('admin playing a fixture has a personal ballot but cannot be its reviewer',async()=>{
+ const {db,sqlite}=fixture();
+ sqlite.prepare("UPDATE league_members SET role='manager' WHERE user_id=?").run(COACH);
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
+ assert.equal((await castPilotAdminBallot(db,COACH,EMAIL,A,ballot)).status,403);
+ assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,ballot)).status,200);
+ assert.equal((await loadPilotMvp(db,COACH,EMAIL,A)).body.matches[0].canAdminVote,false);
 });

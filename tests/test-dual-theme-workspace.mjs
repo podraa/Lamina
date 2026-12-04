@@ -19,7 +19,7 @@ test('every scripting id resolves in markup',()=>{
   }
 });
 test('player and spectator sections share the same navigation and data scope',()=>{
-  for(const name of ['home','my-team','rosters','free-agency','season','stats','replays','prep','mvp','settings'])
+  for(const name of ['home','my-team','rosters','free-agency','season','stats','replays','settings'])
     assert.ok(html.includes('data-view="'+name+'"'),'Missing section '+name);
   assert.match(js,/\/api\/pilot\/me/);
   assert.match(js,/\/api\/pilot\/read\//);
@@ -61,3 +61,5 @@ test('accessible, responsive and motion-reduced UI safeguards',()=>{
   assert.match(css,/@media\(max-width:780px\)/);
   assert.match(css,/prefers-reduced-motion:reduce/);
 });
+
+test('workspace uses a single horizontal navigation and grouped sections',()=>{assert.doesNotMatch(html,/<aside|class="quick-dock"|data-view="ladder"|data-view="mvp"|data-view="prep"/);assert.match(html,/class="page-navigation"/);assert.match(js,/function renderTeamPage/);assert.match(js,/function renderSeasonPage/);assert.match(js,/Advanced filters: moves, abilities and base stats/);});
