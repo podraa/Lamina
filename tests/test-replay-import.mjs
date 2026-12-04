@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport} from '../worker/lamina-replay-import.mjs';
+const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
+const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
+const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
+const fetcher=async()=>new Response(JSON.stringify({id:'gen9-test-123',formatid:'gen9ou',log}));
+const payload={replay:'gen9-test-123',seasonId:'s',week:'1',home:'Alpha Team',away:'Beta Team'};
+function fixture(){
+ const d=new DatabaseSync(':memory:');
+ d.exec(`CREATE TABLE legacy_auth_users(id TEXT,email TEXT);
+ CREATE TABLE leagues(id TEXT,name TEXT);
+ CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);
+ CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
+ CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);
+ CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);
+ CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
+ CREATE TABLE showdown_account_aliases(id TEXT,league_id TEXT,user_id TEXT,showdown_username TEXT);
+ CREATE TABLE replay_parser_active(singleton INTEGER,parser_id TEXT);
+ CREATE TABLE replay_parser_versions(id TEXT,version_label TEXT,sha256 TEXT,source_text TEXT,status TEXT);
+ CREATE TABLE league_replays(league_id TEXT,replay_id TEXT,replay_data TEXT,season_id TEXT,PRIMARY KEY(league_id,replay_id));
+ CREATE TABLE replays(league_id TEXT,replay_id TEXT);`);
+ d.prepare('INSERT INTO leagues VALUES (?,?)').run(A,'Test');
+ for(const [id,role,team,alias] of [[U,'commissioner','Alpha Team','Alpha'],[V,'coach','Beta Team','Beta']]){
+  d.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(id,E);
+  d.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(A,id,role,'active','player');
+  d.prepare('INSERT INTO franchises VALUES (?,?,?,?)').run(id,A,team,'active');
+  d.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?)').run(A,id,id,'active','2026-01-01');
+  d.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(A,'s',id,'participating');
+  d.prepare('INSERT INTO showdown_account_aliases VALUES (?,?,?,?)').run(id,A,id,alias);
+ }
+ d.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s',A,'Season','s','active',JSON.stringify({settings:{fixture:{rounds:[{week:'1',matches:[{home:payload.home,away:payload.away}]}]}}}),'2026-01-01','2026-01-01');
+ d.prepare('INSERT INTO replay_parser_active VALUES (?,?)').run(1,'p');
+ d.prepare('INSERT INTO replay_parser_versions VALUES (?,?,?,?,?)').run('p','2.7',sha,source,'deployed');
+ const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}},async run(){return d.prepare(q).run(...a)}}}}}};
+ return {db,d};
+}
+test('only official replay URLs or IDs are accepted',async()=>{
+ assert.equal(replayId('https://replay.pokemonshowdown.com/gen9-test-123'),'gen9-test-123');
+ for(const x of ['https://example.com/gen9-test-123','https://replay.pokemonshowdown.com.evil.test/gen9-test-123','https://replay.pokemonshowdown.com/gen9-test-123?x=1','../secret','__state'])assert.equal(replayId(x),null);
+ await assert.rejects(fetchReplay('gen9-test-123',async()=>new Response('x'.repeat(600000))));
+});
+test('authoritative parser imports official replay once with fixture week and provenance',async()=>{
+ const {db,d}=fixture();
+ const info=await loadReplayImport(db,U,E,A,true);
+ assert.equal(info.body.writeAvailable,true);
+ assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,201);
+ const saved=JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data);
+ assert.equal(saved.week,'1');assert.equal(saved.parserSourceSha256,sha);assert.equal(saved.winner,'Alpha');
+ assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,409);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,1);
+});
+test('wrong roles, stale season, unknown parser and unresolved aliases fail closed',async()=>{
+ const {db,d}=fixture();
+ assert.equal((await importReplay(db,V,E,A,payload,fetcher)).status,404);
+ assert.equal((await importReplay(db,U,E,A,{...payload,seasonId:'old'},fetcher)).status,409);
+ d.prepare('UPDATE replay_parser_versions SET sha256=?').run('bad');
+ assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,423);
+ d.prepare('UPDATE replay_parser_versions SET sha256=?').run(sha);
+ d.prepare('DELETE FROM showdown_account_aliases WHERE user_id=?').run(V);
+ assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,409);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
+});
+test('default-off write gate does not query D1',async()=>{
+ const request=new Request('https://example.test/api/pilot/replay-import/'+A,{method:'POST'});
+ assert.equal((await handleReplayImport(request,{AUTH_PILOT_ENABLED:'true'},null,async()=>null)).status,423);
+});

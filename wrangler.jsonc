@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "battle-tower-staging",
   "main": "./worker/index.mjs",
+  "build": {"command": "node tools/build-replay-parsers.mjs"},
   "compatibility_date": "2026-11-26",
   "assets": {
     "directory": "./public",

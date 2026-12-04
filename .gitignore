@@ -40,3 +40,5 @@ migration-private/
 data-export/
 *.sql.gz
 *.zip
+
+/worker/generated-parsers/

@@ -4,7 +4,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.203', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.204', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true'
       }), { status: 200, headers: {
         'content-type': 'application/json; charset=utf-8',
@@ -95,6 +95,11 @@ export default {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handlePilotMvp } = await import('./lamina-mvp.mjs');
       return handlePilotMvp(request, env, ctx, getPilotSession);
+    }
+    if (url.pathname.startsWith('/api/pilot/replay-import/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handleReplayImport } = await import('./lamina-replay-import.mjs');
+      return handleReplayImport(request, env, ctx, getPilotSession);
     }
     // Canonical replay facts read API, available only for authenticated pilot league members.
     if (url.pathname.startsWith('/api/pilot/replay-facts/')) {

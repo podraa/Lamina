@@ -1,0 +1,18 @@
+// Compile the exact checked-in parser sources into isolated static modules.
+// Never evaluate uploaded code in a Worker. The D1 active checksum selects
+// one of these reviewed sources; unknown checksums block imports.
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const dir=new URL('../worker/generated-parsers/',import.meta.url);
+mkdirSync(dir,{recursive:true});
+const versions=['2.3','2.4','2.5','2.6','2.7'];
+const imports=[],entries=[];
+for(const [i,v] of versions.entries()){
+ const bytes=readFileSync(new URL('../public/parser-v'+v+'.js',import.meta.url));
+ const sha=createHash('sha256').update(bytes).digest('hex');
+ const filename='parser-'+v+'.mjs';
+ writeFileSync(new URL(filename,dir),'const window={SBL:{}};\n'+bytes.toString('utf8')+'\nexport const parseLog=window.SBL.replays.parseLog;\n');
+ imports.push('import {parseLog as p'+i+'} from '+JSON.stringify('./'+filename)+';');
+ entries.push(JSON.stringify(sha)+':p'+i);
+}
+writeFileSync(new URL('index.mjs',dir),imports.join('\n')+'\nexport const parsers=Object.freeze({'+entries.join(',')+'});\n');
