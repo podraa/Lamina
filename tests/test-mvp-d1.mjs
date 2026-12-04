@@ -200,3 +200,29 @@ test('reviewer selection saves atomically, clears unsubmitted assignments and pr
  assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
  assert.deepEqual((await loadPilotMvp(db,COACH,EMAIL,A)).body.totals,[]);
 });
+
+function completedReplay(sqlite){
+ sqlite.exec('CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);CREATE TABLE showdown_account_aliases(league_id TEXT,user_id TEXT,showdown_username TEXT);');
+ sqlite.prepare('INSERT INTO showdown_account_aliases VALUES (?,?,?)').run(A,COACH,'alpha');
+ sqlite.prepare('INSERT INTO showdown_account_aliases VALUES (?,?,?)').run(A,RIVAL,'beta');
+ const replay={week:'1',players:{p1:'alpha',p2:'beta'},winner:'alpha',teamRoster:{p1:['Pikachu','Gengar','Eevee'],p2:['Dragonite','Mew','Ditto']},mons:{a:{side:'p1',species:'Pikachu',deaths:0},b:{side:'p2',species:'Mew',deaths:1}}};
+ sqlite.prepare('INSERT INTO league_replays VALUES (?,?,?,?)').run(A,'s1','gen9-12345',JSON.stringify(replay));
+}
+test('automatic voting opens verified completed fixtures without manual windows and blocks unplayed matches',async()=>{
+ const {db,sqlite}=fixture();completedReplay(sqlite);
+ const opts={automatic:true},before=await loadPilotMvp(db,COACH,EMAIL,A,opts);assert.equal(before.body.matches[0].votingOpen,true);assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM sbl_mvp_matches').get().n,0);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot,opts)).status,200);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,{...ballot,picks:['Mew','Eevee','Ditto']},opts)).status,200);
+ assert.equal((await loadPilotMvp(db,RIVAL,EMAIL,A,opts)).body.matches[0].ownBallots.length,0);
+ sqlite.exec('DELETE FROM league_replays');assert.equal((await loadPilotMvp(db,COACH,EMAIL,A,opts)).body.matches[0].votingOpen,false);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot,opts)).status,409);
+});
+test('automatic voting closes only by authorized season action, cannot be manually reopened',async()=>{
+ const {db,sqlite}=fixture();completedReplay(sqlite);
+ const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:EMAIL,AUTH_DB:db,LAMINA_MVP_WRITE_ENABLED:'true',LAMINA_MVP_SEASON_VOTING_ENABLED:'true'};
+ const post=(id,p)=>handlePilotMvp(new Request('https://example.test/api/pilot/mvp/'+A,{method:'POST',headers:{'content-type':'application/json',origin:'https://example.test'},body:JSON.stringify(p)}),env,{},auth(id));
+ assert.equal((await post(COACH,ballot)).status,200);const p={operation:'close-season',seasonId:'s1',confirm:true};
+ assert.equal((await post(COACH,p)).status,404);assert.equal((await post(ADMIN,p)).status,200);
+ assert.equal((await post(COACH,ballot)).status,409);assert.equal((await post(ADMIN,win)).status,409);
+ assert.equal(sqlite.prepare('SELECT voting_open FROM sbl_mvp_matches').get().voting_open,0);
+});

@@ -66,14 +66,25 @@ function activeMembership(){return (s.profile?.memberships||[]).find(m=>m.league
 function activeAssignment(){return (s.profile?.franchiseAssignments||[]).find(a=>a.leagueId===s.leagueId&&a.assignmentStatus==='active')||null;}
 function seasonText(){return s.seasonName||'No active season';}
 function leagueAdminRole(){return s.adminAccess?.leagueAdministration?.find(x=>x.leagueId===s.leagueId)?.role||null;}
-function canSiteAdmin(){return s.adminAccess?.siteAdmin?.isSiteAdmin===true;}
-function canLeagueAdmin(){return leagueAdminRole()==='commissioner'||leagueAdminRole()==='manager';}
+function actualSiteAdmin(){return s.adminAccess?.siteAdmin?.isSiteAdmin===true;}
+function actualLeagueAdmin(){return ['commissioner','manager'].includes(leagueAdminRole());}
+function canSiteAdmin(){return !s.userPreview&&actualSiteAdmin();}
+function canLeagueAdmin(){return !s.userPreview&&actualLeagueAdmin();}
 function updateAdminNav(){
  const league=canLeagueAdmin(),site=canSiteAdmin();
  $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
+ const toggle=$('userPreviewToggle'),banner=$('userPreviewBanner');toggle.hidden=!(actualSiteAdmin()||actualLeagueAdmin()||s.userPreview);toggle.textContent=s.userPreview?'Exit user view':'View as user';toggle.setAttribute('aria-pressed',String(!!s.userPreview));banner.hidden=!s.userPreview;
+
 
 }
 
+function toggleUserPreview(){
+ if(!s.userPreview&&!actualSiteAdmin()&&!actualLeagueAdmin())return;
+ transitions.cancel();s.userPreview=!s.userPreview;s.renderId++;s.data={};readCache.clear();renderedViews.clear();
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+ const root=$('viewRoot');root.replaceChildren();root.dataset.view='';root.dataset.league='';updateAdminNav();
+ setView('home');
+}
 function stamp(){return 'Staging snapshot · '+seasonText();}
 function currentScope(){return s.profile?.accountId+'|'+s.leagueId;}
 function watchKey(){return 'lamina:watch:'+currentScope();}
@@ -829,7 +840,7 @@ function renderPrep(root,data){
  root.append(el('p','small muted','Opponent scouting and private notes are available. Damage calculation is not yet available.'));
 }
 async function submitMvp(scope,operation,match,extra,control){
- if(s.leagueId!==scope.leagueId||!['my-team','admin'].includes(s.view))return;
+ if(s.leagueId!==scope.leagueId||!['my-team','admin'].includes(s.view)||s.userPreview&&operation!=='coach-ballot')return;
  control.disabled=true;
  try{
    const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId),{
@@ -842,27 +853,27 @@ async function submitMvp(scope,operation,match,extra,control){
  }catch(e){if(s.leagueId===scope.leagueId&&(s.view==='my-team'||s.view==='admin'))note('MVP change failed: '+safeMsg(e),true);}
  finally{control.disabled=false;}
 }
-function renderMvp(root,data){
+function renderMvp(root,data,{review=false}={}){
  const matches=data.matches||[],write=data.writeAvailable===true&&data.readOnly===false;
  const scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
- root.append(heading('MVP voting','Your ballots are private. Results appear only after admin release.'));
- const eligibleMatches=matches.filter(m=>m.canCoachVote||m.canAdminVote||m.ownBallots?.length);
+ root.append(heading(review?'Your assigned reviews':'MVP voting',review?'Independent admin ballots.':'Vote on your own completed games throughout the regular season. Ballots are private until release.'));
+ const eligibleMatches=matches.filter(m=>review?m.canAdminVote:m.canCoachVote);
  
  if(!write)root.append(el('div','alert','Vote submission still being migrated. Existing votes and windows are shown; D1 writes remain disabled until the cutover and audit migration are verified.'));
  const standings=card('Season MVP leaderboard','Released results only.');
  if(data.totalsStatus==='limit_exceeded')standings.panel.append(el('p','muted small','Totals unavailable: result limit exceeded.'));
  else if(!data.totals?.length)standings.panel.append(el('p','muted small','No results released yet.'));
  else for(const row of data.totals)standings.panel.append(smallLine(row.name,row.points+' pts · '+row.firsts+' first-place votes'));
- root.append(standings.panel);
+ if(!review)root.append(standings.panel);
  if(!matches.length){childrenEmpty(root,'No published fixtures.','Publish the current-season fixture before opening MVP voting.');return;}
- const visible=eligibleMatches;
- if(!visible.length)childrenEmpty(root,'No eligible match votes.','Your current franchise has no eligible published matches.');
+ const visible=eligibleMatches.filter(m=>!data.automaticVoting||m.completed||m.releasedAt||m.ownBallots?.some(b=>b.role===(review?'admin':'coach')));
+ if(!visible.length)childrenEmpty(root,'No eligible match votes.','Completed games will appear here when verified.');
  for(const m of visible){
-   const p=card((/^week\b/i.test(m.week)?m.week:'Week '+m.week)+': '+m.home+' vs '+m.away,m.releasedAt?'Released':m.votingOpen?'Voting open':'Voting closed');
+   const p=card((/^week\b/i.test(m.week)?m.week:'Week '+m.week)+': '+m.home+' vs '+m.away,m.releasedAt?'Released':m.votingOpen?'Voting open':data.automaticVoting&&!m.completed?'Awaiting result':'Voting closed');
    if(m.result?.length)for(const row of m.result)p.panel.append(smallLine(row.name,row.points+' pts'));
-   if(m.canAdminVote)p.panel.append(tag('Independent admin review'));
-   if(m.canCoachVote)p.panel.append(tag('Coach vote'));
-   for(const [role,allowed,candidates] of [['coach',m.canCoachVote,m.candidates],['admin',m.canAdminVote,m.adminCandidates]]){
+   if(review)p.panel.append(tag('Independent admin review'));
+   if(!review)p.panel.append(tag('Coach vote'));
+   for(const [role,allowed,candidates] of review?[['admin',m.canAdminVote,m.adminCandidates]]:[['coach',m.canCoachVote,m.candidates]]){
      const existing=m.ownBallots?.find(b=>b.role===role);
      if(existing)p.panel.append(smallLine(role==='admin'?'Your admin ballot':'Your coach ballot',[existing.firstPick,existing.secondPick,existing.thirdPick].join(' / ')));
      if(!write||!allowed||!m.votingOpen||!Array.isArray(candidates)||candidates.length<3)continue;
@@ -883,7 +894,7 @@ function renderMvp(root,data){
    }
    root.append(p.panel);
  }
- const published=matches.filter(m=>m.releasedAt&&!visible.includes(m));
+ const published=review?[]:matches.filter(m=>m.releasedAt&&!visible.includes(m));
  if(published.length){
    const archive=el('details','diagnostics');archive.append(el('summary','','Other released match results'));
    for(const m of published){
@@ -895,7 +906,7 @@ function renderMvp(root,data){
  }
 }
 function renderMvpManagement(root,data){
- const p=card('MVP administration','Assign independent reviewers, open or close voting, then release completed results.');
+ const p=card('MVP administration','Assign independent reviewers and release results after regular-season voting closes.');
  if(!data||!Array.isArray(data.matches)){p.panel.append(el('p','muted','MVP data unavailable.'));root.append(p.panel);return;}
  const write=data.writeAvailable===true&&data.readOnly===false,scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
  p.panel.append(smallLine('Assigned games',fmt(data.assignedMatches)+' / '+data.matches.length));
@@ -907,25 +918,26 @@ function renderMvpManagement(root,data){
  }
  if(!write){const a=data.activation;p.panel.append(el('p','muted',a&&!a.enabled?'MVP writes are disabled.':a&&(!a.auditInstalled||!a.publicationInstalled)?'MVP schema needs setup in Admin Hub.':'Voting is currently unavailable.'));}
  else p.panel.append(btn('Auto-assign independent admins',e=>submitMvp(scope,'assign',{}, {},e.currentTarget)));
- const list=el('details','diagnostics');list.append(el('summary','','Manage voting windows & release results'));
+ if(data.automaticVoting){p.panel.append(el('p','small muted',data.seasonVotingClosed?'Regular-season voting has ended.':'Completed games stay open throughout the regular season.'));if(write&&!data.seasonVotingClosed){const close=btn('End regular-season voting',e=>{if(confirm('End voting for the whole regular season? Existing ballots are preserved and no further edits are allowed.'))void submitMvp(scope,'close-season',{}, {confirm:true},e.currentTarget);});close.disabled=!data.regularSeasonComplete;p.panel.append(close);}}
+ const list=el('details','diagnostics');list.append(el('summary','',data.automaticVoting?'Match voting status & release results':'Manage voting windows & release results'));
  for(const m of data.matches||[]){
    const row=el('div','mvp-admin-row'),label=el('div');
-   label.append(el('strong','',m.week+' · '+m.home+' vs '+m.away),el('p','small muted',m.releasedAt?'Released':(m.votingOpen?'Voting open':'Voting closed')+' · '+(m.reviewerAssigned?'Reviewer assigned':'No reviewer')));
+   label.append(el('strong','',m.week+' · '+m.home+' vs '+m.away),el('p','small muted',m.releasedAt?'Released':(m.votingOpen?'Voting open':data.automaticVoting&&!m.completed?'Awaiting result':'Voting closed')+' · '+(m.reviewerAssigned?'Reviewer assigned':'No reviewer')));
    row.append(label);
    if(write&&!m.releasedAt){
      const controls=el('div','toolbar');
-     controls.append(btn(m.votingOpen?'Close':'Open',e=>submitMvp(scope,'window',m,{open:!m.votingOpen},e.currentTarget)));
-     if(!m.votingOpen)controls.append(btn('Release results',e=>{if(confirm('Release the completed result to league members? Released votes cannot change.'))submitMvp(scope,'release',m,{},e.currentTarget);}));
+     if(!data.automaticVoting)controls.append(btn(m.votingOpen?'Close':'Open',e=>submitMvp(scope,'window',m,{open:!m.votingOpen},e.currentTarget)));
+     if(!m.votingOpen&&(!data.automaticVoting||data.seasonVotingClosed&&m.completed))controls.append(btn('Release results',e=>{if(confirm('Release the completed result to league members? Released votes cannot change.'))submitMvp(scope,'release',m,{},e.currentTarget);}));
      row.append(controls);
    }
    list.append(row);
  }
- p.panel.append(list);root.append(p.panel);
+ p.panel.append(list);root.append(p.panel);if(canLeagueAdmin())renderMvp(root,data,{review:true});
 }
 function renderSettings(root){
  root.replaceChildren();
  const shell=el('div','account-layout'),identity=card('Your account'),sprite=card('Pokémon sprites','Choose the sprite style used throughout Lamina.');
- identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
+ identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',s.userPreview?'Coach preview':activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
  const choices=el('div','sprite-choice-grid');
  for(const [style,title,description] of [['3d','HOME','Modern artwork'],['2d','Gen 5','Classic pixel sprites']]){
    const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style);renderedViews.clear();document.querySelectorAll('[data-sprite-name]:not([data-sprite-override])').forEach(n=>n.replaceWith(icon(n.classList.contains('available')?'available':n.classList.contains('taken')?'taken':'unknown',n.dataset.spriteName)));for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));},'sprite-choice');
@@ -1259,6 +1271,7 @@ async function initialise(){
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
+ $('userPreviewToggle').addEventListener('click',toggleUserPreview);$('exitUserPreview').addEventListener('click',toggleUserPreview);
  const params=new URLSearchParams(location.search);
  const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':preferredView==='replays'?'replays':null;
  renderShell();
