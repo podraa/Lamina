@@ -90,7 +90,7 @@ const normalName=value=>String(value||'').trim().toLocaleLowerCase('en-AU');
  * directory. Ambiguous or renamed names must not silently become free picks.
  * The input directory contains only whitelisted franchise fields and statuses.
  */
-export function reconcileOwnership(snapshot,directoryRows=[]){
+export function reconcileOwnership(snapshot,directoryRows=[],{includePool=true}={}){
  const rosters=projectRosters(readSeasonSnapshot(snapshot));
  const byName=new Map(),byId=new Map();
  let contradictory=false;
@@ -123,8 +123,8 @@ export function reconcileOwnership(snapshot,directoryRows=[]){
      participation:dir.participation==='participating'?'participating':'not_recorded'}};
  });
  const excluded=rosters.teams.length-visible.length;
- const pool=projectFreeAgency(readSeasonSnapshot(snapshot),rosters);
- const poolPublished=pool.status!=='not_published';
+ const pool=includePool?projectFreeAgency(readSeasonSnapshot(snapshot),rosters):{status:'not_requested',pokemon:[],available:0,taken:0,unknown:0};
+ const poolPublished=includePool&&pool.status!=='not_published';
  if(!verified){
    // Do not infer available Pokémon while active franchise names or
    // duplicated owners remain unresolved.
@@ -150,7 +150,8 @@ export function reconcileOwnership(snapshot,directoryRows=[]){
 export function projectMyRoster(snapshot,activeFranchise){
  const rosters=projectRosters(readSeasonSnapshot(snapshot));
  if(rosters.status!=='published')return {rosterStatus:'unavailable',roster:[],rosterPoints:0};
- const team=rosters.teams.find(t=>t.franchiseName===activeFranchise?.franchiseName);
+ const matching=rosters.teams.filter(t=>normalName(t.franchiseName)===normalName(activeFranchise?.franchiseName));
+ const team=matching.length===1?matching[0]:null;
  if(!team)return {rosterStatus:'not_found_for_franchise',roster:[],rosterPoints:0};
  return {rosterStatus:team.pokemon.length?'available':'empty',
    roster:team.pokemon,rosterPoints:team.knownPoints};

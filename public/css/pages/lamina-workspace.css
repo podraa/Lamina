@@ -368,3 +368,5 @@ body[data-theme="clubhouse"] .quick-dock{box-shadow:0 12px 32px rgba(95,50,88,.1
 .workspace-sprite{width:32px;height:32px;object-fit:contain;display:block}
 .mon-name{display:flex;align-items:center;gap:8px;min-width:0}
 .mon-name .mon-glyph{flex:none;width:36px;height:36px;background:transparent;border:0}
+
+.stats-scroll{overflow-x:auto;max-width:100%}.stats-table{border-collapse:collapse;width:100%;font-size:.85rem;white-space:nowrap}.stats-table th,.stats-table td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}.stats-table th{font-weight:650}.stats-table td:nth-child(n+3),.stats-table th:nth-child(n+3){text-align:right}

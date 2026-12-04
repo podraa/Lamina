@@ -47,7 +47,8 @@ function parsedReplay(row,known,aliasMap){
  const r=parse(row.replayData??row.replay_data);
  if(!r?.players?.p1||!r?.players?.p2||!r?.winner)return null;
  const teamFor=x=>{
-   const linked=aliasMap.get(username(x))||x;
+   const linked=aliasMap.get(username(x));
+   if(!linked)return null;
    return known.get(canon(linked))||null;
  };
  const p1=teamFor(r.players.p1),p2=teamFor(r.players.p2);
@@ -102,6 +103,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
    damageDealt:0,form:[],unverified:0
  }]));
  let played=0,unverified=0;
+ const matchResults=[];
  for(const round of fixture.rounds){
   for(const match of round.matches||[]){
    const home=indexName(standings,match.home),away=indexName(standings,match.away);
@@ -116,6 +118,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
    loser.losses++;loser.games++;loser.diff-=margin;loser.form.push('L');
    indexName(standings,result.p1).damageDealt+=result.damage.p1;
    indexName(standings,result.p2).damageDealt+=result.damage.p2;
+   matchResults.push({week:round.week,home:match.home,away:match.away,winner:result.winner,homeScore:result.winner===home.team?result.winnerScore:result.loserScore,awayScore:result.winner===away.team?result.winnerScore:result.loserScore});
    played++;
   }
  }
@@ -160,7 +163,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
   differential:t.diff,damageDealt:Math.round(t.damageDealt*10)/10,recent:t.form.slice(-4),unverified:t.unverified,
   finalsPlace:code!=='unassigned'&&i<Math.max(0,Math.min(32,Number(config.qualificationPlaces)||6))
  }))})).filter(group=>group.standings.length);
- return {status:'verified_fixture_based',groups,playedMatches:played,
+ return {status:'verified_fixture_based',groups,matchResults,playedMatches:played,
   unverifiedMatches:unverified,unreadableReplayCount,manualCorrections:corrected,
   replayRowsInspected:seen.size,
   note:'Fixture W/L and differential require verified replay evidence and current D1 franchise aliases. Missing or ambiguous results are unverified.'};

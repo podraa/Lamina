@@ -67,7 +67,20 @@ export async function loadReadSection(db,userId,email,leagueId,section){
   if (section==='replays') return {status:200,body:{...base,status:'metadata_only',...await replayMetadata(db,leagueId,season.id)}};
   const data=readSeasonSnapshot(seasonRow.seasonData);
   if (section==='rosters' || section==='free-agency') {
-    const ownership=reconcileOwnership(data,await directory(db,leagueId,season.id));
+    const rows=await directory(db,leagueId,season.id);
+    let ownership;
+    if(section==='rosters')ownership=reconcileOwnership(data,rows,{includePool:false});
+    else{
+      // A damaged roster source must not hide a valid published catalogue.
+      // All catalogue entries remain unverified, never falsely available.
+      let rosterValid=true;try{projectRosters(data);}catch{rosterValid=false;}
+      if(!rosterValid){
+        const p=projectFreeAgency(data,{status:'not_published',teams:[]});
+        return {status:200,body:{...base,...p,reconciliationStatus:'reconciliation_required',
+          dataStatus:'roster_projection_failed',lastUpdated:'snapshot_only'}};
+      }
+      ownership=reconcileOwnership(data,rows);
+    }
     const p=section==='rosters'?ownership.rosters:ownership.freeAgency;
     return {status:200,body:{...base,...p,reconciliationStatus:ownership.status,
       reconciliation:ownership.report,ownershipSource:ownership.ownershipSource,
@@ -77,17 +90,21 @@ export async function loadReadSection(db,userId,email,leagueId,section){
     return {status:200,body:{...base,...projectPublishedFixtures(data)}};
   }
   if (section==='stats') {
-    const ownership=reconcileOwnership(data,await directory(db,leagueId,season.id));
-    const rosters=ownership.rosters,pool=ownership.freeAgency;
+    const rows=await directory(db,leagueId,season.id);
+    let ownership=null,pool=null;
+    try{ownership=reconcileOwnership(data,rows,{includePool:false});}catch{}
+    try{pool=ownership?reconcileOwnership(data,rows).freeAgency:projectFreeAgency(data,{status:'not_published',teams:[]});}catch{}
+    const rosters=ownership?.rosters;
     const picks=await db.prepare(`SELECT COUNT(*) AS pickCount FROM draft_picks
       WHERE league_id = ? AND season_id = ? AND reverted_at IS NULL`).bind(leagueId,season.id).first();
-    const teamCount=rosters.teams.length;
-    return {status:200,body:{...base,status:'overview_only',reconciliationStatus:ownership.status,
-      reconciliation:ownership.report,ownershipSource:ownership.ownershipSource,
+    const teamCount=rosters?.teams.length??null;
+    return {status:200,body:{...base,status:'overview_only',reconciliationStatus:ownership?.status||'reconciliation_required',
+      reconciliation:ownership?.report||null,ownershipSource:ownership?.ownershipSource||null,
+      projectionWarnings:[...(!rosters?['roster_projection_failed']:[]),...(!pool?['pool_projection_failed']:[])],
       metrics:{publishedRosters:teamCount,
-      rosteredPokemon:rosters.teams.reduce((n,t)=>n+t.pokemonCount,0),
-      draftPicks:Number(picks?.pickCount||0), freeAgencyPool:pool.pokemon.length,
-      availablePokemon:pool.available,takenPokemon:pool.taken},
+      rosteredPokemon:rosters?rosters.teams.reduce((n,t)=>n+t.pokemonCount,0):null,
+      draftPicks:Number(picks?.pickCount||0), freeAgencyPool:pool?.pokemon.length??null,
+      availablePokemon:pool?.available??null,takenPokemon:pool?.taken??null},
       warning:'Detailed replay-derived Pokémon performance statistics are not yet migrated.'}};
   }
   return {status:404,body:{error:'Unknown section'}};

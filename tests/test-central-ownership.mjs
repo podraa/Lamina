@@ -71,3 +71,9 @@ test('missing pool remains not published, even if ownership is unreconciled',()=
  assert.equal(result.freeAgency.status,'not_published');
  assert.equal(result.report.poolPublished,false);
 });
+
+test('roster reads are independent of malformed catalogue and My Team uses unambiguous canonical name',()=>{
+ const data=snap({Alpha:['Mew']});data.settings.freeAgency.mons.push({name:'Mew'});
+ assert.equal(reconcileOwnership(data,[member('Alpha','a')],{includePool:false}).rosters.teams.length,1);
+ assert.equal(projectMyRoster(data,{franchiseName:' alpha '}).rosterStatus,'available');
+});

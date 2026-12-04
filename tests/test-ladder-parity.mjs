@@ -100,3 +100,11 @@ test('navigation and ladder binding use the same role-gated workspace',()=>{
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-ladder.mjs',import.meta.url).pathname]);
  execFileSync(process.execPath,['--check',new URL('../public/js/pages/lamina-workspace.js',import.meta.url).pathname]);
 });
+
+test('fixture results expose verified scores only; franchise-name impersonation is rejected',()=>{
+ const result=projectLadder(data,fixture,people,[replay],ALIASES);
+ assert.deepEqual(result.matchResults,[{week:'Week 1',home:'Blue Team',away:'Red Team',winner:'Blue Team',homeScore:6,awayScore:5}]);
+ const fake=structuredClone(replay),raw=JSON.parse(fake.replayData);
+ raw.players={p1:'Blue Team',p2:'Red Team'};raw.winner='Blue Team';fake.replayData=JSON.stringify(raw);
+ assert.equal(projectLadder(data,fixture,people,[fake],[]).playedMatches,0);
+});
