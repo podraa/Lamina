@@ -4,7 +4,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.208', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.210', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true'
       }), { status: 200, headers: {
         'content-type': 'application/json; charset=utf-8',
@@ -127,6 +127,11 @@ export default {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handleTradeHistory } = await import('./lamina-trade-history.mjs');
       return handleTradeHistory(request, env, ctx, getPilotSession);
+    }
+    if (url.pathname.startsWith('/api/pilot/admin/participation-repair/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handleParticipationRepair } = await import('./lamina-participation-repair.mjs');
+      return handleParticipationRepair(request, env, ctx, getPilotSession);
     }
     // CP4.200 read-heavy staging migration. Exact league-scoped, GET-only APIs.
     if (url.pathname.startsWith('/api/pilot/read/')) {
