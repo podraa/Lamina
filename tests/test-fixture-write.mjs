@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {planFixture,publishFixture,handleFixtureWrite} from '../worker/lamina-fixture-write.mjs';
+import {planFixture,publishFixture,handleFixtureWrite,fixtureWritesEnabled} from '../worker/lamina-fixture-write.mjs';
 const rounds=[{week:'Week 1',matches:[{home:'Alpha',away:'Beta'}]}];
 const snap={settings:{rosters:{Alpha:['Mew']},fixture:{rounds},privateDraft:{secret:true}}};
 test('manual fixture plan preserves other season settings and existing match identities',()=>{
@@ -43,3 +43,5 @@ test('fixture write and audit commit together; stale season or wrong role cannot
  await assert.rejects(publishFixture(db,user,email,league,{...payload,rounds:[...payload.rounds,{week:'Week 3',matches:[{home:'Alpha',away:'Beta'}]}]}));
  assert.equal(JSON.parse(d.prepare('SELECT data FROM league_seasons').get().data).settings.fixture.rounds.length,2);
 });
+
+test('fixture write gate is independent and defaults off',()=>{assert.equal(fixtureWritesEnabled({}),false);assert.equal(fixtureWritesEnabled({LAMINA_FIXTURE_WRITE_ENABLED:'true'}),true);assert.equal(fixtureWritesEnabled({LAMINA_FIXTURE_WRITE_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);});

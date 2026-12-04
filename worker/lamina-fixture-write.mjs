@@ -84,12 +84,13 @@ export async function publishFixture(db,userId,email,leagueId,payload){
  if(changed(results[1])!==1)return res(503,{error:'Fixture audit not confirmed'});
  return res(200,{saved:true,matchCount:plan.matchCount});
 }
+export function fixtureWritesEnabled(env){return env.LAMINA_FIXTURE_WRITE_ENABLED!=='false'&&(env.LAMINA_FIXTURE_WRITE_ENABLED==='true'||env.LAMINA_WRITE_PILOT_ENABLED==='true');}
 export async function handleFixtureWrite(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  const match=new URL(request.url).pathname.match(/^\/api\/pilot\/fixture-editor\/([^/]+)$/);
  if(!match||!UUID.test(match[1]))return reply(400,{error:'Invalid league'});
- const enabled=env.LAMINA_WRITE_PILOT_ENABLED==='true';
+ const enabled=fixtureWritesEnabled(env);
  if(request.method==='POST'&&!enabled)return reply(423,{error:'Fixture writes disabled until cutover'});
  let session;try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
  if(!session?.session?.id||!session?.user?.id||!session?.user?.email)return reply(401,{error:'Sign in first'});
