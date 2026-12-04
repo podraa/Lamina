@@ -11,7 +11,8 @@
     "pretest": "node tools/build-replay-parsers.mjs"
   },
   "dependencies": {
-    "better-auth": "1.7.29"
+    "better-auth": "1.7.29",
+    "@smogon/calc": "0.11.0"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
