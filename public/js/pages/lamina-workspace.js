@@ -213,6 +213,7 @@ async function refreshView(force=false){
      data=await readSection('season',force);
      const ladder=await request('/api/pilot/ladder/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      data.results=ladder?.league?.leagueId===s.leagueId&&ladder.season?.id===data.season?.id&&!ladder.partialReplayIndex?ladder.matchResults||[]:null;
+     if(canLeagueAdmin())data.editor=await request('/api/pilot/fixture-editor/'+encodeURIComponent(s.leagueId)).catch(()=>null);
    }
    else if(view==='free-agency'){
      data=await readSection('free-agency',force);
@@ -485,6 +486,31 @@ function renderSeason(root,data){
    ['Season',seasonText(),'Current league'],
    ['Verified results',data.results?fmt(data.results.length):'Unavailable','Replay evidence']
  ]));
+ if(canLeagueAdmin()){
+   const info=data.editor,p=card('Publish manual fixture','Paste Week,Home,Away CSV or tab-separated rows. Existing match identities are preserved.');
+   if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId)p.panel.append(el('p','muted small','Fixture publication unavailable until D1 writes are enabled.'));
+   else{
+     const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
+     const form=el('form','mvp-form'),area=el('textarea');area.rows=7;area.maxLength=200000;area.setAttribute('aria-label','Manual fixture text');
+     area.value=(info.rounds||[]).flatMap(r=>[r.week,...r.matches.map(m=>m.home+' vs '+m.away)]).join('\n');
+     const file=el('input');file.type='file';file.accept='.csv,.tsv,.txt';file.setAttribute('aria-label','Import fixture text file');
+     file.addEventListener('change',async()=>{const selected=file.files?.[0];if(!selected)return;if(selected.size>200000){note('Fixture file too large.',true);return;}area.value=await selected.text();});
+     const submit=el('button','small-button','Publish fixture');submit.type='submit';form.append(area,file,submit);p.panel.append(form);
+     form.addEventListener('submit',async e=>{
+       e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='season')return;
+       let parsed;try{parsed=window.SBL.fixtureManual.parseText(area.value);}catch(err){note(safeMsg(err),true);return;}
+       if(!confirm('Publish '+parsed.rounds.reduce((n,r)=>n+r.matches.length,0)+' fixture matches?'))return;
+       submit.disabled=true;
+       try{
+         const response=await fetch('/api/pilot/fixture-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,rounds:parsed.rounds})});
+         const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Publication not confirmed');
+         if(s.leagueId===scope.leagueId&&s.view==='season'){s.data={};await refreshView(true);note('Fixture published.');}
+       }catch(err){if(s.leagueId===scope.leagueId&&s.view==='season')note('Fixture publication failed: '+safeMsg(err),true);}
+       finally{submit.disabled=false;}
+     });
+   }
+   root.append(p.panel);
+ }
  if(!rounds.length){childrenEmpty(root,'No published fixtures yet.','Once your commissioner publishes fixtures they will appear here.');return;}
  const wrap=el('div');
  for(const [i,round] of rounds.entries()){

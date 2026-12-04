@@ -1,0 +1,101 @@
+/** Commissioner-only manual fixture publication. Existing published match
+ * identities cannot be removed or changed by this endpoint, preserving MVP
+ * and replay attribution. Atomic snapshot compare and metadata audit. */
+import {loadPilotLeague} from './lamina-league.mjs';
+import {projectPublishedFixtures} from './lamina-fixtures.mjs';
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
+const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const res=(status,body)=>({status,body});
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
+const changed=r=>Number(r?.meta?.changes??r?.changes??0);
+const key=m=>JSON.stringify([m.week,m.home,m.away]);
+const flatten=rounds=>rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})));
+export function planFixture(snapshot,rounds,participants){
+ const data=typeof snapshot==='string'?JSON.parse(snapshot):structuredClone(snapshot);
+ if(!data?.settings||typeof data.settings!=='object'||Array.isArray(data.settings))throw Error('Season settings unavailable');
+ const current=projectPublishedFixtures(data),next=projectPublishedFixtures({settings:{fixture:{rounds}}});
+ if(!next.matchCount)throw Error('At least one fixture match required');
+ const allowed=new Set(participants),seen=new Set(),roundKeys=new Set();
+ for(const round of next.rounds){
+   if(roundKeys.has(round.week))throw Error('Duplicate round');
+   roundKeys.add(round.week);
+   const teams=new Set();
+   for(const m of round.matches){
+     if(m.home===m.away||!allowed.has(m.home)||!allowed.has(m.away))throw Error('Fixture must use participating franchise names');
+     if(teams.has(m.home)||teams.has(m.away))throw Error('A franchise appears twice in a round');
+     teams.add(m.home);teams.add(m.away);seen.add(key({...m,week:round.week}));
+   }
+ }
+ if(flatten(current.rounds).some(m=>!seen.has(key(m))))throw Error('Existing published matches cannot be removed or renamed');
+ data.settings.fixture={...(data.settings.fixture||{}),rounds:next.rounds};
+ return {data,matchCount:next.matchCount,previousCount:current.matchCount};
+}
+async function context(db,userId,email,leagueId){
+ const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
+ if(!['commissioner','manager'].includes(access.body.league.role))return res(404,{error:'League management not available'});
+ const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
+ if(!season)return res(409,{error:'No active season'});
+ const rows=await db.prepare("SELECT f.name AS franchiseName FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=? AND sm.status='participating' WHERE a.league_id=? AND a.status='active' ORDER BY f.name LIMIT 201").bind(season.seasonId,leagueId).all();
+ const participants=(rows.results||[]).map(x=>x.franchiseName);
+ if(participants.length>200||new Set(participants).size!==participants.length)return res(409,{error:'Franchise directory requires reconciliation'});
+ return res(200,{season,participants,league:access.body.league});
+}
+export async function loadFixtureEditor(db,userId,email,leagueId,enabled){
+ const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
+ const {season,participants,league}=c.body;
+ return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},participants,
+  ...projectPublishedFixtures(season.seasonData),writeAvailable:!!enabled});
+}
+export async function publishFixture(db,userId,email,leagueId,payload){
+ const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
+ const {season,participants}=c.body;
+ if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
+ let plan;try{plan=planFixture(season.seasonData,payload.rounds,participants);}catch(e){return res(400,{error:e.message});}
+ if(typeof db.batch!=='function')return res(503,{error:'Transactional writes unavailable'});
+ const token=crypto.randomUUID();
+ plan.data.settings.fixture.publicationId=token;
+ const updated=JSON.stringify(plan.data);
+ // Compare exact snapshot and participant directory at write time. The
+ // publication token ties the audit INSERT to this particular update.
+ const q=String.raw`
+ UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP
+ WHERE league_id=? AND id=? AND status='active' AND data=?
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
+ AND NOT EXISTS(SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS(
+  SELECT 1 FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'
+  JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active'
+  JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=league_seasons.id AND sm.status='participating'
+  WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.name=expected.value))`;
+ const used=[...new Set(flatten(plan.data.settings.fixture.rounds).flatMap(m=>[m.home,m.away]))];
+ const audit=JSON.stringify({seasonId:season.seasonId,publicationId:token,previousMatches:plan.previousCount,publishedMatches:plan.matchCount});
+ const results=await db.batch([
+  db.prepare(q).bind(updated,leagueId,season.seasonId,season.seasonData,userId,JSON.stringify(used)),
+  db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'fixture_publish','Manual fixture published',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.fixture.publicationId')=?").bind(userId,audit,leagueId,season.seasonId,token)
+ ]);
+ if(changed(results[0])!==1)return res(409,{error:'Season, fixture or participation changed; refresh'});
+ if(changed(results[1])!==1)return res(503,{error:'Fixture audit not confirmed'});
+ return res(200,{saved:true,matchCount:plan.matchCount});
+}
+export async function handleFixtureWrite(request,env,ctx,getSession){
+ if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
+ if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
+ const match=new URL(request.url).pathname.match(/^\/api\/pilot\/fixture-editor\/([^/]+)$/);
+ if(!match||!UUID.test(match[1]))return reply(400,{error:'Invalid league'});
+ const enabled=env.LAMINA_WRITE_PILOT_ENABLED==='true';
+ if(request.method==='POST'&&!enabled)return reply(423,{error:'Fixture writes disabled until cutover'});
+ let session;try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
+ if(!session?.session?.id||!session?.user?.id||!session?.user?.email)return reply(401,{error:'Sign in first'});
+ if(!await authorizedPilotAccount(env,session.user))return reply(403,{error:'Outside pilot'});
+ try{
+  let r;
+  if(request.method==='GET')r=await loadFixtureEditor(env.AUTH_DB,session.user.id,session.user.email,match[1],enabled);
+  else{
+   if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
+   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
+   const raw=await request.text();if(raw.length>250000)return reply(413,{error:'Fixture too large'});
+   let body;try{body=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
+   r=await publishFixture(env.AUTH_DB,session.user.id,session.user.email,match[1],body);
+  }
+  return reply(r.status,r.body);
+ }catch(e){console.warn('[Lamina fixture editor]',e?.message||'unknown');return reply(503,{error:'Fixture editor unavailable'});}
+}
