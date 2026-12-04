@@ -6,6 +6,7 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
  */
 import {loadPilotLeague} from './lamina-league.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
+import {resolveMissingAliases} from './lamina-showdown-mapper.mjs';
 import {parsers} from './generated-parsers/index.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const ID=/^[a-z0-9][a-z0-9-]{4,179}$/i;
@@ -164,11 +165,15 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
   if(parsed&&typeof parsed==='object'){parsed.uploadtime=raw.uploadtime??parsed.uploadtime??null;parsed.processedAt=Date.now();}
  }catch{return res(422,{error:'The replay was retrieved, but active parser '+parser.version+' could not process its battle log.',code:'PARSER_FAILED'});}
  if(!parsed?.players?.p1||!parsed?.players?.p2||!parsed?.mons||!parsed?.luck||!parsed?.winner||!['p1','p2'].some(side=>userKey(parsed.players[side])===userKey(parsed.winner)))return res(422,{error:'Incomplete parsed replay'});
- const aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
+ let aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
  if(aliases.length>500)return res(409,{error:'Alias directory exceeds verification limit'});
  const resolve=name=>{const rows=aliases.filter(a=>userKey(a.username)===userKey(name));return rows.length===1?rows[0]:null;};
- const p1=resolve(parsed.players.p1),p2=resolve(parsed.players.p2);
- if(!p1||!p2||p1.franchiseId===p2.franchiseId||p1.franchiseName===p2.franchiseName)return res(409,{error:'Showdown accounts do not resolve uniquely to two participating franchises: '+[parsed.players.p1,parsed.players.p2].map(x=>String(x).slice(0,80)).join(' vs ')+'. Check league account aliases and season participation.'});
+ let p1=resolve(parsed.players.p1),p2=resolve(parsed.players.p2);
+ if(!p1||!p2){const mapping=await resolveMissingAliases(db,userId,email,leagueId,parsed);aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
+ if(aliases.length>500)return res(409,{error:'Alias directory exceeds verification limit'});
+ p1=resolve(parsed.players.p1);p2=resolve(parsed.players.p2);
+ if(!p1||!p2)return res(409,{code:'MAPPING_REQUIRED',error:mapping.error||'Showdown accounts need mapping or participation repair: '+[parsed.players.p1,parsed.players.p2].join(' vs '),mappingIssues:mapping.issues});}
+ if(p1.franchiseId===p2.franchiseId||p1.franchiseName===p2.franchiseName)return res(409,{code:'MAPPING_REQUIRED',error:'Both players map to the same franchise. Review saved aliases.',mappingIssues:[{username:parsed.players.p1,status:'conflict'},{username:parsed.players.p2,status:'conflict'}]});
  const previous=await existingSeasonResults(db,leagueId,season.seasonId);
  if(!previous)return res(409,{error:'Season replay index exceeds verification limit'});
  let settings;try{settings=JSON.parse(season.seasonData).settings;}catch{return res(409,{error:'Season settings unavailable'});}

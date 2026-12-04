@@ -137,7 +137,7 @@ function uiState(view=s.view){
 function rememberTab(key){uiState().tab=key;s.subview=key;}
 function updateLocation(){
  const u=new URL(location.href),tab=s.subview;
- u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&tab==='replays'?'replays':s.view);
+ u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users'].includes(tab)?tab:s.view);
  u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
 }
 function prefetch(which){
@@ -158,10 +158,10 @@ function renderShell(){
    else b.removeAttribute('aria-current');
  });
 }
-function normalizeView(view){return view==='replays'?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
+function normalizeView(view){return ['replays','users'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
  transitions.cancel();
- const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='mvp'?'mvp':which==='settings'?'account':null;
+ const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':which==='mvp'?'mvp':which==='settings'?'account':null;
  which=normalizeView(which);
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
@@ -268,13 +268,13 @@ async function refreshView(force=false){
    else if(view==='admin'){
      data=await request('/api/pilot/admin/overview/'+encodeURIComponent(s.leagueId));
      if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('League admin scope check failed');
-     const [people,mvp,rosterEditor,repair,health,replays,importInfo]=await Promise.all([
-       ...['admin/people','mvp','roster-editor','admin/participation-repair','admin/data-health'].map(p=>request('/api/pilot/'+p+'/'+encodeURIComponent(league)).catch(()=>null)),
+     const [people,mvp,rosterEditor,repair,health,mapper,replays,importInfo]=await Promise.all([
+       ...['admin/people','mvp','roster-editor','admin/participation-repair','admin/data-health','admin/showdown-mapper'].map(p=>request('/api/pilot/'+p+'/'+encodeURIComponent(league)).catch(()=>null)),
        readSection('replays',force).catch(()=>null),request('/api/pilot/replay-import/'+encodeURIComponent(league)).catch(()=>null)
      ]);
      const scoped=x=>x?.league?.leagueId===league?x:null;
      data.people=people?.readOnly===true?scoped(people):null;data.mvp=scoped(mvp);data.rosterEditor=scoped(rosterEditor);data.repair=scoped(repair);data.health=health?.readOnly===true?scoped(health):null;
-     data.replayData=scoped(replays);data.replayImport=scoped(importInfo);
+     data.mapper=scoped(mapper);data.replayData=scoped(replays);data.replayImport=scoped(importInfo);
      if(data.replayData)data.replayData.importInfo=data.replayImport;
    }
    else if(view==='site-admin'){
@@ -682,6 +682,7 @@ function renderReplays(root,data){
    else{
      const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
      const form=el('form','replay-link-form'),input=el('textarea'),report=el('div','replay-import-report'),submit=el('button','small-button','Import replays');
+     input.value=uiState('admin').pendingReplayLinks||'';input.addEventListener('input',()=>{uiState('admin').pendingReplayLinks=input.value;});
      input.required=true;input.rows=4;input.maxLength=10000;input.placeholder='Paste Showdown replay links, one per line';input.setAttribute('aria-label','Showdown replay links');
      submit.type='submit';report.setAttribute('aria-live','polite');form.append(input,submit,report);p.panel.append(form);
      const owner=currentScope();
@@ -715,10 +716,10 @@ function renderReplays(root,data){
                select.setAttribute('aria-label','Choose fixture week');
                retry.addEventListener('click',async()=>{if(!valid()||retry.disabled||submit.disabled)return;retry.disabled=true;try{const r=await send(replay,select.value);if(!r.saved)throw Error(r.error||'Import not confirmed');row.replaceChildren(el('span','','Saved · '+r.home+' vs '+r.away+' · '+r.week));(ui[reportKey]||(ui[reportKey]=[])).push({message:row.textContent,kind:'success'});input.value=input.value.split(/\r?\n/).filter(x=>x.trim()!==replay).join('\n');note('Replay saved. Stats and Ladder updated.');}catch(err){note(safeMsg(err),true);retry.disabled=false;}});
                row.append(select,retry);
-             }else{failed++;remaining.push(replay);record(replay+' · '+(result.error||'Import failed'),'error');}
+             }else{failed++;remaining.push(replay);record(replay+' · '+(result.error||'Import failed'),'error');if(result.code==='MAPPING_REQUIRED'){const issues=ui.mappingIssues||{};for(const item of result.mappingIssues||[])issues[item.username.toLowerCase()]=item;ui.mappingIssues=issues;const jump=btn('Resolve Showdown accounts',()=>setView('users'));report.append(jump);}}
            }catch(err){failed++;remaining.push(replay);record(replay+' · '+safeMsg(err),'error');}
          }
-         if(valid()){input.value=remaining.join('\n');record(saved+' saved · '+failed+' failed · '+ambiguous+' need a week','summary');if(!ambiguous&&saved){await refreshView(true);note(saved+' replay(s) imported.');}}
+         if(valid()){input.value=remaining.join('\n');ui.pendingReplayLinks=input.value;record(saved+' saved · '+failed+' failed · '+ambiguous+' need a week','summary');if(!ambiguous&&saved){await refreshView(true);note(saved+' replay(s) imported.');}}
        }finally{submit.disabled=false;input.disabled=false;}
      });
    }
@@ -1007,10 +1008,48 @@ function renderParticipationRepair(root,info){
    }catch(e){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Repair failed: '+safeMsg(e),true);}finally{b.disabled=false;}
  },'primary-action');p.panel.append(b);root.append(p.panel);
 }
+function renderMapper(root,data,repair){
+ const p=card('Showdown mapper','Link Showdown names and alternate accounts to league members. Saved names are used in every future import, Stats and Ladder.');
+ if(!data){p.panel.append(el('p','muted','Mapping service unavailable.'));root.append(p.panel);return;}
+ const league=data.league.leagueId,season=data.season.id,owner=currentScope(),state=uiState('admin');
+ const accounts=data.accounts||[],aliases=data.aliases||[],known=data.known||[];
+ const active=accounts.filter(a=>a.participation==='participating');
+ p.panel.append(el('p','small muted',active.length+' participating accounts · '+aliases.length+' saved aliases · '+known.length+' recognized names available to map'));
+ if(active.length<accounts.length)p.panel.append(el('p','muted','Some assigned franchises have missing participation or are sitting out. Check the participation status before importing.'));
+ const valid=()=>owner===currentScope()&&s.view==='admin'&&s.subview==='users';
+ async function save(body,control){if(!valid()||control.disabled)return;control.disabled=true;try{
+ const response=await fetch('/api/pilot/admin/showdown-mapper/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:season,...body})});
+ const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Mapping not saved');
+ s.data={};readCache.clear();renderedViews.clear();if(valid()){await refreshView(true);note(result.added!=null?result.added+' Showdown names saved.':'Mapping updated.');}
+ }catch(e){if(valid())note(safeMsg(e),true);}finally{control.disabled=false;}}
+ const accountSelect=()=>{const select=el('select');select.append(new Option('Select league account',''));for(const a of accounts)select.append(new Option((a.username||'Unnamed account')+' · '+a.franchiseName+(a.participation==='participating'?'':' ('+(a.participation||'missing participation')+')'),a.userId));return select;};
+ if(data.writeAvailable){
+ const form=el('form','mapper-form'),names=el('textarea'),select=accountSelect(),submit=el('button','small-button','Save aliases');names.placeholder='Showdown names, one per line or comma separated';names.rows=2;names.required=true;select.required=true;submit.type='submit';form.append(names,select,submit);
+ form.addEventListener('submit',e=>{e.preventDefault();void save({operation:'add',userId:select.value,names:names.value.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean)},submit);});p.panel.append(form);
+ if(known.length){const details=el('details','diagnostics');details.append(el('summary','','Review '+known.length+' recognized names'));for(const k of known)details.append(smallLine(k.username,k.franchiseName+' · '+(k.source==='legacy'?'Imported team map':'Account name')));p.panel.append(details,btn('Auto-map recognized names',e=>save({operation:'auto'},e.currentTarget)));}
+ }else p.panel.append(el('p','muted','Mapper writes disabled.'));
+ const pending=card('Unmatched replay accounts','Names from recent import failures. Review suggestions and select the correct account.');
+ const savedKeys=new Set(aliases.map(a=>a.username.toLowerCase().replace(/[^a-z0-9]/g,'')));
+ let count=0;
+ for(const issue of Object.values(state.mappingIssues||{})){
+ if(savedKeys.has(issue.username.toLowerCase().replace(/[^a-z0-9]/g,''))&&issue.status==='unknown')continue;
+ count++;const row=el('div','mapper-row'),label=el('div');label.append(el('strong','',issue.username),el('small','muted',issue.franchiseName?issue.franchiseName+' · '+issue.status:issue.status==='unknown'?'Unmatched account':issue.status));
+ row.append(label);
+ if(data.writeAvailable&&issue.status==='unknown'){
+ const select=accountSelect(),best=issue.suggestions||[];if(best.length&&(!best[1]||best[0].overlap>best[1].overlap)){select.value=best[0].userId;label.append(el('small','muted','Roster suggestion: '+best[0].franchiseName+' ('+best[0].overlap+'/'+best[0].total+' Pokémon)'));}
+ select.setAttribute('aria-label','Account for '+issue.username);const b=btn('Save alias',e=>{if(!select.value){note('Choose an account first.',true);return;}void save({operation:'add',userId:select.value,names:[issue.username]},e.currentTarget);});row.append(select,b);
+ }pending.panel.append(row);}
+ if(!count)pending.panel.append(el('p','muted','No unmatched names recorded in this session. Import replays or enter aliases manually.'));
+ pending.panel.append(btn('Return to replay importer',()=>setView('replays')));
+ const directory=card('Saved aliases'),search=el('input'),list=el('div','mapper-list');search.type='search';search.placeholder='Search Showdown names or franchises';directory.panel.append(search,list);
+ const paint=()=>{list.replaceChildren();const q=search.value.trim().toLowerCase();for(const a of aliases){const account=accounts.find(x=>x.userId===a.userId),name=account?.franchiseName||'No active franchise',user=account?.username||'Unknown account';if(q&&!([a.username,name,user].join(' ').toLowerCase().includes(q)))continue;const row=el('div','mapper-row'),label=el('div');label.append(el('strong','',a.username),el('small','muted',user+' · '+name));row.append(label);if(data.writeAvailable)row.append(btn('Remove',e=>{if(confirm('Remove this saved alias? Imported replay attribution is protected.'))void save({operation:'remove',aliasId:a.id},e.currentTarget);}));list.append(row);}if(!list.children.length)list.append(el('p','muted','No matching saved aliases.'));};search.addEventListener('input',paint);paint();
+ root.append(p.panel);if(repair?.status!=='complete')renderParticipationRepair(root,repair);root.append(pending.panel,directory.panel);
+}
 function renderAdminPage(root,data){
  root.append(heading('League Admin',s.leagueName));
- pageTabs(root,[['overview','League management'],['replays','Replay management']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','League management'],['users','User Management'],['replays','Replay management']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
+   else if(tab==='users'){renderMapper(body,data.mapper,data.repair);renderAdminPeople(body,data.people);}
    else if(data.replayData||data.replayImport)renderReplays(body,{...(data.replayData||{}),importInfo:data.replayImport});
    else childrenEmpty(body,'Replay management unavailable','Refresh to retry the replay service.');
  });
@@ -1030,7 +1069,7 @@ function renderAdmin(root,data){
  actions.panel.append(smallLine('Franchise claims',data.people?.permissions?.canApproveRequests?'Available':'Read only'));
  actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
  actions.panel.append(btn('My MVP ballots',()=>setView('mvp')));
- actions.panel.append(btn('Replays',()=>setView('replays')));
+ actions.panel.append(btn('Replays',()=>setView('replays')),btn('User Management',()=>setView('users')));
  actions.panel.append(btn('Fixtures',()=>setView('season')));
  panels.append(actions.panel);root.append(panels);
  renderMvpManagement(root,data.mvp);
@@ -1055,7 +1094,9 @@ function renderAdmin(root,data){
    }
    const diagnostics=el('details','diagnostics');diagnostics.append(el('summary','','Data health details'),h.panel);root.append(diagnostics);
  }else root.append(el('div','alert','D1 data health is unavailable. An empty page does not prove the database is empty.'));
- const people=data.people;
+
+}
+function renderAdminPeople(root,people){
  if(people){
    if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));
    const open=el('div','card-grid');
