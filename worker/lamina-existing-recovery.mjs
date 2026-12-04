@@ -13,7 +13,8 @@ const eligible=String.raw`SELECT l.id,lower(trim(l.email)) AS email,COALESCE(NUL
  AND EXISTS(SELECT 1 FROM league_members m JOIN leagues q ON q.id=m.league_id AND q.status='active' WHERE m.user_id=l.id AND m.status='active')))
  AND NOT EXISTS(SELECT 1 FROM "user" u WHERE (u.id=l.id OR lower(u.email)=lower(l.email)) AND NOT(u.id=l.id AND lower(u.email)=lower(l.email)))
  AND NOT EXISTS(SELECT 1 FROM "account" a WHERE a."userId"=l.id AND a."providerId"='credential' AND a."accountId"<>l.id)
- AND (SELECT COUNT(*) FROM "account" a WHERE a."userId"=l.id AND a."providerId"='credential')<=1`;
+ AND (SELECT COUNT(*) FROM "account" a WHERE a."userId"=l.id AND a."providerId"='credential')<=1
+ AND (EXISTS(SELECT 1 FROM lamina_account_access g WHERE g.user_id=l.id AND g.status='active') OR NOT EXISTS(SELECT 1 FROM "account" a WHERE a."userId"=l.id AND a."providerId"='credential' AND a.password IS NOT NULL))`;
 export async function prepareExistingRecovery(env,email){
  if(env.LAMINA_MULTI_ACCOUNT_ENABLED!=='true'||env.LAMINA_EXISTING_MEMBER_RECOVERY_ENABLED==='false')return false;
  if(typeof email!=='string'||email.length>254||!/^([^\s@]+)@([^\s@]+\.[^\s@]+)$/.test(email))return false;
@@ -28,4 +29,17 @@ export async function prepareExistingRecovery(env,email){
   await db.batch([createUser,createCredential,grant]);
   return await allowedLoginEmail(env,email);
  }catch{console.warn('[Lamina auth] EXISTING_RECOVERY_PROVISION_FAILED');return false;}
+}
+
+// Bound the additional pre-auth database work separately from Better Auth's
+// own reset-token and email rate limit. Cloudflare supplies the trusted IP.
+export async function recoveryProvisionAllowed(env,request){
+ if(request.headers.get('origin')!==new URL(request.url).origin)return false;
+ const ip=request.headers.get('cf-connecting-ip');
+ if(!ip||ip.length>64)return false;
+ try{
+  const now=Date.now(),key='lamina-existing-recovery:'+ip;
+  const r=await env.AUTH_DB.prepare('INSERT INTO "rateLimit"(id,key,count,lastRequest) VALUES (?,?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN lastRequest<? THEN 1 ELSE count+1 END,lastRequest=CASE WHEN lastRequest<? THEN excluded.lastRequest ELSE lastRequest END RETURNING count').bind(crypto.randomUUID(),key,now,now-900000,now-900000).first();
+  return !!r&&Number(r.count)<=6;
+ }catch{return false;}
 }
