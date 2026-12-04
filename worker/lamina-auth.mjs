@@ -5,7 +5,7 @@
  */
 import { betterAuth } from 'better-auth';
 import {allowedLoginEmail,authorizedPilotAccount} from './lamina-account-access.mjs';
-import {prepareExistingRecovery} from './lamina-existing-recovery.mjs';
+import {prepareExistingRecovery,recoveryProvisionAllowed} from './lamina-existing-recovery.mjs';
 import {registrationEnabled,validEmail,validUsername,registrationConflict,pendingNativeUser,activateVerifiedRegistration} from './lamina-registration.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
@@ -217,7 +217,7 @@ export async function handlePilotAuth(request, env, ctx) {
     let data;
     try { data = await request.clone().json(); } catch { return json(400, { error: 'Invalid JSON' }); }
     const email = String(data?.email || '').trim().toLowerCase();
-    if (!(await allowedLoginEmail(env,email)) && !(await activateVerifiedRegistration(env,email)) && !(url.pathname.endsWith('request-password-reset') && await prepareExistingRecovery(env,email))) {
+    if (!(await allowedLoginEmail(env,email)) && !(await activateVerifiedRegistration(env,email)) && !(url.pathname.endsWith('request-password-reset') && await recoveryProvisionAllowed(env,request) && await prepareExistingRecovery(env,email))) {
       if(url.pathname.endsWith('sign-in/email')&&registrationEnabled(env)&&await pendingNativeUser(env.AUTH_DB,email))return json(403,{error:'Verify your email first, then sign in. You can resend the verification link below.'});
       // Do not reveal if a different email has an existing legacy account.
       if (url.pathname.endsWith('request-password-reset')) {
