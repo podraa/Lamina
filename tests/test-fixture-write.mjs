@@ -42,6 +42,20 @@ test('fixture write and audit commit together; stale season or wrong role cannot
  d.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_logs BEGIN SELECT RAISE(ABORT,'audit failed'); END;");
  await assert.rejects(publishFixture(db,user,email,league,{...payload,rounds:[...payload.rounds,{week:'Week 3',matches:[{home:'Alpha',away:'Beta'}]}]}));
  assert.equal(JSON.parse(d.prepare('SELECT data FROM league_seasons').get().data).settings.fixture.rounds.length,2);
+ d.exec("DROP TRIGGER fail_audit; CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT); CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT); CREATE TABLE showdown_account_aliases(league_id TEXT,user_id TEXT,showdown_username TEXT); CREATE TABLE sbl_mvp_matches(league_id TEXT,season_id TEXT,week TEXT,home_team TEXT,away_team TEXT); CREATE TABLE sbl_mvp_ballots(league_id TEXT,season_id TEXT,week TEXT,home_team TEXT,away_team TEXT); CREATE TABLE lamina_mvp_assignments(league_id TEXT,season_id TEXT,week TEXT,home_team TEXT,away_team TEXT);");
+ d.prepare('INSERT INTO showdown_account_aliases VALUES (?,?,?)').run(league,user,'alpha');
+ d.prepare('INSERT INTO showdown_account_aliases VALUES (?,?,?)').run(league,'v','beta');
+ d.prepare('INSERT INTO league_replays VALUES (?,?,?,?)').run(league,'s','replay-1',JSON.stringify({week:'1',players:{p1:'alpha',p2:'beta'}}));
+ d.prepare('INSERT INTO lamina_mvp_assignments VALUES (?,?,?,?,?)').run(league,'s','Week 2','Beta','Alpha');
+ const corrected=[rounds[0],{week:'Week 2',matches:[{home:'Alpha',away:'Beta'}]}];
+ const correction={seasonId:'s',mode:'correct',previousRounds:payload.rounds,rounds:corrected};
+ assert.equal((await publishFixture(db,user,email,league,{...correction,rounds:[{week:'Week 1',matches:[{home:'Beta',away:'Alpha'}]},corrected[1]]})).status,409);
+ assert.equal((await publishFixture(db,user,email,league,correction)).status,200);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM lamina_mvp_assignments').get().n,0);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,1);
+ assert.equal((await publishFixture(db,user,email,league,correction)).status,409);
+ d.prepare('INSERT INTO sbl_mvp_matches VALUES (?,?,?,?,?)').run(league,'s','Week 2','Alpha','Beta');
+ assert.equal((await publishFixture(db,user,email,league,{...correction,previousRounds:corrected,rounds:payload.rounds})).status,409);
 });
 
 test('fixture write gate is independent and defaults off',()=>{assert.equal(fixtureWritesEnabled({}),false);assert.equal(fixtureWritesEnabled({LAMINA_FIXTURE_WRITE_ENABLED:'true'}),true);assert.equal(fixtureWritesEnabled({LAMINA_FIXTURE_WRITE_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);});

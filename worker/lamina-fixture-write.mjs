@@ -1,6 +1,5 @@
-/** Commissioner-only manual fixture publication. Existing published match
- * identities cannot be removed or changed by this endpoint, preserving MVP
- * and replay attribution. Atomic snapshot compare and metadata audit. */
+/** Commissioner-only fixture publication. Explicit reviewed corrections may
+ * replace unplayed fixtures, with transactional replay and MVP guards. */
 import {loadPilotLeague} from './lamina-league.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
@@ -73,9 +72,9 @@ export async function publishFixture(db,userId,email,leagueId,payload){
   for(const t of ['sbl_mvp_ballots','sbl_mvp_matches',...(tables.has('lamina_mvp_publications')?['lamina_mvp_publications']:[])]){
    guards.push(' AND NOT '+exact(t));guardArgs.push(removed);
   }
-  const wk=x=>"replace(replace(lower(trim("+x+")),'week',''),' ','')";
+  const wk=x=>{const v="replace(replace(lower(trim("+x+")),'week',''),' ','')";return "(CASE WHEN "+v+"<>'' AND "+v+" NOT GLOB '*[^0-9]*' THEN CAST(CAST("+v+" AS INTEGER) AS TEXT) ELSE "+v+" END)";};
   const normalized=x=>"lower(replace(replace(replace(replace(replace("+x+",' ',''),'_',''),'-',''),'.',''),'''',''))";
-  const mapped=side=>"SELECT DISTINCT f.name FROM showdown_account_aliases a JOIN franchise_assignments fa ON fa.league_id=a.league_id AND fa.user_id=a.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE a.league_id=r.league_id AND "+normalized("a.showdown_username")+"="+normalized("json_extract(r.replay_data,'$.players."+side+"')");
+  const mapped=side=>"SELECT DISTINCT f.name FROM showdown_account_aliases a JOIN franchise_assignments fa ON fa.league_id=a.league_id AND fa.user_id=a.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members lm ON lm.league_id=a.league_id AND lm.user_id=a.user_id AND lm.status='active' JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=r.season_id AND sm.status='participating' WHERE a.league_id=r.league_id AND "+normalized("a.showdown_username")+"="+normalized("json_extract(r.replay_data,'$.players."+side+"')");
   for(const t of ['league_replays','replays']){
    const a=mapped('p1'),b=mapped('p2');
    guards.push(" AND NOT EXISTS(SELECT 1 FROM json_each(?) x JOIN "+t+" r ON r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id WHERE substr(r.replay_id,1,2)<>'__' AND (NOT json_valid(r.replay_data) OR json_extract(r.replay_data,'$.week') IS NULL OR ("+wk("json_extract(r.replay_data,'$.week')")+"="+wk("json_extract(x.value,'$[0]')")+" AND ((SELECT COUNT(*) FROM ("+a+"))<>1 OR (SELECT COUNT(*) FROM ("+b+"))<>1 OR (("+a+") IN (json_extract(x.value,'$[1]'),json_extract(x.value,'$[2]')) AND ("+b+") IN (json_extract(x.value,'$[1]'),json_extract(x.value,'$[2]')))))))");
