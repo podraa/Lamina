@@ -5,16 +5,16 @@
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#102a38"><title>Lamina | League workspace</title>
 <link rel="icon" href="/assets/lamina-mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/css/pages/lamina-workspace.css?v=CP4.215">
-<link rel="stylesheet" href="/css/pages/lamina-presentation.css?v=CP4.215">
-<script src="/js/sbl-themes.js?v=CP4.215" data-palette-only="true" defer></script>
-<script src="/js/pokemon-dex-ids.js?v=CP4.215" defer></script>
-<script src="/js/services/pokemon.js?v=CP4.215" defer></script>
-<script src="/js/services/fixture-manual.js?v=CP4.215" defer></script>
-<script src="/js/services/lamina-fa-filters.js?v=CP4.215" defer></script>
-<script src="/js/services/lamina-navigation-cache.js?v=CP4.215" defer></script>
-<script src="/js/services/lamina-stats-ui.js?v=CP4.215" defer></script>
-<script src="/js/pages/lamina-workspace.js?v=CP4.215" defer></script>
+<link rel="stylesheet" href="/css/pages/lamina-workspace.css?v=CP4.216">
+<link rel="stylesheet" href="/css/pages/lamina-presentation.css?v=CP4.216">
+<script src="/js/sbl-themes.js?v=CP4.216" data-palette-only="true" defer></script>
+<script src="/js/pokemon-dex-ids.js?v=CP4.216" defer></script>
+<script src="/js/services/pokemon.js?v=CP4.216" defer></script>
+<script src="/js/services/fixture-manual.js?v=CP4.216" defer></script>
+<script src="/js/services/lamina-fa-filters.js?v=CP4.216" defer></script>
+<script src="/js/services/lamina-navigation-cache.js?v=CP4.216" defer></script>
+<script src="/js/services/lamina-stats-ui.js?v=CP4.216" defer></script>
+<script src="/js/pages/lamina-workspace.js?v=CP4.216" defer></script>
 </head>
 <body data-theme="trainer">
 <div class="app-shell">
@@ -24,7 +24,8 @@
       <div class="league-switch"><label class="sr-only" for="leagueSelect">Select league</label><select id="leagueSelect" aria-label="Active league"><option>Loading leagues</option></select><span id="sideSeason" class="small-muted"></span></div>
       <div class="top-actions">
         <label for="themeSelect" class="sr-only">Choose visual theme</label>
-        <select id="themeSelect" title="Choose colour theme"><option value="snowfall">Snowfall</option></select>
+        <select id="themeSelect" hidden title="Choose colour theme"><option value="snowfall">Snowfall</option></select>
+        <button type="button" id="themePickerButton" aria-haspopup="dialog" class="theme-picker-trigger">Theme</button>
         <button type="button" id="quickRefresh" aria-label="Refresh league data" title="Refresh league data">↻</button>
         <button type="button" data-view="settings" aria-label="Account preferences">Account</button>
       </div>
@@ -51,11 +52,12 @@
         <div id="viewRoot" class="view-root" aria-live="polite"></div>
         <footer class="site-footer">
           <span>lamina <span class="footer-muted">/ built for competitive draft leagues</span></span>
-          <span>CP4.215 · Staging</span>
+          <span>CP4.216 · Staging</span>
         </footer>
       </div>
     </main>
   </div>
 </div>
+<dialog id="themePickerDialog" class="theme-picker-dialog" aria-label="Colour themes"><div class="theme-dialog-head"><strong>Appearance</strong><button type="button" id="themePickerClose" class="small-button">Close</button></div><div id="themePickerBody"></div></dialog>
 </body>
 </html>
