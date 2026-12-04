@@ -158,3 +158,11 @@ test('workspace includes functional sprite service and tolerates removed decorat
  assert.match(js,/spriteUrlCandidates/);
  assert.doesNotMatch(js,/heroSide/);
 });
+
+test('replay index remains available when unrelated season snapshot is malformed',async()=>{
+ const {db,sql}=database();
+ sql.prepare('UPDATE league_seasons SET data=?').run('{broken');
+ const replay=await loadReadSection(db,MY,EMAIL,SBL,'replays');
+ assert.equal(replay.body.reportedCount,1);
+ await assert.rejects(loadReadSection(db,MY,EMAIL,SBL,'rosters'));
+});

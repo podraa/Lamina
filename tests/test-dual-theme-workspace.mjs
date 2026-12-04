@@ -37,10 +37,12 @@ test('original scenic art and two named theme variables are provided',()=>{
   assert.match(html,/Trainer HQ/);
   assert.match(html,/Clubhouse/);
 });
-test('no direct Supabase, unsafe raw HTML, or purported working MVP vote submission',()=>{
+test('no direct Supabase or unsafe raw HTML; MVP controls require server write capability',()=>{
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
   assert.doesNotMatch(js,/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/);
   assert.match(js,/MVP.*migration|vote submission still being migrated/i);
+  assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);
+  assert.match(js,/!write\|\|!allowed\|\|!m\.votingOpen/);
   assert.match(html,/noindex,nofollow/);
   assert.match(js,/No demo data is substituted/);
 });
