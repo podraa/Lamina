@@ -23,8 +23,8 @@ function database({membership=true,owned=1,snapshot=SNAP,duplicateReplay=true}={
     CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
     CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT,season_key TEXT);
     CREATE TABLE draft_picks(id INTEGER,league_id TEXT,season_id TEXT,reverted_at TEXT);
-    CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT);
-    CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT);
+    CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT,replay_data TEXT DEFAULT '{}');
+    CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT,replay_data TEXT DEFAULT '{}');
   `);
   sql.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(MY,EMAIL);
   sql.prepare('INSERT INTO leagues VALUES (?,?)').run(SBL,'SBL');
@@ -34,9 +34,9 @@ function database({membership=true,owned=1,snapshot=SNAP,duplicateReplay=true}={
   sql.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(SBL,'s16',MY,'sitting_out');
   sql.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s16',SBL,'Season 16','active',JSON.stringify(snapshot),'2026-11-30','2026-11-30','s16');
   sql.prepare('INSERT INTO draft_picks VALUES (?,?,?,?)').run(1,SBL,'s16',null);
-  sql.prepare('INSERT INTO league_replays VALUES (?,?,?,?)').run(SBL,'s16','gen9ou-123456','2026-11-29');
-  sql.prepare('INSERT INTO replays VALUES (?,?,?,?)').run(SBL,'s16','__dashboard_state__','2026-11-29');
-  if(duplicateReplay)sql.prepare('INSERT INTO replays VALUES (?,?,?,?)').run(SBL,'s16','gen9ou-123456','2026-11-29');
+  sql.prepare('INSERT INTO league_replays(league_id,season_id,replay_id,created_at) VALUES (?,?,?,?)').run(SBL,'s16','gen9ou-123456','2026-11-29');
+  sql.prepare('INSERT INTO replays(league_id,season_id,replay_id,created_at) VALUES (?,?,?,?)').run(SBL,'s16','__dashboard_state__','2026-11-29');
+  if(duplicateReplay)sql.prepare('INSERT INTO replays(league_id,season_id,replay_id,created_at) VALUES (?,?,?,?)').run(SBL,'s16','gen9ou-123456','2026-11-29');
   const calls=[];
   const wrapped={prepare(query){return {bind(...args){calls.push({query,args});const statement=sql.prepare(query);return {
     async first(){return statement.get(...args)||null;},async all(){return {results:statement.all(...args)};}

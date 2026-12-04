@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {execFileSync} from 'node:child_process';
 import {formId,projectReplayFacts,readSeasonReplayInputs,handlePilotReplayFacts} from '../worker/lamina-replay-facts.mjs';
+import {reconcileReplayRows,fixtureReplayRows} from '../worker/lamina-replay-index.mjs';
 
 const aliases=[
  {showdownUsername:'Alpha V',franchiseId:'teamA',franchiseName:'Azure'},
@@ -110,7 +111,9 @@ test('new Worker depends on processed replay data; not Supabase or a second uplo
  const js=readFileSync(new URL('../worker/lamina-replay-facts.mjs',import.meta.url),'utf8');
  const index=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
  const ladder=readFileSync(new URL('../worker/lamina-ladder.mjs',import.meta.url),'utf8');
- assert.match(js,/SELECT replay_id AS replayId,replay_data AS replayData/);
+ const replayIndex=readFileSync(new URL('../worker/lamina-replay-index.mjs',import.meta.url),'utf8');
+ assert.match(js,/readReplayIndex/);
+ assert.match(replayIndex,/SELECT replay_id AS replayId,replay_data AS replayData/);
  assert.match(js,/showdown_account_aliases/);
  assert.match(js,/franchise_assignments/);
  assert.match(index,/handlePilotReplayFacts/);
@@ -125,3 +128,15 @@ test('new Worker depends on processed replay data; not Supabase or a second uplo
 });
 
 test('scouting uses per-replay observed moves and canonical Mega identity without raw participant names',()=>{const a=replay('gen9-001'),b=JSON.parse(a.replayData);b.mons.base.moves={Flamethrower:2};b.mons.mega.moves={Flamethrower:1,'Dragon Claw':2};a.replayData=JSON.stringify(b);const s=projectReplayFacts([a,a],aliases,{scouting:true});const m=s.pokemon.find(x=>x.formId==='charizard-mega-x');assert.deepEqual(m.observedMoves.find(x=>x.name==='Flamethrower'),{name:'Flamethrower',uses:3,games:1});assert.equal(s.history.length,1);assert.equal(s.history[0].winner,'Azure');assert.ok(!JSON.stringify(s).includes('Alpha V'));});
+
+test('shared replay index prefers processed records, deduplicates and surfaces conflicting facts',()=>{
+ const first=replay('same'),v=JSON.parse(first.replayData);
+ const fallback=reconcileReplayRows([{replayId:'same',replayData:'{}'}],[first]);
+ assert.equal(fallback.entries.length,1);assert.equal(fallback.entries[0].source,'replays');assert.equal(fallback.conflictIds.length,0);
+ const copy=reconcileReplayRows([first],[{replayId:'same',replayData:JSON.stringify({...v,players:{p2:v.players.p2,p1:v.players.p1}})}]);
+ assert.equal(copy.entries.length,1);assert.equal(copy.conflictIds.length,0);
+ const conflict=reconcileReplayRows([first],[{replayId:'same',replayData:JSON.stringify({...v,winner:'Beta V'})}]);
+ assert.deepEqual(conflict.conflictIds,['same']);assert.equal(conflict.entries[0].conflict,true);
+ assert.equal(fixtureReplayRows(fallback)[0].p1,'Alpha V');
+ assert.deepEqual(reconcileReplayRows([first,first],[]).conflictIds,['same']);
+});
