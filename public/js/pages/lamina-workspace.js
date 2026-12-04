@@ -215,6 +215,11 @@ async function refreshView(force=false){
      data.results=ladder?.league?.leagueId===s.leagueId&&ladder.season?.id===data.season?.id&&!ladder.partialReplayIndex?ladder.matchResults||[]:null;
      if(canLeagueAdmin())data.editor=await request('/api/pilot/fixture-editor/'+encodeURIComponent(s.leagueId)).catch(()=>null);
    }
+   else if(view==='rosters'){
+     data=await readSection('rosters',force);
+     data.tradeHistory=await request('/api/pilot/trade-history/'+encodeURIComponent(s.leagueId)).catch(()=>null);
+     if(data.tradeHistory?.league?.leagueId!==s.leagueId)data.tradeHistory=null;
+   }
    else if(view==='free-agency'){
      data=await readSection('free-agency',force);
      data.leagueRules=await leagueRules(force).catch(()=>null);
@@ -242,6 +247,7 @@ async function refreshView(force=false){
      data.people=await request('/api/pilot/admin/people/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      if(data.people&&(data.people.readOnly!==true||data.people.league?.leagueId!==s.leagueId))
        data.people=null;
+     data.rosterEditor=await request('/api/pilot/roster-editor/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      data.health=await request('/api/pilot/admin/data-health/'+encodeURIComponent(s.leagueId)).catch(()=>null);
      if(data.health&&(data.health.readOnly!==true||data.health.league?.leagueId!==s.leagueId))data.health=null;
    }
@@ -407,6 +413,19 @@ function renderRosters(root,data){
  }
  if(!teams.length)childrenEmpty(cards,'No rosters can be displayed.',data.status==='no_active_season'?'No active D1 season is recorded.':data.status==='not_published'?'The active D1 season has no published roster snapshot.':'Check League Admin > Data health for missing or unmatched records.');
  layout.append(cards,detail);root.append(layout);
+ const history=card('Confirmed trade history','Commissioner-recorded trades across this league. Free Agency moves and corrections are excluded.');
+ if(!data.tradeHistory)history.panel.append(el('p','muted small','Trade history unavailable.'));
+ else{
+   for(const trade of data.tradeHistory.trades||[]){
+     const entry=el('div','team-line'),left=el('div');
+     left.append(el('strong','',trade.franchises.map(x=>x.franchise).join(' / ')));
+     for(const team of trade.franchises)left.append(el('p','small',team.franchise+' received '+team.received.join(', ')));
+     entry.append(left,el('span','muted small',trade.seasonName+' · '+(trade.recordedAt||'Date unavailable')));history.panel.append(entry);
+   }
+   if(!data.tradeHistory.trades?.length)history.panel.append(el('p','muted small','No verified confirmed trades recorded.'));
+   if(data.tradeHistory.partial||data.tradeHistory.invalidRecords)history.panel.append(el('p','muted small','History is partial; unsupported records are excluded.'));
+ }
+ root.append(history.panel);
 }
 function renderAgency(root,data){
  const mons=data.pokemon||[];
@@ -813,6 +832,46 @@ async function submitClaimDecision(requestId,decision,control){
    note('Claim decision failed: '+(e?.message||'unknown'),true);
  }finally{control.disabled=false;}
 }
+function renderRosterEditor(root,info){
+ const p=card('Manual roster transactions','Record agreed trades or Free Agency changes. No automated trade negotiation or trade-credit deduction.');
+ if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){
+   p.panel.append(el('p','muted small','Roster writes require verified ownership, a published FA pool, configured rules and the D1 write flag.'));root.append(p.panel);return;
+ }
+ const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
+ const form=el('form','mvp-form'),kind=el('select');
+ kind.setAttribute('aria-label','Transaction type');
+ for(const [value,label] of [['correction','Roster correction'],['free_agency','Free Agency acquisition'],['manual_trade','Confirmed manual trade']])kind.append(new Option(label,value));
+ form.append(kind);
+ const fields=[];
+ for(let i=0;i<2;i++){
+   const group=el('div','mvp-form'),team=el('select'),remove=el('input'),add=el('input'),hint=el('p','small muted');
+   team.setAttribute('aria-label','Franchise '+(i+1));team.append(new Option('Choose franchise',''));
+   for(const t of info.teams)team.append(new Option(t.name,t.name));
+   remove.placeholder='Remove Pokémon, comma separated';remove.setAttribute('aria-label','Remove Pokémon from franchise '+(i+1));
+   add.placeholder='Add Pokémon, comma separated';add.setAttribute('aria-label','Add Pokémon to franchise '+(i+1));
+   team.addEventListener('change',()=>{hint.textContent=(info.teams.find(t=>t.name===team.value)?.pokemon||[]).join(', ');});
+   group.append(team,hint,remove,add);form.append(group);fields.push({group,team,remove,add});
+ }
+ fields[1].group.hidden=true;
+ kind.addEventListener('change',()=>{fields[1].group.hidden=kind.value!=='manual_trade';});
+ const reason=el('input');reason.required=true;reason.maxLength=500;reason.placeholder='Reason / agreed trade reference';reason.setAttribute('aria-label','Transaction reason');
+ const submit=el('button','small-button','Record transaction');submit.type='submit';form.append(reason,submit);p.panel.append(form);
+ form.addEventListener('submit',async e=>{
+   e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='admin')return;
+   const split=x=>x.split(',').map(x=>x.trim()).filter(Boolean);
+   const operations=fields.slice(0,kind.value==='manual_trade'?2:1).map(f=>({franchise:f.team.value,remove:split(f.remove.value),add:split(f.add.value)}));
+   if(operations.some(o=>!o.franchise)){note('Choose participating franchises.',true);return;}
+   if(!confirm('Record this roster transaction?'))return;
+   submit.disabled=true;
+   try{
+     const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:reason.value,operations})});
+     const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Transaction not confirmed');
+     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note('Roster transaction recorded.');}
+   }catch(err){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Roster transaction failed: '+safeMsg(err),true);}
+   finally{submit.disabled=false;}
+ });
+ root.append(p.panel);
+}
 function renderAdmin(root,data){
  const t=data.totals||{};
  root.append(heading('League Administration',data.league?.leagueName+' · '+data.role+' · Read-only migration dashboard'));
@@ -830,10 +889,11 @@ function renderAdmin(root,data){
  panels.append(season.panel);
  const actions=card('Commissioner tools','Migration progress, not operational write controls.');
  actions.panel.append(smallLine('Franchise claim approvals','Not migrated'));
- actions.panel.append(smallLine('Roster and Free Agency editor','Not migrated'));
+ actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
  actions.panel.append(link('MVP voting and windows','/lamina-workspace.html?view=mvp&league='+encodeURIComponent(s.leagueId)));
  actions.panel.append(smallLine('Replay imports and review','Not migrated'));
  panels.append(actions.panel);root.append(panels);
+ renderRosterEditor(root,data.rosterEditor);
  const health=data.health;
  if(health){
    const h=card('Data health','Current D1 snapshot checks, not proof of live Supabase parity.');

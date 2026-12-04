@@ -6,14 +6,15 @@
  */
 const own = (o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const text = (x,max=140)=> typeof x==='string' && x.trim() && x.trim().length<=max ? x.trim() : null;
-const key = value => {
+export const ownershipKey = value => {
   let x=String(value||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m');
   // Preserve distinct forms. Support common Showdown Mega spellings without
   // treating base and Mega species as the same owned Pokémon.
-  x=x.replace(/^mega[ -]+(.+?)[ -]+([xy])$/,'$1-mega-$2')
+  x=x.replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2')
     .replace(/^mega[ -]+(.+)$/,'$1-mega');
   return x.replace(/[^a-z0-9]/g,'');
 };
+const key=ownershipKey;
 const num = x=>x===null||x===undefined||x===''?null:(Number.isFinite(Number(x)) && Number(x)>=0 && Number(x)<=999 ? Number(x):null);
 
 export function readSeasonSnapshot(raw) {
