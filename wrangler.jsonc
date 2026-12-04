@@ -2,9 +2,23 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "battle-tower-staging",
   "keep_vars": true,
-  "vars": {"LAMINA_REPLAY_IMPORT_ENABLED": "true", "LAMINA_SHOWDOWN_MAPPING_ENABLED": "true", "LAMINA_MVP_WRITE_ENABLED": "true", "LAMINA_MVP_SETUP_ENABLED": "true", "LAMINA_FIXTURE_WRITE_ENABLED": "true", "LAMINA_ROSTER_WRITE_ENABLED": "true", "LAMINA_COLOUR_WRITE_ENABLED": "true", "LAMINA_FINALS_WRITE_ENABLED": "true", "LAMINA_LANDING_ENABLED": "true", "LAMINA_REGISTRATION_ENABLED": "true", "LAMINA_MVP_SEASON_VOTING_ENABLED": "true"},
+  "vars": {
+    "LAMINA_REPLAY_IMPORT_ENABLED": "true",
+    "LAMINA_SHOWDOWN_MAPPING_ENABLED": "true",
+    "LAMINA_MVP_WRITE_ENABLED": "true",
+    "LAMINA_MVP_SETUP_ENABLED": "true",
+    "LAMINA_FIXTURE_WRITE_ENABLED": "true",
+    "LAMINA_ROSTER_WRITE_ENABLED": "true",
+    "LAMINA_COLOUR_WRITE_ENABLED": "true",
+    "LAMINA_FINALS_WRITE_ENABLED": "true",
+    "LAMINA_LANDING_ENABLED": "true",
+    "LAMINA_REGISTRATION_ENABLED": "true",
+    "LAMINA_MVP_SEASON_VOTING_ENABLED": "true"
+  },
   "main": "./worker/index.mjs",
-  "build": {"command": "node tools/build-replay-parsers.mjs"},
+  "build": {
+    "command": "node tools/build-replay-parsers.mjs"
+  },
   "compatibility_date": "2026-11-26",
   "assets": {
     "directory": "./public",
@@ -21,7 +35,40 @@
       "/replays.html",
       "/league.html",
       "/lamina-workspace",
-      "/lamina-workspace.html"
+      "/lamina-workspace.html",
+      "/admin-hub",
+      "/admin-hub.html",
+      "/admin",
+      "/admin.html",
+      "/auth-pilot",
+      "/auth-pilot.html",
+      "/draft",
+      "/draft.html",
+      "/free-agency",
+      "/index",
+      "/lamina-fixtures",
+      "/lamina-fixtures.html",
+      "/lamina-landing",
+      "/lamina-landing.html",
+      "/lamina-leagues",
+      "/lamina-leagues.html",
+      "/lamina-my-team-preview",
+      "/lamina-my-team-preview.html",
+      "/lamina-read",
+      "/lamina-read.html",
+      "/lamina-studio",
+      "/lamina-studio.html",
+      "/league",
+      "/match-prep",
+      "/match-prep.html",
+      "/reset-password",
+      "/reset-password.html",
+      "/rosters",
+      "/season",
+      "/stats",
+      "/tracker",
+      "/tracker.html",
+      "/replays"
     ],
     "not_found_handling": "none"
   },
@@ -36,6 +83,13 @@
       "binding": "AUTH_DB",
       "database_name": "battle-tower-migration-test",
       "database_id": "cea59425-902d-4618-9578-3683021263b1"
+    }
+  ],
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "laminaapp.org",
+      "custom_domain": true
     }
   ]
 }
