@@ -137,7 +137,7 @@ async function readSection(section,force=false){return scopedRead('/api/pilot/re
 async function myTeam(force=false){return scopedRead('/api/pilot/my-team/');}
 async function leagueRules(force=false){return scopedRead('/api/pilot/rules/');}
 async function replayPerformance(force=false){return scopedRead('/api/pilot/replay-facts/');}
-async function detailedStats(){const league=s.leagueId,owner=s.data;const r=await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?detail=1');if(owner!==s.data||league!==s.leagueId||r.readOnly!==true||r.league?.leagueId!==league)throw Error('Stats scope check failed');return r;}
+async function detailedStats(){const league=s.leagueId,owner=s.data;const r=await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?detail=1'+(canSiteAdmin()?'&diagnostics=1':''));if(owner!==s.data||league!==s.leagueId||r.readOnly!==true||r.league?.leagueId!==league)throw Error('Stats scope check failed');return r;}
 async function overview(force=false){return scopedRead('/api/pilot/leagues/');}
 const remembered=new Map();
 function uiState(view=s.view){
@@ -694,7 +694,7 @@ function renderLadder(root,data){
  root.append(el('p','small muted',data.note||'Standings reflect only matched and verified fixture results.'));
 }
 function renderStats(root,data){
- window.LaminaStatsUI.render(root,data,{el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt});
+ window.LaminaStatsUI.render(root,data,{el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin});
 }
 function renderReplays(root,data){
  const replays=data.replays||[];

@@ -25,7 +25,7 @@ async function linkedLegacyIdentity(db,userId,email) {
   return !!row;
 }
 
-async function siteAdminFor(db,userId) {
+export async function siteAdminFor(db,userId) {
   const row=await db.prepare('SELECT role, status FROM site_admins WHERE user_id = ? LIMIT 1')
     .bind(userId).first();
   const role=canon(row?.role);
