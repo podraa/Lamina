@@ -98,8 +98,7 @@ export async function handlePilotAdminPeople(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return respond(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,user)))return respond(403,{error:'Outside pilot'});
  try{const result=await loadAdminPeople(env.AUTH_DB,user.id,user.email,match[1]);
-   if(result.status===200&&env.LAMINA_WRITE_PILOT_ENABLED==='true')
-     result.body.permissions.canApproveRequests=true;
+   if(result.status===200){const onboarding=env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true';if(env.LAMINA_WRITE_PILOT_ENABLED==='true'||onboarding)result.body.permissions.canApproveRequests=true;if(onboarding){result.body.permissions.canReviewMembership=true;const l=await env.AUTH_DB.prepare('SELECT join_code AS joinCode FROM leagues WHERE id=?').bind(match[1]).first();result.body.joinCode=l?.joinCode||null;}}
    return respond(result.status,result.body);}
  catch(e){console.warn('[Lamina admin people] Directory unavailable:',e?.message||'unknown');
    return respond(503,{error:'Administrator directory unavailable'});}

@@ -9,7 +9,7 @@ export default {
     }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.227b', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.228', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         replayImportEnabled: env.LAMINA_REPLAY_IMPORT_ENABLED !== 'false' && (env.LAMINA_REPLAY_IMPORT_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
         mvpWriteEnabled: env.LAMINA_MVP_WRITE_ENABLED !== 'false' && (env.LAMINA_MVP_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
@@ -32,6 +32,9 @@ export default {
     }
     // Read-only, session-scoped migration verification. Never accept a user_id
     // or a league_id from the browser to determine what this caller can see.
+    if(url.pathname==='/api/pilot/onboarding'){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {handleOnboarding}=await import('./lamina-onboarding.mjs');return handleOnboarding(request,env,ctx,getPilotSession);
+    }
     if (url.pathname === '/api/pilot/me') {
       if (env.AUTH_PILOT_ENABLED !== 'true') {
         return new Response(JSON.stringify({ error: 'Not found' }), {
@@ -184,10 +187,11 @@ export default {
       });
     }
     if (['/lamina-workspace','/lamina-workspace.html'].includes(url.pathname)) {
+      if(request.method==='GET'||request.method==='HEAD'){try{const {getPilotSession}=await import('./lamina-auth.mjs');if(!await getPilotSession(request,env,ctx))return Response.redirect(new URL('/',url),302);}catch{return new Response('Account service temporarily unavailable',{status:503});}}
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.227b');
+      headers.set('x-lamina-workspace-release','CP4.228');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);

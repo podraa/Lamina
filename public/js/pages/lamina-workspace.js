@@ -977,7 +977,7 @@ function renderPaletteLibrary(root){
  for(const name of groups){const b=btn(name,()=>{selected=name;paint();},'theme-group');b.dataset.group=name;group.append(b);}
  p.panel.append(group,grid);root.append(p.panel);paint();
 }
-async function submitClaimDecision(requestId,decision,control){
+async function submitClaimDecision(requestId,decision,control,kind='claim'){
  if(!requestId||!['approve','reject'].includes(decision))return;
  control.disabled=true;
  note((decision==='approve'?'Approving':'Rejecting')+' franchise claim…');
@@ -985,7 +985,7 @@ async function submitClaimDecision(requestId,decision,control){
    const resp=await fetch('/api/pilot/admin/claim-decision/'+encodeURIComponent(s.leagueId),{
      method:'POST',credentials:'same-origin',
      headers:{'content-type':'application/json','accept':'application/json'},
-     body:JSON.stringify({requestId,decision})
+     body:JSON.stringify({requestId,decision,kind})
    });
    const json=await resp.json().catch(()=>({}));
    if(!resp.ok||json.committed!==true||json.leagueId!==s.leagueId)
@@ -1199,8 +1199,8 @@ function renderAdminPeople(root,people){
    if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));
    const open=el('div','card-grid');
    const members=card('Pending league members','Requests awaiting an authorised commissioner decision.');
-   for(const m of people.pendingMembers||[])
-     members.panel.append(smallLine(m.username,m.requestedFranchise||'No franchise requested'));
+   if(people.joinCode)members.panel.append(smallLine('League join code',people.joinCode));
+   for(const m of people.pendingMembers||[]){members.panel.append(smallLine(m.username,m.requestedFranchise||'Membership only'));if(!m.requestedFranchise&&people.permissions?.canReviewMembership){const controls=el('div','toolbar');for(const [action,label] of [['approve','Approve membership'],['reject','Reject']]){const button=btn(label,()=>submitClaimDecision(m.requestId,action,button,'membership'));controls.append(button);}members.panel.append(controls);}}
    if(!(people.pendingMembers||[]).length)
      members.panel.append(el('p','muted small','No pending join requests.'));
    open.append(members.panel);
@@ -1279,7 +1279,7 @@ async function initialise(){
    s.profile=await request('/api/pilot/me');
    if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
    const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
-   if(!memberships.length)throw Error('No active league memberships are linked to this account');
+   if(!memberships.length){location.replace('/auth-pilot.html?mode=join');return;}
    const requested=params.get('league')||store.get('lamina:last-league',LEAGUE_DEFAULT);
    const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];
    if(params.has('league')&&selected.leagueId!==requested)throw Error('Requested league is not available to this account');
@@ -1298,6 +1298,7 @@ async function initialise(){
    s.seasonName=current?.seasonName||'No active season';
    renderShell();refreshView();
  }catch(e){
+   if(!s.profile){location.replace('/auth-pilot.html');return;}
    note('Sign in or check your league access: '+safeMsg(e),true);
    $('viewRoot').replaceChildren();
    const blank=childrenEmpty($('viewRoot'),'Sign in to open Lamina.','Sign in with your league account to open your workspace.');
