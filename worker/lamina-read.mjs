@@ -68,7 +68,7 @@ export async function loadReadSection(db,userId,email,leagueId,section){
     const p=section==='rosters'?ownership.rosters:ownership.freeAgency;
     return {status:200,body:{...base,...p,reconciliationStatus:ownership.status,
       reconciliation:ownership.report,ownershipSource:ownership.ownershipSource,
-      lastUpdated:'snapshot_only'}};
+      lastUpdated:'snapshot_only',dataStatus:p.status==='not_published'?'missing_snapshot_data':ownership.status==='reconciled'?'verified':'requires_reconciliation'}};
   }
   if (section==='season') {
     return {status:200,body:{...base,...projectPublishedFixtures(data)}};
