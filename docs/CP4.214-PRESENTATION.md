@@ -1,0 +1,2 @@
+# CP4.214
+Original site navigation treatment, theme previews, favorites/recent and sprite style choices. Roster cards without duplicate sprites; equal-height desktop roster panels. Compact movement exchange cards. Replay management moves to League Admin, Stats replay browser stays read-only. Stable scrollbar, notices outside layout flow, no delayed blanking or spatial entry motion. No live database changes. Username edits, signature Pokémon and account-linked preferences are not migrated by this patch.

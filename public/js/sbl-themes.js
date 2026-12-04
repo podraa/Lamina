@@ -685,6 +685,7 @@
     getCustom: () => custom(),
     getFavorites: () => favoriteIds(),
     getRecent: () => recentIds(),
+    rememberPalette: (id) => {if(THEMES.some(t=>t.id===id)){write(THEME_KEY,id);setRecent(id);}},
     isFavorite: (id) => favoriteIds().includes(id),
     toggleFavorite: (id) => { const ids=favoriteIds(); const next=ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]; setFavorites(next); return next; },
     saveCustom: (theme) => { const base=themeFor(theme?.base||'amber'); const customTheme=normalizeTheme(Object.assign({},base,theme||{}, {id:'custom',name:theme?.name||'Custom'})); writeJSON(CUSTOM_KEY,customTheme); applyTheme('custom',true); return customTheme; },
