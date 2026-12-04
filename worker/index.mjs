@@ -4,8 +4,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.214', migrationStage: 'auth-pilot-not-cutover',
-        backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true'
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.215', migrationStage: 'auth-pilot-not-cutover',
+        backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
+        replayImportEnabled: env.LAMINA_REPLAY_IMPORT_ENABLED !== 'false' && (env.LAMINA_REPLAY_IMPORT_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true')
       }), { status: 200, headers: {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store', 'x-content-type-options': 'nosniff'
@@ -155,6 +156,13 @@ export default {
       return new Response(JSON.stringify({ error: 'Endpoint not yet migrated', code: 'BACKEND_NOT_MIGRATED' }), {
         status: 501, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
       });
+    }
+    if (['/lamina-workspace','/lamina-workspace.html'].includes(url.pathname)) {
+      const asset=await env.ASSETS.fetch(request);
+      const headers=new Headers(asset.headers);
+      headers.set('cache-control','no-store');
+      headers.set('x-lamina-workspace-release','CP4.215');
+      return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);
   }

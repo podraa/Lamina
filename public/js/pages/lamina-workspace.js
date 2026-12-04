@@ -249,8 +249,8 @@ async function refreshView(force=false){
      ]);
      const scoped=x=>x?.league?.leagueId===league?x:null;
      data.people=people?.readOnly===true?scoped(people):null;data.mvp=scoped(mvp);data.rosterEditor=scoped(rosterEditor);data.repair=scoped(repair);data.health=health?.readOnly===true?scoped(health):null;
-     data.replayData=scoped(replays);
-     if(data.replayData)data.replayData.importInfo=scoped(importInfo);
+     data.replayData=scoped(replays);data.replayImport=scoped(importInfo);
+     if(data.replayData)data.replayData.importInfo=data.replayImport;
    }
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
@@ -617,7 +617,7 @@ function renderReplays(root,data){
  
  if(canLeagueAdmin()){
    const info=data.importInfo,p=card('Import Showdown replay','Select the published fixture, then enter its replay URL or ID.');
-   if(!info?.writeAvailable)p.panel.append(el('p','muted small',info?'Import unavailable: '+info.parser.status+'. D1 writes must also be enabled.':'Replay import service unavailable.'));
+   if(!info?.writeAvailable)p.panel.append(el('p','muted small',!info?'Replay import service unavailable.':!info.writesEnabled?'Replay writes are disabled in the deployed Worker.':!info.season?'No active season.':'Active parser unavailable: '+info.parser.status));
    else{
      const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
      const form=el('form','mvp-form'),select=el('select'),input=el('input');
@@ -642,10 +642,10 @@ function renderReplays(root,data){
    root.append(p.panel);
  }
  if(data.partial)root.append(el('div','alert','Only part of the replay index is shown. Full historical paging remains to be implemented.'));
- const list=el('div','directory');
+ const list=el('div','directory replay-directory');
  for(const replay of replays){
    const p=el('div','item-row');p.style.cursor='default';
-   const name=el('div');append(name,el('span','name',replay.replayId),el('span','detail-text',replay.createdAt||'Date unavailable'));
+   const name=el('div','replay-identity');const date=new Date(replay.createdAt);append(name,el('span','name',replay.replayId),el('span','detail-text',replay.createdAt&&Number.isFinite(date.getTime())?date.toLocaleString('en-AU'):'Date unavailable'));
    const actions=el('div','row-right');
    if(/^[a-z0-9-]{5,180}$/i.test(replay.replayId)&&!replay.replayId.startsWith('__')){
      const a=link('Open replay ↗','https://replay.pokemonshowdown.com/'+replay.replayId);
@@ -920,7 +920,7 @@ function renderAdminPage(root,data){
  root.append(heading('League Admin',s.leagueName));
  pageTabs(root,[['overview','League management'],['replays','Replay management']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
-   else if(data.replayData)renderReplays(body,data.replayData);
+   else if(data.replayData||data.replayImport)renderReplays(body,{...(data.replayData||{}),importInfo:data.replayImport});
    else childrenEmpty(body,'Replay management unavailable','Refresh to retry the replay service.');
  });
 }
