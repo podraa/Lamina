@@ -21,3 +21,10 @@ test('calculator rejects out-of-bounds input and cross-origin requests before da
  const req=new Request('https://example.test/api/pilot/battle-mechanics',{method:'POST',headers:{origin:'https://other.test','content-type':'application/json'},body:'{}'});
  assert.equal((await handleBattleMechanics(req,{AUTH_PILOT_ENABLED:'true'},null,async()=>null)).status,403);
 });
+
+import vm from 'node:vm';import {readFileSync} from 'node:fs';
+test('shared type chart agrees with bundled standard Gen 9 engine for all 324 matchups',()=>{
+ const ctx={window:{}};vm.runInNewContext(readFileSync(new URL('../public/js/services/matchups.js',import.meta.url),'utf8'),ctx);
+ const m=ctx.window.SBL.matchups;for(const a of m.types)for(const b of m.types)assert.equal(m.multiplier(a,b),gen.types.get(a.toLowerCase()).effectiveness[b]??1,a+' vs '+b);
+ assert.equal(m.bestStabMultiplier(['Fire'],['Grass','Unknown']),null);
+});
