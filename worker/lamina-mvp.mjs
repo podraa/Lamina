@@ -1,0 +1,197 @@
+/**
+ * Lamina CP4.201: current-season MVP read model and feature-gated 3/2/1 coach vote.
+ * The live Supabase workflow stays authoritative until formal migration cutover.
+ * A caller-provided league ID selects a resource; it never confers access.
+ */
+import {loadPilotLeague} from './lamina-league.mjs';
+import {projectPublishedFixtures} from './lamina-fixtures.mjs';
+import {readSeasonSnapshot,projectRosters} from './lamina-ownership.mjs';
+const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const canon=x=>String(x??'').trim().toLowerCase();
+const result=(status,body)=>({status,body});
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
+ 'content-type':'application/json; charset=utf-8','cache-control':'private, no-store',
+ 'vary':'Cookie','x-content-type-options':'nosniff','referrer-policy':'no-referrer'
+}});
+const changed=r=>Number(r?.meta?.changes??r?.changes??0);
+function flatFixture(snapshot){
+ const fixture=projectPublishedFixtures(snapshot);
+ return fixture.rounds.flatMap(round=>round.matches.map(m=>({week:round.week,home:m.home,away:m.away})));
+}
+function key(m){return JSON.stringify([m.week,m.home,m.away]);}
+function findMatch(matches,payload){
+ return matches.find(m=>m.week===payload?.week&&m.home===payload?.home&&m.away===payload?.away)||null;
+}
+export function verifyPicks(snapshot,match,picks){
+ if(!Array.isArray(picks)||picks.length!==3||picks.some(x=>typeof x!=='string'||!x.trim()||x.length>100))
+   return null;
+ if(new Set(picks.map(canon)).size!==3)return null;
+ const teams=projectRosters(readSeasonSnapshot(snapshot)).teams;
+ const candidates=new Map();
+ for(const team of teams){
+  if(team.franchiseName!==match.home&&team.franchiseName!==match.away)continue;
+  for(const mon of team.pokemon) candidates.set(canon(mon.name),mon.name);
+ }
+ if(candidates.size<3)return null;
+ const approved=picks.map(x=>candidates.get(canon(x))||null);
+ return approved.every(Boolean)?approved:null;
+}
+async function scoped(db,userId,email,leagueId){
+ const access=await loadPilotLeague(db,userId,email,leagueId);
+ if(access.status!==200)return access;
+ const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1")
+   .bind(leagueId).first();
+ if(!season)return result(200,{league:access.body.league,season:null,matches:[],readOnly:true,status:'no_active_season'});
+ const published=flatFixture(season.seasonData);
+ const participating=access.body.seasons.some(s=>s.seasonId===season.seasonId&&s.myParticipationStatus==='participating');
+ return result(200,{access:access.body,season,published,participating});
+}
+export async function loadPilotMvp(db,userId,email,leagueId){
+ const ctx=await scoped(db,userId,email,leagueId);
+ if(ctx.status!==200||!ctx.body.season)return ctx;
+ const {access,season,published,participating}=ctx.body;
+ const [windows,votes]=await Promise.all([
+  db.prepare("SELECT week,home_team AS home,away_team AS away,voting_open AS isOpen FROM sbl_mvp_matches WHERE league_id=? AND season_id=? LIMIT 2001")
+    .bind(leagueId,season.seasonId).all(),
+  db.prepare("SELECT week,home_team AS home,away_team AS away,voter_role AS role,first_pick AS firstPick,second_pick AS secondPick,third_pick AS thirdPick,submitted_at AS submittedAt FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? AND voter_id=? LIMIT 2001")
+    .bind(leagueId,season.seasonId,userId).all()
+ ]);
+ const windowMap=new Map((windows.results||[]).map(w=>[key(w),w]));
+ const mine=new Map();
+ for(const v of votes.results||[]){
+  const k=key(v);if(!mine.has(k))mine.set(k,[]);
+  mine.get(k).push({role:v.role,firstPick:v.firstPick,secondPick:v.secondPick,thirdPick:v.thirdPick,submittedAt:v.submittedAt});
+ }
+ const own=access.activeFranchise?.franchiseName;
+ const matches=published.map(m=>{
+  const canCoachVote=!!own&&participating&&(m.home===own||m.away===own);
+  const approved=verifyAvailableCandidates(season.seasonData,m);
+  return {...m,votingOpen:windowMap.get(key(m))?.isOpen===1,
+   canCoachVote,ownBallots:mine.get(key(m))||[],
+   candidates:canCoachVote?approved:[]};
+ });
+ return result(200,{league:{leagueId,leagueName:access.league.leagueName},
+  season:{id:season.seasonId,name:season.seasonName},matches,
+  readOnly:true,writeAvailable:false,source:'cloudflare-d1-staging',
+  notice:'Pilot MVP preview. Continue voting on the existing site until the backend cutover.'});
+}
+function verifyAvailableCandidates(snapshot,match){
+ const teams=projectRosters(readSeasonSnapshot(snapshot)).teams;
+ const names=[];
+ for(const team of teams) if(team.franchiseName===match.home||team.franchiseName===match.away)
+  for(const mon of team.pokemon) if(!names.some(x=>canon(x)===canon(mon.name)))names.push(mon.name);
+ return names.sort((a,b)=>a.localeCompare(b));
+}
+export async function castPilotCoachBallot(db,userId,email,leagueId,payload){
+ if(!payload||typeof payload!=='object'||Array.isArray(payload)||payload.asAdmin)
+  return result(400,{error:'Invalid coach ballot'});
+ const ctx=await scoped(db,userId,email,leagueId);
+ if(ctx.status!==200)return ctx;
+ const {season,published,access,participating}=ctx.body;
+ if(!season)return result(409,{error:'No active season'});
+ const match=findMatch(published,payload);
+ if(!match)return result(404,{error:'Published fixture match not found'});
+ if(!participating || !access.activeFranchise ||
+   ![match.home,match.away].includes(access.activeFranchise.franchiseName))
+   return result(403,{error:'Only participating match coaches may vote'});
+ const picks=verifyPicks(season.seasonData,match,payload.picks);
+ if(!picks)return result(400,{error:'Select three distinct Pokémon from the two published rosters'});
+ // Atomically recheck the window, active season, participation, membership
+ // and current franchise ownership inside the same SQLite INSERT/UPSERT.
+ // A vote rejected by a closed window must not change a saved ballot.
+ const sql=String.raw`
+ INSERT INTO sbl_mvp_ballots
+ (league_id,season_id,week,home_team,away_team,voter_id,voter_role,first_pick,second_pick,third_pick)
+ SELECT w.league_id,w.season_id,w.week,w.home_team,w.away_team,?,'coach',?,?,?
+ FROM sbl_mvp_matches w
+ JOIN league_seasons s ON s.id=w.season_id AND s.league_id=w.league_id AND s.status='active'
+ JOIN league_members lm ON lm.league_id=w.league_id AND lm.user_id=? AND lm.status='active'
+ JOIN league_season_memberships sm ON sm.league_id=w.league_id AND sm.season_id=w.season_id
+    AND sm.user_id=lm.user_id AND sm.status='participating'
+ JOIN franchise_assignments fa ON fa.league_id=w.league_id AND fa.user_id=lm.user_id AND fa.status='active'
+ JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=w.league_id AND f.status='active'
+ WHERE w.league_id=? AND w.season_id=? AND w.week=? AND w.home_team=? AND w.away_team=?
+   AND w.voting_open=1 AND f.name IN(w.home_team,w.away_team)
+   AND EXISTS (
+     SELECT 1 FROM json_each(json_extract(s.data,'$.settings.fixture.rounds')) AS round,
+       json_each(json_extract(round.value,'$.matches')) AS game
+     WHERE CAST(json_extract(round.value,'$.week') AS TEXT)=w.week
+       AND json_extract(game.value,'$.home')=w.home_team
+       AND json_extract(game.value,'$.away')=w.away_team)
+ ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)
+ DO UPDATE SET first_pick=excluded.first_pick,second_pick=excluded.second_pick,
+    third_pick=excluded.third_pick,submitted_at=CURRENT_TIMESTAMP
+ WHERE EXISTS (
+  SELECT 1 FROM sbl_mvp_matches w WHERE w.league_id=excluded.league_id
+    AND w.season_id=excluded.season_id AND w.week=excluded.week
+    AND w.home_team=excluded.home_team AND w.away_team=excluded.away_team AND w.voting_open=1)
+`;
+ const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,
+  match.week,match.home,match.away).run();
+ return changed(out)===1?result(200,{saved:true,source:'cloudflare-d1-staging',match:{...match},points:[3,2,1]})
+  :result(409,{error:'Voting has closed or eligibility changed'});
+}
+export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
+ if(!payload||typeof payload!=='object'||Array.isArray(payload)||typeof payload.open!=='boolean')
+  return result(400,{error:'Invalid window request'});
+ const ctx=await scoped(db,userId,email,leagueId);
+ if(ctx.status!==200)return ctx;
+ const {season,published,access}=ctx.body;
+ if(!season)return result(409,{error:'No active season'});
+ if(!['commissioner','manager'].includes(access.league.role))
+  return result(404,{error:'League management not available'});
+ const match=findMatch(published,payload);
+ if(!match)return result(404,{error:'Published fixture match not found'});
+ // Recheck both the current season and exact published fixture at write time.
+ const sql=String.raw`
+ INSERT INTO sbl_mvp_matches(league_id,season_id,week,home_team,away_team,voting_open,updated_by)
+ SELECT s.league_id,s.id,?,?,?, ?,?
+ FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active'
+ AND EXISTS (
+   SELECT 1 FROM json_each(json_extract(s.data,'$.settings.fixture.rounds')) AS round,
+     json_each(json_extract(round.value,'$.matches')) AS game
+   WHERE CAST(json_extract(round.value,'$.week') AS TEXT)=?
+     AND json_extract(game.value,'$.home')=?
+     AND json_extract(game.value,'$.away')=?)
+ ON CONFLICT(league_id,season_id,week,home_team,away_team)
+ DO UPDATE SET voting_open=excluded.voting_open,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP
+`;
+ const out=await db.prepare(sql).bind(match.week,match.home,match.away,payload.open?1:0,userId,
+  leagueId,season.seasonId,match.week,match.home,match.away).run();
+ return changed(out)===1?result(200,{saved:true,votingOpen:payload.open,match})
+  :result(409,{error:'Published fixture or active season changed'});
+}
+export async function handlePilotMvp(request,env,ctx,getSession){
+ if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
+ if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
+ const match=new URL(request.url).pathname.match(/^\/api\/pilot\/mvp\/([^/]+)$/);
+ if(!match||!UUID.test(match[1]))return reply(400,{error:'Invalid league identifier'});
+ if(request.method==='POST'&&env.LAMINA_WRITE_PILOT_ENABLED!=='true')
+  return reply(423,{error:'D1 MVP writes are disabled until migration cutover'});
+ if(!env.AUTH_DB?.prepare||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
+  return reply(503,{error:'MVP pilot unavailable'});
+ let session;
+ try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session verification unavailable'});}
+ const user=session?.user;
+ if(!session?.session?.id||!user?.id||!user?.email)return reply(401,{error:'Sign in first'});
+ if(canon(user.email)!==canon(env.AUTH_PILOT_EMAIL))return reply(403,{error:'Outside pilot'});
+ try{
+  let r;
+  if(request.method==='GET')r=await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1]);
+  else {
+   const raw=await request.text();
+   if(raw.length>1800)return reply(413,{error:'Request too large'});
+   let payload;
+   try{payload=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
+   r=payload?.operation==='coach-ballot'
+    ?await castPilotCoachBallot(env.AUTH_DB,user.id,user.email,match[1],payload)
+    :payload?.operation==='window'
+      ?await setPilotMvpWindow(env.AUTH_DB,user.id,user.email,match[1],payload)
+      :result(400,{error:'Unsupported MVP operation'});
+  }
+  return reply(r.status,r.body);
+ }catch(e){
+  console.warn('[Lamina MVP] request failed:',e?.message||'unknown');
+  return reply(503,{error:'MVP service unavailable'});
+ }
+}

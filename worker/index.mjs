@@ -89,6 +89,12 @@ export default {
       const { handlePilotLeagueRules } = await import('./lamina-rules.mjs');
       return handlePilotLeagueRules(request, env, ctx, getPilotSession);
     }
+    // Feature-gated current-season MVP voting migration. No production write cutover.
+    if (url.pathname.startsWith('/api/pilot/mvp/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handlePilotMvp } = await import('./lamina-mvp.mjs');
+      return handlePilotMvp(request, env, ctx, getPilotSession);
+    }
     // Canonical replay facts read API, available only for authenticated pilot league members.
     if (url.pathname.startsWith('/api/pilot/replay-facts/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');

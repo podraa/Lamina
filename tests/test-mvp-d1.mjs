@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {loadPilotMvp,castPilotCoachBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks} from '../worker/lamina-mvp.mjs';
+const A='11111111-1111-4111-8111-111111111111';
+const B='22222222-2222-4222-8222-222222222222';
+const COACH='33333333-3333-4333-8333-333333333333';
+const RIVAL='44444444-4444-4444-8444-444444444444';
+const ADMIN='55555555-5555-4555-8555-555555555555';
+const EMAIL='pilot@example.test';
+const seasonData=JSON.stringify({settings:{
+ fixture:{rounds:[{week:'1',matches:[{home:'Alpha',away:'Beta'}]}]},
+ rosters:{Alpha:[{name:'Pikachu'},{name:'Gengar'},{name:'Eevee'}],Beta:[{name:'Dragonite'},{name:'Mew'},{name:'Ditto'}]}
+}});
+function fixture(){
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec(`
+ CREATE TABLE legacy_auth_users(id TEXT,email TEXT);
+ CREATE TABLE leagues(id TEXT PRIMARY KEY,name TEXT,status TEXT);
+ CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);
+ CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
+ CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);
+ CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,season_key TEXT,name TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);
+ CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
+ CREATE TABLE sbl_mvp_matches(league_id TEXT,season_id TEXT,week TEXT,home_team TEXT,away_team TEXT,voting_open INTEGER,updated_by TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+   PRIMARY KEY(league_id,season_id,week,home_team,away_team));
+ CREATE TABLE sbl_mvp_ballots(league_id TEXT,season_id TEXT,week TEXT,home_team TEXT,away_team TEXT,voter_id TEXT,voter_role TEXT,first_pick TEXT,second_pick TEXT,third_pick TEXT,submitted_at TEXT DEFAULT CURRENT_TIMESTAMP,
+   PRIMARY KEY(league_id,season_id,week,home_team,away_team,voter_id,voter_role));
+ CREATE UNIQUE INDEX sbl_mvp_one_admin_per_game ON sbl_mvp_ballots(league_id,season_id,week,home_team,away_team) WHERE voter_role='admin';
+`);
+ sqlite.prepare('INSERT INTO leagues VALUES (?,?,?)').run(A,'League A','active');
+ sqlite.prepare('INSERT INTO leagues VALUES (?,?,?)').run(B,'League B','active');
+ for(const id of [COACH,RIVAL,ADMIN]){
+  sqlite.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(id,EMAIL);
+  sqlite.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(A,id,id===ADMIN?'commissioner':'coach','active','player');
+  sqlite.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(A,'s1',id,'participating');
+ }
+ sqlite.prepare('INSERT INTO franchises VALUES (?,?,?,?)').run('f1',A,'Alpha','active');
+ sqlite.prepare('INSERT INTO franchises VALUES (?,?,?,?)').run('f2',A,'Beta','active');
+ sqlite.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?)').run(A,'f1',COACH,'active','2026-01-01');
+ sqlite.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?)').run(A,'f2',RIVAL,'active','2026-01-01');
+ sqlite.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s1',A,'s1','Season 1','active',seasonData,'2026-01-01','2026-01-01');
+ const audit=readFileSync(new URL('../d1/003_mvp_audit.sql',import.meta.url),'utf8');
+ sqlite.exec(audit);
+ const db={prepare(sql){return{bind(...args){return{
+  async first(){return sqlite.prepare(sql).get(...args)||null},
+  async all(){return {results:sqlite.prepare(sql).all(...args)}},
+  async run(){return sqlite.prepare(sql).run(...args)}
+ }}}}};
+ return {sqlite,db};
+}
+const ballot={operation:'coach-ballot',week:'1',home:'Alpha',away:'Beta',picks:['Pikachu','Dragonite','Ditto']};
+const win={operation:'window',week:'1',home:'Alpha',away:'Beta',open:true};
+const request=(method,body,league=A)=>new Request('https://example.test/api/pilot/mvp/'+league,{method,headers:method==='POST'?{'content-type':'application/json'}:{},body:method==='POST'?JSON.stringify(body):undefined});
+const auth=(id,email=EMAIL)=>async()=>({session:{id:'sess'},user:{id,email}});
+test('published fixture and roster bounds validate 3 distinct eligible Pokémon',()=>{
+ assert.deepEqual(verifyPicks(seasonData,{home:'Alpha',away:'Beta'},ballot.picks),ballot.picks);
+ assert.equal(verifyPicks(seasonData,{home:'Alpha',away:'Beta'},['Pikachu','pikachu','Ditto']),null);
+ assert.equal(verifyPicks(seasonData,{home:'Alpha',away:'Beta'},['Pikachu','Ditto','Not In Roster']),null);
+});
+test('only the authenticated coach sees their own ballot; other coaches votes stay private',async()=>{
+ const {db,sqlite}=fixture();
+ assert.equal((await setPilotMvpWindow(db,ADMIN,EMAIL,A,win)).status,200);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
+ assert.equal((await castPilotCoachBallot(db,RIVAL,EMAIL,A,{...ballot,picks:['Mew','Gengar','Eevee']})).status,200);
+ const mine=await loadPilotMvp(db,COACH,EMAIL,A);
+ assert.equal(mine.status,200);
+ assert.equal(mine.body.matches.length,1);
+ assert.equal(mine.body.matches[0].ownBallots.length,1);
+ assert.equal(mine.body.matches[0].ownBallots[0].firstPick,'Pikachu');
+ const manager=await loadPilotMvp(db,ADMIN,EMAIL,A);
+ assert.deepEqual(manager.body.matches[0].ownBallots,[]);
+ assert.deepEqual(manager.body.matches[0].candidates,[]);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM sbl_mvp_event_log').get().n,3);
+});
+test('coach vote replaces existing while open, never after close',async()=>{
+ const {db,sqlite}=fixture();
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,{...ballot,picks:['Eevee','Mew','Gengar']})).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM sbl_mvp_ballots').get().n,1);
+ assert.equal(sqlite.prepare('SELECT first_pick FROM sbl_mvp_ballots').get().first_pick,'Eevee');
+ assert.equal((await setPilotMvpWindow(db,ADMIN,EMAIL,A,{...win,open:false})).status,200);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,409);
+ assert.equal(sqlite.prepare('SELECT first_pick FROM sbl_mvp_ballots').get().first_pick,'Eevee');
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sbl_mvp_event_log WHERE event_type='ballot_updated'").get().n,1);
+});
+test('sitouts, unassigned members, unauthorized league and admin-only window are blocked',async()=>{
+ const {db,sqlite}=fixture();
+ assert.equal((await setPilotMvpWindow(db,COACH,EMAIL,A,win)).status,404);
+ assert.equal((await setPilotMvpWindow(db,ADMIN,EMAIL,B,win)).status,404);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,B,ballot)).status,404);
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ sqlite.prepare("UPDATE league_season_memberships SET status='sitting_out' WHERE user_id=?").run(COACH);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,403);
+ sqlite.prepare("UPDATE league_season_memberships SET status='participating' WHERE user_id=?").run(COACH);
+ sqlite.prepare("UPDATE franchise_assignments SET status='vacated' WHERE user_id=?").run(COACH);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,403);
+});
+test('handler refuses mutation when default-off, rejects outsiders and never queries before auth',async()=>{
+ const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:EMAIL,AUTH_DB:{prepare(){throw Error('must not query')}}};
+ assert.equal((await handlePilotMvp(request('POST',ballot),env,{},auth(COACH))).status,423);
+ assert.equal((await handlePilotMvp(request('GET'),env,{},async()=>null)).status,401);
+ assert.equal((await handlePilotMvp(request('GET'),env,{},auth(COACH,'not-pilot@test.invalid'))).status,403);
+ assert.equal((await handlePilotMvp(request('POST',ballot),{...env,LAMINA_WRITE_PILOT_ENABLED:'true'}, {},async()=>null)).status,401);
+ const config=readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8');
+ assert.doesNotMatch(config,/LAMINA_WRITE_PILOT_ENABLED/);
+});
+test('MVP audit does not contain private vote selections or permit user-supplied voter IDs',async()=>{
+ const {db,sqlite}=fixture();
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ await castPilotCoachBallot(db,COACH,EMAIL,A,{...ballot,voterId:ADMIN});
+ const events=sqlite.prepare('SELECT * FROM sbl_mvp_event_log').all();
+ assert.ok(!JSON.stringify(events).includes('Pikachu'));
+ assert.equal(sqlite.prepare('SELECT voter_id AS id FROM sbl_mvp_ballots').get().id,COACH);
+});
