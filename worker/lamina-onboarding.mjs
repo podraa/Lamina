@@ -1,0 +1,55 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {registrationEnabled} from './lamina-registration.mjs';
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(x);
+const available="f.status='active' AND f.claim_state='available' AND NOT EXISTS(SELECT 1 FROM franchise_assignments a WHERE a.league_id=f.league_id AND a.franchise_id=f.id AND a.status='active')";
+export async function findJoinLeague(db,code){
+ const rows=await db.prepare("SELECT id,name FROM leagues WHERE status='active' AND join_code=? LIMIT 2").bind(code).all();
+ return rows.results?.length===1?rows.results[0]:null;
+}
+export async function submitJoin(db,userId,code,franchiseId){
+ const league=await findJoinLeague(db,code);
+ if(!league)return {status:404,body:{error:'Invalid or unavailable join code'}};
+ if(franchiseId!==null&&!uuid(franchiseId))return {status:400,body:{error:'Invalid franchise'}};
+ const m=await db.prepare('SELECT status,role FROM league_members WHERE league_id=? AND user_id=?').bind(league.id,userId).first();
+ if(m&&!['rejected','cancelled'].includes(m.status))return {status:409,body:{error:'Membership or request already exists'}};
+ const f=franchiseId?await db.prepare("SELECT f.id FROM franchises f WHERE f.league_id=? AND f.id=? AND "+available).bind(league.id,franchiseId).first():null;
+ if(franchiseId&&!f)return {status:409,body:{error:'Franchise is no longer available'}};
+ const memberId=crypto.randomUUID(),requestId=crypto.randomUUID();
+ const member=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,requested_franchise_id,requested_at) SELECT ?,?,?,'player','pending',?,?,CURRENT_TIMESTAMP WHERE EXISTS(SELECT 1 FROM leagues WHERE id=? AND status='active' AND join_code=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM franchises f WHERE f.id=? AND f.league_id=? AND "+available+")) ON CONFLICT(league_id,user_id) DO UPDATE SET status='pending',requested_franchise_id=excluded.requested_franchise_id,member_type=excluded.member_type,requested_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE league_members.status IN ('rejected','cancelled') AND league_members.role='player' AND league_members.franchise_id IS NULL").bind(memberId,league.id,userId,franchiseId?'player':'spectator',franchiseId,league.id,code,franchiseId,franchiseId,league.id);
+ const cmds=[member];
+ if(franchiseId)cmds.push(db.prepare("INSERT INTO franchise_requests(id,league_id,user_id,franchise_id,status) SELECT ?,?,?,?,'pending' WHERE changes()=1 AND EXISTS(SELECT 1 FROM league_members WHERE league_id=? AND user_id=? AND status='pending' AND requested_franchise_id=?)").bind(requestId,league.id,userId,franchiseId,league.id,userId,franchiseId));
+ const results=await db.batch(cmds);
+ if(results.some(r=>Number(r.meta?.changes??r.changes)!==1))return {status:409,body:{error:'Request changed; refresh and try again'}};
+ return {status:200,body:{saved:true,leagueName:league.name,status:'pending'}};
+}
+export async function handleOnboarding(req,env,ctx,getSession){
+ if(!registrationEnabled(env)||env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Onboarding unavailable'});
+ if(!['GET','POST'].includes(req.method))return reply(405,{error:'Method not allowed'});
+ try{
+ const session=await getSession(req,env,ctx),user=session?.user;
+ if(!session?.session?.id||!await authorizedPilotAccount(env,user))return reply(401,{error:'Sign in first'});
+ const db=env.AUTH_DB;
+ if(req.method==='GET'){
+  const memberships=await db.prepare("SELECT l.name AS leagueName,m.league_id AS leagueId,m.status,m.member_type AS memberType,f.name AS franchiseName FROM league_members m JOIN leagues l ON l.id=m.league_id LEFT JOIN franchises f ON f.id=COALESCE(m.franchise_id,m.requested_franchise_id) AND f.league_id=m.league_id WHERE m.user_id=? AND l.status='active' ORDER BY l.name LIMIT 150").bind(user.id).all();
+  return reply(200,{memberships:memberships.results||[]});
+ }
+ if(req.headers.get('origin')!==new URL(req.url).origin)return reply(403,{error:'Invalid origin'});
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
+ const raw=await req.text();if(raw.length>1024)return reply(413,{error:'Request too large'});
+ let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
+ const code=typeof p?.code==='string'?p.code.trim():'';
+ if(code.length<3||code.length>80)return reply(400,{error:'Enter your league join code'});
+ // Bound guessing per signed-in user, using a separate namespace in existing rate-limit storage.
+ const key='lamina-join:'+user.id,now=Date.now();
+ const rate=await db.prepare('INSERT INTO "rateLimit"(id,key,count,lastRequest) VALUES (?,?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN lastRequest<? THEN 1 ELSE count+1 END,lastRequest=CASE WHEN lastRequest<? THEN excluded.lastRequest ELSE lastRequest END RETURNING count').bind(crypto.randomUUID(),key,now,now-600000,now-600000).first();
+ if(!rate||rate.count>15)return reply(429,{error:'Too many attempts; try again later'});
+ if(p.action==='preview'){
+  const league=await findJoinLeague(db,code);if(!league)return reply(404,{error:'Invalid or unavailable join code'});
+  const f=await db.prepare("SELECT f.id,f.name FROM franchises f WHERE f.league_id=? AND "+available+" ORDER BY f.name LIMIT 150").bind(league.id).all();
+  return reply(200,{leagueName:league.name,franchises:f.results||[]});
+ }
+ if(p.action==='join'){const r=await submitJoin(db,user.id,code,p.franchiseId??null);return reply(r.status,r.body);}
+ return reply(400,{error:'Unknown action'});
+ }catch(e){console.warn('[Lamina onboarding]',e?.message||'unknown');return reply(503,{error:'League joining unavailable'});}
+}

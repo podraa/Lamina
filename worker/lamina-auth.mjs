@@ -5,13 +5,15 @@
  */
 import { betterAuth } from 'better-auth';
 import {allowedLoginEmail,authorizedPilotAccount} from './lamina-account-access.mjs';
+import {registrationEnabled,validEmail,validUsername,registrationConflict,pendingNativeUser,activateVerifiedRegistration} from './lamina-registration.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
 });
 
-export function pilotRouteAllowed(pathname, method) {
+export function pilotRouteAllowed(pathname, method, registration=false) {
+  if(registration&&['POST /api/auth/sign-up/email','GET /api/auth/verify-email','POST /api/auth/send-verification-email'].includes(method+' '+pathname))return true;
   // Explicit allow-list prevents unintended registration or account management.
   const paths = new Set([
     'POST /api/auth/sign-in/email',
@@ -70,14 +72,14 @@ function deliveryConfigurationFailures(env) {
   return failures;
 }
 
-async function sendPilotEmail(env, userEmail, link) {
+async function sendPilotEmail(env, userEmail, link, verification=false) {
   console.info('[Lamina auth pilot] PASSWORD_RESET_EMAIL_CALLBACK');
   const failedDeliveryChecks = deliveryConfigurationFailures(env);
   if (failedDeliveryChecks.length) {
     console.error('[Lamina auth pilot] EMAIL_DELIVERY_CONFIG_MISSING:', failedDeliveryChecks.join(', '));
     throw new Error('Password recovery delivery is not configured');
   }
-  if (!(await allowedLoginEmail(env,userEmail))) {
+  if (verification?(!registrationEnabled(env)||!await pendingNativeUser(env.AUTH_DB,String(userEmail).trim().toLowerCase())):!(await allowedLoginEmail(env,userEmail))) {
     console.warn('[Lamina auth pilot] EMAIL_RECIPIENT_OUTSIDE_PILOT');
     throw new Error('Recipient outside auth pilot');
   }
@@ -92,8 +94,8 @@ async function sendPilotEmail(env, userEmail, link) {
       },
       body: JSON.stringify({
         from: env.RESEND_FROM, to: [userEmail],
-        subject: 'Set your Lamina password',
-        text: `Use this secure, single-use link to set your Lamina password. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this message.`
+        subject: verification?'Verify your Lamina email':'Set your Lamina password',
+        text: `Use this secure link to ${verification?'verify your Lamina email':'set your Lamina password'}. It expires in 1 hour.\n\n${link}\n\nIf you did not request this, you can ignore this message.`
       })
     });
   } catch {
@@ -105,7 +107,7 @@ async function sendPilotEmail(env, userEmail, link) {
   if (!response.ok) throw new Error('Email provider refused request');
 }
 
-function createPilotAuth(env, ctx) {
+function createPilotAuth(env, ctx, nativeRegistration=false) {
   return betterAuth({
     appName: 'Lamina',
     baseURL: env.AUTH_BASE_URL,
@@ -115,12 +117,14 @@ function createPilotAuth(env, ctx) {
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
+      ...(nativeRegistration?{disableSignUp:false,requireEmailVerification:true,autoSignIn:false}:{}),
       minPasswordLength: 12,
       maxPasswordLength: 128,
       resetPasswordTokenExpiresIn: 3600,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => sendPilotEmail(env, user.email, url)
     },
+    ...(nativeRegistration?{emailVerification:{sendOnSignUp:true,sendOnSignIn:true,autoSignInAfterVerification:false,expiresIn:3600,sendVerificationEmail:async({user,url})=>sendPilotEmail(env,user.email,url,true)}}:{}),
     rateLimit: {
       enabled: true,
       storage: 'database',
@@ -130,7 +134,10 @@ function createPilotAuth(env, ctx) {
         '/request-password-reset': { window: 900, max: 3 },
         '/sign-in/email': { window: 60, max: 5 },
         '/reset-password': { window: 60, max: 5 },
-        '/change-password': { window: 60, max: 5 }
+        '/change-password': { window: 60, max: 5 },
+        '/sign-up/email': {window:900,max:3},
+        '/send-verification-email': {window:900,max:3},
+        '/verify-email': {window:60,max:10}
       }
     },
     advanced: {
@@ -145,6 +152,7 @@ function createPilotAuth(env, ctx) {
         }
       },
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
+      database:{generateId:'uuid'},
       useSecureCookies: true
     }
   });
@@ -158,10 +166,35 @@ export async function handlePilotAuth(request, env, ctx) {
     console.warn('[Lamina auth pilot] Failed configuration checks:', failedChecks.join(', '));
     return json(503, { error: 'Auth pilot not configured' });
   }
-  if (!pilotRouteAllowed(url.pathname, request.method)) return json(404, { error: 'Not found' });
+  if (!pilotRouteAllowed(url.pathname, request.method,registrationEnabled(env))) return json(404, { error: 'Not found' });
   if (!ctx || typeof ctx.waitUntil !== 'function') {
     console.error('[Lamina auth pilot] WAITUNTIL_CONTEXT_UNAVAILABLE');
     return json(503, { error: 'Pilot authentication temporarily unavailable' });
+  }
+  let nativeRegistration=false;
+  const registrationRoute=['/api/auth/sign-up/email','/api/auth/send-verification-email','/api/auth/verify-email'].includes(url.pathname);
+  if(registrationRoute){
+    if(!registrationEnabled(env)||deliveryConfigurationFailures(env).length)return json(503,{error:'Registration is temporarily unavailable'});
+    nativeRegistration=true;
+    if(request.method==='POST'){
+      if(request.headers.get('origin')!==url.origin)return json(403,{error:'Invalid origin'});
+      if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return json(415,{error:'JSON required'});
+      let data;try{const raw=await request.text();if(raw.length>4096)return json(413,{error:'Request too large'});data=JSON.parse(raw);}catch{return json(400,{error:'Invalid JSON'});}
+      const email=String(data?.email||'').trim().toLowerCase(),callbackURL=new URL('/auth-pilot.html?mode=verified',env.AUTH_BASE_URL).href;
+      if(!validEmail(email))return json(400,{error:'Enter a valid email.'});
+      if(url.pathname.endsWith('sign-up/email')){
+        const name=String(data?.name||'').trim(),password=data?.password;
+        if(!validUsername(name)||typeof password!=='string'||password.length<12||password.length>128)return json(400,{error:'Use a 2 to 24 character username and a 12 to 128 character password.'});
+        if(await registrationConflict(env.AUTH_DB,email,name))return json(409,{error:'Account or username unavailable. Existing members should reset their password.'});
+        request=new Request(request,{body:JSON.stringify({name,email,password,callbackURL})});
+      }else{
+        if(!await pendingNativeUser(env.AUTH_DB,email))return json(200,{status:true});
+        request=new Request(request,{body:JSON.stringify({email,callbackURL})});
+      }
+    }else{
+      const target=new URL(request.url);target.searchParams.set('callbackURL',new URL('/auth-pilot.html?mode=verified',env.AUTH_BASE_URL).href);
+      request=new Request(target,request);
+    }
   }
   // Fail before issuing a new reset token if email delivery cannot work.
   // Do not expose which secret failed in the public API response.
@@ -177,7 +210,8 @@ export async function handlePilotAuth(request, env, ctx) {
     let data;
     try { data = await request.clone().json(); } catch { return json(400, { error: 'Invalid JSON' }); }
     const email = String(data?.email || '').trim().toLowerCase();
-    if (!(await allowedLoginEmail(env,email))) {
+    if (!(await allowedLoginEmail(env,email)) && !(await activateVerifiedRegistration(env,email))) {
+      if(url.pathname.endsWith('sign-in/email')&&registrationEnabled(env)&&await pendingNativeUser(env.AUTH_DB,email))return json(403,{error:'Verify your email first, then sign in. You can resend the verification link below.'});
       // Do not reveal if a different email has an existing legacy account.
       if (url.pathname.endsWith('request-password-reset')) {
         return json(200, { status: true });
@@ -199,7 +233,7 @@ export async function handlePilotAuth(request, env, ctx) {
       if(typeof data?.currentPassword!=='string'||data.currentPassword.length>128||typeof data.newPassword!=='string'||data.newPassword.length<12||data.newPassword.length>128)return json(400,{error:'Use a valid current password and a new password of 12 to 128 characters.'});
       request=new Request(request,{body:JSON.stringify({currentPassword:data.currentPassword,newPassword:data.newPassword,revokeOtherSessions:true})});
     }
-    const response = await createPilotAuth(env, ctx).handler(request);
+    const response = await createPilotAuth(env, ctx,nativeRegistration).handler(request);
     const headers = new Headers(response.headers);
     headers.set('cache-control', 'no-store');
     headers.set('referrer-policy', 'no-referrer');

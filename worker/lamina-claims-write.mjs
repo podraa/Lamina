@@ -22,7 +22,7 @@ async function claimRecord(db,leagueId,requestId){
  JOIN league_members m ON m.league_id=r.league_id AND m.user_id=r.user_id
  WHERE r.league_id=? AND r.id=? LIMIT 1`).bind(leagueId,requestId).first();
 }
-function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryId,newSeasonMember}){
+function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryId,newSeasonMember='participating'}){
  // D1 batch is transactional: all statements commit together or roll back.
  // First update guards both target franchise and requester from duplicate
  // active assignments. Later statements depend on that successful update.
@@ -33,7 +33,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
    WHERE m.league_id=r.league_id AND m.user_id=r.user_id
    AND m.status IN ('active','pending'))
  AND EXISTS (SELECT 1 FROM franchises f
-   WHERE f.league_id=r.league_id AND f.id=r.franchise_id AND f.status='active')
+   WHERE f.league_id=r.league_id AND f.id=r.franchise_id AND f.status='active' AND f.claim_state='available')
  AND NOT EXISTS(SELECT 1 FROM franchise_assignments a
    WHERE a.league_id=r.league_id AND a.status='active'
      AND (a.user_id=r.user_id OR a.franchise_id=r.franchise_id))`;
@@ -69,7 +69,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
        leagueId,leagueId,requestId,adminId,leagueId),
    step(db,`INSERT INTO league_season_memberships
        (league_id,season_id,user_id,status)
-     SELECT r.league_id,s.id,r.user_id,'participating'
+     SELECT r.league_id,s.id,r.user_id,?
      FROM franchise_requests r
      JOIN league_seasons s ON s.league_id=r.league_id AND s.status='active'
      WHERE ${approvedWhere}
@@ -77,7 +77,7 @@ function approveBatch(db,{leagueId,requestId,adminId,newAssignmentId,newHistoryI
          WHERE a.league_id=r.league_id AND a.franchise_id=r.franchise_id
            AND a.user_id=r.user_id AND a.status='active')
      ON CONFLICT(league_id,season_id,user_id) DO NOTHING`,
-       leagueId,requestId,adminId),
+       newSeasonMember,leagueId,requestId,adminId),
    step(db,`INSERT INTO franchise_claim_history
      (id,league_id,user_id,franchise_id,from_status,to_status,
        changed_by,request_id,event_type,metadata)
@@ -118,14 +118,14 @@ function rejectBatch(db,{leagueId,requestId,adminId,reason,newHistoryId}){
        leagueId,requestId,adminId)
  ];
 }
-export async function decideClaim(db,adminId,leagueId,{requestId,decision,reason='' }){
+export async function decideClaim(db,adminId,leagueId,{requestId,decision,reason='' },{onboarding=false}={}){
  if(!batchSupported(db))throw Error('Transactional batch unavailable');
  if(!UUID.test(requestId)||!['approve','reject'].includes(decision))return {status:400,body:{error:'Invalid claim request'}};
  if(typeof reason!=='string'||reason.length>250)return {status:400,body:{error:'Invalid rejection reason'}};
  const claim=await claimRecord(db,leagueId,requestId);
  if(!claim)return {status:404,body:{error:'Pending claim not found'}};
  if(claim.status!=='pending')return {status:409,body:{error:'Claim has already been resolved'}};
- const data={leagueId,requestId,adminId,reason:reason.trim(),newAssignmentId:crypto.randomUUID(),newHistoryId:crypto.randomUUID()};
+ const data={leagueId,requestId,adminId,reason:reason.trim(),newAssignmentId:crypto.randomUUID(),newHistoryId:crypto.randomUUID(),newSeasonMember:onboarding?'sitting_out':'participating'};
  const commands=decision==='approve'?approveBatch(db,data):rejectBatch(db,data);
  const executed=await db.batch(commands);
  // If another commissioner raced the claim, all later statements depend
@@ -143,7 +143,8 @@ export async function handlePilotClaimDecision(request,env,ctx,getSession){
  if(request.method!=='POST')return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  // Separate, explicit opt-in for a confirmed post-cutover staging DB only.
- if(env.LAMINA_WRITE_PILOT_ENABLED!=='true')
+ const onboarding=env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true';
+ if(env.LAMINA_WRITE_PILOT_ENABLED!=='true'&&!onboarding)
    return reply(423,{error:'D1 claim writes remain disabled until the Supabase write cutover'});
  if(!batchSupported(env.AUTH_DB)||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
    return reply(503,{error:'Claim administration unavailable'});
@@ -165,10 +166,20 @@ export async function handlePilotClaimDecision(request,env,ctx,getSession){
  try{
   const permission=await loadLeagueAdminOverview(env.AUTH_DB,user.id,user.email,match[1]);
   if(permission.status!==200)return reply(permission.status,permission.body);
-  const result=await decideClaim(env.AUTH_DB,user.id,match[1],payload);
+  if(onboarding&&request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
+  const result=payload.kind==='membership'&&onboarding?await decideMembership(env.AUTH_DB,user.id,match[1],payload):await decideClaim(env.AUTH_DB,user.id,match[1],payload,{onboarding});
   return reply(result.status,result.body);
  }catch(e){
   console.warn('[Lamina claims] Claim transaction failed:',e?.message||'unknown');
   return reply(503,{error:'Claim decision unavailable'});
  }
+}
+
+export async function decideMembership(db,adminId,leagueId,{requestId,decision}){
+ if(!UUID.test(requestId)||!['approve','reject'].includes(decision))return {status:400,body:{error:'Invalid membership decision'}};
+ const status=decision==='approve'?'active':'rejected';
+ const update=db.prepare("UPDATE league_members SET status=?,approved_at=CASE WHEN ?='active' THEN CURRENT_TIMESTAMP ELSE NULL END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND league_id=? AND role='player' AND status='pending' AND requested_franchise_id IS NULL AND franchise_id IS NULL AND EXISTS(SELECT 1 FROM league_members a WHERE a.league_id=? AND a.user_id=? AND a.status='active' AND a.role IN ('manager','commissioner'))").bind(status,status,requestId,leagueId,leagueId,adminId);
+ const log=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'membership_decision','League membership reviewed',?,? WHERE changes()=1").bind(adminId,JSON.stringify({requestId,decision}),leagueId);
+ const r=await db.batch([update,log]);
+ return r.every(x=>updateChange(x)===1)?{status:200,body:{committed:true,leagueId,status:decision==='approve'?'approved':'rejected'}}:{status:409,body:{error:'Pending membership unavailable'}};
 }
