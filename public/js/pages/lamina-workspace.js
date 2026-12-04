@@ -291,7 +291,7 @@ async function refreshView(force=false){
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
      if(data.readOnly!==true||data.siteAdmin?.isSiteAdmin!==true)throw Error('Site admin scope check failed');
-     data.mvpSetup=await request('/api/pilot/admin/mvp-setup').catch(()=>null);
+     [data.mvpSetup,data.parsers]=await Promise.all([request('/api/pilot/admin/mvp-setup').catch(()=>null),request('/api/pilot/admin/parsers').catch(()=>null)]);
    }
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view||league!==s.leagueId||owner!==s.data)return;
@@ -1360,6 +1360,18 @@ function renderSiteAdmin(root,data){
    try{const r=await fetch('/api/pilot/admin/mvp-setup',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-confirm':'install-mvp-schema'},body:'{}'});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Setup not confirmed');await refreshView(true);note('MVP schema installed.');}catch(err){note('MVP setup failed: '+safeMsg(err),true);}finally{button.disabled=false;}
  }));}
  root.append(setup.panel);
+ const registry=card('Replay parser','One authoritative parser for all new imports. Changing versions does not rewrite existing replay records.');
+ const state=data.parsers;
+ if(!state)registry.panel.append(el('p','muted','Parser registry unavailable.'));
+ else{
+ registry.panel.append(smallLine('Active parser',state.active?.version||'None'));
+ for(const v of state.versions.slice().reverse()){
+   const row=el('div','parser-version-row'),info=el('div');info.append(el('strong','','v'+v.version),el('p','small muted',v.conflict?'Version conflict':state.active?.sha===v.sha?'Active':v.registered?'Registered':'Reviewed build'));
+   const b=btn('Activate',async e=>{if(!confirm('Activate parser v'+v.version+' for all future imports? Existing replay data will not change.'))return;const button=e.currentTarget;button.disabled=true;try{const r=await fetch('/api/pilot/admin/parsers',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({version:v.version,sha:v.sha,previousId:state.active?.id??null,confirm:true})});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Activation not confirmed');s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note('Parser v'+v.version+' activated.');}catch(err){note(safeMsg(err),true);}finally{button.disabled=false;}});
+   b.disabled=v.conflict||state.active?.sha===v.sha;row.append(info,b);registry.panel.append(row);
+ }
+ }
+ root.append(registry.panel);
  root.append(metrics([
    ['Leagues',fmt(t.leagues),'Imported D1 rows'],
    ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],

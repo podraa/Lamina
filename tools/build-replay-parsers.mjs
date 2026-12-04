@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 const dir=new URL('../worker/generated-parsers/',import.meta.url);
 mkdirSync(dir,{recursive:true});
 const versions=['2.3','2.4','2.5','2.6','2.7','2.8'];
-const imports=[],entries=[];
+const imports=[],entries=[],manifest=[];
 for(const [i,v] of versions.entries()){
  const bytes=readFileSync(new URL('../public/parser-v'+v+'.js',import.meta.url));
  const sha=createHash('sha256').update(bytes).digest('hex');
@@ -14,5 +14,6 @@ for(const [i,v] of versions.entries()){
  writeFileSync(new URL(filename,dir),'const window={SBL:{}};\n'+bytes.toString('utf8')+'\nexport const parseLog=window.SBL.replays.parseLog;\n');
  imports.push('import {parseLog as p'+i+'} from '+JSON.stringify('./'+filename)+';');
  entries.push(JSON.stringify(sha)+':p'+i);
+ manifest.push({version:v,sha,asset:'/parser-v'+v+'.js'});
 }
-writeFileSync(new URL('index.mjs',dir),imports.join('\n')+'\nexport const parsers=Object.freeze({'+entries.join(',')+'});\n');
+writeFileSync(new URL('index.mjs',dir),imports.join('\n')+'\nexport const parsers=Object.freeze({'+entries.join(',')+'});\nexport const reviewedParsers=Object.freeze('+JSON.stringify(manifest)+');\n');
