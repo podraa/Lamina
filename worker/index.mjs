@@ -4,7 +4,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.218', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.219', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         replayImportEnabled: env.LAMINA_REPLAY_IMPORT_ENABLED !== 'false' && (env.LAMINA_REPLAY_IMPORT_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
         mvpWriteEnabled: env.LAMINA_MVP_WRITE_ENABLED !== 'false' && (env.LAMINA_MVP_WRITE_ENABLED === 'true' || env.LAMINA_WRITE_PILOT_ENABLED === 'true'),
@@ -169,7 +169,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.218');
+      headers.set('x-lamina-workspace-release','CP4.219');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);

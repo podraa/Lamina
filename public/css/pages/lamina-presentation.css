@@ -80,3 +80,22 @@ html.lamina-roster-crossfade .roster-selected{view-transition-name:lamina-roster
 ::view-transition-new(lamina-content),::view-transition-new(lamina-roster){animation:lamina-new 310ms cubic-bezier(.2,.75,.2,1) both;mix-blend-mode:normal}
 ::view-transition-image-pair(lamina-roster){isolation:isolate}
 @media(prefers-reduced-motion:reduce){::view-transition-group(lamina-content),::view-transition-group(lamina-roster),::view-transition-old(lamina-content),::view-transition-new(lamina-content),::view-transition-old(lamina-roster),::view-transition-new(lamina-roster){animation-duration:1ms!important}}
+
+/* Single balanced season summary, without duplicated pages. */
+.hub-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch}
+.hub-summary-grid>.panel{display:flex;flex-direction:column;min-width:0;margin:0}.hub-summary-grid>.panel>.small-button:last-child{align-self:flex-start;margin-top:auto}
+.hub-summary-grid .hub-match-list{margin-bottom:20px}.hub-summary-grid .hub-movement-sprites{max-width:48%}
+@media(max-width:1120px){.hub-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hub-summary-grid>.panel:last-child{grid-column:1/-1}}
+@media(max-width:720px){.hub-summary-grid{grid-template-columns:1fr}.hub-summary-grid>.panel:last-child{grid-column:auto}}
+/* Less chrome, more space for the actual matchup. */
+.fixture-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:14px}
+.fixture-card{position:relative;background:var(--surface);padding:17px 14px;border-color:color-mix(in srgb,var(--line) 78%,var(--surface));box-shadow:none;border-radius:12px;min-height:154px;display:flex;align-items:center}
+.fixture-card.fixture-own{border-color:var(--accent);background:color-mix(in srgb,var(--surface) 96%,var(--accent))}
+.fixture-card.fixture-own::before{content:"";position:absolute;left:0;top:20%;bottom:20%;width:3px;background:var(--accent);border-radius:4px}
+.fixture-teams{width:100%;min-height:120px;grid-template-columns:minmax(0,1fr) 58px minmax(0,1fr);gap:4px}.fixture-team{gap:7px;font-size:12px}.fixture-team strong{min-height:2.6em;line-height:1.3;display:flex;align-items:center;justify-content:center}
+.fixture-team .mon-glyph,.fixture-team .workspace-sprite{width:76px;height:76px}.fixture-score strong{font-size:15px;font-weight:500}.fixture-score small{display:block;font-size:10px;color:var(--muted)}.fixture-final strong{color:var(--ink);font-weight:750;font-size:19px}
+::view-transition-group(lamina-roster){animation-duration:380ms;animation-timing-function:ease-in-out}
+::view-transition-old(lamina-roster){animation:lamina-old 380ms ease-in-out both}
+::view-transition-new(lamina-roster){animation:lamina-new 380ms ease-in-out both}
+.replay-link-form{display:grid;gap:12px}.replay-link-form textarea{width:100%;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink)}.replay-link-form>.small-button{justify-self:start}.replay-import-report{display:grid;gap:6px}.import-report-line{padding:8px 10px;border-left:2px solid var(--line);background:var(--surface-2);overflow-wrap:anywhere;font-size:12px}.import-report-line.success{border-color:#36a47c}.import-report-line.error{border-color:#c45360}.import-report-line.pending{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.import-report-line.summary{font-weight:700}
+@media(prefers-reduced-motion:reduce){::view-transition-group(lamina-roster),::view-transition-old(lamina-roster),::view-transition-new(lamina-roster){animation-duration:1ms!important}}
