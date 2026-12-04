@@ -319,7 +319,7 @@ async function refreshView(force=false){
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
      if(data.readOnly!==true||data.siteAdmin?.isSiteAdmin!==true)throw Error('Site admin scope check failed');
-     [data.mvpSetup,data.parsers]=await Promise.all([request('/api/pilot/admin/mvp-setup').catch(()=>null),request('/api/pilot/admin/parsers').catch(()=>null)]);
+     [data.mvpSetup,data.parsers,data.infrastructure]=await Promise.all([request('/api/pilot/admin/mvp-setup').catch(()=>null),request('/api/pilot/admin/parsers').catch(()=>null),request('/api/pilot/admin/infrastructure').catch(()=>null)]);
    }
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view||league!==s.leagueId||owner!==s.data)return;
@@ -1430,6 +1430,10 @@ function renderSiteAdmin(root,data){
  }
  }
  root.append(registry.panel);
+ const infra=card('Infrastructure readiness','Read-only live D1 checks. Passing these checks is not final cutover approval.');
+ if(!data.infrastructure)infra.panel.append(el('p','muted','Audit unavailable.'));
+ else for(const c of data.infrastructure.checks||[]){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',c.label),el('p','small muted',c.detail)),tag(c.status));infra.panel.append(row);}
+ root.append(infra.panel);
  root.append(metrics([
    ['Leagues',fmt(t.leagues),'Imported D1 rows'],
    ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],

@@ -123,3 +123,5 @@ test('new Worker depends on processed replay data; not Supabase or a second uplo
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-replay-facts.mjs',import.meta.url).pathname]);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-ladder.mjs',import.meta.url).pathname]);
 });
+
+test('scouting uses per-replay observed moves and canonical Mega identity without raw participant names',()=>{const a=replay('gen9-001'),b=JSON.parse(a.replayData);b.mons.base.moves={Flamethrower:2};b.mons.mega.moves={Flamethrower:1,'Dragon Claw':2};a.replayData=JSON.stringify(b);const s=projectReplayFacts([a,a],aliases,{scouting:true});const m=s.pokemon.find(x=>x.formId==='charizard-mega-x');assert.deepEqual(m.observedMoves.find(x=>x.name==='Flamethrower'),{name:'Flamethrower',uses:3,games:1});assert.equal(s.history.length,1);assert.equal(s.history[0].winner,'Azure');assert.ok(!JSON.stringify(s).includes('Alpha V'));});

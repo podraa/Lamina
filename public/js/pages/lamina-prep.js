@@ -113,7 +113,7 @@ function render(root,data,ui){
   const loadAll=btn('Analyse all opponent moves',async e=>{const b=e.currentTarget;b.disabled=true;try{await Promise.all(theirs.map(async m=>{m.candidateMoves=(await movesFor(m,profiles.version)).map(x=>({...x,evidence:'catalogued'}));}));if(run!==token||!valid())return;loadedAll=true;threatPaint();}finally{b.disabled=false;}});
   threatTools.append(search,sort,loadAll);threat.panel.append(threatTools,tiles,detail);set('threats',threat);
   function threatPaint(){
-   intel=I.evaluate({your:ours,opponent:theirs,selected:selectedOrAll().map(m=>m.name),games:0});
+   intel=I.evaluate({your:ours,opponent:theirs,selected:selectedOrAll().map(m=>m.name),games:(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right))).length});
    tiles.replaceChildren();const q=search.value.toLowerCase(),rows=intel.threats.filter(x=>(x.enemy.name+' '+types(x.enemy)).toLowerCase().includes(q));rows.sort((a,b)=>sort.value==='games'?(b.enemy.record.games||0)-(a.enemy.record.games||0):sort.value==='kos'?(b.enemy.record.kills||0)-(a.enemy.record.kills||0):(b.score??-1)-(a.score??-1));
    for(const x of rows){const b=monButton(x.enemy,async()=>{focus=x.enemy;threatPaint();if(!focus.candidateMoves.length){const m=focus;m.candidateMoves=(await movesFor(m,profiles.version)).map(x=>({...x,evidence:'catalogued'}));if(run===token&&valid())threatPaint();}});b.setAttribute('aria-pressed',String(focus===x.enemy));b.append(el('span','lp-chip',x.score===null?'Unassessed':x.score+'% baseline'),el('small','muted',(x.enemy.record.games||0)+' brought · '+(x.enemy.record.kills||0)+' KOs'));tiles.append(b);}
    detail.replaceChildren();const t=intel.threats.find(x=>x.enemy===focus);if(!t)return;
@@ -140,7 +140,7 @@ function render(root,data,ui){
   const swapRole=btn('Swap attacker / defender',()=>{reverse=!reverse;fillAttack();});
   function fillAttack(){atk.replaceChildren();for(const m of reverse?ours:theirs)atk.append(new Option(m.name,m.name));void loadMoves();}
   async function loadMoves(){const n=++moveToken,attacker=(reverse?ours:theirs).find(m=>m.name===atk.value);mv.replaceChildren(new Option('Loading exact learnset…',''));moveRows=[];swPaint();if(!attacker)return;
-   moveRows=(await movesFor(attacker,profiles.version)).filter(m=>Number(m.power)>0&&['physical','special'].includes(String(m.category).toLowerCase())&&!I.isConditionalMove(m)&&I.screenMove(attacker,{types:['Normal'],stats:{hp:100,def:100,spd:100}},m).percent!==null);if(n!==moveToken||run!==token||!valid())return;
+   const nextRows=(await movesFor(attacker,profiles.version)).filter(m=>Number(m.power)>0&&['physical','special'].includes(String(m.category).toLowerCase())&&!I.isConditionalMove(m)&&(!/mega[- ]?z$/i.test(attacker.name)||attacker.observedMoves.some(n=>I.id(n)===I.id(m.name)))&&I.screenMove(attacker,{types:['Normal'],stats:{hp:100,def:100,spd:100}},m).percent!==null);if(n!==moveToken||run!==token||!valid())return;moveRows=nextRows;
    mv.replaceChildren(new Option(moveRows.length?'Choose a damaging move':'No supported exact moves',''));for(const m of moveRows)mv.append(new Option(m.name+' · '+m.type+' · '+m.power+' BP',m.id));swPaint();
   }
   function swPaint(){swBody.replaceChildren();const a=(reverse?ours:theirs).find(m=>m.name===atk.value),move=moveRows.find(x=>x.id===mv.value);if(!a?.profile||!move||[off,def,hp].some(n=>n.value===''||!n.checkValidity())){swBody.append(el('p','muted','Choose a supported move and valid EVs.'));return;}

@@ -125,6 +125,7 @@ export default {
       return handlePilotLeagueRules(request, env, ctx, getPilotSession);
     }
     // Feature-gated current-season MVP voting migration. No production write cutover.
+    if(url.pathname==='/api/pilot/admin/infrastructure'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleInfrastructure}=await import('./lamina-infrastructure.mjs');return handleInfrastructure(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/parsers'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserAdmin}=await import('./lamina-parser-admin.mjs');return handleParserAdmin(request,env,ctx,getPilotSession);}
     if (url.pathname === '/api/pilot/admin/mvp-setup') {
       const { getPilotSession } = await import('./lamina-auth.mjs');
