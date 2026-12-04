@@ -1,3 +1,4 @@
+import {readReplayIndex,fixtureReplayRows} from './lamina-replay-index.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Replay ingestion: authoritative D1 parser registry + reviewed static parser
@@ -141,10 +142,9 @@ export function resolveImportFixture(matches,p1,p2,parsed,settings,previous=[],o
  return {error:'These franchises meet more than once. Choose the correct week.',candidates};
 }
 async function existingSeasonResults(db,leagueId,seasonId){
- const query=table=>db.prepare("SELECT replay_id AS replayId,CASE WHEN json_valid(replay_data) THEN json_extract(replay_data,'$.week') END AS week,CASE WHEN json_valid(replay_data) THEN json_extract(replay_data,'$.players.p1') END AS p1,CASE WHEN json_valid(replay_data) THEN json_extract(replay_data,'$.players.p2') END AS p2,CASE WHEN json_valid(replay_data) THEN json_extract(replay_data,'$.uploadtime') END AS uploadtime,CASE WHEN json_valid(replay_data) THEN json_extract(replay_data,'$.weekOverride') END AS weekOverride FROM "+table+" WHERE league_id=? AND season_id=? LIMIT 1501").bind(leagueId,seasonId).all();
- const [a,b]=await Promise.all([query('league_replays'),query('replays')]),primary=a.results||[],legacy=b.results||[];
- if(primary.length>1500||legacy.length>1500)return null;
- return {rows:[...primary,...legacy],primaryCount:primary.length,legacyCount:legacy.length};
+ const index=await readReplayIndex(db,leagueId,seasonId);
+ if(index.truncated)return null;
+ return {rows:fixtureReplayRows(index),primaryCount:index.primaryCount,legacyCount:index.legacyCount,conflictCount:index.conflictIds.length};
 }
 export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetch,autoMapping=true){
  const id=replayId(payload?.replay);
@@ -178,6 +178,7 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  if(p1.franchiseId===p2.franchiseId||p1.franchiseName===p2.franchiseName)return res(409,{code:'MAPPING_REQUIRED',error:'Both players map to the same franchise. Review saved aliases.',mappingIssues:[{username:parsed.players.p1,status:'conflict'},{username:parsed.players.p2,status:'conflict'}]});
  const previous=await existingSeasonResults(db,leagueId,season.seasonId);
  if(!previous)return res(409,{error:'Season replay index exceeds verification limit'});
+ if(previous.conflictCount)return res(409,{error:'Replay stores disagree; reconcile before importing'});
  let settings;try{settings=JSON.parse(season.seasonData).settings;}catch{return res(409,{error:'Season settings unavailable'});}
  const resolved=resolveImportFixture(matches,p1.franchiseName,p2.franchiseName,parsed,settings,previous.rows,payload.week??null);
  if(!resolved.match)return res(409,{error:resolved.error,...(resolved.candidates?{candidates:resolved.candidates}: {})});
@@ -248,6 +249,7 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   const p1=resolve(current.players.p1),p2=resolve(current.players.p2);
   if(!p1||!p2||p1===p2)return res(409,{error:'Resolve Showdown account mappings before adjusting week'});
   previous=await existingSeasonResults(db,leagueId,season.seasonId);if(!previous)return res(409,{error:'Replay index too large'});
+  if(previous.conflictCount)return res(409,{error:'Replay stores disagree; reconcile before changing week'});
   const others=previous.rows.filter(x=>x.replayId!==id);
   const settings=JSON.parse(season.seasonData).settings;
   manual=payload.auto!==true;
