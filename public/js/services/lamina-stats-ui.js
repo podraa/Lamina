@@ -123,11 +123,11 @@ function render(root,data,u){
    for(const cells of rows){const row=el('tr');const teamIndex=headers.indexOf('Franchise');if(teamIndex>=0&&typeof cells[teamIndex]==='string')tint(row,[cells[teamIndex]]);for(const x of cells){const td=el('td');if(x instanceof Node)td.append(x);else td.textContent=x==null?'N/A':String(x);row.append(td);}body.append(row);}
    t.append(body);wrap.append(t);parent.append(wrap);
  }
- function replayLink(g){const a=link('View replay','https://replay.pokemonshowdown.com/'+encodeURIComponent(g.id));a.target='_blank';a.rel='noopener noreferrer';return a;}
+ function replayLink(g,label='View replay'){const a=link(label,'https://replay.pokemonshowdown.com/'+encodeURIComponent(g.id));a.target='_blank';a.rel='noopener noreferrer';return a;}
  function dialog(title,paint){
    const d=el('dialog','stat-dialog'),header=el('div','stat-dialog-head');d.setAttribute('aria-label',title);
    header.append(el('h2','',title),btn('Close',()=>d.close()));
-   const body=el('div','stat-dialog-body');d.append(header,body);document.body.append(d);
+   const body=el('div','stat-dialog-body');body.tabIndex=0;body.setAttribute('aria-label','Statistics detail');d.append(header,body);document.body.append(d);
    d.addEventListener('close',()=>d.remove(),{once:true});paint(body);d.showModal();
  }
  function profile(m,selectedGames=games){
@@ -136,13 +136,37 @@ function render(root,data,u){
      const row=aggregate(group.map(g=>({...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))})))[0];
      const hero=el('div','stat-profile-head');hero.append(icon('taken',m.species),el('div','',m.teams?.join(', ')||'Pokémon profile'));body.append(hero);
      if(row){const cards=el('div','stat-profile-metrics');for(const [k,v] of [['Games',row.games],['Kills',row.kills],['Assists',row.assists],['Fallen',row.deaths],['Damage dealt',format(row.damageDealt,1)],['Damage taken',format(row.damageTaken,1)]]){const x=el('div','');x.append(el('small','muted',k),el('strong','',v));cards.append(x);}body.append(cards);}
-     body.append(el('h3','','Match history'));
-     table(body,['Week','Matchup','Games','Kills','Assists','Fallen','Damage','Replay'],group.map(g=>{const r=aggregate([{...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))}])[0];return [g.week,g.teams.join(' vs '),r.games,r.kills,r.assists,r.deaths,format(r.damageDealt,1),replayLink(g)];}));
-     body.append(el('h3','','Battle event audit'));
-     const events=group.flatMap(g=>g.events.filter(e=>e.formId===m.formId&&(!m.teams?.length||m.teams.includes(e.team))).map(e=>({...e,g})));
-     table(body,['Week','Turn','Event','Killer','Victim','Cause','Damage','Replay'],events.map(e=>[e.g.week,e.turn,e.kind,e.killer,e.victim,e.cause,format(e.damage,1),replayLink(e.g)]));
-     if(group.some(g=>g.eventsLimited))body.append(el('p','small muted','Some event records exceeded the audit limit.'));
-     if(!events.length)body.append(el('p','small muted','No event logs available in the imported replay records.'));
+     const history=el('section','stat-profile-section');
+     history.append(el('h3','','Match history'),el('p','small muted','Totals for the selected Pokémon in each replay. Damage is the battle total, not the finishing hit.'));
+     table(history,['Week','Matchup','Games','Kills','Assists','Fallen','Damage','Replay'],group.map(g=>{const r=aggregate([{...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))}])[0];return [g.week,g.teams.join(' vs '),r.games,r.kills,r.assists,r.deaths,format(r.damageDealt,1),replayLink(g,'Replay')];}));body.append(history);
+     const audit=el('section','stat-profile-section stat-audit');
+     audit.append(el('h3','','Battle event audit'),el('p','small muted','Grouped by source replay and ordered by turn. KO and death logs normally record attribution, not finishing-hit damage. Assist damage is the credited contribution to that victim, not necessarily damage on the listed turn. A dash means not recorded.'));
+     const weekLabel=w=>/^(?:week\b|unassigned)/i.test(w)?w:'Week '+w;
+     let count=0;
+     for(const g of group){
+       const events=g.events.filter(e=>e.formId===m.formId&&(!m.teams?.length||m.teams.includes(e.team))).sort((a,b)=>(a.turn??Infinity)-(b.turn??Infinity));
+       if(!events.length&&!g.eventsLimited)continue;
+       count+=events.length;
+       const battle=el('article','stat-audit-battle'),header=el('div','stat-audit-battle-head'),copy=el('div');
+       copy.append(el('small','muted',weekLabel(g.week)+' · '+(g.parserRelease?'Parser '+g.parserRelease:g.parserVersion!=null?'Parser schema '+g.parserVersion:'Parser version unavailable')),el('strong','',g.teams.join(' vs ')));
+       header.append(copy,replayLink(g,'Open source replay'));battle.append(header);
+       const list=el('div','stat-audit-events');
+       for(const e of events){
+         const row=el('div','stat-audit-event'),meta=el('div','stat-audit-meta'),badge=el('span','stat-event-tag '+e.kind,e.kind==='kill'?'KO':e.kind==='death'?'Fainted':'Assist');
+         meta.append(el('span','small muted',e.turn==null?'Turn unknown':'Turn '+e.turn),badge);
+         const attribution=el('div','stat-audit-attribution');
+         const text=e.kind==='kill'?(e.killer||e.species)+' KOed '+(e.victim||'unknown target'):e.kind==='death'?(e.victim||e.species)+' fainted'+(e.killer?' to '+e.killer:' (no credited opponent)'):(e.species||m.species)+' assisted against '+(e.victim||'unknown target');
+         attribution.append(el('strong','',text),el('span','small muted','Cause: '+(e.cause||'Not recorded')+(e.kind==='assist'&&e.killer?' · KO credit: '+e.killer:'')));
+         const damage=el('div','stat-audit-damage');
+         damage.append(el('strong','',e.damage==null?'–':format(e.damage,1)),el('span','small muted',e.damage==null?'Damage not recorded':e.kind==='assist'?'Assist contribution':'Event damage'));
+         if(e.kind==='assist'&&e.percent!=null)damage.append(el('span','small muted',format(e.percent,1)+'% of victim HP pool'));
+         const source=el('small','stat-audit-source muted','Source: '+(e.sourceLog||'event log')+(e.damageField?' · '+e.damageField:''));
+         row.append(meta,attribution,damage,source);list.append(row);
+       }
+       battle.append(list);if(g.eventsLimited)battle.append(el('p','small muted','Some event records exceeded the audit limit for this replay.'));audit.append(battle);
+     }
+     if(!count)audit.append(el('p','small muted','No event logs available in the imported replay records.'));
+     body.append(audit);
    });
  }
  function summary(g){

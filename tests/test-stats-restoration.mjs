@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {projectReplayFacts,formId} from '../worker/lamina-replay-facts.mjs';
-import {buildStatsDetail,luckScore} from '../worker/lamina-stats-detail.mjs';
+import {buildStatsDetail,luckScore,projectAuditEvent} from '../worker/lamina-stats-detail.mjs';
 const source=readFileSync(new URL('../public/js/services/lamina-stats-ui.js',import.meta.url),'utf8');
 const sandbox={window:{}};vm.runInNewContext(source,sandbox);
 const {aggregate,aggregateLuck,rankMisc,definitions}=sandbox.window.LaminaStatsUI;
@@ -61,4 +61,13 @@ test('stats detail has an explicit bounded coverage limit',()=>{
 test('all original Stats destinations are present without raw Supabase access',()=>{
  for(const label of ['League Overview','Pokémon Search','Damage Leaderboard','Assist Leaderboard','Golden Fist','Luckiest','Misc','Franchise Stats','Replay Browser'])assert.ok(source.includes(label));
  assert.doesNotMatch(source,/innerHTML|supabase/i);
+});
+
+test('audit attributes implicit actors, distinguishes missing damage from actual zero and shows parser provenance',()=>{
+ const mon={species:'Latios'},k=projectAuditEvent('kill',mon,{turn:28,victim:'Metagross',cause:'Shadow Ball'},'Azure',formId);
+ assert.equal(k.killer,'Latios');assert.equal(k.victim,'Metagross');assert.equal(k.damage,null);assert.equal(k.sourceLog,'killLog');assert.equal(k.turn,28);
+ const d=projectAuditEvent('death',mon,{turn:39,killer:'Heliolisk',cause:'Dark Pulse'},'Azure',formId);assert.equal(d.victim,'Latios');assert.equal(d.killer,'Heliolisk');assert.equal(d.damage,null);
+ const a=projectAuditEvent('assist',mon,{turn:40,killer:'Rillaboom',victim:'Alomomola',damage:0,percent:0,cause:'item removal'},'Azure',formId);assert.equal(a.species,'Latios');assert.equal(a.damage,0);assert.equal(a.percent,0);assert.equal(a.damageMeaning,'assist_contribution');assert.equal(a.damageField,'damage');
+ const missing=projectAuditEvent('assist',mon,{victim:'Mew',damage:null,percent:''},'Azure',formId);assert.equal(missing.damage,null);assert.equal(missing.percent,null);assert.equal(missing.turn,null);
+ const r=replay('gen9-test-7'),raw=JSON.parse(r.replayData);raw.parserRelease='2.7';raw.mons.a.killLog=[{turn:2,victim:'Gengar',cause:'Flamethrower'}];r.replayData=JSON.stringify(raw);const game=buildStatsDetail([r],aliases,projectReplayFacts,resolve,formId).games[0];assert.equal(game.parserRelease,'2.7');assert.equal(game.events.find(e=>e.kind==='kill').damage,null);assert.equal(game.pokemon.find(p=>p.formId==='charizard-mega-x').damageDealt,100);
 });

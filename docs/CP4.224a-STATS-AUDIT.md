@@ -1,0 +1,2 @@
+# CP4.224a
+Repair misleading event-level zeroes and implicit KO/death actors. Source replay grouping, parser release/schema, source log and field, turn, cause, assist contributor and KO credit, null damage distinguished from true zero. No changes to totals or parser. Refine Stats dialogs, theme-safe highlights, consistent roster tile dimensions, ladder column order. Existing finals/auth/MVP work remains separate. Live replay parity and theme checks required.
