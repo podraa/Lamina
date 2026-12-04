@@ -1,0 +1,2 @@
+# CP4.208
+Manual commissioner roster corrections, Free Agency acquisitions and confirmed two-franchise trades. Uses published ownership and costs, configured cap/size rules, atomic snapshot/rule comparison and transaction audit. No automated trade negotiation, trade-credit deduction or timing enforcement; these are explicitly commissioner-recorded operations. Missing or inconsistent source data blocks writes. No live database changes.
