@@ -13,7 +13,7 @@
        const r=await fetch('/api/pilot/catalogue?'+q,{credentials:'same-origin',cache:'no-store'});
        if(!r.ok)throw Error('Catalogue unavailable');
        const data=await r.json();
-       if(version&&data.version!==version){cache.clear();throw Error('Catalogue version changed. Retry.');}
+       if(version&&data.version!==version){cache.clear();version=null;expires=0;throw Error('Catalogue version changed. Retry.');}
        version=data.version;for(const id of part)cache.set(id,null);
        for(const p of data.profiles||[])cache.set(p.id,p);
        expires=Date.now()+120000;
