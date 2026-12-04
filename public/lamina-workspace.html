@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#102a38"><title>Lamina | League workspace</title>
 <link rel="icon" href="/assets/lamina-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/pages/lamina-workspace.css">
+<script src="/js/sbl-themes.js" data-palette-only="true" defer></script>
 <script src="/js/pokemon-dex-ids.js" defer></script>
 <script src="/js/services/pokemon.js" defer></script>
 <script src="/js/services/fixture-manual.js" defer></script>
@@ -20,23 +21,24 @@
       <div class="league-switch"><label class="sr-only" for="leagueSelect">Select league</label><select id="leagueSelect" aria-label="Active league"><option>Loading leagues</option></select><span id="sideSeason" class="small-muted"></span></div>
       <div class="top-actions">
         <label for="themeSelect" class="sr-only">Choose visual theme</label>
-        <select id="themeSelect" title="Choose visual theme"><option value="trainer">Trainer HQ</option><option value="clubhouse">Clubhouse</option></select>
+        <select id="themeSelect" title="Choose colour theme"><option value="snowfall">Snowfall</option></select>
         <button type="button" id="quickRefresh" aria-label="Refresh league data" title="Refresh league data">↻</button>
-        <details class="account-menu"><summary>Account</summary><div class="menu-popover">
-          <button type="button" data-view="settings">Appearance & preferences</button>
-          <div id="adminNavGroup" hidden><button type="button" id="leagueAdminNav" data-view="admin" hidden>League Admin</button><button type="button" id="siteAdminNav" data-view="site-admin" hidden>Site Admin Hub</button></div>
-          <a href="/auth-pilot.html">Account & sign out</a>
-        </div></details>
+        <button type="button" data-view="settings" aria-label="Account preferences">Account</button>
       </div>
     </div>
     <nav class="page-navigation" aria-label="Workspace">
-      <button type="button" data-view="home" aria-current="page">Home</button>
+      <div class="nav-inner">
+      <button type="button" data-view="home">Leagues</button>
       <button type="button" data-view="my-team">My Team</button>
-      <button type="button" data-view="rosters">Rosters</button>
-      <button type="button" data-view="free-agency">Free Agency</button>
+      <button type="button" data-view="stats">Stats</button>
       <button type="button" data-view="season">Season</button>
-      <button type="button" data-view="stats">Statistics</button>
-      <button type="button" data-view="replays">Replays</button>
+      <button type="button" data-view="rosters">Rosters</button>
+      <button type="button" data-view="prep">Match Prep</button>
+      <button type="button" data-view="free-agency">Free Agency</button>
+      <button type="button" data-view="trades">Trades</button>
+      <button type="button" id="leagueAdminNav" data-view="admin" hidden>League Admin</button>
+      <button type="button" id="siteAdminNav" data-view="site-admin" hidden>Admin Hub</button>
+      </div>
     </nav>
   </header>
   <div class="main-shell">

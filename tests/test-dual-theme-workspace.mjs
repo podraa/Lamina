@@ -19,7 +19,7 @@ test('every scripting id resolves in markup',()=>{
   }
 });
 test('player and spectator sections share the same navigation and data scope',()=>{
-  for(const name of ['home','my-team','rosters','free-agency','season','stats','replays','settings'])
+  for(const name of ['home','my-team','rosters','free-agency','season','stats','trades','prep','settings'])
     assert.ok(html.includes('data-view="'+name+'"'),'Missing section '+name);
   assert.match(js,/\/api\/pilot\/me/);
   assert.match(js,/\/api\/pilot\/read\//);
@@ -34,8 +34,8 @@ test('original scenic art and two named theme variables are provided',()=>{
   assert.match(css,/body\[data-theme="trainer"\]/);
   assert.match(css,/body\[data-theme="clubhouse"\]/);
   assert.match(css,/lamina-landscape\.svg/);
-  assert.match(html,/Trainer HQ/);
-  assert.match(html,/Clubhouse/);
+  assert.match(html,/data-palette-only="true"/);
+  assert.match(js,/window\.SBLTheme\.list/);
 });
 test('no direct Supabase or unsafe raw HTML; MVP controls require server write capability',()=>{
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
@@ -62,4 +62,6 @@ test('accessible, responsive and motion-reduced UI safeguards',()=>{
   assert.match(css,/prefers-reduced-motion:reduce/);
 });
 
-test('workspace uses a single horizontal navigation and grouped sections',()=>{assert.doesNotMatch(html,/<aside|class="quick-dock"|data-view="ladder"|data-view="mvp"|data-view="prep"/);assert.match(html,/class="page-navigation"/);assert.match(js,/function renderTeamPage/);assert.match(js,/function renderSeasonPage/);assert.match(js,/Advanced filters: moves, abilities and base stats/);});
+test('workspace uses a single horizontal navigation and grouped sections',()=>{assert.doesNotMatch(html,/<aside|class="quick-dock"|data-view="ladder"|data-view="mvp"/);assert.match(html,/class="page-navigation"/);assert.match(js,/function renderTeamPage/);assert.match(js,/function renderSeasonPage/);assert.match(js,/Advanced filters: moves, abilities and base stats/);});
+
+test('main navigation is centred and account lives in My Team',()=>{assert.match(css,/\.nav-inner\{[^}]*justify-content:center/);assert.match(js,/Account & preferences/);assert.match(js,/function renderTrades/);assert.match(js,/team-roster-card/);});

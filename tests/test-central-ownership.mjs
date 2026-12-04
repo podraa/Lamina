@@ -77,3 +77,5 @@ test('roster reads are independent of malformed catalogue and My Team uses unamb
  assert.equal(reconcileOwnership(data,[member('Alpha','a')],{includePool:false}).rosters.teams.length,1);
  assert.equal(projectMyRoster(data,{franchiseName:' alpha '}).rosterStatus,'available');
 });
+
+test('rostered forms absent from the pool still appear as taken',()=>{const result=reconcileOwnership(snap({Alpha:[{name:'Pikachu',points:5}]}),[member('Alpha','a')]);const mon=result.freeAgency.pokemon.find(x=>x.name==='Pikachu');assert.equal(mon.availability,'taken');assert.equal(mon.owner,'Alpha');});
