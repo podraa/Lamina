@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport} from '../worker/lamina-replay-import.mjs';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled} from '../worker/lamina-replay-import.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
 const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
 const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
@@ -67,4 +67,24 @@ test('wrong roles, stale season, unknown parser and unresolved aliases fail clos
 test('default-off write gate does not query D1',async()=>{
  const request=new Request('https://example.test/api/pilot/replay-import/'+A,{method:'POST'});
  assert.equal((await handleReplayImport(request,{AUTH_PILOT_ENABLED:'true'},null,async()=>null)).status,423);
+});
+
+test('independent replay flag does not enable the general write gate and permits emergency stop',()=>{
+ assert.equal(replayWritesEnabled({}),false);
+ assert.equal(replayWritesEnabled({LAMINA_REPLAY_IMPORT_ENABLED:'true'}),true);
+ assert.equal(replayWritesEnabled({LAMINA_WRITE_PILOT_ENABLED:'true'}),true);
+ assert.equal(replayWritesEnabled({LAMINA_REPLAY_IMPORT_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);
+});
+test('independent activation still enforces login, origin and commissioner role',async()=>{
+ const {db,d}=fixture(),env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:E,AUTH_DB:db,LAMINA_REPLAY_IMPORT_ENABLED:'true'};
+ const url='https://example.test/api/pilot/replay-import/'+A;
+ const session=id=>async()=>({session:{id:'s'},user:{id,email:E}});
+ const get=async id=>handleReplayImport(new Request(url),env,null,session(id));
+ const info=await get(U);assert.equal(info.status,200);assert.equal((await info.json()).writeAvailable,true);
+ assert.equal((await get(V)).status,404);
+ const post=origin=>new Request(url,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(payload)});
+ assert.equal((await handleReplayImport(post('https://evil.test'),env,null,session(U))).status,403);
+ assert.equal((await handleReplayImport(post('https://example.test'),env,null,async()=>null)).status,401);
+ assert.equal((await handleReplayImport(post('https://example.test'),env,null,session(V))).status,404);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
 });

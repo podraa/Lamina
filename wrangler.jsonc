@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "battle-tower-staging",
+  "keep_vars": true,
+  "vars": {"LAMINA_REPLAY_IMPORT_ENABLED": "true"},
   "main": "./worker/index.mjs",
   "build": {"command": "node tools/build-replay-parsers.mjs"},
   "compatibility_date": "2026-11-26",
@@ -15,7 +17,9 @@
       "/season.html",
       "/stats.html",
       "/replays.html",
-      "/league.html"
+      "/league.html",
+      "/lamina-workspace",
+      "/lamina-workspace.html"
     ],
     "not_found_handling": "none"
   },

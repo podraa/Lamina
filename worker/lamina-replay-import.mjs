@@ -66,7 +66,7 @@ export async function loadReplayImport(db,userId,email,leagueId,enabled){
  const parser=await activeParser(db);
  const fixture=season?projectPublishedFixtures(season.seasonData):{rounds:[]};
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:season?{id:season.seasonId,name:season.seasonName}:null,
-  parser:{status:parser.status,version:parser.version||null},writeAvailable:!!(enabled&&season&&parser.status==='ready'),
+  parser:{status:parser.status,version:parser.version||null},writesEnabled:!!enabled,writeAvailable:!!(enabled&&season&&parser.status==='ready'),
   matches:fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})))});
 }
 const aliasSql=String.raw`SELECT a.id AS aliasId,a.showdown_username AS username,f.id AS franchiseId,f.name AS franchiseName
@@ -120,13 +120,19 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  const out=await db.prepare(sql).bind(...args).run();
  return changed(out)===1?res(201,{saved:true,replayId:id,seasonId:season.seasonId,parserVersion:parser.version}):res(409,{error:'Replay already exists or league, season, parser or alias changed'});
 }
+// Independent staging replay gate. Explicit false is an emergency stop even
+// when the broader write pilot is enabled. All session/role/fixture checks remain.
+export function replayWritesEnabled(env){
+ if(env.LAMINA_REPLAY_IMPORT_ENABLED==='false')return false;
+ return env.LAMINA_REPLAY_IMPORT_ENABLED==='true'||env.LAMINA_WRITE_PILOT_ENABLED==='true';
+}
 export async function handleReplayImport(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  const leagueId=new URL(request.url).pathname.split('/').pop();
  if(!UUID.test(leagueId))return reply(400,{error:'Invalid league identifier'});
- const enabled=env.LAMINA_WRITE_PILOT_ENABLED==='true';
- if(request.method==='POST'&&!enabled)return reply(423,{error:'Replay writes disabled until cutover'});
+ const enabled=replayWritesEnabled(env);
+ if(request.method==='POST'&&!enabled)return reply(423,{error:'Replay import writes disabled'});
  if(!env.AUTH_DB||!env.AUTH_PILOT_EMAIL)return reply(503,{error:'Replay import unavailable'});
  let session;try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
  const user=session?.user;
