@@ -12,7 +12,7 @@ export default {
     }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.235', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.236', migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         productionDomainActive: productionDomainActive(env),
         registrationEnabled: env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true',
@@ -153,6 +153,14 @@ export default {
       return handlePilotReplayFacts(request, env, ctx, getPilotSession);
     }
     // Account-owned Match Prep notes in staging D1; never accept caller user IDs.
+    if (url.pathname==='/api/pilot/catalogue') {
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handleCatalogue}=await import('./lamina-catalogue.mjs');return handleCatalogue(request,env,ctx,getPilotSession);
+    }
+    if (url.pathname.startsWith('/api/pilot/personal/preferences/')) {
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handlePreferences}=await import('./lamina-preferences.mjs');return handlePreferences(request,env,ctx,getPilotSession);
+    }
     if (url.pathname.startsWith('/api/pilot/personal/notes/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handlePilotPersonal } = await import('./lamina-personal.mjs');
@@ -201,7 +209,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.235');
+      headers.set('x-lamina-workspace-release','CP4.236');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);

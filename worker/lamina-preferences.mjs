@@ -1,0 +1,80 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {loadPilotLeague} from './lamina-league.mjs';
+import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
+const res=(status,body)=>({status,body});
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
+const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+export const widgets=['overview','threats','typechart','coverage','switch','speed','damage','notebook','checklist'];
+const safeList=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=120);
+const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
+function signature(roster,name){const matches=roster.filter(m=>ownershipKey(m.name)===ownershipKey(name));return typeof name==='string'&&name.trim()&&matches.length===1?matches[0].name:null;}
+async function context(db,userId,email,leagueId){
+ const a=await loadPilotLeague(db,userId,email,leagueId);if(a.status!==200)return a;
+ const season=await db.prepare("SELECT id,data FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
+ const teamRows=season?projectRosters(readSeasonSnapshot(season.data)).teams:[];
+ const rows=season?(await db.prepare(`SELECT a.user_id AS userId,f.id AS franchiseId,f.name AS franchiseName,p.signature_pokemon AS signature
+ FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'
+ JOIN league_members m ON m.user_id=a.user_id AND m.league_id=a.league_id AND m.status='active'
+ JOIN league_season_memberships sm ON sm.user_id=a.user_id AND sm.league_id=a.league_id AND sm.season_id=? AND sm.status='participating'
+ LEFT JOIN league_member_preferences p ON p.user_id=a.user_id AND p.league_id=a.league_id
+ WHERE a.league_id=? AND a.status='active' LIMIT 401`).bind(season.id,leagueId).all()).results||[]:[];
+ if(rows.length>400)throw Error('Directory limit');
+ const unique=rows.filter(x=>rows.filter(y=>y.userId===x.userId||y.franchiseId===x.franchiseId).length===1);
+ const roster=x=>teamRows.find(t=>t.franchiseName===x.franchiseName)?.pokemon||[];
+ const own=unique.find(x=>x.userId===userId&&x.franchiseId===a.body.activeFranchise?.franchiseId)||null;
+ return res(200,{season,own,roster:own?roster(own):[],signatures:unique.flatMap(x=>{const name=signature(roster(x),x.signature);return name?[{franchiseId:x.franchiseId,signaturePokemon:name}]:[];})});
+}
+export async function loadPreferences(db,userId,email,leagueId){
+ const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
+ const {season,own,roster,signatures}=c.body;
+ const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
+ const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
+ const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+}
+export async function savePreferences(db,userId,email,leagueId,p){
+ const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
+ if(!p||typeof p!=='object'||Array.isArray(p))return res(400,{error:'Invalid preference'});
+ const keys=Object.keys(p);if(keys.length!==1)return res(400,{error:'Save one preference at a time'});
+ const field=keys[0],v=p[field];
+ if(field==='signature'){
+   if(!v||typeof v!=='object'||!Object.hasOwn(v,'name'))return res(400,{error:'Invalid signature'});
+   const {season,own,roster}=c.body;
+   if(!own||!season)return res(403,{error:'Participating franchise required'});
+   if(v?.seasonId!==season.id)return res(409,{error:'Season changed'});
+   const name=v.name===null?null:signature(roster,v.name);
+   if(v.name!==null&&!name)return res(400,{error:'Choose a Pokémon from your roster'});
+   const r=await db.prepare(`INSERT INTO league_member_preferences(league_id,user_id,signature_pokemon,updated_at)
+   SELECT s.league_id,?,?,CURRENT_TIMESTAMP FROM league_seasons s WHERE s.id=? AND s.league_id=? AND s.status='active' AND s.data=? AND EXISTS(SELECT 1 FROM leagues l WHERE l.id=s.league_id AND l.status='active')
+   AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active')
+   AND EXISTS(SELECT 1 FROM league_season_memberships sm WHERE sm.league_id=s.league_id AND sm.season_id=s.id AND sm.user_id=? AND sm.status='participating')
+   AND EXISTS(SELECT 1 FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE a.league_id=s.league_id AND a.user_id=? AND a.franchise_id=? AND a.status='active')
+   AND (SELECT COUNT(*) FROM franchise_assignments a WHERE a.league_id=s.league_id AND a.status='active' AND (a.user_id=? OR a.franchise_id=?))=1
+   ON CONFLICT(league_id,user_id) DO UPDATE SET signature_pokemon=excluded.signature_pokemon,updated_at=CURRENT_TIMESTAMP RETURNING signature_pokemon`).bind(userId,name,season.id,leagueId,season.data,userId,userId,userId,own.franchiseId,userId,own.franchiseId).all();
+   return r.results?.length===1?res(200,{saved:true,signaturePokemon:name}):res(409,{error:'Roster or membership changed'});
+ }
+ let patch;
+ if(field==='theme'&&typeof v==='string'&&/^[a-z0-9-]{1,60}$/.test(v)&&v!=='custom')patch={theme:v};
+ else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
+ else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
+ else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
+ else return res(400,{error:'Invalid preference value'});
+ // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
+ const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')
+ ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:patch}),userId,leagueId).all();
+ return r.results?.length===1?res(200,{saved:true}):res(409,{error:'Membership changed'});
+}
+export async function handlePreferences(req,env,ctx,getSession){
+ if(!['GET','PUT'].includes(req.method))return reply(405,{error:'Method not allowed'});
+ if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
+ const url=new URL(req.url),leagueId=url.pathname.split('/').at(-1);
+ if(!UUID.test(leagueId))return reply(400,{error:'Invalid league'});
+ if(req.method==='PUT'&&(req.headers.get('origin')!==url.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||'')))return reply(403,{error:'Invalid origin or content type'});
+ try{
+ const session=await getSession(req,env,ctx),u=session?.user;if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
+ if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
+ let r;if(req.method==='GET')r=await loadPreferences(env.AUTH_DB,u.id,u.email,leagueId);
+ else{const raw=await req.text();if(raw.length>30000)return reply(413,{error:'Preference too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}r=await savePreferences(env.AUTH_DB,u.id,u.email,leagueId,p);}
+ return reply(r.status,r.body);
+ }catch{console.warn('[Lamina preferences] REQUEST_FAILED');return reply(503,{error:'Preferences unavailable'});}
+}

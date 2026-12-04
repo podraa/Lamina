@@ -63,6 +63,7 @@ export async function handlePilotPersonal(request,env,ctx,getSession){
   const result=await noteContext(env.AUTH_DB,session.user.id,session.user.email,match[1]);
   if(result.status!==200)return response(result.status,result.body);
   if(request.method==='GET')return response(200,await loadGeneralNote(env.AUTH_DB,result.context));
+  if(request.headers.get('origin')!==new URL(request.url).origin||!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return response(403,{error:'Invalid request origin or content type'});
   const length=Number(request.headers.get('content-length'));
   if(Number.isFinite(length)&&length>12000)return response(413,{error:'Note too large'});
   let value;
@@ -70,7 +71,13 @@ export async function handlePilotPersonal(request,env,ctx,getSession){
   catch{return response(400,{error:'Invalid JSON'});}
   if(!value||typeof value.content!=='string'||value.content.length>10000)
     return response(400,{error:'Content must be a string no longer than 10000 characters'});
-  return response(200,await saveGeneralNote(env.AUTH_DB,result.context,value.content));
+  const scope=result.context;
+  if(value.seasonId!==scope.seasonId)return response(409,{error:'Active season changed; refresh'});
+  const write=await env.AUTH_DB.prepare(`INSERT INTO match_prep_notes(id,user_id,league_id,season_id,note_type,scope_key,content,week_key)
+ SELECT ?,?,?,?,'lamina_workspace','general',?,'general'
+ WHERE EXISTS(SELECT 1 FROM league_seasons s JOIN league_members m ON m.league_id=s.league_id AND m.user_id=? AND m.status='active' WHERE s.id=? AND s.league_id=? AND s.status='active')
+ ON CONFLICT(id) DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP WHERE match_prep_notes.user_id=excluded.user_id AND match_prep_notes.league_id=excluded.league_id AND match_prep_notes.season_id=excluded.season_id AND match_prep_notes.note_type='lamina_workspace' RETURNING id`).bind(scope.id,scope.userId,scope.leagueId,scope.seasonId,value.content,scope.userId,scope.seasonId,scope.leagueId).all();
+  return write.results?.length===1?response(200,await loadGeneralNote(env.AUTH_DB,scope)):response(409,{error:'Membership or season changed'});
  }catch(e){
   console.warn('[Lamina personal] general notes request failed:',e?.message||'unknown');
   return response(503,{error:'Unable to access personal notes'});

@@ -13,8 +13,8 @@ const TYPE_CHART={
 
 function normalizeTypeName(type){const raw=String(type||'').trim().toLowerCase();return raw?raw.charAt(0).toUpperCase()+raw.slice(1):'';}
 function normalizedTypes(types){return [...new Set((Array.isArray(types)?types:[]).map(normalizeTypeName).filter(t=>TYPE_NAMES.includes(t)))];}
-function multiplier(attacking,defending){const a=normalizeTypeName(attacking),d=normalizeTypeName(defending);return TYPE_CHART[a]?.[d]??1;}
-function defense(attacking,defendingTypes){const types=normalizedTypes(defendingTypes);return types.length?types.reduce((n,t)=>n*multiplier(attacking,t),1):null;}
+function multiplier(attacking,defending){const a=normalizeTypeName(attacking),d=normalizeTypeName(defending);return TYPE_NAMES.includes(a)&&TYPE_NAMES.includes(d)?TYPE_CHART[a]?.[d]??1:null;}
+function defense(attacking,defendingTypes){const types=normalizedTypes(defendingTypes);return types.length&&TYPE_NAMES.includes(normalizeTypeName(attacking))&&Array.isArray(defendingTypes)&&defendingTypes.every(t=>TYPE_NAMES.includes(normalizeTypeName(t)))?types.reduce((n,t)=>n*multiplier(attacking,t),1):null;}
 function bestStabMultiplier(attackingTypes,defendingTypes){
   const attacks=normalizedTypes(attackingTypes),defs=normalizedTypes(defendingTypes);
   if(!attacks.length||!defs.length)return null;
