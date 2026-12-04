@@ -79,7 +79,8 @@ async function sendPilotEmail(env, userEmail, link, verification=false) {
     console.error('[Lamina auth pilot] EMAIL_DELIVERY_CONFIG_MISSING:', failedDeliveryChecks.join(', '));
     throw new Error('Password recovery delivery is not configured');
   }
-  if (verification?(!registrationEnabled(env)||!await pendingNativeUser(env.AUTH_DB,String(userEmail).trim().toLowerCase())):!(await allowedLoginEmail(env,userEmail))) {
+  if(verification){if(!registrationEnabled(env)||!await pendingNativeUser(env.AUTH_DB,String(userEmail).trim().toLowerCase()))throw Error('Recipient not awaiting verification');}
+  else if (!(await allowedLoginEmail(env,userEmail))) {
     console.warn('[Lamina auth pilot] EMAIL_RECIPIENT_OUTSIDE_PILOT');
     throw new Error('Recipient outside auth pilot');
   }
@@ -171,6 +172,7 @@ export async function handlePilotAuth(request, env, ctx) {
     console.error('[Lamina auth pilot] WAITUNTIL_CONTEXT_UNAVAILABLE');
     return json(503, { error: 'Pilot authentication temporarily unavailable' });
   }
+  try{
   let nativeRegistration=false;
   const registrationRoute=['/api/auth/sign-up/email','/api/auth/send-verification-email','/api/auth/verify-email'].includes(url.pathname);
   if(registrationRoute){
@@ -224,7 +226,6 @@ export async function handlePilotAuth(request, env, ctx) {
       request = new Request(request, { body: JSON.stringify(data) });
     }
   }
-  try {
     if(url.pathname==='/api/auth/change-password'){
       if(request.headers.get('origin')!==url.origin)return json(403,{error:'Invalid origin'});
       if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return json(415,{error:'JSON required'});
@@ -233,7 +234,7 @@ export async function handlePilotAuth(request, env, ctx) {
       if(typeof data?.currentPassword!=='string'||data.currentPassword.length>128||typeof data.newPassword!=='string'||data.newPassword.length<12||data.newPassword.length>128)return json(400,{error:'Use a valid current password and a new password of 12 to 128 characters.'});
       request=new Request(request,{body:JSON.stringify({currentPassword:data.currentPassword,newPassword:data.newPassword,revokeOtherSessions:true})});
     }
-    const response = await createPilotAuth(env, ctx,nativeRegistration).handler(request);
+    const response = nativeRegistration?await createPilotAuth(env, ctx,true).handler(request):await createPilotAuth(env, ctx).handler(request);
     const headers = new Headers(response.headers);
     headers.set('cache-control', 'no-store');
     headers.set('referrer-policy', 'no-referrer');

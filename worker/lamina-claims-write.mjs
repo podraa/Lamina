@@ -106,6 +106,7 @@ function rejectBatch(db,{leagueId,requestId,adminId,reason,newHistoryId}){
      updated_at=CURRENT_TIMESTAMP
      WHERE league_id=? AND id=? AND status='pending'`,
        reason,adminId,leagueId,requestId),
+   step(db,`UPDATE league_members SET status='rejected',requested_franchise_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND status='pending' AND user_id=(SELECT user_id FROM franchise_requests WHERE ${approvedWhere})`,leagueId,leagueId,requestId,adminId),
    step(db,`INSERT INTO franchise_claim_history
      (id,league_id,user_id,franchise_id,from_status,to_status,
        changed_by,request_id,event_type,reason,metadata)
@@ -133,7 +134,7 @@ export async function decideClaim(db,adminId,leagueId,{requestId,decision,reason
  if(updateChange(executed[0])!==1)return {status:409,body:{error:'Claim conflict or franchise no longer available'}};
  // Required changes MUST happen atomically; unexpected partial writes are
  // errors to be reconciled, not represented as success.
- const expected=decision==='approve'?[1,2,3,5,6]:[1,2];
+ const expected=decision==='approve'?[1,2,3,5,6]:[2,3];
  if(expected.some(i=>updateChange(executed[i])!==1))
    return {status:503,body:{error:'Claim transaction requires reconciliation'}};
  return {status:200,body:{requestId,status:decision==='approve'?'approved':'rejected',

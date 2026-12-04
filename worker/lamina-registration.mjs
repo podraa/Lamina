@@ -23,8 +23,8 @@ export async function activateVerifiedRegistration(env,email){
  // All identity rows must be committed together; no league memberships are created.
  if(await registrationConflict(db,email,u.name))return false;
  const insert=db.prepare('INSERT INTO legacy_auth_users(id,email,created_at) SELECT ?,?,CURRENT_TIMESTAMP WHERE NOT EXISTS(SELECT 1 FROM legacy_auth_users WHERE lower(email)=? OR id=?)').bind(u.id,email,email,u.id);
- const profile=db.prepare('INSERT INTO profiles(id,email,username,status) VALUES (?,?,?,\'approved\')').bind(u.id,email,u.name);
- const grant=db.prepare('INSERT INTO lamina_account_access(user_id,status) VALUES (?,\'active\')').bind(u.id);
+ const profile=db.prepare('INSERT INTO profiles(id,email,username,status) SELECT ?,?,?,\'approved\' WHERE changes()=1').bind(u.id,email,u.name);
+ const grant=db.prepare('INSERT INTO lamina_account_access(user_id,status) SELECT ?,\'active\' WHERE changes()=1').bind(u.id);
  try{await db.batch([insert,profile,grant]);}catch{}
  return allowedLoginEmail(env,email);
 }
