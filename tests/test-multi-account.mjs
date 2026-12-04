@@ -12,7 +12,7 @@ function fixture(){
  d.exec(readFileSync(new URL('../d1/002_auth_pilot_schema.sql',import.meta.url),'utf8'));
  d.exec(readFileSync(new URL('../d1/004_account_access.sql',import.meta.url),'utf8'));
  for(const [id,email] of [[U,E],[V,F]])d.prepare('INSERT INTO legacy_auth_users(id,email,created_at) VALUES (?,?,?)').run(id,email,'2026-01-01');
- const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}}}}}};
+ const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}}}}}}};
  return {d,db,env:{AUTH_DB:db,AUTH_PILOT_EMAIL:E,AUTH_PILOT_ENABLED:'true',LAMINA_MULTI_ACCOUNT_ENABLED:'true'}};
 }
 test('multi-account grants are explicit and identity matched, default mode remains one-account',async()=>{
