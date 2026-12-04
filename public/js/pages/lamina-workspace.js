@@ -120,6 +120,7 @@ async function readSection(section,force=false){return scopedRead('/api/pilot/re
 async function myTeam(force=false){return scopedRead('/api/pilot/my-team/');}
 async function leagueRules(force=false){return scopedRead('/api/pilot/rules/');}
 async function replayPerformance(force=false){return scopedRead('/api/pilot/replay-facts/');}
+async function detailedStats(){const league=s.leagueId,owner=s.data;const r=await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?detail=1');if(owner!==s.data||league!==s.leagueId||r.readOnly!==true||r.league?.leagueId!==league)throw Error('Stats scope check failed');return r;}
 async function overview(force=false){return scopedRead('/api/pilot/leagues/');}
 const remembered=new Map();
 function uiState(view=s.view){
@@ -136,8 +137,9 @@ function updateLocation(){
 function prefetch(which){
  if(!s.leagueId||!s.profile||navigator.connection?.saveData||/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType||''))return;
  const league=encodeURIComponent(s.leagueId),view=normalizeView(which);
- const paths={rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder'],stats:['replay-facts','read/stats'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
+ const paths={rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder'],stats:['read/rosters','ladder'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
  for(const p of paths)void request('/api/pilot/'+p+'/'+league).catch(()=>{});
+ if(view==='stats')void request('/api/pilot/replay-facts/'+league+'?detail=1').catch(()=>{});
 }
 function animateIn(node){
  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!node.animate)return;
@@ -199,9 +201,9 @@ async function refreshView(force=false){
      data={...team,performance,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
    }
    else if(view==='stats'){
-     const [overview,performance]=await Promise.allSettled([readSection('stats',force),replayPerformance(force)]);
-     if(overview.status==='rejected'&&performance.status==='rejected')throw overview.reason;
-     data={...(overview.status==='fulfilled'?overview.value:{metrics:{},projectionWarnings:['overview_unavailable']}),performance:performance.status==='fulfilled'?performance.value:null};
+     const [performance,rosters,ladder]=await Promise.all([detailedStats().catch(()=>null),readSection('rosters',force).catch(()=>null),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null)]);
+     if(!performance&&!rosters&&!ladder)throw Error('League statistics could not be loaded');
+     data={performance,rosters:rosters?.league?.leagueId===league?rosters:null,ladder:ladder?.league?.leagueId===league?ladder:null};
    }
    else if(view==='season'){
      const [seasonData,ladder,replayData,editor,importInfo]=await Promise.all([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null),readSection('replays',force).catch(()=>null),canLeagueAdmin()?request('/api/pilot/fixture-editor/'+encodeURIComponent(league)).catch(()=>null):null,canLeagueAdmin()?request('/api/pilot/replay-import/'+encodeURIComponent(league)).catch(()=>null):null]);
@@ -598,45 +600,7 @@ function renderLadder(root,data){
  root.append(el('p','small muted',data.note||'Standings reflect only matched and verified fixture results.'));
 }
 function renderStats(root,data){
- const m=data.metrics||{};
- root.append(heading('Statistics',seasonText()));
- if(data.projectionWarnings?.length)root.append(el('div','alert','Some overview metrics are unavailable. Replay performance is loaded independently.'));
- 
-
- const performance=data.performance;
- if(performance?.pokemon?.length){
-   const p=card('Pokémon performance','Verified imported replay facts. K/D is unavailable when deaths are zero.');
-   p.panel.append(el('p','subtitle',fmt(performance.replaysAttributed)+' replay records mapped to participating franchises.'));
-   const controls=el('div','toolbar'),search=el('input'),sort=el('select'),team=el('select');
-   search.type='search';search.placeholder='Search Pokémon';search.setAttribute('aria-label','Search Pokémon statistics');
-   team.setAttribute('aria-label','Filter franchise');team.append(new Option('All franchises',''));
-   for(const name of [...new Set(performance.pokemon.map(x=>x.franchiseName))].sort())team.append(new Option(name,name));
-   sort.setAttribute('aria-label','Sort statistics');
-   for(const [key,label] of [['games','Games'],['kills','Kills'],['deaths','Deaths'],['damageDealt','Damage dealt'],['damageTaken','Damage taken'],['assists','Assists']])sort.append(new Option(label,key));
-   const state=uiState('stats');search.value=state.query||'';team.value=state.team||'';sort.value=state.sort||'games';
-   controls.append(search,team,sort);p.panel.append(controls);
-   const wrap=el('div','stats-scroll'),table=el('table','stats-table'),head=el('thead'),header=el('tr');
-   for(const name of ['Pokémon','Franchise','Games','K','D','K/D','Damage dealt','Damage taken','Assists'])header.append(el('th','',name));
-   head.append(header);table.append(head);const body=el('tbody');table.append(body);wrap.append(table);p.panel.append(wrap);
-   const count=el('p','small muted');p.panel.append(count);
-   const paint=()=>{
-     state.query=search.value;state.team=team.value;state.sort=sort.value;
-     const query=search.value.trim().toLowerCase(),key=sort.value;
-     const rows=performance.pokemon.filter(x=>(!team.value||x.franchiseName===team.value)&&x.species.toLowerCase().includes(query)).sort((a,b)=>b[key]-a[key]||a.species.localeCompare(b.species));
-     body.replaceChildren();for(const mon of rows){
-       const row=el('tr'),name=el('td');name.append(append(el('span','mon-name'),icon('taken',mon.species),el('span','',mon.species)));row.append(name);
-       for(const value of [mon.franchiseName,mon.games,mon.kills,mon.deaths,mon.kdRatio??'N/A',Math.round(mon.damageDealt*10)/10,Math.round(mon.damageTaken*10)/10,mon.assists])row.append(el('td','',String(value)));
-       body.append(row);
-     }
-     count.textContent=rows.length+' Pokémon entries'+(performance.truncated?' (source limited)':'');
-   };
-   search.addEventListener('input',paint);team.addEventListener('change',paint);sort.addEventListener('change',paint);paint();root.append(p.panel);
-   if(performance.unattributedReplays||performance.partialSideRosters||performance.partialImport)
-     root.append(el('div','alert','Replay import is incomplete: '+fmt(performance.unattributedReplays)+' unmapped replay records and '+fmt(performance.partialSideRosters)+' sides with missing submitted rosters. These are not silently counted as verified appearances.'));
- }else{
-   root.append(el('div','alert','Detailed replay performance is not yet available from the imported D1 data. No placeholder usage, damage or K/D figures are displayed.'));
- }
- root.append(btn('View MVP leaderboard',()=>setView('mvp')));
+ window.LaminaStatsUI.render(root,data,{el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt});
 }
 function renderReplays(root,data){
  const replays=data.replays||[];
