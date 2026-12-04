@@ -75,8 +75,10 @@ function render(root,data,ui){
  const evidence=new Map((perf?.pokemon||[]).map(x=>[x.franchiseId+'|'+C.key(x.species),x]));
  const stat=(id,name)=>evidence.get(id+'|'+C.key(name))||{};
  async function movesFor(mon,version){
-  if(!mon.profile)return [];
-  try{const r=await C.learnset(mon.profile.id,version);return r.available?r.moves:[];}catch{return [];}
+  const evidence=await C.moveEvidence(mon,version);
+  mon.moveEvidenceStatus=evidence.status;
+  mon.candidateMoves=evidence.moves;
+  return evidence.moves;
  }
  async function load(){
   const run=++token;state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';
@@ -98,7 +100,7 @@ function render(root,data,ui){
   const monButton=(m,action)=>{const b=btn('',action,'lp-mon');b.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',types(m)));return b;};
   function dossier(m){
    const d=el('dialog','lamina-mon-picker lp-dossier'),head=el('div','lp-toolbar'),body=el('div');head.append(el('h3','',m.name),btn('Close',()=>d.close()));body.append(selectedInfo(m));d.append(head,body);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
-   const loadBtn=btn('Show catalogued moves',async e=>{e.currentTarget.disabled=true;const moves=await movesFor(m,profiles.version);if(!d.open)return;body.append(el('p','small muted',moves.length?'Catalogue candidates, not confirmed current-format legality: '+moves.map(x=>x.name).join(', '):'Exact-form learnset unavailable.'));});body.append(loadBtn,btn('Save scouting finding',()=>tracking.addFinding(m.name+': '+(m.observations.length?m.observations.map(x=>x.name+' ('+x.games+' games)').join(', '):'No observed moves recorded.'),'overview')));
+   const loadBtn=btn('Show catalogued moves',async e=>{const button=e.currentTarget;button.disabled=true;const moves=await movesFor(m,profiles.version);if(!d.open||run!==token||!valid())return;body.append(el('p','small muted',moves.length?'Catalogue candidates, not confirmed current-format legality: '+moves.map(x=>x.name).join(', '):m.moveEvidenceStatus==='request_failed'?'Move request failed. Try again.':'Exact-form learnset unavailable.'));if(m.moveEvidenceStatus==='request_failed')button.disabled=false;});body.append(loadBtn,btn('Save scouting finding',()=>tracking.addFinding(m.name+': '+(m.observations.length?m.observations.map(x=>x.name+' ('+x.games+' games)').join(', '):'No observed moves recorded.'),'overview')));
   }
   function selectedInfo(m){const box=el('div','lp-dossier-info');box.append(icon('taken',m.name),el('strong','',types(m)));if(m.profile){box.append(el('p','small',Object.entries(m.stats).map(([k,v])=>k.toUpperCase()+' '+v).join(' · ')),el('p','small muted',m.profile.abilities.join(', ')));}box.append(el('p','small',m.record.games==null?'No attributed usage data':m.record.games+' brought · '+m.record.kills+' KOs · '+m.record.deaths+' deaths'));const obs=el('div','lp-observations');for(const v of m.observations)obs.append(el('span','lp-chip',v.name+' · '+v.games+' games'));if(!obs.children.length)obs.append(el('span','small muted','No observed moves recorded.'));box.append(obs);return box;}
   const overview=panel('overview','Both teams, with identical compact sprite cards. Click a Pokémon to inspect usage and scouting.');
@@ -111,22 +113,35 @@ function render(root,data,ui){
   const threat=panel('threats','Opponent roster and detailed dossier. Scouting frequency is separate from projected offensive pressure.');
   const threatTools=el('div','lp-toolbar'),search=el('input'),sort=el('select'),tiles=el('div','lp-sprite-grid'),detail=el('div','lp-threat-detail');search.type='search';search.placeholder='Find Pokémon or type';search.setAttribute('aria-label','Find opponent');for(const [v,t] of [['pressure','Matchup pressure'],['games','Bring count'],['kos','KOs']])sort.append(new Option(t,v));
   let focus=theirs[0],intel=null,loadedAll=false;
-  const loadAll=btn('Analyse all opponent moves',async e=>{const b=e.currentTarget;b.disabled=true;try{await Promise.all(theirs.map(async m=>{m.candidateMoves=(await movesFor(m,profiles.version)).map(x=>({...x,evidence:'catalogued'}));}));if(run!==token||!valid())return;loadedAll=true;threatPaint();}finally{b.disabled=false;}});
+  const loadAll=btn('Analyse all opponent moves',async e=>{const b=e.currentTarget;b.disabled=true;try{await Promise.all(theirs.map(async m=>{await movesFor(m,profiles.version);}));if(run!==token||!valid())return;loadedAll=theirs.every(m=>m.moveEvidenceStatus!=='request_failed');threatPaint();}finally{b.disabled=false;}});
   threatTools.append(search,sort,loadAll);threat.panel.append(threatTools,tiles,detail);set('threats',threat);
   function threatPaint(){
    intel=I.evaluate({your:ours,opponent:theirs,selected:selectedOrAll().map(m=>m.name),games:(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right))).length});
    tiles.replaceChildren();const q=search.value.toLowerCase(),rows=intel.threats.filter(x=>(x.enemy.name+' '+types(x.enemy)).toLowerCase().includes(q));rows.sort((a,b)=>sort.value==='games'?(b.enemy.record.games||0)-(a.enemy.record.games||0):sort.value==='kos'?(b.enemy.record.kills||0)-(a.enemy.record.kills||0):(b.score??-1)-(a.score??-1));
-   for(const x of rows){const b=monButton(x.enemy,async()=>{focus=x.enemy;threatPaint();if(!focus.candidateMoves.length){const m=focus;m.candidateMoves=(await movesFor(m,profiles.version)).map(x=>({...x,evidence:'catalogued'}));if(run===token&&valid())threatPaint();}});b.setAttribute('aria-pressed',String(focus===x.enemy));b.append(el('span','lp-chip',x.score===null?'Unassessed':x.score+'% baseline'),el('small','muted',(x.enemy.record.games||0)+' brought · '+(x.enemy.record.kills||0)+' KOs'));tiles.append(b);}
+   for(const x of rows){const b=monButton(x.enemy,async()=>{focus=x.enemy;threatPaint();if(focus.moveEvidenceStatus!=='available'&&focus.moveEvidenceStatus!=='unavailable'){const m=focus;await movesFor(m,profiles.version);if(run===token&&valid())threatPaint();}});b.setAttribute('aria-pressed',String(focus===x.enemy));b.append(el('span','lp-chip',x.score===null?'Unassessed':x.score+'% baseline'),el('small','muted',(x.enemy.record.games||0)+' brought · '+(x.enemy.record.kills||0)+' KOs'));tiles.append(b);}
    detail.replaceChildren();const t=intel.threats.find(x=>x.enemy===focus);if(!t)return;
-   detail.append(selectedInfo(t.enemy),el('p','small muted',t.label+' · '+t.evidence+(loadedAll?'':' · Select a Pokémon to load its moves')),btn('Save threat finding',()=>tracking.addFinding(t.enemy.name+': '+t.label+'; '+t.pairs.filter(x=>x.best).map(x=>x.ally.name+' - '+x.best.name+' ('+x.best.evidence+' baseline)').join('; '),'threats')));
+   detail.append(selectedInfo(t.enemy),el('p','small muted',t.label+' · '+t.evidence+(t.enemy.moveEvidenceStatus==='request_failed'?' · Move request failed; select to retry':t.enemy.moveEvidenceStatus==='unavailable'?' · Exact-form learnset unavailable':loadedAll||t.enemy.moveEvidenceStatus==='available'?'':' · Select a Pokémon to load its moves')),btn('Save threat finding',()=>tracking.addFinding(t.enemy.name+': '+t.label+'; '+t.pairs.filter(x=>x.best).map(x=>x.ally.name+' - '+x.best.name+' ('+x.best.evidence+' baseline)').join('; '),'threats')));
    for(const p of t.pairs){const line=el('div','lp-detail-row');line.append(icon('taken',p.ally.name),el('strong','',p.ally.name),el('span','small',p.best?p.best.name+' · ~'+p.estimatedPercent+'% · '+p.best.evidence:p.maxMultiplier!=null?ratio(p.maxMultiplier)+' typing only':'Unassessed'));detail.append(line);}
   }
   search.addEventListener('input',threatPaint);sort.addEventListener('change',threatPaint);
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   const cell=n=>({text:ratio(n),tone:n===null?'unknown':n===0?'immune':n>1?'weak':n<1?'resist':''});
   const chart=panel('typechart','Defensive type effectiveness for your selected team. Does not assume abilities or held items.'),chartBody=el('div');chart.panel.append(chartBody);set('typechart',chart);
-  const coverage=panel('coverage','Offensive STAB matrix. Catalogue move evidence is shown separately in scouting; typing is not legality.'),coverageBody=el('div');coverage.panel.append(coverageBody);set('coverage',coverage);
-  function matrixPaint(){const a=selectedOrAll();chartBody.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));coverageBody.replaceChildren(matrix(theirs,a.map(m=>[m,theirs.map(o=>cell(C.typeOnly(m,o)))])));}
+  const coverage=panel('coverage','Offensive STAB and evidence-based move coverage. Catalogue candidates are not verified current-format legality.'),coverageBody=el('div'),moveCoverageBody=el('div'),coverageStatus=el('p','small muted','Load exact-form moves to assess additional coverage.');
+  const loadCoverage=btn('Analyse selected move coverage',async e=>{const b=e.currentTarget;b.disabled=true;try{await Promise.all(selectedOrAll().map(m=>movesFor(m,profiles.version)));if(run===token&&valid())matrixPaint();}finally{b.disabled=false;}});
+  coverage.panel.append(coverageBody,loadCoverage,coverageStatus,moveCoverageBody);set('coverage',coverage);
+  function matrixPaint(){const a=selectedOrAll();chartBody.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));coverageBody.replaceChildren(matrix(theirs,a.map(m=>[m,theirs.map(o=>cell(C.typeOnly(m,o)))])));
+   const available=a.filter(m=>m.moveEvidenceStatus==='available').length;
+   coverageStatus.textContent=available+'/'+a.length+' selected Pokémon with move evidence. Missing data remains unknown; charge/recharge and unverified custom-form moves are excluded.';
+   moveCoverageBody.replaceChildren(matrix(theirs,a.map(m=>[m,theirs.map(o=>{
+     if(m.moveEvidenceStatus!=='available')return cell(null);
+     const candidates=I.candidateMoves(m);
+     const attacks=I.pair(m,o,candidates).attacks.filter(x=>x.name&&['observed','catalogued','possible'].includes(x.evidence)&&x.multiplier!==null);
+     if(!attacks.length)return cell(null);
+     const best=attacks.reduce((a,b)=>b.multiplier>a.multiplier?b:a);
+     return {...cell(best.multiplier),title:best.name+' ('+best.evidence+'; not confirmed legality)'};
+   })])));
+  }
   const speed=panel('speed','Compare selected Pokémon against every opponent. Positive nature, 252 Speed EVs by default; change the scenario independently for each side.');
   const speedTools=el('div','lp-speed-controls'),speedBody=el('div'),speedSelection=btn('Select comparison Pokémon',()=>openMonPicker({title:'Speed comparison rows',candidates:ours.map(m=>m.name),selected:speedNames,multiple:true,onApply:v=>{speedNames=v;speedPaint();}}));
   let speedNames=ours.map(m=>m.name),mods=[{},{}],trick=false;
