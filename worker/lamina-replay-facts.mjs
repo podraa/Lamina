@@ -1,3 +1,4 @@
+import {readReplayIndex} from './lamina-replay-index.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina canonical replay fact read model.
@@ -52,11 +53,8 @@ function resolvedAliases(rows){
 }
 /** D1-scoped aliases are the only replay-to-franchise authority. */
 export async function readSeasonReplayInputs(db,leagueId,seasonId){
- const [primary,secondary,aliases]=await Promise.all([
-   db.prepare(`SELECT replay_id AS replayId,replay_data AS replayData FROM league_replays
-     WHERE league_id=? AND season_id=? ORDER BY replay_id LIMIT 1501`).bind(leagueId,seasonId).all(),
-   db.prepare(`SELECT replay_id AS replayId,replay_data AS replayData FROM replays
-     WHERE league_id=? AND season_id=? ORDER BY replay_id LIMIT 1501`).bind(leagueId,seasonId).all(),
+ const [index,aliases]=await Promise.all([
+   readReplayIndex(db,leagueId,seasonId),
    db.prepare(`SELECT a.showdown_username AS showdownUsername,f.id AS franchiseId,f.name AS franchiseName
      FROM showdown_account_aliases a
      JOIN franchise_assignments fa ON fa.user_id=a.user_id AND fa.league_id=a.league_id AND fa.status='active'
@@ -66,19 +64,9 @@ export async function readSeasonReplayInputs(db,leagueId,seasonId){
         AND sm.season_id=? AND sm.status='participating'
      WHERE a.league_id=? LIMIT 501`).bind(seasonId,leagueId).all()
  ]);
- const byId=new Map();
- for(const row of [...(primary.results||[]),...(secondary.results||[])]){
-   const id=String(row.replayId||'');
-   if(!id||id.startsWith('__'))continue;
-   const parsed=parse(row.replayData);
-   const existing=byId.get(id);
-   // A richer processed record takes precedence over an unprocessed placeholder.
-   if(!existing||(parsed?.players&&parsed?.mons&&!existing.valid))
-     byId.set(id,{replayId:id,replayData:row.replayData,valid:!!(parsed?.players&&parsed?.mons)});
- }
- const rows=[...byId.values()].map(({replayId,replayData})=>({replayId,replayData}));
- return {rows,aliases:aliases.results||[],
-   partial:(primary.results||[]).length>1500||(secondary.results||[]).length>1500||(aliases.results||[]).length>500};
+ const rows=index.entries.filter(e=>!e.conflict).map(({replayId,replayData})=>({replayId,replayData}));
+ return {rows,aliases:aliases.results||[],conflictCount:index.conflictIds.length,
+   partial:index.truncated||index.conflictIds.length>0||(aliases.results||[]).length>500};
 }
 export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
