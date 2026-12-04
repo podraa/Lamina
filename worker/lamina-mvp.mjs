@@ -219,10 +219,11 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
   SELECT 1 FROM sbl_mvp_matches w WHERE w.league_id=excluded.league_id
     AND w.season_id=excluded.season_id AND w.week=excluded.week
     AND w.home_team=excluded.home_team AND w.away_team=excluded.away_team AND w.voting_open=1)
+ RETURNING voter_role
 `;
  const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,
-  match.week,match.home,match.away,season.seasonData).run();
- return changed(out)===1?result(200,{saved:true,source:'cloudflare-d1-staging',match:{...match},points:[3,2,1]})
+  match.week,match.home,match.away,season.seasonData).all();
+ return out.results?.length===1?result(200,{saved:true,source:'cloudflare-d1-staging',match:{...match},points:[3,2,1]})
   :result(409,{error:'Voting has closed or eligibility changed'});
 }
 export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
@@ -254,12 +255,15 @@ export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
  AND NOT EXISTS(SELECT 1 FROM lamina_mvp_publications p WHERE p.league_id=s.league_id AND p.season_id=s.id AND p.week=? AND p.home_team=? AND p.away_team=?)
  ON CONFLICT(league_id,season_id,week,home_team,away_team)
  DO UPDATE SET voting_open=excluded.voting_open,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP
+ RETURNING voting_open
 `;
  const out=await db.prepare(sql).bind(match.week,match.home,match.away,payload.open?1:0,userId,
-  leagueId,season.seasonId,season.seasonData,userId,match.week,match.home,match.away,match.week,match.home,match.away).run();
- return changed(out)===1?result(200,{saved:true,votingOpen:payload.open,match})
+  leagueId,season.seasonId,season.seasonData,userId,match.week,match.home,match.away,match.week,match.home,match.away).all();
+ return out.results?.length===1?result(200,{saved:true,votingOpen:payload.open,match})
   :result(409,{error:'Published fixture or active season changed'});
 }
+// D1 meta.changes includes audit-trigger writes. RETURNING confirms the exact
+// ballot or window changed by this statement, independent of audit row counts.
 // A single admin ballot per match. Only its original author may replace it;
 // no silent takeover by a second commissioner. The partial unique index is
 // the database backstop and the conditional INSERT handles a concurrent vote.
@@ -290,9 +294,10 @@ export async function castPilotAdminBallot(db,userId,email,leagueId,payload,{aut
  AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='coach' AND b.voter_id=lm.user_id)
  AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='admin' AND b.voter_id<>?)
  ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)
- DO UPDATE SET first_pick=excluded.first_pick,second_pick=excluded.second_pick,third_pick=excluded.third_pick,submitted_at=CURRENT_TIMESTAMP`;
- const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,match.week,match.home,match.away,season.seasonData,userId).run();
- return changed(out)===1?result(200,{saved:true,source:'cloudflare-d1-staging',match,points:[3,2,1]})
+ DO UPDATE SET first_pick=excluded.first_pick,second_pick=excluded.second_pick,third_pick=excluded.third_pick,submitted_at=CURRENT_TIMESTAMP
+ RETURNING voter_role`;
+ const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,match.week,match.home,match.away,season.seasonData,userId).all();
+ return out.results?.length===1?result(200,{saved:true,source:'cloudflare-d1-staging',match,points:[3,2,1]})
   :result(409,{error:'Voting closed, season changed, or an admin ballot already exists'});
 }
 export async function manageMvpPolicy(db,userId,email,leagueId,payload,{automatic=false}={}){
