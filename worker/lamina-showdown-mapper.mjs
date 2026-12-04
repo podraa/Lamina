@@ -42,7 +42,7 @@ export function rosterSuggestions(mons,accounts,seasonData){
  return {userId:a.userId,franchiseName:a.franchiseName,overlap,total:observed.size};
  }).filter(x=>x.overlap/x.total>.70).sort((a,b)=>b.overlap-a.overlap||a.franchiseName.localeCompare(b.franchiseName));
 }
-function mapData(ctx){return JSON.parse(ctx.season.seasonData).teamMap||{};}
+function mapData(ctx){const data=JSON.parse(ctx.season.seasonData);return {...(data.settings?.teamMap||{}),...(data.teamMap||{})};}
 function candidates(ctx){const map=mapData(ctx);const names=[...Object.keys(map),...ctx.accounts.map(a=>a.username).filter(Boolean)];const seen=new Set();return names.filter(validName).flatMap(n=>{const key=showdownKey(n);if(seen.has(key))return [];seen.add(key);const m=knownMapping(n,ctx.accounts,ctx.aliases,map);return ['legacy','profile'].includes(m.status)?[{username:n,userId:m.account.userId,franchiseName:m.account.franchiseName,source:m.status}]:[];});}
 export async function loadMapper(db,userId,email,leagueId,enabled){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;const x=c.body;
@@ -115,3 +115,5 @@ export async function handleMapper(request,env,ctx,getSession){
  return reply(r.status,r.body);
  }catch(e){console.warn('[Lamina mapper]',e?.message||'unknown');return reply(503,{error:'Showdown mapper unavailable'});}
 }
+
+export async function fixtureAliases(db,userId,email,leagueId,seasonId){const c=await context(db,userId,email,leagueId);if(c.status!==200||c.body.season.seasonId!==seasonId)throw Error('League mapping unavailable; refresh or use exact franchise names');const x=c.body;return {accounts:x.accounts,aliases:x.aliases,teamMap:mapData(x)};}
