@@ -57,7 +57,8 @@ test('existing UI shows account-synced status only after a confirmed D1 save',()
  assert.match(js,/Save private notes/);
  assert.match(js,/does not delete D1 notes/);
  assert.match(worker,/handlePilotPersonal/);
- assert.match(html,/data-view="prep"/);
+ assert.match(html,/data-view="my-team"/);
+ assert.match(js,/\[\x27prep\x27,\x27Match Prep\x27\]/);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-personal.mjs',import.meta.url).pathname]);
  execFileSync(process.execPath,['--check',new URL('../public/js/pages/lamina-workspace.js',import.meta.url).pathname]);
 });

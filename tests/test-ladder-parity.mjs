@@ -92,7 +92,8 @@ test('navigation and ladder binding use the same role-gated workspace',()=>{
  const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
  const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
  const worker=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
- assert.match(html,/data-view="ladder"/);
+ assert.match(html,/data-view="season"/);
+ assert.match(js,/\[\x27standings\x27,\x27Ladder\x27\]/);
  assert.match(js,/function renderLadder/);
  assert.match(js,/\/api\/pilot\/ladder\//);
  assert.match(worker,/handlePilotLadder/);

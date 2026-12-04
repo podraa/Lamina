@@ -95,19 +95,19 @@ test('identity mismatch, signed-out, nonpilot, unauthorised IDs and writes fail 
     if([400,401,403,405].includes(status))assert.equal(f.calls.length,0);
   }
 });
-test('workspace has role-specific admin surfaces and horizontal navigation with dock',()=>{
+test('workspace has role-specific admin surfaces and single horizontal navigation without dock',()=>{
   const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../public/css/pages/lamina-workspace.css',import.meta.url),'utf8');
   const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
   const worker=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
   assert.match(html,/id="leagueAdminNav"/);
   assert.match(html,/id="siteAdminNav"/);
-  assert.match(html,/class="quick-dock"/);
-  assert.match(html,/data-dock-view="free-agency"/);
-  assert.match(css,/\.primary-nav\{[\s\S]*?flex-direction:row/);
-  assert.match(css,/\.quick-dock\s*\{/);
+  assert.doesNotMatch(html,/class="quick-dock"|<aside/);
+  assert.match(html,/data-view="free-agency"/);
+  assert.match(css,/\.page-navigation\{/);
+  assert.match(css,/\.sidebar,.sidebar-backdrop,.quick-dock,.hero,.topbar\{display:none!important\}/);
   assert.match(js,/updateAdminNav\(\)/);
-  assert.match(js,/data-dock-view/);
+  assert.doesNotMatch(js,/data-dock-view/);
   assert.match(js,/canSiteAdmin\(\)/);
   assert.match(js,/canLeagueAdmin\(\)/);
   assert.match(worker,/handlePilotAdmin/);

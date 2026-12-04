@@ -162,7 +162,7 @@ function loading(root){
 async function refreshView(force=false){
  const id=++s.renderId,view=s.view,root=$('viewRoot');root.replaceChildren();
  if(!s.leagueId){childrenEmpty(root,'Sign in to see your league.','Your pilot account is required to access protected league data.').append(link('Open pilot sign-in','/auth-pilot.html','primary-action'));return;}
- if(view==='settings'){renderSettings(root);return;}
+ if(view==='settings'){renderSettings(root);note('');return;}
  if(view==='admin'&&!canLeagueAdmin()||view==='site-admin'&&!canSiteAdmin()){
    childrenEmpty(root,'Administrative access unavailable.','Your account does not have the required active role in this league.');return;
  }
@@ -189,7 +189,7 @@ async function refreshView(force=false){
        request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>null)
      ]);
      data.mvp=mvp?.league?.leagueId===league?mvp:null;
-     data.prep={rosters,team:data,note:noteData};
+     data.prep={rosters,team:{activeFranchise:data.activeFranchise,season:data.season},note:noteData};
    }
    else if(view==='stats'){
      const [overview,performance]=await Promise.allSettled([readSection('stats',force),replayPerformance(force)]);
@@ -435,6 +435,8 @@ function renderRosters(root,data){
 function renderAgency(root,data){
  const mons=data.pokemon||[],filters={query:'',availability:'all',mega:'all',type:'',min:'',max:'',move:'',ability:'',stat:'',statMin:'',statMax:'',sort:'points'};
  root.append(heading('Free Agency',mons.length+' Pokémon in the published pool'));
+ const rules=data.leagueRules;
+ if(rules?.status==='configured'&&rules.rules)root.append(el('p','small muted','Salary cap: '+(rules.rules.salaryCap===null?'Cap-free':rules.rules.salaryCap+' points')+' · Roster size: '+rules.rules.minRosterSize+' to '+(rules.rules.maxRosterSize??'unlimited')));
  if(data.unknown)root.append(el('div','alert','Some ownership records are unverified. These Pokémon are not marked available.'));
  const controls=el('section','fa-controls panel'),basic=el('div','filter-grid'),advanced=el('details','advanced-filters'),more=el('div','filter-grid'),result=el('div','fa-results'),message=el('p','small muted');
  const fields={};
@@ -443,7 +445,7 @@ function renderAgency(root,data){
    if(options)for(const [v,t] of options)node.append(new Option(t,v));
    else{node.type=type;node.placeholder=label;if(type==='number')node.min='0';}
    node.value=filters[key];fields[key]=node;wrap.append(node);target.append(wrap);
-   node.addEventListener(options?'change':'input',()=>{filters[key]=node.value;paint();});
+   node.addEventListener(options?'change':'input',()=>{filters[key]=node.value;if(['statMin','statMax','sort'].includes(key)&&(filters.statMin!==''||filters.statMax!==''||filters.sort==='stat')&&!filters.stat){filters.stat='spe';if(fields.stat)fields.stat.value='spe';}paint();});
  }
  field(basic,'Search Pokémon or owner','query','search');
  field(basic,'Availability','availability','',[['all','All ('+mons.length+')'],['available','Available ('+fmt(data.available)+')'],['taken','Rostered ('+fmt(data.taken)+')'],['unknown','Unverified ('+fmt(data.unknown)+')']]);
@@ -459,7 +461,7 @@ function renderAgency(root,data){
  controls.append(basic,advanced,reset,message);root.append(controls,result);
  const dex=window.SBL.laminaFaFilters;
  let loaded=null,loading=false,limit=120;
- const requiresDex=()=>!!(filters.type||filters.move||filters.ability||filters.stat||filters.sort==='stat');
+ const requiresDex=()=>!!(filters.type||filters.move||filters.ability||filters.stat||filters.sort==='stat'||filters.statMin!==''||filters.statMax!=='');
  function paint(){
    if(requiresDex()&&!loaded&&!loading){loading=true;dex.load().then(value=>{loaded=value;}).catch(()=>{loaded={dex:null,learnsets:null};}).finally(()=>{loading=false;paint();});}
    let unknown=0;
@@ -590,7 +592,7 @@ function renderLadder(root,data){
 }
 function renderStats(root,data){
  const m=data.metrics||{};
- root.append(heading('League statistics','Current-season roster and replay statistics.'));
+ root.append(heading('Statistics',seasonText()));
  if(data.projectionWarnings?.length)root.append(el('div','alert','Some overview metrics are unavailable. Replay performance is loaded independently.'));
  root.append(metrics([
    ['Franchises',fmt(m.publishedRosters),'Published roster records'],
@@ -598,7 +600,7 @@ function renderStats(root,data){
    ['Draft picks',fmt(m.draftPicks),'Non-reverted'],
    ['FA pool',fmt(m.freeAgencyPool),'Published catalogue']
  ]));
- const p=card('Available vs rostered','Current ownership snapshot, not a live trade ledger.');
+ const p=card('Roster ownership');
  const counts=el('div','toolbar');counts.append(tag(fmt(m.availablePokemon)+' available','available'),tag(fmt(m.takenPokemon)+' rostered','taken'));p.panel.append(counts);root.append(p.panel);
  const performance=data.performance;
  if(performance?.pokemon?.length){
@@ -635,7 +637,7 @@ function renderStats(root,data){
 }
 function renderReplays(root,data){
  const replays=data.replays||[];
- root.append(heading('Replay archive','Season-scoped replay IDs from Cloudflare D1.'));
+ root.append(heading('Replays',seasonText()));
  root.append(metrics([
    ['Replays',fmt(data.reportedCount),'Deduplicated records'],
    ['Displayed',fmt(replays.length),'Maximum 100'],
@@ -684,7 +686,7 @@ function renderReplays(root,data){
  root.append(list);
 }
 function renderPrep(root,data){
- root.append(heading('Match preparation','Scout current published rosters. Your private notes can sync with your D1 account.'));
+ root.append(heading('Match Prep'));
  const teams=data.rosters?.teams||[];
  const grid=el('div','home-grid');
  const scout=card('Opponent scouting','Choose a participating franchise to explore its published roster.');
@@ -731,7 +733,7 @@ function renderPrep(root,data){
    }finally{save.disabled=false;}
  });
  noteCard.panel.append(textarea,save,feedback);grid.append(noteCard.panel);root.append(grid);
- root.append(el('div','alert','The complete damage calculator, role analysis, type matchup matrices and replay-driven scouting tools still depend on the original site. This preview is a roster-and-notes workspace, not full Match Prep parity.'));
+ root.append(el('p','small muted','Opponent scouting and private notes are available. Damage calculation is not yet available.'));
 }
 async function submitMvp(scope,operation,match,extra,control){
  if(s.leagueId!==scope.leagueId||!['my-team','admin'].includes(s.view))return;
