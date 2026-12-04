@@ -25,5 +25,6 @@
  const types=()=>SBL.matchups.types;
  function speed(base,{level=100,iv=31,ev=0,nature=1}={}){if(!Number.isFinite(base)||base<=0)return null;return Math.floor((Math.floor((2*base+iv+Math.floor(ev/4))*level/100)+5)*nature);}
  function typeOnly(attacking,defending){if(!attacking||!defending)return null;return SBL.matchups.bestStabMultiplier(attacking.types,defending.types);}
- SBL.laminaCatalogue={key,profiles,types,speed,typeOnly};
+ function interconference(a,b){const n=x=>typeof x==='string'?x.trim().toLowerCase():'';a=n(a);b=n(b);return !!a&&!!b&&!['unassigned','unknown','none','not_recorded'].includes(a)&&!['unassigned','unknown','none','not_recorded'].includes(b)&&a!==b;}
+ SBL.laminaCatalogue={key,profiles,types,speed,typeOnly,interconference};
 })();
