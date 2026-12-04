@@ -704,6 +704,7 @@
     }
   };
 
+  if(document.currentScript?.dataset.paletteOnly==='true')return;
   applyGlobalThemeStyle();
   apply();
   window.addEventListener('storage',e=>{

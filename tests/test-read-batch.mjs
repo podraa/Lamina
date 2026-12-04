@@ -49,7 +49,8 @@ const request=(section='free-agency',id=SBL,method='GET')=>new Request(`https://
 
 test('Free Agency conservatively derives availability from published rosters',()=>{
   const rosters=projectRosters(SNAP),p=projectFreeAgency(SNAP,rosters);
-  assert.equal(p.pokemon.length,4);assert.equal(p.available,2);assert.equal(p.taken,2);
+  assert.equal(p.pokemon.length,5);assert.equal(p.available,2);assert.equal(p.taken,3);
+  assert.equal(p.pokemon.find(m=>m.name==='Magikarp').availability,'taken');
   assert.equal(p.pokemon.find(m=>m.name==='Mew').owner,'Nefarious Necrozmas');
   assert.equal(p.pokemon.find(m=>m.name==='Pikachu').availability,'available');
   assert.equal(p.pokemon.find(m=>m.name==='Mega Raichu X').points,18);

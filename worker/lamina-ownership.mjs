@@ -64,6 +64,10 @@ export function projectFreeAgency(data,rosters) {
     const owner=owners.get(k)||null;
     return {name,points:num(typeof mon==='string'?null:mon?.points),isMega:typeof mon==='string'?false:!!mon?.isMega,owner,availability:owner?'taken':rosters.status==='published'?'available':'unknown'};
   });
+  for(const team of rosters.teams)for(const mon of team.pokemon){
+    const k=key(mon.name);if(!k||used.has(k))continue;used.add(k);
+    pokemon.push({name:mon.name,points:mon.points,isMega:/^mega[ -]|-mega(?:-[xyz])?$/i.test(mon.name),owner:owners.get(k)||team.franchiseName,availability:'taken',rosterOnly:true});
+  }
   return {status:rosters.status==='published'?'published':'ownership_unverified',pokemon,
     available:pokemon.filter(x=>x.availability==='available').length,
     taken:pokemon.filter(x=>x.availability==='taken').length,

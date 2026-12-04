@@ -11,3 +11,5 @@ test('trade history requires authenticated session',async()=>{
  const r=await handleTradeHistory(new Request('https://example.test/api/pilot/trade-history/11111111-1111-4111-8111-111111111111'),{AUTH_PILOT_ENABLED:'true'},null,async()=>null);
  assert.equal(r.status,401);
 });
+
+test('explicit FA movements are included but corrections stay private',()=>{const row={transactionType:'roster_edit',metadata:{kind:'free_agency'},operations:[{franchise:'Alpha',remove:['Mew'],add:['Pikachu']}]};const p=projectTradeHistory([row,{...row,metadata:{kind:'correction'}}]);assert.equal(p.trades.length,1);assert.equal(p.trades[0].kind,'free_agency');});
