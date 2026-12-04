@@ -39,9 +39,9 @@ test('original scenic art and two named theme variables are provided',()=>{
 });
 test('no direct Supabase or unsafe raw HTML; MVP controls require server write capability',()=>{
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
-  // The one fixed, explicit site-admin schema setup call has its own role/origin tests.
+  // Fixed site-admin operations have their own role and origin tests.
   const directPosts=js.match(/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/g)||[];
-  assert.deepEqual(directPosts,["fetch('/api/pilot/admin/mvp-setup',{method:'POST"]);
+  assert.deepEqual(directPosts,["fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST"]);
   assert.match(js,/x-lamina-confirm':'install-mvp-schema'/);
   assert.match(js,/MVP.*migration|vote submission still being migrated|MVP schema needs setup/i);
   assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);
