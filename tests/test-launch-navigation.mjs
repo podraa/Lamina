@@ -16,5 +16,5 @@ test('rendered views retain identity and scroll but expire and invalidate by sco
 });
 test('single fixture round, verified results and manual week navigation',()=>{
  const js=read('public/js/pages/lamina-workspace.js'),s=js.slice(js.indexOf('function renderSeason(root,data)'),js.indexOf('function renderLadder'));
- assert.match(s,/firstPending/);assert.match(s,/matches\.replaceChildren/);assert.match(s,/Current week/);assert.doesNotMatch(s,/fixture-week'\);details/);
+ assert.match(s,/firstPending/);assert.match(s,/createWeekSwitcher/);assert.match(s,/switcher\.show\(i\)/);assert.match(s,/Current week/);assert.doesNotMatch(s,/fixture-week'\);details/);
 });

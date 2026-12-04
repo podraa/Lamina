@@ -669,37 +669,45 @@ function renderSeason(root,data){
  
  if(canLeagueAdmin()&&data.editor?.writeAvailable&&data.editor.league?.leagueId===s.leagueId&&data.editor.season?.id===data.season?.id)renderFixtureUploader(root,data.editor,data.fixtureMapper);
  if(!rounds.length){childrenEmpty(root,'No published fixtures yet.','Once your commissioner publishes fixtures they will appear here.');return;}
- const state=uiState('season'),wrap=el('section','fixture-schedule'),weeks=el('div','fixture-weeks'),matches=el('div','fixture-grid');
+ const state=uiState('season'),wrap=el('section','fixture-schedule'),weeks=el('div','fixture-weeks'),stage=el('div','fixture-stage');
  const teamMap=new Map((data.rosters?.teams||[]).map(t=>[t.franchiseName,t]));
  const active=activeAssignment()?.franchiseName;
  const conference=name=>{const group=data.ladder?.groups?.find(g=>['a','b'].includes(g.code)&&g.standings?.some(t=>t.team===name));return group?.code||teamMap.get(name)?.franchise?.conference||null;};
  const crossover=m=>window.SBL.laminaCatalogue.interconference(conference(m.home),conference(m.away));
- let weekAnimation=null,painted=false;
  const resultFor=(r,m)=>data.results?.find(x=>x.week===r.week&&x.home===m.home&&x.away===m.away)||null;
  const firstPending=rounds.findIndex(r=>r.matches.some(m=>!resultFor(r,m)));
  let selected=firstPending<0?rounds.length-1:firstPending;
  const remembered=rounds.findIndex(r=>r.week===state.week);
  if(remembered>=0&&state.manualWeek)selected=remembered;
  const label=r=>/^week\b/i.test(r.week)?r.week:'Week '+r.week;
- const top=el('div','fixture-week-head'),title=el('div'),prev=btn('‹',()=>select(selected-1,true),'fixture-arrow'),next=btn('›',()=>select(selected+1,true),'fixture-arrow'),current=btn('Current week',()=>{state.manualWeek=false;select(firstPending<0?rounds.length-1:firstPending,false);},'small-button');
+ const top=el('div','fixture-week-head'),title=el('div','fixture-week-title'),prev=btn('‹',()=>select(selected-1,true),'fixture-arrow'),next=btn('›',()=>select(selected+1,true),'fixture-arrow'),current=btn('Current week',()=>{state.manualWeek=false;select(firstPending<0?rounds.length-1:firstPending,false);},'small-button');
  prev.setAttribute('aria-label','Previous week');next.setAttribute('aria-label','Next week');top.append(title,append(el('div','fixture-week-arrows'),current,prev,next));
- const chooseTeam=(name,winner)=>{const node=el('div','fixture-team'+(winner?' fixture-winner':''));const t=teamMap.get(name);const mon=t?.signaturePokemon||t?.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1))[0]?.name;if(mon)node.append(icon('taken',mon));else node.append(el('span','fixture-initial',name.slice(0,1)));node.append(el('strong','',name));return node;};
- const select=(i,manual=false)=>{
-   if(i<0||i>=rounds.length)return;const moving=painted&&i!==selected;selected=i;const round=rounds[i];state.week=round.week;if(manual)state.manualWeek=true;weekAnimation?.cancel();const fragment=document.createDocumentFragment();title.replaceChildren();
-   const results=round.matches.map(m=>resultFor(round,m)),completed=results.filter(Boolean).length;
-   title.append(el('h3','',label(round)),el('p','small muted',completed+' of '+round.matches.length+' verified results'));const cross=round.matches.filter(crossover).length;if(cross)title.append(el('span','fixture-crossover-summary',cross===round.matches.length?'Interconference round':cross+' interconference '+(cross===1?'game':'games')));
-   prev.disabled=i===0;next.disabled=i===rounds.length-1;
-   for(const [idx,b] of [...weeks.children].entries())b.setAttribute('aria-pressed',String(idx===i));
+ const chooseTeam=(name,winner)=>{const node=el('div','fixture-team'+(winner?' fixture-winner':''));const t=teamMap.get(name);const mon=t?.signaturePokemon||t?.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1))[0]?.name;if(mon){const sprite=icon('taken',mon);const image=sprite.querySelector('img');if(image)image.loading='eager';node.append(sprite);}else node.append(el('span','fixture-initial',name.slice(0,1)));node.append(el('strong','',name));return node;};
+ const weekName=el('h3'),progress=el('p','small muted'),crossoverSummary=el('span','fixture-crossover-summary');
+ title.append(weekName,progress,crossoverSummary);title.setAttribute('aria-live','polite');
+ const renderWeek=i=>{
+   const round=rounds[i],matches=el('div','fixture-grid'),results=round.matches.map(m=>resultFor(round,m));
    for(const [idx,m] of round.matches.entries()){
      const result=results[idx],mine=[m.home,m.away].includes(active),inter=crossover(m),tile=el('article','fixture-card'+(mine?' fixture-own':'')+(inter?' fixture-interconference':''));if(inter)tile.append(el('span','fixture-crossover-label','Interconference'));
      const middle=el('div','fixture-score'+(result?' fixture-final':''));middle.append(el('strong','',result?result.homeScore+' : '+result.awayScore:'vs'));
      if(result)middle.append(el('small','','Final'));
-     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);if(mine||inter)tile.setAttribute('aria-label',(mine?'Your match: ':'')+m.home+' vs '+m.away+(inter?' · Interconference':''));fragment.append(tile);
+     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);if(mine||inter)tile.setAttribute('aria-label',(mine?'Your match: ':'')+m.home+' vs '+m.away+(inter?' · Interconference':''));matches.append(tile);
    }
-   matches.replaceChildren(fragment);painted=true;if(moving&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&matches.animate)weekAnimation=matches.animate([{opacity:.5},{opacity:1}],{duration:190,easing:'ease-out'});
+   return matches;
+ };
+ const switcher=window.LaminaSeasonHub.createWeekSwitcher({stage,render:renderWeek,onCommit:i=>{
+   const round=rounds[i],completed=round.matches.filter(m=>resultFor(round,m)).length,cross=round.matches.filter(crossover).length;
+   weekName.textContent=label(round);progress.textContent=completed+' of '+round.matches.length+' verified results';
+   crossoverSummary.textContent=cross?(cross===round.matches.length?'Interconference round':cross+' interconference '+(cross===1?'game':'games')):'';
+ }});
+ const select=(i,manual=false)=>{
+   if(i<0||i>=rounds.length)return;selected=i;state.week=rounds[i].week;if(manual)state.manualWeek=true;
+   prev.disabled=i===0;next.disabled=i===rounds.length-1;
+   for(const [idx,b] of [...weeks.children].entries())b.setAttribute('aria-pressed',String(idx===i));
+   switcher.show(i);
  };
  for(const [i,r] of rounds.entries())weeks.append(btn(label(r),()=>select(i,true),'fixture-week-button'));
- wrap.append(weeks,top,matches);root.append(wrap);select(selected);
+ wrap.append(weeks,top,stage);root.append(wrap);select(selected);
 }
 
 function renderLadder(root,data){
