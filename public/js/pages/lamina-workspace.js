@@ -148,7 +148,7 @@ function uiState(view=s.view){
 function rememberTab(key){uiState().tab=key;s.subview=key;}
 function updateLocation(){
  const u=new URL(location.href),tab=s.subview;
- u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users'].includes(tab)?tab:s.view);
+ u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters'].includes(tab)?tab:s.view);
  u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
 }
 function prefetch(which){
@@ -169,10 +169,10 @@ function renderShell(){
    else b.removeAttribute('aria-current');
  });
 }
-function normalizeView(view){return ['replays','users'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
+function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
  transitions.cancel();
- const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':which==='mvp'?'mvp':which==='settings'?'account':null;
+ const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters'].includes(which)?which:which==='mvp'?'mvp':which==='settings'?'account':null;
  which=normalizeView(which);
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
@@ -180,7 +180,7 @@ function setView(which,updateURL=true){
  if(s.view===which&&$('viewRoot').dataset.view===which&&$('viewRoot').dataset.league===s.leagueId&&!$('viewRoot').inert){const existing=[...$('viewRoot').querySelectorAll('.section-tab')].find(b=>b.dataset.section===s.subview);if(existing){existing.click();return;}if(!tab)return;}
  renderedViews.sync(currentScope(),s.data);
  const root=$('viewRoot');if(root.dataset.league===s.leagueId&&cacheable(root.dataset.view))renderedViews.scroll(root.dataset.view,window.scrollY);
- document.querySelectorAll('dialog.stat-dialog[open]').forEach(d=>d.close());
+ document.querySelectorAll('dialog.stat-dialog[open],dialog.lamina-mon-picker[open]').forEach(d=>d.close());
  s.view=which;s.selected=uiState(which).selected||null;s.renderId++;
  if(updateURL)updateLocation();
  renderShell();refreshView();
@@ -378,7 +378,7 @@ function renderTeamPage(root,data){
  root.append(heading('My Team',data.activeFranchise?.franchiseName||seasonText()));
  pageTabs(root,[['overview','Roster'],['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
    if(tab==='overview')renderTeam(body,data);
-   else if(tab==='mvp'){if(data.mvp)renderMvp(body,data.mvp);else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
+   else if(tab==='mvp'){if(data.mvp)renderMvp(body,data.mvp,{review:!data.mvp.viewer?.participating&&data.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
    else renderSettings(body);
  });
 }
@@ -765,6 +765,10 @@ function renderReplays(root,data){
    const actions=el('div','row-right');
    const info=data.importInfo;
    const meta=info?.replayWeeks?.find(x=>x.replayId===replay.replayId);
+   if(canLeagueAdmin()&&meta){
+     const playerA=typeof meta.p1==='string'&&meta.p1.trim()?meta.p1:'Player unavailable',playerB=typeof meta.p2==='string'&&meta.p2.trim()?meta.p2:'Player unavailable';
+     const matchup=el('strong','replay-player-matchup',playerA+' vs '+playerB);name.prepend(matchup);
+   }
    if(canLeagueAdmin()&&info?.replayAdminAvailable&&meta){
      name.append(el('span','detail-text',(meta.week??'Unassigned')+' · '+(meta.weekOverride?'Manual':'Auto')));
      const scope=currentScope(),select=el('select'),weeks=[...new Set((info.matches||[]).map(m=>m.week))];
@@ -853,10 +857,49 @@ async function submitMvp(scope,operation,match,extra,control){
  }catch(e){if(s.leagueId===scope.leagueId&&(s.view==='my-team'||s.view==='admin'))note('MVP change failed: '+safeMsg(e),true);}
  finally{control.disabled=false;}
 }
+// Shared, keyboard-accessible sprite picker. Only names from the caller's
+// server-provided candidates can be selected; large FA lists render in pages.
+function openMonPicker({title,candidates,selected=[],multiple=false,blocked=[],onApply}){
+ const opener=document.activeElement,owner=currentScope(),choices=new Map();
+ for(const item of candidates||[]){const x=typeof item==='string'?{name:item}:item;if(x?.name&&!choices.has(x.name))choices.set(x.name,x);}
+ const draft=new Set(selected.filter(n=>choices.has(n))),disabled=new Set(blocked);
+ const d=el('dialog','lamina-mon-picker'),header=el('div','mon-picker-header'),h=el('h3','',title),search=el('input'),grid=el('div','mon-picker-grid'),status=el('p','small muted'),footer=el('div','mon-picker-footer');
+ h.id='mon-picker-title';d.setAttribute('aria-labelledby',h.id);
+ const cancel=btn('Close',()=>d.close());header.append(h,cancel);
+ search.type='search';search.placeholder='Search Pokémon';search.setAttribute('aria-label','Search Pokémon');
+ const pageSize=60;let limit=pageSize;
+ const more=btn('Show more',()=>{limit+=pageSize;paint();});
+ const clear=btn('Clear selection',()=>{draft.clear();if(!multiple){finish([]);return;}paint();});
+ const apply=btn('Apply selection',()=>finish([...draft]),'primary-action');
+ function finish(values){if(currentScope()===owner&&opener?.isConnected)onApply(values);d.close();}
+ function paint(){
+  grid.replaceChildren();const q=search.value.trim().toLowerCase(),rows=[...choices.values()].filter(x=>x.name.toLowerCase().includes(q));
+  status.textContent=(multiple?draft.size+' selected · ':'')+rows.length+' Pokémon';
+  for(const x of rows.slice(0,limit)){
+   const tile=btn('',()=>{if(!multiple){finish([x.name]);return;}if(draft.has(x.name))draft.delete(x.name);else if(draft.size<80)draft.add(x.name);paint();},'mon-picker-tile');
+   tile.disabled=disabled.has(x.name);tile.setAttribute('aria-pressed',String(draft.has(x.name)));
+   tile.setAttribute('aria-label',x.name+(tile.disabled?' already selected in another slot':''));
+   tile.append(icon('taken',x.name),el('strong','',x.name));if(x.points!=null)tile.append(el('small','muted',x.points+' pts'));grid.append(tile);
+  }
+  if(!rows.length)grid.append(el('p','muted small','No matching Pokémon.'));
+  more.hidden=rows.length<=limit;apply.textContent='Apply '+draft.size+' selected';
+ }
+ search.addEventListener('input',()=>{limit=pageSize;paint();});
+ footer.append(clear,more);if(multiple)footer.append(apply);
+ d.append(header,search,status,grid,footer);document.body.append(d);
+ d.addEventListener('close',()=>{d.remove();if(opener?.isConnected)opener.focus();},{once:true});
+ paint();d.showModal();search.focus();
+}
+function selectedSprite(name,placeholder='Choose Pokémon'){
+ const content=el('span','selected-sprite-content');
+ if(name)content.append(icon('taken',name),el('strong','',name));else content.append(el('span','mon-picker-plus','+'),el('span','',placeholder));
+ return content;
+}
 function renderMvp(root,data,{review=false}={}){
  const matches=data.matches||[],write=data.writeAvailable===true&&data.readOnly===false;
  const scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
- root.append(heading(review?'Your assigned reviews':'MVP voting',review?'Independent admin ballots.':'Vote on your own completed games throughout the regular season. Ballots are private until release.'));
+ root.append(heading(review?'Your assigned reviews':'MVP voting',review?'One independent admin ballot per match.':'Vote on your own completed games. Each game needs two player ballots and one independent admin ballot.'));
+ if(review&&!data.viewer?.participating)root.append(el('p','mvp-duty-note','You are not playing this season. Only your assigned admin reviews are shown.'));
  const eligibleMatches=matches.filter(m=>review?m.canAdminVote:m.canCoachVote);
  
  if(!write)root.append(el('div','alert','Vote submission still being migrated. Existing votes and windows are shown; D1 writes remain disabled until the cutover and audit migration are verified.'));
@@ -866,30 +909,35 @@ function renderMvp(root,data,{review=false}={}){
  else for(const row of data.totals)standings.panel.append(smallLine(row.name,row.points+' pts · '+row.firsts+' first-place votes'));
  if(!review)root.append(standings.panel);
  if(!matches.length){childrenEmpty(root,'No published fixtures.','Publish the current-season fixture before opening MVP voting.');return;}
- const visible=eligibleMatches.filter(m=>!data.automaticVoting||m.completed||m.releasedAt||m.ownBallots?.some(b=>b.role===(review?'admin':'coach')));
+ const role=review?'admin':'coach';
+ const visible=eligibleMatches.filter(m=>!data.automaticVoting||m.completed||m.releasedAt||m.ownBallots?.some(b=>b.role===role)).sort((a,b)=>Number(!!a.ownBallots?.some(v=>v.role===role)||!a.votingOpen)-Number(!!b.ownBallots?.some(v=>v.role===role)||!b.votingOpen));
+ if(visible.length){const pending=visible.filter(m=>m.votingOpen&&!m.ownBallots?.some(b=>b.role===role)).length;root.append(el('p','mvp-duty-note',pending+' awaiting your vote · '+visible.length+' completed games'));}
  if(!visible.length)childrenEmpty(root,'No eligible match votes.','Completed games will appear here when verified.');
  for(const m of visible){
-   const p=card((/^week\b/i.test(m.week)?m.week:'Week '+m.week)+': '+m.home+' vs '+m.away,m.releasedAt?'Released':m.votingOpen?'Voting open':data.automaticVoting&&!m.completed?'Awaiting result':'Voting closed');
+   const existingVote=m.ownBallots?.find(b=>b.role===role);
+   const p=card((/^week\b/i.test(m.week)?m.week:'Week '+m.week)+' · '+m.home+' vs '+m.away);
+   p.panel.classList.add('mvp-ballot-card');p.head.append(tag(m.releasedAt?'Released':existingVote?'Submitted':m.votingOpen?'Awaiting your vote':'Voting closed',existingVote?'available':''));
    if(m.result?.length)for(const row of m.result)p.panel.append(smallLine(row.name,row.points+' pts'));
    if(review)p.panel.append(tag('Independent admin review'));
    if(!review)p.panel.append(tag('Coach vote'));
    for(const [role,allowed,candidates] of review?[['admin',m.canAdminVote,m.adminCandidates]]:[['coach',m.canCoachVote,m.candidates]]){
      const existing=m.ownBallots?.find(b=>b.role===role);
-     if(existing)p.panel.append(smallLine(role==='admin'?'Your admin ballot':'Your coach ballot',[existing.firstPick,existing.secondPick,existing.thirdPick].join(' / ')));
-     if(!write||!allowed||!m.votingOpen||!Array.isArray(candidates)||candidates.length<3)continue;
-     const form=el('form','mvp-form');
-     const fields=['firstPick','secondPick','thirdPick'].map((key,i)=>{
-       const label=el('label','mvp-pick',String(3-i)+' points');
-       const select=el('select');select.required=true;select.append(new Option('Select Pokémon',''));
-       for(const name of candidates)select.append(new Option(name,name));
-       select.value=existing?.[key]||'';label.append(select);form.append(label);return select;
-     });
-     const submit=el('button','small-button',existing?'Replace '+role+' ballot':'Save '+role+' ballot');submit.type='submit';form.append(submit);
-     form.addEventListener('submit',e=>{
-       e.preventDefault();const picks=fields.map(x=>x.value);
-       if(picks.some(x=>!x)||new Set(picks).size!==3){note('Choose three distinct Pokémon.',true);return;}
-       void submitMvp(scope,role+'-ballot',m,{picks},submit);
-     });
+     const picks=['firstPick','secondPick','thirdPick'].map(k=>existing?.[k]||'');
+     const editable=write&&allowed&&m.votingOpen&&Array.isArray(candidates)&&candidates.length>=3;
+     const form=el('form','lamina-ballot-form'),slots=el('div','ballot-slots'),footer=el('div','ballot-footer'),hint=el('span','small muted');
+     const submit=el('button','primary-action',existing?'Update ballot':'Save ballot');submit.type='submit';
+     function paint(){
+       slots.replaceChildren();
+       for(let i=0;i<3;i++){
+         const slot=el('div','ballot-slot'),label=el('span','ballot-rank',['3 points · First','2 points · Second','1 point · Third'][i]);
+         const pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';paint();}}),'ballot-pick-button');
+         pick.disabled=!editable;pick.setAttribute('aria-label','Choose '+(3-i)+' point Pokémon');pick.append(selectedSprite(picks[i]));slot.append(label,pick);slots.append(slot);
+       }
+       const ready=picks.every(Boolean)&&new Set(picks).size===3;submit.disabled=!editable||!ready;
+       hint.textContent=existing?'Saved ballot. Changes are allowed while voting is open.':picks.filter(Boolean).length+' of 3 selected';
+     }
+     paint();form.append(slots);if(editable){footer.append(hint,submit);form.append(footer);}
+     form.addEventListener('submit',e=>{e.preventDefault();if(!editable||submit.disabled||picks.some(x=>!x)||new Set(picks).size!==3)return;void submitMvp(scope,role+'-ballot',m,{picks:[...picks]},submit);});
      p.panel.append(form);
    }
    root.append(p.panel);
@@ -909,7 +957,8 @@ function renderMvpManagement(root,data){
  const p=card('MVP administration','Assign independent reviewers and release results after regular-season voting closes.');
  if(!data||!Array.isArray(data.matches)){p.panel.append(el('p','muted','MVP data unavailable.'));root.append(p.panel);return;}
  const write=data.writeAvailable===true&&data.readOnly===false,scope={leagueId:data.league.leagueId,seasonId:data.season?.id};
- p.panel.append(smallLine('Assigned games',fmt(data.assignedMatches)+' / '+data.matches.length));
+ const complete=data.matches.filter(m=>m.ballotProgress?.complete).length;
+ p.panel.append(metrics([['Assigned reviews',fmt(data.assignedMatches)+' / '+data.matches.length,'One independent reviewer per game'],['Complete ballots',complete+' / '+data.matches.length,'2 players + 1 admin'],['Unassigned',String(data.matches.filter(m=>!m.reviewerAssigned).length),'Reviewers needed']]));
  if(data.reviewerWorkloads?.length){
    const form=el('form','mvp-reviewer-pool'),options=el('div','mvp-reviewer-options'),checks=[];
    form.append(el('h4','','Eligible MVP reviewers'),el('p','small muted','Select the league admins who can award independent MVP votes. Coach votes and submitted ballots are unchanged. After saving, auto-assign to rebalance unsubmitted games.'));
@@ -918,16 +967,17 @@ function renderMvpManagement(root,data){
  }
  if(!write){const a=data.activation;p.panel.append(el('p','muted',a&&!a.enabled?'MVP writes are disabled.':a&&(!a.auditInstalled||!a.publicationInstalled)?'MVP schema needs setup in Admin Hub.':'Voting is currently unavailable.'));}
  else p.panel.append(btn('Auto-assign independent admins',e=>submitMvp(scope,'assign',{}, {},e.currentTarget)));
- if(data.automaticVoting){p.panel.append(el('p','small muted',data.seasonVotingClosed?'Regular-season voting has ended.':'Completed games stay open throughout the regular season.'));if(write&&!data.seasonVotingClosed){const close=btn('End regular-season voting',e=>{if(confirm('End voting for the whole regular season? Existing ballots are preserved and no further edits are allowed.'))void submitMvp(scope,'close-season',{}, {confirm:true},e.currentTarget);});close.disabled=!data.regularSeasonComplete;p.panel.append(close);}}
+ if(data.automaticVoting){p.panel.append(el('p','small muted',data.seasonVotingClosed?'Regular-season voting has ended.':'Completed games stay open throughout the regular season.'));if(write&&!data.seasonVotingClosed){const close=btn('End regular-season voting',e=>{if(confirm('End voting for the whole regular season? Existing ballots are preserved and no further edits are allowed.'))void submitMvp(scope,'close-season',{}, {confirm:true},e.currentTarget);});close.disabled=!data.regularSeasonComplete||!data.allBallotsComplete;p.panel.append(close);if(!data.allBallotsComplete)p.panel.append(el('p','small muted','Every game needs two player ballots and one admin ballot before voting can close.'));}}
  const list=el('details','diagnostics');list.append(el('summary','',data.automaticVoting?'Match voting status & release results':'Manage voting windows & release results'));
  for(const m of data.matches||[]){
    const row=el('div','mvp-admin-row'),label=el('div');
-   label.append(el('strong','',m.week+' · '+m.home+' vs '+m.away),el('p','small muted',m.releasedAt?'Released':(m.votingOpen?'Voting open':data.automaticVoting&&!m.completed?'Awaiting result':'Voting closed')+' · '+(m.reviewerAssigned?'Reviewer assigned':'No reviewer')));
+   label.append(el('strong','',m.week+' · '+m.home+' vs '+m.away),el('p','small muted',m.releasedAt?'Released':(m.votingOpen?'Voting open':data.automaticVoting&&!m.completed?'Awaiting result':'Voting closed')+' · '+(m.reviewerAssigned?'Reviewer: '+(m.reviewerLabel||'Assigned'):'No independent reviewer')));
+   const progress=m.ballotProgress||{coaches:0,admins:0};label.append(el('p','small muted',progress.coaches+'/2 player ballots · '+progress.admins+'/1 admin ballot'));
    row.append(label);
    if(write&&!m.releasedAt){
      const controls=el('div','toolbar');
      if(!data.automaticVoting)controls.append(btn(m.votingOpen?'Close':'Open',e=>submitMvp(scope,'window',m,{open:!m.votingOpen},e.currentTarget)));
-     if(!m.votingOpen&&(!data.automaticVoting||data.seasonVotingClosed&&m.completed))controls.append(btn('Release results',e=>{if(confirm('Release the completed result to league members? Released votes cannot change.'))submitMvp(scope,'release',m,{},e.currentTarget);}));
+     if(!m.votingOpen&&(!data.automaticVoting||data.seasonVotingClosed&&m.completed)){const release=btn('Release results',e=>{if(confirm('Release the completed result to league members? Released votes cannot change.'))submitMvp(scope,'release',m,{},e.currentTarget);});release.disabled=!m.ballotProgress?.complete;controls.append(release);}
      row.append(controls);
    }
    list.append(row);
@@ -1002,37 +1052,62 @@ function renderRosterEditor(root,info){
    p.panel.append(el('p','muted small',!info?'Roster editor unavailable.':!info.writesEnabled?'Roster writes disabled.':!info.rulesConfigured?'Season roster rules need configuration.':info.status!=='reconciled'?'Restore or reconcile season participation and roster ownership first.':'Published Free Agency pool required.'));root.append(p.panel);return;
  }
  const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
- const form=el('form','mvp-form'),kind=el('select');
+ const form=el('form','roster-txn-form'),kind=el('select'),kindLabel=el('label','txn-label','Transaction type');
  kind.setAttribute('aria-label','Transaction type');
  for(const [value,label] of [['correction','Roster correction'],['free_agency','Free Agency acquisition'],['manual_trade','Confirmed manual trade']])kind.append(new Option(label,value));
- form.append(kind);
- const fields=[];
- for(let i=0;i<2;i++){
-   const group=el('div','mvp-form'),team=el('select'),remove=el('input'),add=el('input'),hint=el('p','small muted');
-   team.setAttribute('aria-label','Franchise '+(i+1));team.append(new Option('Choose franchise',''));
-   for(const t of info.teams)team.append(new Option(t.name,t.name));
-   remove.placeholder='Remove Pokémon, comma separated';remove.setAttribute('aria-label','Remove Pokémon from franchise '+(i+1));
-   add.placeholder='Add Pokémon, comma separated';add.setAttribute('aria-label','Add Pokémon to franchise '+(i+1));
-   team.addEventListener('change',()=>{hint.textContent=(info.teams.find(t=>t.name===team.value)?.pokemon||[]).join(', ');});
-   group.append(team,hint,remove,add);form.append(group);fields.push({group,team,remove,add});
+ kindLabel.append(kind);form.append(kindLabel);
+ const groups=el('div','txn-groups'),fields=[];
+ const reason=el('textarea');reason.required=true;reason.maxLength=500;reason.rows=2;reason.placeholder='Reason or agreed trade reference';reason.setAttribute('aria-label','Transaction reason');
+ const submit=el('button','primary-action','Record transaction');submit.type='submit';
+ const summary=el('p','small muted'),footer=el('div','ballot-footer');footer.append(summary,submit);
+ const available=(info.available||[]).filter(x=>x.points!=null);
+ function selectedList(container,names,placeholder){container.replaceChildren();if(!names.length){container.append(el('p','small muted',placeholder));return;}for(const name of names)container.append(selectedSprite(name));}
+ function paint(){
+   const trade=kind.value==='manual_trade';fields[1].group.hidden=!trade;groups.classList.toggle('two-franchises',trade);
+   for(let i=0;i<2;i++){
+     const f=fields[i],other=fields[1-i];
+     f.team.querySelectorAll('option').forEach(o=>o.disabled=!!o.value&&trade&&o.value===other.team.value);
+     f.removeButton.disabled=!f.team.value;f.addButton.hidden=trade;f.addButton.disabled=!f.team.value||!available.length;
+     f.addTitle.textContent=trade?'Receives automatically':'Add Pokémon';
+     selectedList(f.removeList,f.remove,'Nothing selected');
+     selectedList(f.addList,trade?other.remove:f.add,'Nothing selected');
+     f.removeButton.textContent=f.remove.length?'Edit outgoing Pokémon':'Select outgoing Pokémon';
+     f.addButton.textContent=f.add.length?'Edit acquisitions':'Select from Free Agency';
+   }
+   const active=fields.slice(0,trade?2:1),validTeams=active.every(f=>f.team.value)&&(!trade||fields[0].team.value!==fields[1].team.value);
+   const validChanges=trade?active.every(f=>f.remove.length):!!(fields[0].remove.length||fields[0].add.length)&&(kind.value!=='free_agency'||!!fields[0].add.length);
+   submit.disabled=!validTeams||!validChanges||!reason.value.trim();
+   summary.textContent=trade?'Both outgoing selections are exchanged automatically.':'Only verified available Pokémon may be added.';
  }
- fields[1].group.hidden=true;
- kind.addEventListener('change',()=>{fields[1].group.hidden=kind.value!=='manual_trade';});
- const reason=el('input');reason.required=true;reason.maxLength=500;reason.placeholder='Reason / agreed trade reference';reason.setAttribute('aria-label','Transaction reason');
- const submit=el('button','small-button','Record transaction');submit.type='submit';form.append(reason,submit);p.panel.append(form);
+ for(let i=0;i<2;i++){
+   const group=el('section','txn-franchise'),team=el('select'),label=el('label','txn-label',i?'Second franchise':'Franchise');
+   team.setAttribute('aria-label',i?'Second franchise':'Franchise');team.append(new Option('Choose franchise',''));
+   for(const t of info.teams)team.append(new Option(t.name,t.name));
+   label.append(team);
+   const removeList=el('div','txn-selected'),addList=el('div','txn-selected'),addTitle=el('h4','','Add Pokémon');
+   const f={group,team,remove:[],add:[],removeList,addList,addTitle};fields.push(f);
+   f.removeButton=btn('Select outgoing Pokémon',()=>openMonPicker({title:'Remove from '+team.value,candidates:info.teams.find(t=>t.name===team.value)?.pokemon||[],selected:f.remove,multiple:true,onApply:v=>{f.remove=v;paint();}}));
+   f.addButton=btn('Select from Free Agency',()=>openMonPicker({title:'Available Free Agents',candidates:available,selected:f.add,multiple:true,onApply:v=>{f.add=v;paint();}}));
+   team.addEventListener('change',()=>{f.remove=[];f.add=[];paint();});
+   const out=el('div','txn-side'),incoming=el('div','txn-side');out.append(el('h4','','Remove / send Pokémon'),removeList,f.removeButton);incoming.append(addTitle,addList,f.addButton);
+   group.append(label,out,incoming);groups.append(group);
+ }
+ kind.addEventListener('change',()=>{for(const f of fields){f.remove=[];f.add=[];}paint();});
+ reason.addEventListener('input',paint);const reasonLabel=el('label','txn-label','Transaction reason');reasonLabel.append(reason);
+ form.append(groups,reasonLabel,footer);p.panel.append(form);paint();
  form.addEventListener('submit',async e=>{
-   e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='admin')return;
-   const split=x=>x.split(',').map(x=>x.trim()).filter(Boolean);
-   const operations=fields.slice(0,kind.value==='manual_trade'?2:1).map(f=>({franchise:f.team.value,remove:split(f.remove.value),add:split(f.add.value)}));
-   if(operations.some(o=>!o.franchise)){note('Choose participating franchises.',true);return;}
-   if(!confirm('Record this roster transaction?'))return;
-   submit.disabled=true;
+   e.preventDefault();if(submit.disabled||s.leagueId!==scope.leagueId||s.view!=='admin')return;
+   const trade=kind.value==='manual_trade';
+   const operations=fields.slice(0,trade?2:1).map((f,i)=>({franchise:f.team.value,remove:[...f.remove],add:[...(trade?fields[1-i].remove:f.add)]}));
+   const preview=operations.map(o=>o.franchise+': remove '+(o.remove.join(', ')||'none')+'; add '+(o.add.join(', ')||'none')).join('\n');
+   if(!confirm('Record this roster transaction?\n'+preview))return;
+   submit.disabled=true;for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=true;
    try{
      const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:reason.value,operations})});
      const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Transaction not confirmed');
      if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note('Roster transaction recorded.');}
    }catch(err){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Roster transaction failed: '+safeMsg(err),true);}
-   finally{submit.disabled=false;}
+   finally{for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=false;paint();}
  });
  root.append(p.panel);
 }
@@ -1124,8 +1199,10 @@ function renderFinals(root,info,admin){
 }
 function renderAdminPage(root,data){
  root.append(heading('League Admin',s.leagueName));
- pageTabs(root,[['overview','League management'],['users','User Management'],['replays','Replay management'],['finals','Finals Setup']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Roster editing'],['users','User Management'],['replays','Replay management'],['finals','Finals Setup']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
+   else if(tab==='admin-mvp')renderMvpManagement(body,data.mvp);
+   else if(tab==='admin-rosters')renderRosterEditor(body,data.rosterEditor);
    else if(tab==='finals')renderFinals(body,data.finals,true);
    else if(tab==='users'){renderMapper(body,data.mapper,data.repair);renderFranchiseColours(body,data.colours);renderAdminPeople(body,data.people);}
    else if(data.replayData||data.replayImport)renderReplays(body,{...(data.replayData||{}),importInfo:data.replayImport});
@@ -1146,12 +1223,12 @@ function renderAdmin(root,data){
  const actions=card('Commissioner tools');
  actions.panel.append(smallLine('Franchise claims',data.people?.permissions?.canApproveRequests?'Available':'Read only'));
  actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
- actions.panel.append(btn('My MVP ballots',()=>setView('mvp')));
+ actions.panel.append(btn('MVP administration',()=>setView('admin-mvp')),btn('Roster editing',()=>setView('admin-rosters')));
+ if(data.mvp?.viewer?.participating)actions.panel.append(btn('My player ballots',()=>setView('mvp')));
  actions.panel.append(btn('Replays',()=>setView('replays')),btn('User Management',()=>setView('users')));
  actions.panel.append(btn('Fixtures',()=>setView('season')));
  panels.append(actions.panel);root.append(panels);
- renderMvpManagement(root,data.mvp);
- renderRosterEditor(root,data.rosterEditor);
+ // Dedicated admin tabs keep voting and roster tasks separate from diagnostics.
  const health=data.health;
  if(health){
    const h=card('Data health','Current D1 snapshot checks, not proof of live Supabase parity.');
@@ -1309,7 +1386,7 @@ async function initialise(){
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
  $('userPreviewToggle').addEventListener('click',toggleUserPreview);$('exitUserPreview').addEventListener('click',toggleUserPreview);
  const params=new URLSearchParams(location.search);
- const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':preferredView==='replays'?'replays':null;
+ const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':['replays','users','admin-mvp','admin-rosters'].includes(preferredView)?preferredView:null;
  renderShell();
  try{
    s.profile=await request('/api/pilot/me');
