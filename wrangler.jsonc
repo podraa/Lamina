@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "battle-tower-staging",
   "keep_vars": true,
-  "vars": {"LAMINA_REPLAY_IMPORT_ENABLED": "true", "LAMINA_SHOWDOWN_MAPPING_ENABLED": "true", "LAMINA_MVP_WRITE_ENABLED": "true", "LAMINA_MVP_SETUP_ENABLED": "true", "LAMINA_FIXTURE_WRITE_ENABLED": "true", "LAMINA_ROSTER_WRITE_ENABLED": "true", "LAMINA_COLOUR_WRITE_ENABLED": "true"},
+  "vars": {"LAMINA_REPLAY_IMPORT_ENABLED": "true", "LAMINA_SHOWDOWN_MAPPING_ENABLED": "true", "LAMINA_MVP_WRITE_ENABLED": "true", "LAMINA_MVP_SETUP_ENABLED": "true", "LAMINA_FIXTURE_WRITE_ENABLED": "true", "LAMINA_ROSTER_WRITE_ENABLED": "true", "LAMINA_COLOUR_WRITE_ENABLED": "true", "LAMINA_FINALS_WRITE_ENABLED": "true", "LAMINA_LANDING_ENABLED": "true", "LAMINA_MVP_SEASON_VOTING_ENABLED": "true"},
   "main": "./worker/index.mjs",
   "build": {"command": "node tools/build-replay-parsers.mjs"},
   "compatibility_date": "2026-11-26",
@@ -10,6 +10,8 @@
     "directory": "./public",
     "binding": "ASSETS",
     "run_worker_first": [
+      "/",
+      "/index.html",
       "/api",
       "/api/*",
       "/rosters.html",
