@@ -435,3 +435,15 @@ body[data-palette-mode="dark"]{--green:#89dbaf;--green-soft:#20392e;--amber:#f4c
 @keyframes laminaEnter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}.section-body,.roster-enter,.view-root>header{animation:laminaEnter .22s ease-out both}.team-roster-card,.fa-tile,.selected-mon,.small-button,.section-tab{transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}.team-roster-card:hover,.fa-tile:hover{transform:translateY(-2px);border-color:var(--accent)}.fa-tile:hover .workspace-sprite{transform:scale(1.05)}.workspace-sprite{transition:transform .22s ease-out}.selected-mon:hover{border-color:var(--accent)}
 @media(max-width:780px){.roster-board{grid-template-columns:1fr}.team-card-list{grid-template-columns:repeat(auto-fit,minmax(145px,1fr));max-height:260px;overflow:auto}.roster-board .roster-selected{position:static}.movement-columns{grid-template-columns:1fr}.nav-inner{justify-content:flex-start}.fa-grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr))}.fa-tile-head .mon-glyph,.fa-tile-head .workspace-sprite{width:88px;height:84px}}
 @media(prefers-reduced-motion:reduce){.section-body,.roster-enter,.view-root>header{animation:none!important}.team-roster-card,.fa-tile,.selected-mon,.small-button,.section-tab,.workspace-sprite{transition:none!important;transform:none!important}}
+
+/* Motion follows interaction, never delays it. No full-page fade-out. */
+.site-header::after{content:"";height:2px;position:absolute;left:0;right:0;bottom:0;background:var(--accent);opacity:0;transform:scaleX(.12);transform-origin:left;pointer-events:none;transition:opacity .12s,transform .4s cubic-bezier(.2,.7,.2,1)}
+body.view-pending .site-header::after{opacity:.75;transform:scaleX(.76)}
+.view-root[aria-busy="true"]{cursor:progress}
+.view-content{min-width:0}.section-pane[hidden]{display:none!important}
+.section-body{animation:none}.view-content>.view-header{margin-bottom:22px}
+.page-navigation button::after,.section-tab::after{content:"";position:absolute;left:12%;right:12%;bottom:0;height:2px;border-radius:4px;background:var(--accent);transform:scaleX(0);opacity:0;transition:transform .2s cubic-bezier(.2,.7,.2,1),opacity .2s}
+.page-navigation button[aria-current="page"]::after,.section-tab[aria-pressed="true"]::after{transform:scaleX(1);opacity:1}
+.page-navigation button[aria-current="page"],.section-tab[aria-pressed="true"]{border-bottom-color:transparent}.section-tab{position:relative}
+body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(12px)}
+@media(prefers-reduced-motion:reduce){.site-header::after,.page-navigation button::after,.section-tab::after{transition:none!important}.roster-enter{animation:none!important}}
