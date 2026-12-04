@@ -156,5 +156,5 @@ test('workspace includes functional sprite service and tolerates removed decorat
  assert.doesNotMatch(html,/id="heroSide"|class="hero-art"/);
  assert.match(html,/js\/services\/pokemon\.js/);
  assert.match(js,/spriteUrlCandidates/);
- assert.match(js,/\$\('heroSide'\)\?\./);
+ assert.doesNotMatch(js,/heroSide/);
 });

@@ -162,7 +162,6 @@ function renderShell(){
  settings:['MAKE IT YOURS','Your Lamina.','Two different moods. One connected league experience.']
  }[s.view];
  $('heroEyebrow').textContent=hero[0];$('heroTitle').textContent=hero[1];$('heroDescription').textContent=hero[2];
- $('heroSide')?.setAttribute('aria-hidden','true');
 }
 function setView(which,updateURL=true){
  if(!sectionTitles[which])which='home';
