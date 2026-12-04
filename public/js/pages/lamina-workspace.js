@@ -562,15 +562,15 @@ function renderSeason(root,data){
  root.append(heading('Fixtures & results'));
  
  if(canLeagueAdmin()){
-   const info=data.editor,p=card('Publish manual fixture','Paste Week,Home,Away CSV or tab-separated rows. Existing match identities are preserved.');
+   const info=data.editor,p=card('Upload or update fixture','Upload a full revised fixture. Existing replay and MVP matchups are protected.');
    if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId)p.panel.append(el('p','muted small','Fixture publication unavailable until D1 writes are enabled.'));
    else{
      const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
      const form=el('form','mvp-form'),area=el('textarea');area.rows=7;area.maxLength=200000;area.setAttribute('aria-label','Manual fixture text');
      const quote=x=>'"'+String(x).replaceAll('"','""')+'"';
      area.value=(info.rounds||[]).flatMap(r=>r.matches.map(m=>[r.week,m.home,m.away].map(quote).join(','))).join('\n');
-     const file=el('input');file.type='file';file.accept='.csv,.tsv,.txt';file.setAttribute('aria-label','Import fixture text file');
-     file.addEventListener('change',async()=>{const selected=file.files?.[0];if(!selected)return;if(selected.size>200000){note('Fixture file too large.',true);return;}area.value=await selected.text();});
+     const file=el('input');file.type='file';file.accept='.xlsx,.xls,.csv,.tsv,.txt';file.setAttribute('aria-label','Upload fixture file');
+     file.addEventListener('change',async()=>{const selected=file.files?.[0];if(!selected)return;if(selected.size>5000000){note('Fixture file too large.',true);return;}try{if(/\.xlsx?$/i.test(selected.name)){if(!window.XLSX)throw Error('Excel reader unavailable; save as CSV instead.');const wb=window.XLSX.read(await selected.arrayBuffer(),{type:'array'});const result=window.SBL.fixtureManual.parseWorkbook(wb,window.XLSX);area.value=result.rounds.flatMap(r=>r.matches.map(m=>[r.week,m.home,m.away].map(quote).join(','))).join('\n');}else area.value=await selected.text();}catch(err){note(safeMsg(err),true);}});
      const submit=el('button','small-button','Publish fixture');submit.type='submit';form.append(area,file,submit);p.panel.append(form);
      form.addEventListener('submit',async e=>{
        e.preventDefault();if(s.leagueId!==scope.leagueId||s.view!=='season')return;
@@ -580,17 +580,21 @@ function renderSeason(root,data){
          const existing=(info.rounds||[]).filter(x=>number(x.week)&&number(x.week)===number(r.week));
          if(existing.length===1)r.week=existing[0].week;
        }
-       if(!confirm('Publish '+parsed.rounds.reduce((n,r)=>n+r.matches.length,0)+' fixture matches?'))return;
+       const matchKeys=rounds=>rounds.flatMap(r=>r.matches.map(m=>JSON.stringify([r.week,m.home,m.away])));
+       const before=new Set(matchKeys(info.rounds||[])),after=new Set(matchKeys(parsed.rounds));
+       const added=[...after].filter(k=>!before.has(k)),removed=[...before].filter(k=>!after.has(k));
+       const display=k=>{const [w,h,a]=JSON.parse(k);return w+': '+h+' vs '+a;};
+       if(!confirm('Publish revised fixture?\n'+added.length+' added / '+removed.length+' removed.\n'+[...removed.map(k=>'Remove: '+display(k)),...added.map(k=>'Add: '+display(k))].slice(0,30).join('\n')+(added.length+removed.length>30?'\nAdditional changes not listed.':'')))return;
        submit.disabled=true;
        try{
-         const response=await fetch('/api/pilot/fixture-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,rounds:parsed.rounds})});
+         const response=await fetch('/api/pilot/fixture-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,rounds:parsed.rounds,mode:'correct',previousRounds:info.rounds||[]})});
          const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Publication not confirmed');
-         if(s.leagueId===scope.leagueId&&s.view==='season'){s.data={};await refreshView(true);note('Fixture published.');}
+         if(s.leagueId===scope.leagueId&&s.view==='season'){s.data={};renderedViews.clear();readCache.clear();await refreshView(true);note('Fixture published.');}
        }catch(err){if(s.leagueId===scope.leagueId&&s.view==='season')note('Fixture publication failed: '+safeMsg(err),true);}
        finally{submit.disabled=false;}
      });
    }
-   const edit=el('details','fixture-editor-disclosure');edit.append(el('summary','','Manage fixture publication'),p.panel);root.append(edit);
+   const edit=el('details','fixture-editor-disclosure');edit.append(el('summary','','Upload / update fixture'),p.panel);root.append(edit);
  }
  if(!rounds.length){childrenEmpty(root,'No published fixtures yet.','Once your commissioner publishes fixtures they will appear here.');return;}
  const state=uiState('season'),wrap=el('section','fixture-schedule'),weeks=el('div','fixture-weeks'),matches=el('div','fixture-grid');
@@ -731,6 +735,23 @@ function renderReplays(root,data){
    const p=el('div','item-row');p.style.cursor='default';
    const name=el('div','replay-identity');const date=new Date(replay.createdAt);append(name,el('span','name',replay.replayId),el('span','detail-text',replay.createdAt&&Number.isFinite(date.getTime())?date.toLocaleString('en-AU'):'Date unavailable'));
    const actions=el('div','row-right');
+   const info=data.importInfo;
+   const meta=info?.replayWeeks?.find(x=>x.replayId===replay.replayId);
+   if(canLeagueAdmin()&&info?.replayAdminAvailable&&meta){
+     name.append(el('span','detail-text',(meta.week??'Unassigned')+' · '+(meta.weekOverride?'Manual':'Auto')));
+     const scope=currentScope(),select=el('select'),weeks=[...new Set((info.matches||[]).map(m=>m.week))];
+     select.setAttribute('aria-label','Replay fixture week');select.append(new Option('Select week',''));
+     for(const w of weeks)select.append(new Option(w,w));select.value=String(meta.week??'');
+     let pending=false;
+     async function change(action,extra={}){
+       if(pending||currentScope()!==scope||s.view!=='admin'||s.subview!=='replays')return;
+       pending=true;for(const control of actions.querySelectorAll('button,select'))control.disabled=true;
+       try{const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(info.league.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action,seasonId:info.season.id,replayId:replay.replayId,previousWeek:meta.week,previousOverride:meta.weekOverride,...extra})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Replay change not confirmed');s.data={};renderedViews.clear();readCache.clear();if(currentScope()===scope){await refreshView(true);note(result.deleted?'Replay deleted.':'Replay week updated.');}}catch(err){if(currentScope()===scope)note(safeMsg(err),true);}finally{pending=false;for(const control of actions.querySelectorAll('button,select'))control.disabled=false;}
+     }
+     actions.append(select,btn('Save week',()=>{if(select.value)void change('set-replay-week',{week:select.value});else note('Select a fixture week.',true);},'small-button'));
+     if(meta.weekOverride)actions.append(btn('Auto',()=>void change('set-replay-week',{auto:true}),'small-button'));
+     actions.append(btn('Delete replay',()=>{if(confirm('Delete this replay and its contribution to results and stats? Fixture and MVP votes remain.'))void change('delete-replay');},'small-button'));
+   }
    if(/^[a-z0-9-]{5,180}$/i.test(replay.replayId)&&!replay.replayId.startsWith('__')){
      const a=link('Open replay ↗','https://replay.pokemonshowdown.com/'+replay.replayId);
      a.target='_blank';a.rel='noopener noreferrer';actions.append(a);

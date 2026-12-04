@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate,saveSeasonStart} from '../worker/lamina-replay-import.mjs';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate,saveSeasonStart,manageReplay} from '../worker/lamina-replay-import.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
 const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
 const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
@@ -184,3 +184,21 @@ test('unrecorded participation is explained and not bypassed',async()=>{
 });
 
 test('manual aliases are persisted, protected against normalized duplicates and scoped to admins',async()=>{const {db,d}=fixture();const {manageMapper,loadMapper}=await import('../worker/lamina-showdown-mapper.mjs');const p={seasonId:'s',operation:'add',userId:U,names:['New Alt','Another Alt']};assert.equal((await manageMapper(db,V,E,A,p)).status,404);assert.equal((await manageMapper(db,U,E,A,p)).status,200);assert.equal((await manageMapper(db,U,E,A,{...p,userId:V,names:['new_alt']})).status,409);const info=await loadMapper(db,U,E,A,true);assert.equal(info.body.aliases.length,4);const a=info.body.aliases.find(x=>x.username==='New Alt');assert.equal((await manageMapper(db,U,E,A,{seasonId:'s',operation:'remove',aliasId:a.id})).status,200);await importReplay(db,U,E,A,payload,fetcher);assert.equal((await manageMapper(db,U,E,A,{seasonId:'s',operation:'remove',aliasId:U})).status,409);});
+
+test('manual replay week and deletion preserve parser data and enforce league roles',async()=>{
+ const {db,d}=fixture();
+ const data=JSON.parse(d.prepare('SELECT data FROM league_seasons').get().data);
+ data.settings.fixture.rounds.push({week:'2',matches:[{home:payload.home,away:payload.away}]});
+ d.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify(data));
+ assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,201);
+ const before=JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data);
+ const edit={action:'set-replay-week',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,week:'2'};
+ assert.equal((await manageReplay(db,V,E,A,edit)).status,404);
+ assert.equal((await manageReplay(db,U,E,A,edit)).status,200);
+ const after=JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data);
+ assert.deepEqual(after,{...before,week:'2',weekOverride:true});
+ assert.equal((await manageReplay(db,U,E,A,edit)).status,409);
+ assert.equal((await manageReplay(db,U,E,A,{...edit,action:'delete-replay',previousWeek:'2'})).status,200);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM admin_logs').get().n,2);
+});

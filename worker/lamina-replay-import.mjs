@@ -103,9 +103,10 @@ export async function loadReplayImport(db,userId,email,leagueId,enabled){
  const {season,league}=ctx.body;
  const parser=await activeParser(db);
  const fixture=season?projectPublishedFixtures(season.seasonData):{rounds:[]};
+ const replayIndex=season?await existingSeasonResults(db,leagueId,season.seasonId):null;
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:season?{id:season.seasonId,name:season.seasonName}:null,
   parser:{status:parser.status,version:parser.version||null},writesEnabled:!!enabled,writeAvailable:!!(enabled&&season&&parser.status==='ready'),
-  startDate:startDate(season),calendarWriteAvailable:!!(enabled&&season),autoMatch:true,matches:fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})))});
+  replayAdminAvailable:!!(enabled&&season&&replayIndex),replayWeeks:(replayIndex?.rows||[]).filter(x=>!x.replayId.startsWith('__')).map(x=>({replayId:x.replayId,week:x.week??null,weekOverride:!!x.weekOverride,p1:x.p1,p2:x.p2})),startDate:startDate(season),calendarWriteAvailable:!!(enabled&&season),autoMatch:true,matches:fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})))});
 }
 const aliasSql=String.raw`SELECT a.id AS aliasId,a.showdown_username AS username,f.id AS franchiseId,f.name AS franchiseName
  FROM showdown_account_aliases a
@@ -206,6 +207,67 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  const out=await db.prepare(sql).bind(...args).run();
  return changed(out)===1?res(201,{saved:true,replayId:id,seasonId:season.seasonId,parserVersion:parser.version,week:match.week,home:match.home,away:match.away}):res(409,{error:'Replay already exists or league, season, parser or alias changed'});
 }
+
+/** Change metadata only, or delete one replay identity, across both season stores.
+ * The season revision serialises this action with fixture edits and imports.
+ * Preserve parser data and MVP votes; no automatic replay reprocessing. */
+export async function manageReplay(db,userId,email,leagueId,payload){
+ const id=replayId(payload?.replayId),action=payload?.action;
+ if(!id||!['set-replay-week','delete-replay'].includes(action))return res(400,{error:'Invalid replay action'});
+ const ctx=await context(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
+ const {season}=ctx.body;
+ if(!season||season.seasonId!==payload.seasonId)return res(409,{error:'Active season changed; refresh'});
+ const stores=['league_replays','replays'];
+ const rows=await Promise.all(stores.map(t=>db.prepare('SELECT replay_data AS data FROM '+t+' WHERE league_id=? AND season_id=? AND replay_id=?').bind(leagueId,season.seasonId,id).all()));
+ if(rows.some(x=>x.results.length>1))return res(409,{error:'Duplicate replay storage requires reconciliation'});
+ const originals=rows.map(x=>x.results[0]?.data??null);
+ const parsed=originals.map(x=>{try{return JSON.parse(x)}catch{return null}});
+ const current=parsed.find(x=>x?.players?.p1&&x?.players?.p2)||parsed.find(Boolean);
+ if(!current)return res(404,{error:'Replay not found in this season'});
+ if((current.week??null)!==(payload.previousWeek??null)||!!current.weekOverride!==!!payload.previousOverride)return res(409,{error:'Replay week changed; refresh'});
+ let target=null,manual=false,aliases=[],previous=null;
+ if(action==='set-replay-week'){
+  if(!current.players?.p1||!current.players?.p2)return res(409,{error:'Replay players unavailable'});
+  if(parsed.some(x=>x&&(x.week??null)!==(current.week??null)&&x.players))return res(409,{error:'Replay stores disagree; reconcile before changing week'});
+  const matches=projectPublishedFixtures(season.seasonData).rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})));
+  aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
+  if(aliases.length>500)return res(409,{error:'Alias directory exceeds verification limit'});
+  const resolve=name=>{const a=aliases.filter(x=>userKey(x.username)===userKey(name));return a.length&&a.every(x=>x.franchiseId===a[0].franchiseId)?a[0].franchiseName:null;};
+  const p1=resolve(current.players.p1),p2=resolve(current.players.p2);
+  if(!p1||!p2||p1===p2)return res(409,{error:'Resolve Showdown account mappings before adjusting week'});
+  previous=await existingSeasonResults(db,leagueId,season.seasonId);if(!previous)return res(409,{error:'Replay index too large'});
+  const others=previous.rows.filter(x=>x.replayId!==id);
+  const settings=JSON.parse(season.seasonData).settings;
+  manual=payload.auto!==true;
+  if(manual&&(typeof payload.week!=='string'||!payload.week.trim()||payload.week.length>80))return res(400,{error:'Select a fixture week'});
+  const result=resolveImportFixture(matches,p1,p2,current,settings,others,manual?payload.week:null);
+  if(!result.match)return res(409,{error:result.error});
+  target=result.match.week;
+  if(others.some(x=>weekKey(x.week)===weekKey(target)&&pair(resolve(x.p1),resolve(x.p2))===pair(p1,p2)))return res(409,{error:'Target fixture already has a replay'});
+ }
+ const token=crypto.randomUUID(),args=[token,leagueId,season.seasonId,season.seasonData,userId];
+ let sql="UPDATE league_seasons SET data=json_set(data,'$.settings.replayAdminRevision',?),updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
+ for(let i=0;i<stores.length;i++){
+  const t=stores[i];
+  if(originals[i]===null){sql+=" AND NOT EXISTS(SELECT 1 FROM "+t+" r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id AND r.replay_id=?)";args.push(id);}
+  else {sql+=" AND EXISTS(SELECT 1 FROM "+t+" r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id AND r.replay_id=? AND r.replay_data=?)";args.push(id,originals[i]);}
+ }
+ if(previous){
+  sql+=" AND (SELECT COUNT(*) FROM league_replays r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id)=? AND (SELECT COUNT(*) FROM replays r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id)=? AND (SELECT COUNT(*) FROM ("+aliasSql+") x)=? AND NOT EXISTS(SELECT json_array(x.aliasId,x.username,x.franchiseId,x.franchiseName) FROM ("+aliasSql+") x EXCEPT SELECT value FROM json_each(?))";
+  args.push(previous.primaryCount,previous.legacyCount,season.seasonId,leagueId,aliases.length,season.seasonId,leagueId,JSON.stringify(aliases.map(a=>[a.aliasId,a.username,a.franchiseId,a.franchiseName])));
+ }
+ const commands=[db.prepare(sql).bind(...args)];
+ const gate=" AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.id=? AND s.league_id=? AND json_extract(s.data,'$.settings.replayAdminRevision')=?)";
+ for(let i=0;i<stores.length;i++)if(originals[i]!==null){
+  const t=stores[i],where=" WHERE league_id=? AND season_id=? AND replay_id=?"+gate,bind=[leagueId,season.seasonId,id,season.seasonId,leagueId,token];
+  if(action==='delete-replay')commands.push(db.prepare('DELETE FROM '+t+where).bind(...bind));
+  else commands.push(db.prepare("UPDATE "+t+" SET replay_data=json_set(replay_data,'$.week',?,'$.weekOverride',json(?))"+where).bind(target,JSON.stringify(manual),...bind));
+ }
+ commands.push(db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,?,?,?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.replayAdminRevision')=?").bind(userId,action==='delete-replay'?'delete_replay':'set_replay_week',action==='delete-replay'?'Replay removed':'Replay week updated',JSON.stringify({seasonId:season.seasonId,replayId:id,previousWeek:current.week??null,week:target,weekOverride:manual}),leagueId,season.seasonId,token));
+ const out=await db.batch(commands);
+ return out.every(x=>changed(x)===1)?res(200,{saved:true,deleted:action==='delete-replay',week:target,weekOverride:manual}):res(409,{error:'Replay or season changed; refresh'});
+}
+
 // Independent staging replay gate. Explicit false is an emergency stop even
 // when the broader write pilot is enabled. All session/role/fixture checks remain.
 export function replayWritesEnabled(env){
@@ -231,7 +293,7 @@ export async function handleReplayImport(request,env,ctx,getSession){
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
    let body;try{body=JSON.parse(await boundedText(request,2000));}catch{return reply(400,{error:'Invalid or oversized request'});}
-   result=body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body,fetch,env.LAMINA_SHOWDOWN_MAPPING_ENABLED==='true');
+   result=body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):['set-replay-week','delete-replay'].includes(body?.action)?await manageReplay(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body,fetch,env.LAMINA_SHOWDOWN_MAPPING_ENABLED==='true');
   }
   return reply(result.status,result.body);
  }catch(e){console.warn('[Lamina replay import]',e?.message||'unknown');return reply(503,{error:'Replay import unavailable'});}
