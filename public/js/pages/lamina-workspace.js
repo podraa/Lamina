@@ -661,7 +661,7 @@ function renderLadder(root,data){
    const outer=el('div','ladder-scroll');
    const table=el('table','ladder-table');
    const head=el('thead'),hdr=el('tr');
-   for(const n of ['#','Franchise','P','W','L','Win %','Diff','Damage','Last 4'])hdr.append(el('th','',n));
+   for(const n of ['#','Franchise','P','W','L','Diff','Damage','Win %','Last 4'])hdr.append(el('th','',n));
    head.append(hdr);table.append(head);
    const body=el('tbody');
    for(const item of g.standings){
@@ -671,9 +671,9 @@ function renderLadder(root,data){
      if(item.finalsPlace)team.append(tag('Finals'));
      tr.append(rank,team,
        el('td','',fmt(item.games)),el('td','',fmt(item.wins)),
-       el('td','',fmt(item.losses)),el('td','',item.winPercent===null?'—':item.winPercent.toFixed(1)+'%'),
+       el('td','',fmt(item.losses)),
        el('td','',item.differential>0?'+'+fmt(item.differential):fmt(item.differential)),
-       el('td','',fmt(item.damageDealt)),
+       el('td','',fmt(item.damageDealt)),el('td','',item.winPercent===null?'—':item.winPercent.toFixed(1)+'%'),
        el('td','',item.recent?.join(' ')||'—'));
      body.append(tr);
    }

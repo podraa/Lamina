@@ -3,6 +3,21 @@
  * Calculations retain the original Stats luck and miscellaneous definitions. */
 const str=(x,max=160)=>typeof x==='string'?x.trim().slice(0,max):'';
 const num=x=>Number.isFinite(Number(x))&&Math.abs(Number(x))<=1e9?Number(x):0;
+// Optional event measurements are not totals: absent is distinct from zero.
+const optionalNum=x=>((typeof x==='number'||typeof x==='string'&&x.trim()!=='')&&Number.isFinite(Number(x))&&Number(x)>=0&&Number(x)<=1e9)?Number(x):null;
+export function projectAuditEvent(kind,m,e,team,formId){
+ const species=str(m.species),sourceLog=kind==='kill'?'killLog':kind==='death'?'deathLog':'assistLog';
+ // The containing mon is the actor for a KO/assist and the victim for a death.
+ // An assist log's killer is the other Pokémon credited with the KO.
+ const killer=kind==='kill'?species:str(e?.killer)||null;
+ const victim=kind==='death'?species:str(e?.victim)||null;
+ const damageFields=kind==='assist'?['damage','damageAtRemoval','damageContribution','damageDealt']:['damage','damageDealt'];
+ const field=damageFields.find(k=>optionalNum(e?.[k])!==null);
+ return {kind,species,formId:formId(species),team,turn:optionalNum(e?.turn??e?.turnNumber),
+  victim,killer,cause:str(e?.cause??e?.type)||null,damage:field?optionalNum(e[field]):null,
+  damageField:field||null,damageMeaning:kind==='assist'?'assist_contribution':'event_amount',
+  percent:kind==='assist'?optionalNum(e?.percent??e?.share??e?.damagePercent):null,sourceLog};
+}
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
 const arr=x=>Array.isArray(x)?x:[];
 const norm=x=>str(x).toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -55,11 +70,11 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
      for(const [kind,log] of [['kill',m.killLog],['death',m.deathLog],['assist',m.assistLog]]){
        for(const e of arr(log)){
          if(events.length>=100){eventsLimited=true;break;}
-         events.push({kind,species:str(m.species),formId:formId(m.species),team:teams[m.side],turn:num(e?.turn??e?.turnNumber),victim:str(e?.victim),killer:str(e?.killer),cause:str(e?.cause??e?.type),damage:num(e?.damage??e?.damageAtRemoval??e?.damageContribution??e?.damageDealt),percent:num(e?.percent??e?.share??e?.damagePercent)});
+         events.push(projectAuditEvent(kind,m,e,teams[m.side],formId));
        }
      }
    }
-   games.push({id,week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],winner:winnerSide?teams[winnerSide]:null,
+   games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],winner:winnerSide?teams[winnerSide]:null,
      pokemon,luckTeams,luckPokemon,misc:misc(r,teams),events,eventsLimited,partialSideRosters:projected.partialSideRosters});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
