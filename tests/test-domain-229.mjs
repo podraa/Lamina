@@ -38,7 +38,7 @@ test('old API writes and reads do not cross origins; health remains accessible f
  assert.equal(legacyDomainRedirect(new Request(previousOrigin+'/api/pilot/me'),live),null);
  for(const origin of [previousOrigin,productionOrigin]){
   const r=await worker.fetch(new Request(origin+'/api/health'),live,{});
-  const h=await r.json();assert.equal(h.workspaceRelease,'CP4.240');assert.equal(h.productionDomainActive,true);assert.equal(h.registrationEnabled,true);assert.equal(h.multiAccountEnabled,true);
+  const h=await r.json();assert.equal(h.workspaceRelease,'CP4.241');assert.equal(h.productionDomainActive,true);assert.equal(h.registrationEnabled,true);assert.equal(h.multiAccountEnabled,true);
  }
  const r=await worker.fetch(new Request(previousOrigin+'/api/health'),old,{});assert.equal((await r.json()).productionDomainActive,false);
 });
@@ -46,4 +46,12 @@ test('deployment preserves existing worker URL and pins custom domain; bookmark 
  const c=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
  assert.equal(c.workers_dev,true);assert.equal(c.keep_vars,true);assert.ok(c.routes.some(r=>r.pattern==='laminaapp.org'&&r.custom_domain===true));
  for(const path of ['/','/auth-pilot','/auth-pilot.html','/lamina-workspace','/lamina-workspace.html','/draft.html','/reset-password.html'])assert.ok(c.assets.run_worker_first.includes(path),path);
+});
+
+test('legacy route guard redirects only migrated pages when explicitly enabled; Draft and tracker are preserved',async()=>{
+ const env={...live,LAMINA_LANDING_ENABLED:'true',LAMINA_LEGACY_ROUTE_GUARD:'true'},league='11111111-1111-1111-1111-111111111111';
+ const r=await worker.fetch(new Request(productionOrigin+'/match-prep.html?league='+league+'&next=https://evil.test'),env,{});assert.equal(r.status,302);
+ const u=new URL(r.headers.get('location'));assert.equal(u.origin,productionOrigin);assert.equal(u.pathname,'/lamina-workspace.html');assert.equal(u.searchParams.get('view'),'prep');assert.equal(u.searchParams.get('league'),league);assert.equal(u.searchParams.has('next'),false);
+ const asset={fetch:()=>new Response('preserved')};for(const path of ['/draft.html','/tracker.html','/replays.html'])assert.equal(await (await worker.fetch(new Request(productionOrigin+path),{...env,ASSETS:asset},{})).text(),'preserved');
+ assert.equal(await (await worker.fetch(new Request(productionOrigin+'/match-prep.html'),{...env,LAMINA_LEGACY_ROUTE_GUARD:'false',ASSETS:asset},{})).text(),'preserved');
 });

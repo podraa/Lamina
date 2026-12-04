@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {getPlatformProxy} from 'wrangler';
 import {catalogueProfiles,catalogueLearnset,catalogueMoveSearch} from '../worker/lamina-catalogue.mjs';
+import {infrastructureAudit} from '../worker/lamina-infrastructure.mjs';
 import {listPrepItems,writePrepItem,handlePrepItems} from '../worker/lamina-prep-items.mjs';
 import {loadPreferences,savePreferences,handlePreferences} from '../worker/lamina-preferences.mjs';
 test('D1 catalogue is exact-form and versioned; account preferences are scoped and preserve legacy layout',{timeout:30000},async()=>{
@@ -70,6 +71,7 @@ test('D1 catalogue is exact-form and versioned; account preferences are scoped a
  assert.equal((await catalogueLearnset(db,'Charizard')).moves[0].power,90);
  assert.equal((await catalogueLearnset(db,'Charizard-Mega-X')).available,false);
  assert.deepEqual((await catalogueMoveSearch(db,'Flame')).matches,['charizard']);
+ const audit=await infrastructureAudit(db);assert.equal(audit.backendCutoverComplete,false);assert.equal(audit.checks.find(x=>x.id==='catalogue').status,'blocked');assert.match(audit.checks.find(x=>x.id==='catalogue').detail,/missing roster forms/);
  }finally{await mf.dispose();}
 });
 test('shared mechanics cover exact type chart, groundedness, speed and conference detection',()=>{

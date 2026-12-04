@@ -1,0 +1,10 @@
+# Finish live infrastructure reconciliation
+CP4.241 keeps current D1 data intact and contains a pinned standard Gen 9 damage engine, private prep items, verified backup workflow and reversible legacy-route guard.
+
+## Local operator
+Use the latest cloudflare-staging checkout, Node 22.5+ and installed locked dependencies (npm ci). Sign into Wrangler with the Cloudflare account that owns the live database. The original PostgreSQL custom-format dump must be present on your computer.
+1. Dry run: `node tools/complete-catalogue-migration.mjs --dump "PATH_TO_ORIGINAL_BACKUP.dump"`. If pg_restore is not in its default installation location, include `--pg-restore "PATH_TO_PG_RESTORE.exe"`.
+2. Apply: run the same command with `--apply`. It exports the current live D1 database, proves a local isolated SQL restore, verifies foreign keys and required tables, then preflights exact existing species/move parents and imports missing learnset keys only. Failed verification prevents import. Keep the generated backup and manifest private; they contain auth and league data. No current season, roster, account or replay data is replaced. No automatic version switch.
+3. Open Site Admin > Infrastructure readiness. Confirm schema, identity, ownership, catalogue and replay checks. Resolve blocked items; review single-store legacy replays and unsupported forms. Source parity and live multi-account acceptance still require review.
+4. Only after these checks and acceptance, optionally set the runtime Worker variable LAMINA_LEGACY_ROUTE_GUARD=true. It redirects migrated old bookmark routes to the canonical D1 workspace on laminaapp.org. Draft, tracker, replay legacy page and source code are retained. Disable the flag to roll back. Never shut down Supabase or delete old source/data until deferred Draft and archive lifecycle have been deliberately resolved.
+No live D1 write or backup was executed by the development release. backendCutoverComplete remains false until external verification. The calculator supports standard Gen 9 cases with exact matching data; custom Champions rules/form differences are explicitly unsupported unless separately validated.

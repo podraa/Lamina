@@ -17,10 +17,10 @@ function multiplier(attacking,defending){const a=normalizeTypeName(attacking),d=
 function defense(attacking,defendingTypes){const types=normalizedTypes(defendingTypes);return types.length&&TYPE_NAMES.includes(normalizeTypeName(attacking))&&Array.isArray(defendingTypes)&&defendingTypes.every(t=>TYPE_NAMES.includes(normalizeTypeName(t)))?types.reduce((n,t)=>n*multiplier(attacking,t),1):null;}
 function bestStabMultiplier(attackingTypes,defendingTypes){
   const attacks=normalizedTypes(attackingTypes),defs=normalizedTypes(defendingTypes);
-  if(!attacks.length||!defs.length)return null;
+  if(!attacks.length||!defs.length||!attackingTypes.every(t=>TYPE_NAMES.includes(normalizeTypeName(t)))||!defendingTypes.every(t=>TYPE_NAMES.includes(normalizeTypeName(t))))return null;
   return Math.max(...attacks.map(a=>defense(a,defs)));
 }
-function defensiveEffectiveness(types){const defs=normalizedTypes(types);return TYPE_NAMES.map(type=>({type,mult:defs.length?defense(type,defs):null}));}
+function defensiveEffectiveness(types){return TYPE_NAMES.map(type=>({type,mult:defense(type,types)}));}
 function isGrounded(mon,context={}) {
   const types=normalizedTypes(context.types||mon?.types||[]);
   const ability=String(context.ability||mon?.ability||'').toLowerCase().replace(/[^a-z0-9]/g,'');
