@@ -865,7 +865,7 @@ function renderPrep(root,data){
  root.append(heading('Match Prep','Scout the current opponent using verified roster and catalogue data.'));
  const teams=(data.rosters?.teams||[]).filter(t=>t.franchise?.participation==='participating'),own=data.team?.roster||[],mine=data.team?.activeFranchise?.franchiseId;
  const state=uiState('prep'),catalogue=window.SBL.laminaCatalogue,mechanics=window.SBL.matchups;
- const availableWidgets=[['overview','Opponent roster'],['threats','Threat board'],['typechart','Type weaknesses'],['coverage','STAB coverage'],['switch','Switch-in comparison'],['speed','Speed tiers'],['notebook','Private notes']];
+ const availableWidgets=[['overview','Opponent roster'],['threats','Threat board'],['typechart','Type weaknesses'],['coverage','STAB coverage'],['switch','Switch-in comparison'],['speed','Speed tiers'],['damage','Damage estimate'],['notebook','Private notes']];
  let enabled=new Set(data.team?.preferences?.widgets??availableWidgets.map(x=>x[0]));
  const control=card('Matchup','Choose an opponent. All analysis uses the active season roster.');
  const sel=el('select');sel.setAttribute('aria-label','Select opponent franchise');sel.append(new Option('Choose an opponent',''));
@@ -919,7 +919,24 @@ function renderPrep(root,data){
    target.addEventListener('change',switchPaint);sw.panel.append(target,switchRows);switchPaint();show('switch',sw.panel);
    const speed=card('Speed tiers','Level 100, 31 IV. Neutral 0 EV to positive-nature 252 EV. No held items or field effects.');
    for(const m of [...all].sort((a,b)=>(get(b)?.stats?.spe??-1)-(get(a)?.stats?.spe??-1))){const base=get(m)?.stats?.spe;speed.panel.append(append(el('div','prep-analysis-row'),selectedSprite(m.name),el('span','small muted',base?catalogue.speed(base)+'–'+catalogue.speed(base,{ev:252,nature:1.1}):'Unknown'),tag(own.includes(m)?'Your roster':'Opponent')));}
-   show('speed',speed.panel);show('notebook',notes);
+   show('speed',speed.panel);
+   const damage=card('Conditional damage estimate','Single-hit fixed-power baseline only. Level 100, 31 IV, neutral nature. Choose a type and power manually; move legality is not inferred. Excludes abilities, items, critical hits, weather, terrain, variable-power effects and other battle modifiers.');
+   const fields=el('div','prep-damage-fields');
+   function field(label,node){const wrap=el('label','txn-label',label);wrap.append(node);fields.append(wrap);return node;}
+   function selectField(label,options){const n=el('select');for(const [v,t] of options)n.append(new Option(t,v));return field(label,n);}
+   const atk=selectField('Attacking Pokémon',own.map(m=>[m.name,m.name])),def=selectField('Defending Pokémon',opponents.map(m=>[m.name,m.name]));
+   const type=selectField('Move type',mechanics.types.map(t=>[t,t])),category=selectField('Category',[['physical','Physical'],['special','Special']]);
+   function numeric(label,value,max,min=0){const n=el('input');n.type='number';n.min=String(min);n.max=String(max);n.step='1';n.value=String(value);return field(label,n);}
+   const power=numeric('Base power',80,250,1),offEV=numeric('Offensive EVs',252,252),defEV=numeric('Defensive EVs',0,252),hpEV=numeric('HP EVs',0,252);
+   const output=el('p','prep-damage-output');
+   function estimate(){
+     const a=own.find(m=>m.name===atk.value),d=opponents.find(m=>m.name===def.value),ap=a&&get(a),dp=d&&get(d);
+     if(!ap||!dp||[power,offEV,defEV,hpEV].some(n=>n.value===''||!n.checkValidity())||Number(defEV.value)+Number(hpEV.value)>510){output.textContent='Choose verified forms and valid inputs.';return;}
+     const phys=category.value==='physical',attack=catalogue.speed(ap.stats[phys?'atk':'spa'],{ev:Number(offEV.value)}),defense=catalogue.speed(dp.stats[phys?'def':'spd'],{ev:Number(defEV.value)}),hp=2*dp.stats.hp+31+Math.floor(Number(hpEV.value)/4)+110;
+     const result=catalogue.fixedPowerDamage({power:Number(power.value),attack,defense,hp,stab:ap.types.includes(type.value)?1.5:1,effectiveness:mechanics.defense(type.value,dp.types)});
+     output.textContent=result?result.min+'–'+result.max+' HP ('+result.minPercent.toFixed(1)+'–'+result.maxPercent.toFixed(1)+'%) under the stated assumptions':'Estimate unavailable.';
+   }
+   fields.addEventListener('input',estimate);fields.addEventListener('change',estimate);damage.panel.append(fields,output);estimate();show('damage',damage.panel);show('notebook',notes);
  }
  sel.addEventListener('change',()=>void paint());void paint();
 }

@@ -4,7 +4,7 @@ import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership
 const res=(status,body)=>({status,body});
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-export const widgets=['overview','threats','typechart','coverage','switch','speed','notebook','checklist'];
+export const widgets=['overview','threats','typechart','coverage','switch','speed','damage','notebook','checklist'];
 const safeList=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=120);
 const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
 function signature(roster,name){const matches=roster.filter(m=>ownershipKey(m.name)===ownershipKey(name));return typeof name==='string'&&name.trim()&&matches.length===1?matches[0].name:null;}

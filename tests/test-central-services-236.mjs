@@ -62,5 +62,6 @@ test('shared mechanics cover exact type chart, groundedness, speed and conferenc
  const m=ctx.window.SBL.matchups,c=ctx.window.SBL.laminaCatalogue;
  assert.equal(m.defense('Ground',['Fire','Flying']),0);assert.equal(m.defense('Ice',['Dragon','Flying']),4);assert.equal(m.defense('Ice',['Unknown']),null);assert.equal(m.defense('Fake',['Fire']),null);
  assert.equal(m.stickyWebAffected({types:['Flying']}),false);assert.equal(m.stickyWebAffected({types:['Electric'],ability:'Levitate'}),false);assert.equal(m.stickyWebAffected({types:['Electric'],item:'Heavy-Duty Boots'}),false);assert.equal(m.stickyWebAffected({types:['Electric']}),true);
+ assert.deepEqual(JSON.parse(JSON.stringify(c.fixedPowerDamage({power:100,attack:200,defense:200,hp:300,stab:1,effectiveness:1}))),{min:73,max:86,minPercent:100*73/300,maxPercent:100*86/300});assert.equal(c.fixedPowerDamage({power:100,attack:200,defense:200,hp:300,effectiveness:0}).max,0);
  assert.equal(c.speed(100),236);assert.equal(c.speed(100,{ev:252,nature:1.1}),328);assert.equal(c.interconference('A','B'),true);assert.equal(c.interconference('A',' a '),false);assert.equal(c.interconference('A','Unassigned'),false);
 });
