@@ -924,7 +924,7 @@ function renderPrep(root,data){
  sel.addEventListener('change',()=>void paint());void paint();
 }
 function renderPrepNotes(data){
- const synced=data.note?.source==='cloudflare-d1';
+ const synced=data.note?.source==='cloudflare-d1'&&data.note.seasonId===data.team?.season?.id;
  const noteCard=card('Private planning notes',synced?'Private to your account, league and active season.':'D1 sync unavailable. An unsynced local fallback is available.');
  const textarea=el('textarea');textarea.rows=10;textarea.placeholder='Matchup ideas, potential threats, bring lists…';
  textarea.setAttribute('aria-label','Personal match preparation notes');
@@ -935,7 +935,7 @@ function renderPrepNotes(data){
  const localNote=store.get(localKey,'');
  textarea.value=synced?data.note.content:localNote;
  const feedback=el('p','small muted',
-   synced?(data.note.content?'Synced from D1.':localNote?'Local draft recovered. Save to sync it to D1.':'No saved notes yet.'):
+   synced?(data.note.content?'Synced from D1.':localNote?'A local draft is available to restore.':'No saved notes yet.'):
    'D1 notes unavailable. Local draft only; do not mistake this for an account save.');
  const save=btn('Save private notes',async()=>{
    if(capturedScope!==currentScope()||!capturedSeason)return;
@@ -957,7 +957,7 @@ function renderPrepNotes(data){
      feedback.textContent='D1 save failed: '+(error.message||'unknown')+'. '+(localSaved?'A local unsynced copy is preserved.':'Your browser could not save a backup.');
    }finally{save.disabled=false;}
  });
- noteCard.panel.append(textarea,save,feedback);return noteCard.panel;
+ noteCard.panel.append(textarea);if(synced&&localNote&&localNote!==data.note.content)noteCard.panel.append(btn('Restore local draft',()=>{textarea.value=localNote;feedback.textContent='Local draft restored. Save to sync.';}));noteCard.panel.append(save,feedback);return noteCard.panel;
 }
 async function submitMvp(scope,operation,match,extra,control){
  if(s.leagueId!==scope.leagueId||!['my-team','admin'].includes(s.view)||s.userPreview&&operation!=='coach-ballot')return;
@@ -1111,7 +1111,7 @@ function renderSettings(root){
  }
  sprite.panel.append(choices);shell.append(identity.panel,sprite.panel);root.append(shell);
  renderPaletteLibrary(root);
- const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear local watchlist and note cache',()=>{if(!confirm('Clear local watchlist and note cache? D1 notes are unchanged.'))return;store.remove(watchKey());store.remove(notesKey());void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
+ const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());store.remove(notesKey());void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
 }
 function renderPaletteLibrary(root){
  const themes=themeList().slice();if(window.SBLTheme.getCustom())themes.push(window.SBLTheme.resolve('custom'));

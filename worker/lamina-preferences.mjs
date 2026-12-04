@@ -38,13 +38,14 @@ export async function savePreferences(db,userId,email,leagueId,p){
  const keys=Object.keys(p);if(keys.length!==1)return res(400,{error:'Save one preference at a time'});
  const field=keys[0],v=p[field];
  if(field==='signature'){
+   if(!v||typeof v!=='object'||!Object.hasOwn(v,'name'))return res(400,{error:'Invalid signature'});
    const {season,own,roster}=c.body;
    if(!own||!season)return res(403,{error:'Participating franchise required'});
    if(v?.seasonId!==season.id)return res(409,{error:'Season changed'});
    const name=v.name===null?null:signature(roster,v.name);
    if(v.name!==null&&!name)return res(400,{error:'Choose a Pokémon from your roster'});
    const r=await db.prepare(`INSERT INTO league_member_preferences(league_id,user_id,signature_pokemon,updated_at)
-   SELECT s.league_id,?,?,CURRENT_TIMESTAMP FROM league_seasons s WHERE s.id=? AND s.league_id=? AND s.status='active' AND s.data=?
+   SELECT s.league_id,?,?,CURRENT_TIMESTAMP FROM league_seasons s WHERE s.id=? AND s.league_id=? AND s.status='active' AND s.data=? AND EXISTS(SELECT 1 FROM leagues l WHERE l.id=s.league_id AND l.status='active')
    AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active')
    AND EXISTS(SELECT 1 FROM league_season_memberships sm WHERE sm.league_id=s.league_id AND sm.season_id=s.id AND sm.user_id=? AND sm.status='participating')
    AND EXISTS(SELECT 1 FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE a.league_id=s.league_id AND a.user_id=? AND a.franchise_id=? AND a.status='active')
@@ -59,7 +60,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
  else return res(400,{error:'Invalid preference value'});
  // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
- const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m WHERE m.user_id=? AND m.league_id=? AND m.status='active')
+ const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')
  ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:patch}),userId,leagueId).all();
  return r.results?.length===1?res(200,{saved:true}):res(409,{error:'Membership changed'});
 }

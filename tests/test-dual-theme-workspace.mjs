@@ -51,12 +51,13 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.match(js,/No invented league records/);
   assert.match(js,/Sign in with your league account to open your workspace/);
 });
-test('watchlist, theme, and notes remain browser-local and are scoped to the account and league',()=>{
+test('preferences and notes retain account/league-scoped local fallback',()=>{
   assert.match(js,/s\.profile\?\.accountId\+'\|'\+s\.leagueId/);
   assert.match(js,/localStorage/);
   assert.match(js,/lamina:watch:/);
   assert.match(js,/lamina:notes:/);
   assert.match(js,/lamina:theme/);
+  assert.match(js,/\/api\/pilot\/personal\/preferences\//);
 });
 test('accessible, responsive and motion-reduced UI safeguards',()=>{
   assert.match(html,/aria-live="polite"/);
