@@ -104,3 +104,47 @@ test('repeat opponents use configured Monday weeks or a deliberate override, not
  assert.equal(resolveImportFixture(matches,'Alpha','Beta',{}, {},[],'Week 1').match.week,'1');
  assert.ok(resolveImportFixture(matches,'Alpha','Other',{},{}).error);
 });
+
+test('private Showdown links fetch full id and accept authenticated base id response',async()=>{
+ const {db,d}=fixture(),base='gen9-test-123',password='a'.repeat(31),id=base+'-'+password+'pw';
+ const get=async(url,options)=>{
+  assert.equal(url,'https://replay.pokemonshowdown.com/'+id+'.json');
+  assert.equal(options.redirect,'manual');
+  return new Response(JSON.stringify({id:base,password,private:1,formatid:'gen9ou',log}));
+ };
+ const raw=await fetchReplay(id,get);assert.equal(raw.id,base);assert.equal(Object.hasOwn(raw,'password'),false);
+ const r=await importReplay(db,U,E,A,{replay:'https://replay.pokemonshowdown.com/'+id,seasonId:'s'},get);
+ assert.equal(r.status,201);assert.equal(r.body.replayId,id);
+ const row=d.prepare('SELECT replay_id,replay_data FROM league_replays').get();
+ assert.equal(row.replay_id,id);assert.equal(JSON.parse(row.replay_data).id,id);assert.equal(Object.hasOwn(JSON.parse(row.replay_data),'password'),false);
+ assert.equal((await importReplay(db,U,E,A,{replay:base,seasonId:'s'},fetcher)).status,409);
+});
+test('private replay identity validation rejects unrelated base IDs and mismatched credentials',async()=>{
+ const base='gen9-test-123',password='a'.repeat(31),id=base+'-'+password+'pw';
+ const response=(id,password)=>async()=>new Response(JSON.stringify({id,password,log}));
+ await assert.rejects(fetchReplay(id,response('gen9-test-999',password)),e=>e.code==='ID_MISMATCH');
+ await assert.rejects(fetchReplay(id,response(base,'b'.repeat(31))),e=>e.code==='PASSWORD_MISMATCH');
+ await assert.rejects(fetchReplay(base,response(base,password)),e=>e.code==='PASSWORD_MISMATCH');
+ await assert.rejects(fetchReplay(id,async()=>new Response('',{status:404})),e=>e.code==='HTTP_ERROR');
+ await assert.rejects(fetchReplay(id,async()=>new Response('<html>bad</html>')),e=>e.code==='INVALID_RESPONSE');
+});
+test('fetch failures are actionable and do not include private credentials',async()=>{
+ const {db,d}=fixture(),id='gen9-test-123-'+'a'.repeat(31)+'pw';
+ const r=await importReplay(db,U,E,A,{replay:id,seasonId:'s'},async()=>new Response('',{status:404}));
+ assert.equal(r.status,422);assert.equal(r.body.code,'HTTP_ERROR');assert.match(r.body.error,/404/);assert.ok(!r.body.error.includes(id));assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
+});
+
+test('public replay fetch uses compatible manual redirect mode and refuses redirects',async()=>{
+ let calls=0;
+ const result=await fetchReplay('gen9-test-123',async(url,options)=>{
+  calls++;assert.equal(options.redirect,'manual');
+  assert.equal(url,'https://replay.pokemonshowdown.com/gen9-test-123.json');
+  return new Response(JSON.stringify({id:'gen9-test-123',formatid:'gen9ou',log}));
+ });
+ assert.equal(result.id,'gen9-test-123');
+ await assert.rejects(fetchReplay('gen9-test-123',async(url,options)=>{
+  calls++;assert.equal(options.redirect,'manual');
+  return new Response(null,{status:302,headers:{location:'https://example.invalid/private'}});
+ }),e=>e.code==='REDIRECT_BLOCKED');
+ assert.equal(calls,2);
+});

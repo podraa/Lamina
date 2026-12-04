@@ -23,6 +23,16 @@ export function replayId(input){
  }
  return ID.test(id)&&!id.startsWith('__')?id.toLowerCase():null;
 }
+// Showdown's private link is <base id>-<31-character password>pw.
+// Its JSON endpoint validates the password but returns the base database id.
+// Keep the entire link id for fetching, saving and replay viewing.
+function replayIdentity(id){
+ const m=id.match(/^(.+-[0-9]+)-([a-z0-9]{31})pw$/i);
+ return m?{base:m[1],password:m[2]}:{base:id,password:null};
+}
+class ReplayFetchError extends Error{
+ constructor(code,message){super(message);this.code=code;}
+}
 async function boundedText(response,limit){
  const length=Number(response.headers.get('content-length'));
  if(length>limit)throw Error('Replay exceeds size limit');
@@ -38,12 +48,21 @@ async function boundedText(response,limit){
 }
 export async function fetchReplay(id,fetcher=fetch){
  if(!ID.test(id))throw Error('Invalid replay ID');
- const response=await fetcher('https://replay.pokemonshowdown.com/'+id+'.json',{redirect:'error',signal:AbortSignal.timeout(12000),headers:{accept:'application/json'}});
- if(!response.ok)throw Error('Showdown replay unavailable');
- const raw=JSON.parse(await boundedText(response,MAX_BYTES));
- if(!raw||typeof raw.log!=='string'||raw.log.length<20||raw.log.split('\n').length>10000||!raw.log.includes('|win|'))throw Error('Completed replay log required');
- if(raw.id&&canon(raw.id)!==id)throw Error('Replay ID mismatch');
- return raw;
+ let response;
+ try{response=await fetcher('https://replay.pokemonshowdown.com/'+id+'.json',{redirect:'manual',signal:AbortSignal.timeout(20000),headers:{accept:'application/json'}});}
+ catch(e){throw new ReplayFetchError('FETCH_FAILED',e?.name==='TimeoutError'||e?.name==='AbortError'?'Showdown request timed out. Retry the same link.':'Could not connect to Showdown. Retry the same link.');}
+ // Manual mode works on older Workers compatibility dates. Never follow redirects.
+ if(response.status>=300&&response.status<400)throw new ReplayFetchError('REDIRECT_BLOCKED','Showdown returned a redirect instead of replay JSON.');
+ if(!response.ok)throw new ReplayFetchError('HTTP_ERROR',response.status===404?'Showdown could not find this replay or its private link is incorrect (404).':'Showdown returned HTTP '+response.status+'. Retry when available.');
+ let raw;
+ try{raw=JSON.parse(await boundedText(response,MAX_BYTES));}catch(e){throw new ReplayFetchError('INVALID_RESPONSE',e?.message==='Replay exceeds size limit'?'Replay exceeds the import size limit.':'Showdown did not return valid replay JSON.');}
+ if(!raw||typeof raw.log!=='string'||raw.log.length<20||raw.log.split('\n').length>10000||!raw.log.includes('|win|'))throw new ReplayFetchError('INCOMPLETE_LOG','Showdown did not return a completed battle log.');
+ const identity=replayIdentity(id),returned=canon(raw.id);
+ if(returned&&returned!==id&&returned!==identity.base)throw new ReplayFetchError('ID_MISMATCH','Showdown returned a different battle ID.');
+ if(raw.password!=null&&raw.password!==''&&(!identity.password||raw.password!==identity.password))throw new ReplayFetchError('PASSWORD_MISMATCH','Showdown returned a different private replay credential.');
+ // Never pass a separate credential to the parser or persist raw response fields.
+ const {password,...safe}=raw;
+ return safe;
 }
 async function activeParser(db){
  const row=await db.prepare("SELECT v.id,v.version_label AS version,v.sha256 AS sha,v.source_text AS source FROM replay_parser_active a JOIN replay_parser_versions v ON v.id=a.parser_id WHERE a.singleton=1 AND v.status='deployed'").bind().first();
@@ -113,12 +132,13 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  if(parser.status!=='ready')return res(423,{error:'Active parser unavailable: '+parser.status});
  const existing=await db.prepare("SELECT 1 AS found FROM league_replays WHERE league_id=? AND replay_id=? UNION ALL SELECT 1 FROM replays WHERE league_id=? AND replay_id=? LIMIT 1").bind(leagueId,id,leagueId,id).first();
  if(existing)return res(409,{error:'Replay already exists in this league; no overwrite performed'});
- let parsed;
+ let raw,parsed;
+ try{raw=await fetchReplay(id,fetcher);}
+ catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Showdown replay could not be retrieved.',code:e instanceof ReplayFetchError?e.code:'FETCH_FAILED'});}
  try{
-  const raw=await fetchReplay(id,fetcher);
   parsed=parser.parse(raw,id);
   if(parsed&&typeof parsed==='object'){parsed.uploadtime=raw.uploadtime??parsed.uploadtime??null;parsed.processedAt=Date.now();}
- }catch{return res(422,{error:'Replay could not be fetched or parsed by the active parser'});}
+ }catch{return res(422,{error:'The replay was retrieved, but active parser '+parser.version+' could not process its battle log.',code:'PARSER_FAILED'});}
  if(!parsed?.players?.p1||!parsed?.players?.p2||!parsed?.mons||!parsed?.luck||!parsed?.winner||!['p1','p2'].some(side=>userKey(parsed.players[side])===userKey(parsed.winner)))return res(422,{error:'Incomplete parsed replay'});
  const aliases=(await db.prepare(aliasSql+' LIMIT 501').bind(season.seasonId,leagueId).all()).results||[];
  if(aliases.length>500)return res(409,{error:'Alias directory exceeds verification limit'});
