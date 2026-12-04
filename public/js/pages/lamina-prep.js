@@ -137,28 +137,71 @@ function render(root,data,ui){
   function speedValue(m,i){if(!m.stats.spe)return null;const ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{ev:252,nature:1.1}),{types:m.types,ability},mods[i]);}
   function speedPaint(){speedBody.replaceChildren(matrix(theirs,ours.filter(m=>speedNames.includes(m.name)).map(m=>[m,theirs.map(o=>{const a=speedValue(m,0),b=speedValue(o,1);return {text:a===null||b===null?'?':a+' / '+b,tone:a===null||b===null?'unknown':a===b?'':(trick?a<b:a>b)?'resist':'weak'};})])));}
   speed.panel.append(append(el('div','lp-toolbar'),speedSelection,tr),speedTools,speedBody,el('p','small muted','Cells show your Speed / opponent Speed. Webs respect Flying and known Levitate; unknown abilities are not assumed.'));set('speed',speed);
-  const sw=panel('switch','Select an attacker and a real catalogued damaging move. Compare conditional fixed-power ranges against each opposing defender. Unsupported move formulas are excluded.');
-  const swControls=el('div','lp-switch-controls'),swBody=el('div'),atk=el('select'),mv=el('select'),off=el('input'),def=el('input'),hp=el('input');let reverse=false,moveRows=[],moveToken=0;
-  const labelInput=(name,n)=>append(el('label','txn-label',name),n);for(const [n,v] of [[off,252],[def,0],[hp,0]]){n.type='number';n.min='0';n.max='252';n.step='1';n.value=String(v);}
-  const swapRole=btn('Swap attacker / defender',()=>{reverse=!reverse;fillAttack();});
+  const sw=panel('switch','Standard Gen 9 damage scenarios using the shared Smogon calculation engine and exact D1 catalogue. Select abilities, items and field conditions explicitly.');
+  const swControls=el('div','lp-switch-controls'),swBody=el('div'),defenders=el('div','lp-defender-settings'),atk=el('select'),mv=el('select');
+  let reverse=false,moveRows=[],moveToken=0,calcToken=0,defenderRows=[];
+  const labelInput=(name,n)=>append(el('label','txn-label',name),n);
+  const selectValues=(values)=>{const n=el('select');for(const [value,label] of values)n.append(new Option(label,value));return n;};
+  const number=(v,min,max)=>{const n=el('input');n.type='number';n.min=String(min);n.max=String(max);n.step='1';n.value=String(v);return n;};
+  const input=placeholder=>{const n=el('input');n.maxLength=80;n.placeholder=placeholder;return n;};
+  const ability=el('select'),item=input('No item'),nature=selectValues(['Serious','Adamant','Modest','Jolly','Timid','Bold','Calm','Impish','Careful','Brave','Quiet','Relaxed','Sassy','Naive','Hasty','Mild','Rash','Naughty','Lonely','Gentle','Lax','Hardy','Docile','Bashful','Quirky'].map(n=>[n,n]));
+  const statusOptions=[['','Healthy'],['brn','Burn'],['psn','Poison'],['tox','Bad poison'],['par','Paralysis'],['slp','Sleep'],['frz','Freeze']];
+  const attackerStatus=selectValues(statusOptions),off=number(252,0,252),offBoost=number(0,-6,6),level=number(100,1,100),attHP=number(100,1,100),hits=number(1,1,10);hits.value='';hits.placeholder='Auto';
+  const weather=selectValues([['','None'],...['Sun','Rain','Sand','Snow','Harsh Sunshine','Heavy Rain','Strong Winds'].map(x=>[x,x])]),terrain=selectValues([['','None'],...['Electric','Grassy','Psychic','Misty'].map(x=>[x,x])]);
+  const check=(name)=>{const n=el('input');n.type='checkbox';return {node:n,label:append(el('label','lp-prep-check'),n,document.createTextNode(name))};};
+  const reflect=check('Reflect'),screen=check('Light Screen'),veil=check('Aurora Veil'),gravity=check('Gravity'),crit=check('Critical hit'),activeAbility=check('Attacker conditional ability active'),rocks=check('Stealth Rock'),spikes=number(0,0,3);
+  const attackMon=()=> (reverse?ours:theirs).find(m=>m.name===atk.value);
+  const targets=()=>reverse?theirs:selectedOrAll();
+  const fillAbility=(node,m,previous='')=>{node.replaceChildren();for(const a of m?.profile?.abilities||[])node.append(new Option(a,a));if(!node.options.length)node.append(new Option('Ability unavailable',''));if([...node.options].some(x=>x.value===previous))node.value=previous;};
+  const resultStatus=el('p','small muted','Choose a move and calculate.'),calculate=btn('Calculate matchup',()=>void runCalculation(),'primary-action');
+  function invalidate(){calcToken++;calculate.disabled=!mv.value||!profiles.version;swBody.replaceChildren();resultStatus.textContent=mv.value?'Scenario changed. Calculate to update.':'Choose a supported move.';}
+  function buildDefenders(){
+   const prior=new Map(defenderRows.map(r=>[r.mon.name,r]));defenderRows=[];defenders.replaceChildren();
+   for(const mon of targets().slice(0,12)){
+    const prev=prior.get(mon.name),row=el('div','lp-defender-row'),controls=el('div','lp-defender-fields');
+    const ab=el('select');fillAbility(ab,mon,prev?.ability.value);const held=input('No item'),nat=selectValues([...nature.options].map(o=>[o.value,o.text])),st=selectValues(statusOptions),de=number(0,0,252),hp=number(0,0,252),boost=number(0,-6,6),currentHP=number(100,1,100),abOn=check('Conditional ability active');
+    if(prev){for(const [n,v] of [[held,prev.item],[nat,prev.nature],[st,prev.status],[de,prev.defEV],[hp,prev.hpEV],[boost,prev.boost],[currentHP,prev.currentHP]])n.value=v.value;abOn.node.checked=prev.abilityOn.checked;}
+    const detail=el('details');detail.append(append(el('summary',''),icon('taken',mon.name),el('strong','',mon.name),el('small','muted','Edit defender scenario')));
+    controls.append(labelInput('Ability',ab),labelInput('Item',held),labelInput('Nature',nat),labelInput('Status',st),labelInput('Defensive EVs',de),labelInput('HP EVs',hp),labelInput('Defensive stage',boost),labelInput('Current HP %',currentHP),abOn.label);
+    detail.append(controls);row.append(detail);defenders.append(row);
+    defenderRows.push({mon,ability:ab,item:held,nature:nat,status:st,defEV:de,hpEV:hp,boost,currentHP,abilityOn:abOn.node});
+   }
+   invalidate();
+  }
+  const swapRole=btn('Swap attacker / defender',()=>{reverse=!reverse;fillAttack();buildDefenders();});
   function fillAttack(){atk.replaceChildren();for(const m of reverse?ours:theirs)atk.append(new Option(m.name,m.name));void loadMoves();}
-  async function loadMoves(){const n=++moveToken,attacker=(reverse?ours:theirs).find(m=>m.name===atk.value);mv.replaceChildren(new Option('Loading exact learnset…',''));moveRows=[];swPaint();if(!attacker)return;
-   const nextRows=(await movesFor(attacker,profiles.version)).filter(m=>Number(m.power)>0&&['physical','special'].includes(String(m.category).toLowerCase())&&!I.isConditionalMove(m)&&(!/mega[- ]?z$/i.test(attacker.name)||attacker.observedMoves.some(n=>I.id(n)===I.id(m.name)))&&I.screenMove(attacker,{types:['Normal'],stats:{hp:100,def:100,spd:100}},m).percent!==null);if(n!==moveToken||run!==token||!valid())return;moveRows=nextRows;
-   mv.replaceChildren(new Option(moveRows.length?'Choose a damaging move':'No supported exact moves',''));for(const m of moveRows)mv.append(new Option(m.name+' · '+m.type+' · '+m.power+' BP',m.id));swPaint();
+  async function loadMoves(){
+   const n=++moveToken,attacker=attackMon();fillAbility(ability,attacker);mv.replaceChildren(new Option('Loading exact learnset…',''));moveRows=[];invalidate();if(!attacker)return;
+   const nextRows=(await movesFor(attacker,profiles.version)).filter(m=>['physical','special'].includes(String(m.category).toLowerCase())&&(!/mega[- ]?z$/i.test(attacker.name)||attacker.observedMoves.some(n=>I.id(n)===I.id(m.name))));
+   if(n!==moveToken||run!==token||!valid())return;moveRows=nextRows;mv.replaceChildren(new Option(moveRows.length?'Choose a damaging move':'Exact-form learnset unavailable',''));
+   for(const m of moveRows)mv.append(new Option(m.name+' · '+m.type+' · '+(m.power||'Variable')+' BP',m.id));invalidate();
   }
-  function swPaint(){swBody.replaceChildren();const a=(reverse?ours:theirs).find(m=>m.name===atk.value),move=moveRows.find(x=>x.id===mv.value);if(!a?.profile||!move||[off,def,hp].some(n=>n.value===''||!n.checkValidity())){swBody.append(el('p','muted','Choose a supported move and valid EVs.'));return;}
-   const physical=String(move.category).toLowerCase()==='physical',attack=C.speed(a.stats[physical?'atk':'spa'],{ev:Number(off.value)});
-   for(const d of reverse?theirs:selectedOrAll()){const type=M.defense(move.type,d.types),defense=C.speed(d.stats[physical?'def':'spd'],{ev:Number(def.value)}),health=d.stats.hp?2*d.stats.hp+141+Math.floor(Number(hp.value)/4):null,r=C.fixedPowerDamage({power:move.power,attack,defense,hp:health,stab:a.types.includes(move.type)?1.5:1,effectiveness:type});const row=el('div','lp-detail-row');row.append(icon('taken',d.name),el('strong','',d.name),el('span','',r?r.minPercent.toFixed(1)+'–'+r.maxPercent.toFixed(1)+'%':'Unassessed'));swBody.append(row);}
+  async function runCalculation(){
+   const a=attackMon(),move=moveRows.find(x=>x.id===mv.value);if(!a||!move)return;
+   const numeric=[off,offBoost,level,attHP,spikes,...defenderRows.flatMap(r=>[r.defEV,r.hpEV,r.boost,r.currentHP])];
+   if(numeric.some(n=>n.value===''||!n.checkValidity())||(hits.value!==''&&!hits.checkValidity())){resultStatus.textContent='Check EVs, level and stage inputs.';return;}
+   const physical=String(move.category).toLowerCase()==='physical',attackStat=physical?'atk':'spa',defStat=physical?'def':'spd';
+   const scenario={generation:9,catalogueVersion:profiles.version,attacker:{name:a.name,level:Number(level.value),ability:ability.value,item:item.value.trim(),nature:nature.value,status:attackerStatus.value,abilityOn:activeAbility.node.checked,hpPercent:Number(attHP.value),evs:{[attackStat]:Number(off.value)},boosts:{[attackStat]:Number(offBoost.value)}},
+    move:{id:move.id,critical:crit.node.checked,...(hits.value!==''?{hits:Number(hits.value)}:{})},
+    defenders:defenderRows.map(r=>({name:r.mon.name,level:Number(level.value),ability:r.ability.value,item:r.item.value.trim(),nature:r.nature.value,status:r.status.value,abilityOn:r.abilityOn.checked,hpPercent:Number(r.currentHP.value),evs:{[defStat]:Number(r.defEV.value),hp:Number(r.hpEV.value)},boosts:{[defStat]:Number(r.boost.value)}})),
+    field:{weather:weather.value,terrain:terrain.value,gravity:gravity.node.checked,defenderSide:{reflect:reflect.node.checked,lightScreen:screen.node.checked,auroraVeil:veil.node.checked,stealthRock:rocks.node.checked,spikes:Number(spikes.value)}}};
+   const n=++calcToken;calculate.disabled=true;resultStatus.textContent='Calculating explicit battle scenarios…';swBody.replaceChildren();
+   try{const r=await C.calculateDamage(scenario);if(n!==calcToken||run!==token||!valid())return;if(r.catalogueVersion!==profiles.version)throw Error('Catalogue changed; refresh');
+    for(const row of r.rows){const item=el('div','lp-detail-row');item.append(icon('taken',row.defender),el('strong','',row.defender),el('span','small',row.available?row.min+'–'+row.max+' HP · '+row.minPercent.toFixed(1)+'–'+row.maxPercent.toFixed(1)+'%'+(row.hits>1?' · '+row.hits+' hits':''):row.error));swBody.append(item);}
+    resultStatus.textContent='Calculated · '+r.mechanicsVersion+' · '+r.rows.filter(x=>x.available).length+'/'+r.rows.length+' supported defenders';
+   }catch(e){if(n===calcToken&&valid())resultStatus.textContent=e.message;}finally{if(n===calcToken&&valid())calculate.disabled=false;}
   }
-  atk.addEventListener('change',()=>void loadMoves());swControls.addEventListener('input',swPaint);swControls.addEventListener('change',swPaint);
-  swControls.append(labelInput('Attacker Pokémon',atk),labelInput('Damaging move',mv),labelInput('Offensive EVs',off),labelInput('Defensive EVs',def),labelInput('HP EVs',hp));sw.panel.append(swapRole,swControls,swBody,el('p','small muted','Level 100, neutral nature, 31 IV; no abilities, items, weather, terrain or special mechanics. Not a full battle calculation.'));set('switch',sw);
+  atk.addEventListener('change',()=>void loadMoves());swControls.addEventListener('input',invalidate);swControls.addEventListener('change',invalidate);defenders.addEventListener('input',invalidate);defenders.addEventListener('change',invalidate);
+  swControls.append(labelInput('Attacker Pokémon',atk),labelInput('Damaging move',mv),labelInput('Attacker ability',ability),labelInput('Attacker item',item),labelInput('Attacker nature',nature),labelInput('Attacker status',attackerStatus),labelInput('Offensive EVs',off),labelInput('Offensive stage',offBoost),labelInput('Level (both sides)',level),labelInput('Attacker current HP %',attHP),labelInput('Hit count (optional)',hits),labelInput('Weather',weather),labelInput('Terrain',terrain),labelInput('Spikes layers',spikes),activeAbility.label,crit.label,reflect.label,screen.label,veil.label,gravity.label,rocks.label);
+  sw.panel.append(swapRole,swControls,el('h4','','Defender scenarios'),defenders,calculate,resultStatus,swBody,el('p','small muted','Explicit standard Gen 9 scenarios, 31 IVs by default. Displayed damage excludes entry hazard chip; catalogue move evidence does not guarantee league-format legality. Unsupported custom forms or changed mechanics are not substituted.'));set('switch',sw);
+  function swPaint(){buildDefenders();}
   const matches=panel('matches','Attributed current-season replay history for the selected opponent.');
   const games=(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right)));
   for(const g of games){const id=g.replayId||g.id;if(id&&/^[a-z0-9-]+$/i.test(id))matches.panel.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),link('Watch replay','https://replay.pokemonshowdown.com/'+id)));}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));set('matches',matches);
   function updateSelection(){state.selections[selectionKey]=[...selected];plannerPaint();threatPaint();matrixPaint();swPaint();}
   planner.panel.append(btn('Save selected six to game plan',()=>{if(selected.length!==6){status.textContent='Choose six Pokémon before saving your plan.';return;}void tracking.addPlan('Selected six: '+selected.join(', '),'planner');}));
-  plannerPaint();threatPaint();matrixPaint();speedPaint();fillAttack();layoutPaint();
+  plannerPaint();threatPaint();matrixPaint();speedPaint();buildDefenders();fillAttack();layoutPaint();
  }
  your.addEventListener('change',()=>{fill(opp,your.value,opp.value);void load();});opp.addEventListener('change',()=>void load());layoutPaint();void load();
 }

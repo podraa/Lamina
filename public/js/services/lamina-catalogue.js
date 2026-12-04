@@ -34,5 +34,9 @@
   return {min:rolls[0],max:rolls[15],minPercent:100*rolls[0]/hp,maxPercent:100*rolls[15]/hp};
  }
  function interconference(a,b){const n=x=>typeof x==='string'?x.trim().toLowerCase():'';a=n(a);b=n(b);return !!a&&!!b&&!['unassigned','unknown','none','not_recorded'].includes(a)&&!['unassigned','unknown','none','not_recorded'].includes(b)&&a!==b;}
- SBL.laminaCatalogue={key,profiles,types,speed,typeOnly,interconference,fixedPowerDamage};
+ async function calculateDamage(scenario){
+   const r=await fetch('/api/pilot/battle-mechanics',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(scenario)});
+   const d=await r.json();if(!r.ok)throw Error(d.error||'Calculator unavailable');return d;
+ }
+ SBL.laminaCatalogue={key,profiles,types,speed,typeOnly,interconference,fixedPowerDamage,calculateDamage};
 })();
