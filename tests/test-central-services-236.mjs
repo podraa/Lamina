@@ -71,6 +71,13 @@ test('D1 catalogue is exact-form and versioned; account preferences are scoped a
  assert.equal((await catalogueLearnset(db,'Charizard')).moves[0].power,90);
  assert.equal((await catalogueLearnset(db,'Charizard-Mega-X')).available,false);
  assert.deepEqual((await catalogueMoveSearch(db,'Flame')).matches,['charizard']);
+ await run("UPDATE pokemon_catalog_meta SET learnset_count=2 WHERE singleton=1");
+ const partial=await catalogueMoveSearch(db,'Surf');assert.equal(partial.complete,false);assert.deepEqual(partial.known,[]);assert.deepEqual(partial.matches,[]);
+ const positive=await catalogueMoveSearch(db,'Flame');assert.equal(positive.complete,false);assert.deepEqual(positive.known,['charizard']);
+ await run("UPDATE pokemon_catalog_meta SET learnset_count=1 WHERE singleton=1");
+ const complete=await catalogueMoveSearch(db,'Surf');assert.equal(complete.complete,true);assert.deepEqual(complete.known,['charizard']);assert.deepEqual(complete.matches,[]);
+ // Forms without evidence remain unknown even when the manifest is complete.
+ assert.ok(!complete.known.includes('charizardmegax'));
  const audit=await infrastructureAudit(db);assert.equal(audit.backendCutoverComplete,false);assert.equal(audit.checks.find(x=>x.id==='catalogue').status,'blocked');assert.match(audit.checks.find(x=>x.id==='catalogue').detail,/missing roster forms/);
  }finally{await mf.dispose();}
 });
@@ -81,4 +88,22 @@ test('shared mechanics cover exact type chart, groundedness, speed and conferenc
  assert.equal(m.stickyWebAffected({types:['Flying']}),false);assert.equal(m.stickyWebAffected({types:['Electric'],ability:'Levitate'}),false);assert.equal(m.stickyWebAffected({types:['Electric'],item:'Heavy-Duty Boots'}),false);assert.equal(m.stickyWebAffected({types:['Electric']}),true);
  assert.deepEqual(JSON.parse(JSON.stringify(c.fixedPowerDamage({power:100,attack:200,defense:200,hp:300,stab:1,effectiveness:1}))),{min:73,max:86,minPercent:100*73/300,maxPercent:100*86/300});assert.equal(c.fixedPowerDamage({power:100,attack:200,defense:200,hp:300,effectiveness:0}).max,0);
  assert.equal(c.speed(100),236);assert.equal(c.speed(100,{ev:252,nature:1.1}),328);assert.equal(c.interconference('A','B'),true);assert.equal(c.interconference('A',' a '),false);assert.equal(c.interconference('A','Unassigned'),false);
+});
+
+test('shared catalogue client deduplicates requests and retries failed exact learnsets',async()=>{
+ let calls=0,fail=true;
+ const ctx={window:{},Map,Set,URLSearchParams,fetch:async url=>{
+  calls++;
+  if(url.includes('learnset=')&&fail){fail=false;return {ok:false};}
+  return {ok:true,json:async()=>({version:'v1',profiles:[],available:true,moves:[{id:'flamethrower'}],known:['charizard'],matches:['charizard']})};
+ }};
+ for(const path of ['lamina-catalogue','lamina-fa-filters'])vm.runInNewContext(readFileSync(new URL('../public/js/services/'+path+'.js',import.meta.url),'utf8'),ctx);
+ const C=ctx.window.SBL.laminaCatalogue,F=ctx.window.SBL.laminaFaFilters;
+ await Promise.all([C.allProfiles(),F.load()]);assert.equal(calls,1);
+ await assert.rejects(C.learnset('Charizard','v1'),/Catalogue unavailable/);
+ const [a,b]=await Promise.all([C.learnset('Charizard','v1'),C.learnset('charizard','v1')]);
+ assert.equal(a,b);assert.equal(calls,3);
+ await assert.rejects(C.learnset('Charizard','v2'),/Catalogue version changed/);
+ const found=await F.searchMoves('Flame',{version:'v1',learnsetsAvailable:true});
+ assert.ok(found.matches.has('charizard'));
 });
