@@ -53,3 +53,16 @@ body[data-theme="palette"] .site-header{background:linear-gradient(110deg,color-
 .team-card-list{display:block}.franchise-group{display:grid;gap:7px;margin-bottom:12px}.franchise-group-name{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:8px 3px 2px}.team-roster-card{display:grid;grid-template-columns:minmax(0,1fr) 44px 9px;align-items:center;gap:8px;width:100%;background:var(--surface);border-color:transparent;border-bottom-color:var(--line);border-radius:7px;position:relative}.franchise-copy,.franchise-points{display:flex;flex-direction:column;gap:3px}.franchise-points{text-align:right;font-variant-numeric:tabular-nums}.franchise-points small{font-size:10px}.franchise-chevron{color:var(--muted);font-size:19px}.team-roster-card[aria-pressed="true"]::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:4px;background:var(--accent)}.team-roster-card[aria-pressed="true"] .franchise-chevron{color:var(--accent)}
 .overview-conference{margin-bottom:28px}.overview-conference-title{font-size:15px;color:var(--muted);margin:10px 0 12px}.stat-overview-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
 .overview-franchise{display:block;text-align:left;min-height:0;width:100%;overflow:hidden;position:relative;padding:15px 16px;background:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--surface) 83%,var(--accent)),var(--surface) 66%)}.overview-franchise-head{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:103px}.overview-franchise-head>div{min-width:0}.overview-franchise-head h3{font-size:17px;overflow-wrap:anywhere}.overview-franchise-head>.mon-glyph,.overview-franchise-head .workspace-sprite{height:90px;width:92px;background:transparent}.overview-franchise .stat-record{font-size:19px}.overview-roster-strip{display:flex;justify-content:space-between;gap:5px;padding:9px 0;border-top:1px solid var(--line);min-height:50px}.overview-roster-strip .mon-glyph,.overview-roster-strip .workspace-sprite{width:42px;height:38px;background:transparent}.overview-card-foot{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);gap:8px;border-top:1px solid var(--line);padding-top:9px}.overview-card-foot span:last-child{font-size:18px;color:var(--accent)}
+
+/* Crossfade only the workspace content. Header/nav, background and scrollbar
+   remain fixed. Native snapshots dissolve over each other, never via a blank. */
+html.lamina-crossfade{view-transition-name:none}
+html.lamina-crossfade #viewRoot{view-transition-name:lamina-content}
+::view-transition{pointer-events:none}
+::view-transition-group(lamina-content){animation-duration:180ms;animation-timing-function:cubic-bezier(.2,.7,.2,1)}
+::view-transition-image-pair(lamina-content){isolation:isolate}
+::view-transition-old(lamina-content){animation:lamina-old 180ms ease-out both;mix-blend-mode:normal}
+::view-transition-new(lamina-content){animation:lamina-new 180ms ease-out both;mix-blend-mode:normal}
+@keyframes lamina-old{from{opacity:1}to{opacity:0}}
+@keyframes lamina-new{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){::view-transition-group(lamina-content),::view-transition-old(lamina-content),::view-transition-new(lamina-content){animation-duration:1ms!important}}

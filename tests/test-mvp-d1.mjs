@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {loadPilotMvp,castPilotCoachBallot,castPilotAdminBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks,manageMvpPolicy} from '../worker/lamina-mvp.mjs';
+import {loadPilotMvp,castPilotCoachBallot,castPilotAdminBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks,manageMvpPolicy,mvpWritesEnabled} from '../worker/lamina-mvp.mjs';
 const A='11111111-1111-4111-8111-111111111111';
 const B='22222222-2222-4222-8222-222222222222';
 const COACH='33333333-3333-4333-8333-333333333333';
@@ -173,3 +173,6 @@ test('admin playing a fixture has a personal ballot but cannot be its reviewer',
  assert.equal((await castPilotAdminBallot(db,ADMIN,EMAIL,A,ballot)).status,200);
  assert.equal((await loadPilotMvp(db,COACH,EMAIL,A)).body.matches[0].canAdminVote,false);
 });
+
+test('independent MVP gate and emergency stop',()=>{assert.equal(mvpWritesEnabled({}),false);assert.equal(mvpWritesEnabled({LAMINA_MVP_WRITE_ENABLED:'true'}),true);assert.equal(mvpWritesEnabled({LAMINA_MVP_WRITE_ENABLED:'false',LAMINA_WRITE_PILOT_ENABLED:'true'}),false);});
+test('independent MVP gate retains private votes and requires installed schemas',async()=>{const {db,sqlite}=fixture();const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:EMAIL,AUTH_DB:db,LAMINA_MVP_WRITE_ENABLED:'true'};const get=()=>handlePilotMvp(request('GET'),env,{},auth(COACH));assert.equal((await (await get()).json()).writeAvailable,true);sqlite.exec('DROP TRIGGER mvp_vote_insert_audit');const r=await (await get()).json();assert.equal(r.writeAvailable,false);assert.equal(r.activation.auditInstalled,false);assert.deepEqual(r.totals,[]);});

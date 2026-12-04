@@ -238,16 +238,19 @@ export async function manageMvpPolicy(db,userId,email,leagueId,payload){
  if(payload.operation==='assign')return autoAssign(db,userId,leagueId,ctx.body);
  return releaseResult(db,userId,leagueId,ctx.body,findMatch(ctx.body.published,payload));
 }
-async function auditReady(db){
+export async function auditReady(db){
  const row=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE (type='table' AND name='sbl_mvp_event_log') OR (type='trigger' AND name IN ('mvp_vote_insert_audit','mvp_vote_update_audit','mvp_window_insert_audit','mvp_window_update_audit'))").bind().first();
  return Number(row?.n)===5;
+}
+export function mvpWritesEnabled(env){
+ return env.LAMINA_MVP_WRITE_ENABLED!=='false'&&(env.LAMINA_MVP_WRITE_ENABLED==='true'||env.LAMINA_WRITE_PILOT_ENABLED==='true');
 }
 export async function handlePilotMvp(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  const match=new URL(request.url).pathname.match(/^\/api\/pilot\/mvp\/([^/]+)$/);
  if(!match||!UUID.test(match[1]))return reply(400,{error:'Invalid league identifier'});
- if(request.method==='POST'&&env.LAMINA_WRITE_PILOT_ENABLED!=='true')
+ if(request.method==='POST'&&!mvpWritesEnabled(env))
   return reply(423,{error:'D1 MVP writes are disabled until migration cutover'});
  if(!env.AUTH_DB?.prepare||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
   return reply(503,{error:'MVP pilot unavailable'});
@@ -258,11 +261,12 @@ export async function handlePilotMvp(request,env,ctx,getSession){
  if (!(await authorizedPilotAccount(env,user)))return reply(403,{error:'Outside pilot'});
  try{
   let r;
-  const enabled=env.LAMINA_WRITE_PILOT_ENABLED==='true';
-  const ready=enabled&&await auditReady(env.AUTH_DB)&&await policyReady(env.AUTH_DB);
-  if(request.method==='GET')r=await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready});
+  const enabled=mvpWritesEnabled(env);
+  const [auditInstalled,publicationInstalled]=await Promise.all([auditReady(env.AUTH_DB),policyReady(env.AUTH_DB)]);
+  const ready=enabled&&auditInstalled&&publicationInstalled;
+  if(request.method==='GET'){r=await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready});if(r.status===200)r.body.activation={enabled,auditInstalled,publicationInstalled};}
   else {
-   if(!ready)return reply(423,{error:'MVP audit migration must be installed before writes'});
+   if(!ready)return reply(423,{error:'MVP audit and publication migrations must be installed before writes'});
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid request origin'});
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
    const raw=await request.text();
