@@ -82,6 +82,8 @@ export async function handlePreferences(req,env,ctx,getSession){
  if(req.method==='PUT'&&(req.headers.get('origin')!==url.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||'')))return reply(403,{error:'Invalid origin or content type'});
  try{
  const session=await getSession(req,env,ctx),u=session?.user;if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
+ const expected=req.headers.get('x-lamina-expected-account');
+ if(expected!==null&&expected!==u.id)return reply(409,{error:'Account changed; refresh the workspace'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
  let r;if(req.method==='GET')r=await loadPreferences(env.AUTH_DB,u.id,u.email,leagueId);
  else{const raw=await req.text();if(raw.length>30000)return reply(413,{error:'Preference too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}r=await savePreferences(env.AUTH_DB,u.id,u.email,leagueId,p);}
