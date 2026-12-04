@@ -73,6 +73,8 @@ export async function loadPilotMvp(db,userId,email,leagueId,{writeAvailable=fals
  }
  const own=access.activeFranchise?.franchiseName;
  const manager=['commissioner','manager'].includes(access.league.role);
+ const names=manager?await db.prepare('SELECT p.id,p.username FROM profiles p JOIN league_members m ON m.user_id=p.id WHERE m.league_id=? AND m.status=\'active\' AND m.role IN (\'commissioner\',\'manager\') LIMIT 401').bind(leagueId).all().catch(()=>({results:[]})): {results:[]};
+ const reviewerNames=new Map((names.results||[]).map(x=>[x.id,String(x.username||'').slice(0,80)]));
  const matches=published.map(m=>{
   const canCoachVote=!!own&&participating&&(m.home===own||m.away===own);
   const approved=verifyAvailableCandidates(season.seasonData,m);
@@ -97,7 +99,7 @@ export async function loadPilotMvp(db,userId,email,leagueId,{writeAvailable=fals
  }
  return result(200,{league:{leagueId,leagueName:access.league.leagueName},
   season:{id:season.seasonId,name:season.seasonName},matches:matches.map(m=>({...m,...(m.releasedAt&&!truncated?{result:[...(matchTotals.get(key(m))||new Map()).values()].sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name))}:{})})),
-  ...(manager?{reviewerSelection:policy.selection??null,reviewerWorkloads:policy.admins.map((a,i)=>({adminId:a.adminId,selected:a.selected!==false,label:a.franchises.join(' / ')||'Non-playing admin '+(i+1)+' · '+a.adminId.slice(-6),mine:a.adminId===userId,count:policy.assignments.filter(x=>x.adminId===a.adminId).length})),assignedMatches:policy.assignments.length}:{}),
+  ...(manager?{reviewerSelection:policy.selection??null,reviewerWorkloads:policy.admins.map((a,i)=>({adminId:a.adminId,selected:a.selected!==false,label:[reviewerNames.get(a.adminId),a.franchises.join(' / ')].filter(Boolean).join(' · ')||'Non-playing admin '+(i+1)+' · '+a.adminId.slice(-6),mine:a.adminId===userId,count:policy.assignments.filter(x=>x.adminId===a.adminId).length})),assignedMatches:policy.assignments.length}:{}),
   policyReady:installed,
   totals:truncated?[]:[...totals.values()].sort((a,b)=>b.points-a.points||b.firsts-a.firsts||a.name.localeCompare(b.name)),
   totalsStatus:truncated?'limit_exceeded':'explicitly_released_only',

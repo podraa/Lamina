@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate} from '../worker/lamina-replay-import.mjs';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate,saveSeasonStart} from '../worker/lamina-replay-import.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
 const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
 const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
@@ -36,6 +36,8 @@ function fixture(){
  d.prepare('INSERT INTO replay_parser_active VALUES (?,?)').run(1,'p');
  d.prepare('INSERT INTO replay_parser_versions VALUES (?,?,?,?,?)').run('p','2.7',sha,source,'deployed');
  const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}},async run(){return d.prepare(q).run(...a)}}}}}};
+ d.exec('CREATE TABLE admin_logs(admin_id TEXT,action_type TEXT,message TEXT,metadata TEXT,league_id TEXT)');
+ db.batch=async stmts=>{d.exec('BEGIN');try{const out=[];for(const s of stmts)out.push(await s.run());d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}};
  return {db,d};
 }
 test('only official replay URLs or IDs are accepted',async()=>{
@@ -150,3 +152,17 @@ test('public replay fetch uses compatible manual redirect mode and refuses redir
 });
 
 test('explicit non-Monday season start uses exact seven-day intervals',()=>{const matches=[{week:'1',home:'Alpha',away:'Beta'},{week:'2',home:'Beta',away:'Alpha'}],settings={seasonStartDate:'2026-11-27'};assert.equal(validStartDate('2026-02-30'),false);assert.equal(resolveImportFixture(matches,'Alpha','Beta',{uploadtime:Date.parse('2026-12-03T23:59:59Z')},settings).match.week,'1');assert.equal(resolveImportFixture(matches,'Alpha','Beta',{uploadtime:Date.parse('2026-12-04T00:00:00Z')},settings).match.week,'2');assert.equal(resolveImportFixture(matches.slice(0,1),'Alpha','Beta',{uploadtime:Date.parse('2026-12-04')},settings).candidates.length,1);});
+
+test('season start persists with audit and does not change existing replay assignments',async()=>{
+ const {db,d}=fixture();
+ assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,201);
+ const before=d.prepare('SELECT replay_data FROM league_replays').get().replay_data;
+ const body={seasonId:'s',startDate:'2026-11-27',previousStartDate:null};
+ assert.equal((await saveSeasonStart(db,V,E,A,body)).status,404);
+ assert.equal((await saveSeasonStart(db,U,E,A,{...body,startDate:'2026-02-30'})).status,400);
+ assert.equal((await saveSeasonStart(db,U,E,A,body)).status,200);
+ assert.equal((await loadReplayImport(db,U,E,A,true)).body.startDate,body.startDate);
+ assert.equal((await saveSeasonStart(db,U,E,A,body)).status,409);
+ assert.equal(d.prepare('SELECT replay_data FROM league_replays').get().replay_data,before);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM admin_logs').get().n,1);
+});
