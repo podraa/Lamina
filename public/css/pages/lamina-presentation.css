@@ -172,3 +172,5 @@ html.lamina-roster-crossfade .roster-selected{view-transition-name:lamina-roster
 
 /* Week paging keeps controls and card geometry stable. Only the fixture grid moves. */
 .fixture-stage{position:relative;display:flow-root;min-width:0}.fixture-stage-moving{overflow:hidden;overflow:clip}.fixture-grid-outgoing{position:absolute;inset:0 0 auto;pointer-events:none}.fixture-week-title{min-width:0}.fixture-week-title .fixture-crossover-summary{display:block;min-height:1.4em;line-height:1.4}.fixture-stage .fixture-card{padding-top:29px}.fixture-stage .fixture-card .fixture-score{min-height:42px;display:flex;flex-direction:column;justify-content:center}.fixture-stage .fixture-team .mon-glyph{flex-shrink:0}
+
+.lp-prep-item{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}.lp-prep-item textarea,.lp-widget textarea{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface-2);color:var(--ink);font:inherit;resize:vertical}.lp-prep-actions{display:flex;gap:8px;justify-content:flex-end}.lp-prep-check{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}

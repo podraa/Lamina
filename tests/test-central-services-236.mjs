@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {getPlatformProxy} from 'wrangler';
 import {catalogueProfiles,catalogueLearnset,catalogueMoveSearch} from '../worker/lamina-catalogue.mjs';
+import {listPrepItems,writePrepItem,handlePrepItems} from '../worker/lamina-prep-items.mjs';
 import {loadPreferences,savePreferences,handlePreferences} from '../worker/lamina-preferences.mjs';
 test('D1 catalogue is exact-form and versioned; account preferences are scoped and preserve legacy layout',{timeout:30000},async()=>{
  const mf=await getPlatformProxy({configPath:'wrangler.jsonc',persist:false,remoteBindings:false});
@@ -24,6 +25,18 @@ test('D1 catalogue is exact-form and versioned; account preferences are scoped a
  }
  await run("INSERT INTO league_members(id,league_id,user_id,role,status,member_type) VALUES (?,?,?,'player','active','spectator')",id(),league,b);
  await run('INSERT INTO match_prep_layouts(user_id,layout) VALUES (?,?)',a,JSON.stringify({version:2,widgets:[{id:'speed',width:'full'}]}));
+ const prep={seasonId:season,opponentId:f};
+ await run('INSERT INTO match_prep_items(id,user_id,league_id,season_id,opponent_key,opponent_name,item_type,content) VALUES (?,?,?,?,?,?,?,?)',id(),a,league,season,'alpha','Alpha','finding','Imported scouting');
+ const legacy=await listPrepItems(db,a,email,league,season,f);assert.equal(legacy.body.items[0].content,'Imported scouting');
+ const added=await writePrepItem(db,a,email,league,{...prep,action:'add',type:'task',content:'Check speed tiers'});assert.equal(added.status,200,JSON.stringify(added.body));
+ const item=added.body.item.id;
+ assert.equal((await listPrepItems(db,b,be,league,season,f)).body.items.length,0);
+ assert.equal((await writePrepItem(db,b,be,league,{...prep,action:'update',id:item,done:true})).status,409);
+ assert.equal((await writePrepItem(db,a,email,league,{...prep,seasonId:season2,action:'update',id:item,done:true})).status,409);
+ assert.equal((await writePrepItem(db,a,email,league,{...prep,action:'update',id:item,done:true})).body.item.done,true);
+ assert.equal((await writePrepItem(db,a,email,league,{...prep,action:'delete',id:item,confirm:true})).body.deleted,true);
+ assert.equal((await listPrepItems(db,a,email,league,season,f)).body.items.length,1);
+ const badPrep=new Request('https://example.test/api/pilot/personal/prep-items/'+league,{method:'POST',headers:{origin:'https://evil.test','content-type':'application/json'},body:'{}'});assert.equal((await handlePrepItems(badPrep,{AUTH_PILOT_ENABLED:'true'},null,async()=>null)).status,403);
  const save=(p,l=league)=>savePreferences(db,a,email,l,p);
  assert.equal((await save({theme:'slate'})).status,200);
  assert.equal((await save({spriteStyle:'2d'})).status,200);
