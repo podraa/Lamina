@@ -17,3 +17,5 @@ test('active roster list excludes sit-outs and sorts without conference grouping
  const js=read('public/js/pages/lamina-workspace.js'),s=js.slice(js.indexOf('function renderRosters'),js.indexOf('function renderTrades'));
  assert.doesNotMatch(s,/Conference A|Conference B|franchise\?\.conference/);assert.match(s,/kind:'roster'/);
 });
+
+test('hub avoids duplicated full fixtures and FA cards; fixture cards omit repeated pending labels',()=>{const js=read('public/js/pages/lamina-workspace.js'),home=js.slice(js.indexOf('function renderHome'),js.indexOf('function smallLine',js.indexOf('function renderHome'))),fixtures=js.slice(js.indexOf('function renderSeason(root,data)'),js.indexOf('function renderLadder'));assert.doesNotMatch(home,/card\('Free Agency'|for\(const m of week\.matches\)/);assert.match(home,/hub-summary-grid/);assert.doesNotMatch(fixtures,/Awaiting result|fixture-card-status/);});

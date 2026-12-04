@@ -143,7 +143,7 @@ function updateLocation(){
 function prefetch(which){
  if(!s.leagueId||!s.profile||navigator.connection?.saveData||/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType||''))return;
  const league=encodeURIComponent(s.leagueId),view=normalizeView(which);
- const paths={home:['read/season','ladder','read/free-agency','my-team','read/rosters','trade-history'],rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder','read/rosters'],stats:['read/rosters','ladder'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
+ const paths={home:['read/season','ladder','my-team','read/rosters','trade-history'],rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder','read/rosters'],stats:['read/rosters','ladder'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
  for(const p of paths)void request('/api/pilot/'+p+'/'+league).catch(()=>{});
  if(view==='stats')void request('/api/pilot/replay-facts/'+league+'?detail=1').catch(()=>{});
 }
@@ -214,10 +214,10 @@ async function refreshView(force=false){
  try{
    let data;
    if(view==='home'){
-     const settled=await Promise.allSettled([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)),readSection('free-agency',force),myTeam(force),readSection('rosters',force),request('/api/pilot/trade-history/'+encodeURIComponent(league))]);
+     const settled=await Promise.allSettled([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)),myTeam(force),readSection('rosters',force),request('/api/pilot/trade-history/'+encodeURIComponent(league))]);
      if(settled.every(x=>x.status==='rejected'))throw settled[0].reason;
      data={};
-     const keys=['season','ladder','free-agency','my-team','rosters','trades'];
+     const keys=['season','ladder','my-team','rosters','trades'];
      keys.forEach((key,i)=>{const item=settled[i];data[key]=item.status==='fulfilled'&&item.value?.league?.leagueId===league?item.value:null;});
      if(data.ladder?.season?.id!==data.season?.season?.id)data.ladder=null;
      data.unavailable=keys.filter(k=>!data[k]);
@@ -300,7 +300,7 @@ async function refreshView(force=false){
  }finally{finish();}
 }
 function renderHome(root,data){
- const pool=data['free-agency'],my=data['my-team'],active=activeAssignment(),ladder=data.ladder;
+ const my=data['my-team'],active=activeAssignment(),ladder=data.ladder;
  const teams=window.LaminaSeasonHub.visibleRosters(data.rosters?.teams),byName=new Map(teams.map(t=>[t.franchiseName,t]));
  const verified=ladder&&!ladder.partialReplayIndex?ladder.matchResults||[]:[];
  const week=window.LaminaSeasonHub.currentRound(data.season?.rounds,verified);
@@ -315,26 +315,23 @@ function renderHome(root,data){
  const progress=el('progress');progress.max=week.total||1;progress.value=week.complete;progress.setAttribute('aria-label','Verified results in round');status.append(progress);
  header.append(copy,status);root.append(header);
  if(active){const personal=el('div','hub-personal');personal.append(el('div','',active.franchiseName),el('span','muted',my?.season?.myParticipationStatus==='sitting_out'?'Sitting out this season':own?'Your '+weekLabel.toLowerCase()+' match is '+(own.result?'recorded':'awaiting a result'):'No personal fixture in this round'),btn('My Team',()=>setView('my-team')));root.append(personal);}
- const main=el('div','hub-main'),roundCard=card(weekLabel,week.allComplete?'Last published round':'First round with outstanding results');
+ const main=el('div','hub-summary-grid'),roundCard=card('Your match',weekLabel);
  const games=el('div','hub-match-list');
- for(const m of week.matches){const row=el('div','hub-match'+(m===own?' hub-own-match':'')),home=el('div','hub-team'),away=el('div','hub-team hub-away');
+ for(const m of own?[own]:[]){const row=el('div','hub-match'+(m===own?' hub-own-match':'')),home=el('div','hub-team'),away=el('div','hub-team hub-away');
  home.append(crest(m.home),el('strong','',m.home));away.append(el('strong','',m.away),crest(m.away));
  const middle=el('div','hub-score');middle.append(el('strong','',score(m)),el('small','muted',m.result?'Final':'Pending'));row.append(home,middle,away);games.append(row);}
- if(!week.matches.length)games.append(el('p','muted','No published fixtures.'));
+ if(!own)games.append(el('p','muted','No personal fixture in this round.'));
  roundCard.panel.append(games,btn('Full fixture →',()=>{uiState('season').manualWeek=false;uiState('season').tab='fixtures';setView('season');}));
  const standing=card('Standings','Verified league results');
  const groups=ladder?.groups||[];
  for(const g of groups){const list=el('div','hub-standings');if(groups.length>1)list.append(el('h4','muted',g.name));for(const t of (g.standings||[]).slice(0,4)){const row=el('div','hub-standing-row');row.append(el('span','hub-rank',t.games>0?String(t.rank):'–'),crest(t.team),el('strong','',t.team),el('span','hub-record',t.games>0?t.wins+'–'+t.losses:'No games'));list.append(row);}standing.panel.append(list);}
  if(!groups.length)standing.panel.append(el('p','muted','Standings unavailable.'));
- standing.panel.append(btn('Full ladder →',()=>setView('ladder')));main.append(roundCard.panel,standing.panel);root.append(main);
- const lower=el('div','hub-lower'),movements=card('Recent movements'),fa=card('Free Agency');
+ standing.panel.append(btn('Full ladder →',()=>setView('ladder')));
+ const movements=card('Recent movements');
  for(const t of (data.trades?.trades||[]).slice(0,4)){const row=el('div','hub-movement'),label=el('div');label.append(el('strong','',t.franchises.map(f=>f.franchise).join(' · ')),el('small','muted',t.kind==='free_agency'?'Free Agency':'Trade'));const sprites=el('div','hub-movement-sprites');for(const n of t.franchises.flatMap(f=>f.received||[]).slice(0,5))sprites.append(icon('taken',n));row.append(label,sprites);movements.panel.append(row);}
  if(!data.trades?.trades?.length)movements.panel.append(el('p','muted',data.trades?'No recorded movements.':'Movement history unavailable.'));
  movements.panel.append(btn('All movements →',()=>setView('trades')));
- const picks=(pool?.pokemon||[]).filter(m=>m.availability==='available').sort((a,b)=>(b.points??-1)-(a.points??-1)).slice(0,6);
- if(picks.length){const grid=el('div','hub-fa-grid');for(const m of picks){const tile=el('div','hub-fa-mon');tile.append(icon('available',m.name),el('strong','',m.name),el('small','muted',m.points==null?'Unpriced':m.points+' pts'));grid.append(tile);}fa.panel.append(grid);}
- else fa.panel.append(el('p','muted','No verified available picks.'));
- fa.panel.append(btn('Browse Free Agency →',()=>setView('free-agency')));lower.append(movements.panel,fa.panel);root.append(lower);
+ main.append(roundCard.panel,standing.panel,movements.panel);root.append(main);
  if(data.unavailable?.length)root.append(el('p','small muted','Some league data is unavailable. Refresh to retry.'));
 }
 function smallLine(left,right){
@@ -446,6 +443,8 @@ function renderRosters(root,data){
  const choose=t=>{
    if(requested===t.franchiseName&&displayed===t.franchiseName)return;
    const was=displayed;requested=t.franchiseName;
+   // Warm only the incoming roster; avoid animation on individual sprites.
+   for(const mon of t.pokemon){const src=window.SBL?.pokemon?.spriteUrlCandidates?.(mon.name)?.[0];if(src){const image=new Image();image.src=src;}}
    const update=()=>{
    displayed=t.franchiseName;
    s.selected=t.franchiseName;uiState('rosters').selected=t.franchiseName;
@@ -456,8 +455,7 @@ function renderRosters(root,data){
    for(const mon of [...t.pokemon].sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name))){
      const tile=el('div','selected-mon');tile.append(icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));grid.append(tile);
    }
-   detail.append(grid);
-   if(was&&detail.isConnected&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)for(const [i,tile] of [...grid.children].entries()){tile.querySelector('.mon-glyph')?.animate?.([{opacity:.15,transform:'translateY(9px) scale(.94)'},{opacity:1,transform:'translateY(0) scale(1)'}],{duration:300,delay:Math.min(i*14,100),easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'});}
+   detail.append(grid);for(const img of grid.querySelectorAll('img'))img.loading='eager';
    };
    if(!was||!detail.isConnected)update();else void transitions.swap(update,{valid:()=>detail.isConnected&&requested===t.franchiseName&&s.view==='rosters',target:()=>detail,kind:'roster'}).catch(e=>note(safeMsg(e),true));
  };
@@ -615,9 +613,9 @@ function renderSeason(root,data){
    for(const [idx,b] of [...weeks.children].entries())b.setAttribute('aria-pressed',String(idx===i));
    for(const [idx,m] of round.matches.entries()){
      const result=results[idx],mine=[m.home,m.away].includes(active),tile=el('article','fixture-card'+(mine?' fixture-own':''));
-     const status=el('div','fixture-card-status');status.append(el('span','',result?'Final':'Awaiting result'));if(mine)status.append(el('span','fixture-my-match','My match'));
-     const middle=el('div','fixture-score');middle.append(el('strong','',result?result.homeScore+' : '+result.awayScore:'VS'));
-     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(status,body);matches.append(tile);
+     const middle=el('div','fixture-score'+(result?' fixture-final':''));middle.append(el('strong','',result?result.homeScore+' : '+result.awayScore:'vs'));
+     if(result)middle.append(el('small','','Final'));
+     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);if(mine)tile.setAttribute('aria-label','Your match: '+m.home+' vs '+m.away);matches.append(tile);
    }
  };
  for(const [i,r] of rounds.entries())weeks.append(btn(label(r),()=>select(i,true),'fixture-week-button'));
@@ -671,27 +669,49 @@ function renderReplays(root,data){
  root.append(heading('Replays',seasonText()));
  
  if(canLeagueAdmin()){
-   const info=data.importInfo,p=card('Import Showdown replay','Select the published fixture, then enter its replay URL or ID.');
+   const info=data.importInfo,p=card('Import Showdown replay','Paste replay links. Lamina identifies the franchises and fixture automatically.');
    if(!info?.writeAvailable)p.panel.append(el('p','muted small',!info?'Replay import service unavailable.':!info.writesEnabled?'Replay writes are disabled in the deployed Worker.':!info.season?'No active season.':'Active parser unavailable: '+info.parser.status));
    else{
      const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
-     const form=el('form','mvp-form'),select=el('select'),input=el('input');
-     select.required=true;select.setAttribute('aria-label','Published fixture');select.append(new Option('Select fixture',''));
-     (info.matches||[]).forEach((m,i)=>select.append(new Option('Week '+m.week+': '+m.home+' vs '+m.away,String(i))));
-     input.required=true;input.maxLength=300;input.placeholder='Showdown replay URL or ID';input.setAttribute('aria-label','Replay URL or ID');
-     const submit=el('button','small-button','Import replay');submit.type='submit';
-     form.append(select,input,submit);p.panel.append(form);
+     const form=el('form','replay-link-form'),input=el('textarea'),report=el('div','replay-import-report'),submit=el('button','small-button','Import replays');
+     input.required=true;input.rows=4;input.maxLength=10000;input.placeholder='Paste Showdown replay links, one per line';input.setAttribute('aria-label','Showdown replay links');
+     submit.type='submit';report.setAttribute('aria-live','polite');form.append(input,submit,report);p.panel.append(form);
+     const owner=currentScope();
+     const valid=()=>currentScope()===owner&&s.leagueId===scope.leagueId&&s.view==='admin'&&s.subview==='replays';
+     async function send(replay,week){
+       const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,replay,...(week?{week}:{})})});
+       const result=await response.json();
+       if(response.ok&&result.saved===true){s.data={};renderedViews.clear();readCache.clear();return result;}
+       return {...result,saved:false};
+     }
+     const reportKey='replay-import-report:'+scope.seasonId,ui=uiState('admin');
+     const addLine=(message,kind)=>{const row=el('div','import-report-line '+kind,message);report.append(row);return row;};
+     for(const item of ui[reportKey]||[])addLine(item.message,item.kind);
+     const record=(message,kind)=>{(ui[reportKey]||(ui[reportKey]=[])).push({message,kind});addLine(message,kind);};
      form.addEventListener('submit',async e=>{
-       e.preventDefault();if(s.leagueId!==scope.leagueId||!(s.view==='admin'&&s.subview==='replays')||select.value==='')return;
-       const m=info.matches[Number(select.value)];if(!m)return;
-       submit.disabled=true;note('Fetching and validating replay…');
+       e.preventDefault();if(!valid()||submit.disabled)return;
+       const links=[...new Set(input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
+       if(!links.length||links.length>30){note('Enter between 1 and 30 replay links.',true);return;}
+       submit.disabled=true;input.disabled=true;report.replaceChildren();ui[reportKey]=[];let saved=0,failed=0,ambiguous=0;
+       const remaining=[];
        try{
-         const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...m,seasonId:scope.seasonId,replay:input.value})});
-         const result=await response.json();
-         if(!response.ok||result.saved!==true)throw Error(result.error||'Import not confirmed');
-         if(s.leagueId===scope.leagueId&&(s.view==='admin'&&s.subview==='replays')){s.data={};await refreshView(true);note('Replay imported. Stats and ladder use the saved replay.');}
-       }catch(err){if(s.leagueId===scope.leagueId&&(s.view==='admin'&&s.subview==='replays'))note('Import failed: '+safeMsg(err),true);}
-       finally{submit.disabled=false;}
+         for(const replay of links){
+           if(!valid())break;
+           try{
+             const result=await send(replay);
+             if(result.saved){saved++;record('Saved · '+result.home+' vs '+result.away+' · '+result.week,'success');}
+             else if(result.candidates?.length){
+               ambiguous++;remaining.push(replay);
+               const row=addLine(replay+' · Choose week','pending'),select=el('select'),retry=el('button','small-button','Import this match');retry.type='button';
+               for(const m of result.candidates)select.append(new Option(m.week+' · '+m.home+' vs '+m.away,m.week));
+               select.setAttribute('aria-label','Choose fixture week');
+               retry.addEventListener('click',async()=>{if(!valid()||retry.disabled||submit.disabled)return;retry.disabled=true;try{const r=await send(replay,select.value);if(!r.saved)throw Error(r.error||'Import not confirmed');row.replaceChildren(el('span','','Saved · '+r.home+' vs '+r.away+' · '+r.week));(ui[reportKey]||(ui[reportKey]=[])).push({message:row.textContent,kind:'success'});input.value=input.value.split(/\r?\n/).filter(x=>x.trim()!==replay).join('\n');note('Replay saved. Stats and Ladder updated.');}catch(err){note(safeMsg(err),true);retry.disabled=false;}});
+               row.append(select,retry);
+             }else{failed++;remaining.push(replay);record(replay+' · '+(result.error||'Import failed'),'error');}
+           }catch(err){failed++;remaining.push(replay);record(replay+' · '+safeMsg(err),'error');}
+         }
+         if(valid()){input.value=remaining.join('\n');record(saved+' saved · '+failed+' failed · '+ambiguous+' need a week','summary');if(!ambiguous&&saved){await refreshView(true);note(saved+' replay(s) imported.');}}
+       }finally{submit.disabled=false;input.disabled=false;}
      });
    }
    root.append(p.panel);

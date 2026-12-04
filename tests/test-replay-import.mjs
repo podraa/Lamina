@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled} from '../worker/lamina-replay-import.mjs';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture} from '../worker/lamina-replay-import.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
 const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
 const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
@@ -22,7 +22,7 @@ function fixture(){
  CREATE TABLE replay_parser_active(singleton INTEGER,parser_id TEXT);
  CREATE TABLE replay_parser_versions(id TEXT,version_label TEXT,sha256 TEXT,source_text TEXT,status TEXT);
  CREATE TABLE league_replays(league_id TEXT,replay_id TEXT,replay_data TEXT,season_id TEXT,PRIMARY KEY(league_id,replay_id));
- CREATE TABLE replays(league_id TEXT,replay_id TEXT);`);
+ CREATE TABLE replays(league_id TEXT,replay_id TEXT,replay_data TEXT,season_id TEXT);`);
  d.prepare('INSERT INTO leagues VALUES (?,?)').run(A,'Test');
  for(const [id,role,team,alias] of [[U,'commissioner','Alpha Team','Alpha'],[V,'coach','Beta Team','Beta']]){
   d.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(id,E);
@@ -87,4 +87,20 @@ test('independent activation still enforces login, origin and commissioner role'
  assert.equal((await handleReplayImport(post('https://example.test'),env,null,async()=>null)).status,401);
  assert.equal((await handleReplayImport(post('https://example.test'),env,null,session(V))).status,404);
  assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
+});
+
+test('link alone identifies fixture and saves; a second result cannot overwrite or duplicate it',async()=>{
+ const {db,d}=fixture();
+ const r=await importReplay(db,U,E,A,{replay:'https://replay.pokemonshowdown.com/gen9-test-123',seasonId:'s'},fetcher);
+ assert.equal(r.status,201);assert.equal(r.body.home,'Alpha Team');assert.equal(r.body.week,'1');
+ const second=await importReplay(db,U,E,A,{replay:'gen9-test-456',seasonId:'s'},async()=>new Response(JSON.stringify({id:'gen9-test-456',formatid:'gen9ou',log})));
+ assert.equal(second.status,409);assert.match(second.body.error,/already has a replay/);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,1);
+});
+test('repeat opponents use configured Monday weeks or a deliberate override, not arbitrary match selection',()=>{
+ const matches=[{week:'1',home:'Alpha',away:'Beta'},{week:'2',home:'Beta',away:'Alpha'}];
+ assert.equal(resolveImportFixture(matches,'Alpha','Beta',{},{}).candidates.length,2);
+ assert.equal(resolveImportFixture(matches,'Alpha','Beta',{uploadtime:Date.parse('2026-11-17')},{weekStartDate:'2026-11-09'}).match.week,'2');
+ assert.equal(resolveImportFixture(matches,'Alpha','Beta',{}, {},[],'Week 1').match.week,'1');
+ assert.ok(resolveImportFixture(matches,'Alpha','Other',{},{}).error);
 });
