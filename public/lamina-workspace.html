@@ -24,7 +24,8 @@
       <div class="league-switch"><label class="sr-only" for="leagueSelect">Select league</label><select id="leagueSelect" aria-label="Active league"><option>Loading leagues</option></select><span id="sideSeason" class="small-muted"></span></div>
       <div class="top-actions">
         <label for="themeSelect" class="sr-only">Choose visual theme</label>
-        <select id="themeSelect" title="Choose colour theme"><option value="snowfall">Snowfall</option></select>
+        <select id="themeSelect" hidden title="Choose colour theme"><option value="snowfall">Snowfall</option></select>
+        <button type="button" id="themePickerButton" aria-haspopup="dialog" class="theme-picker-trigger">Theme</button>
         <button type="button" id="quickRefresh" aria-label="Refresh league data" title="Refresh league data">↻</button>
         <button type="button" data-view="settings" aria-label="Account preferences">Account</button>
       </div>
@@ -57,5 +58,6 @@
     </main>
   </div>
 </div>
+<dialog id="themePickerDialog" class="theme-picker-dialog" aria-label="Colour themes"><div class="theme-dialog-head"><strong>Appearance</strong><button type="button" id="themePickerClose" class="small-button">Close</button></div><div id="themePickerBody"></div></dialog>
 </body>
 </html>

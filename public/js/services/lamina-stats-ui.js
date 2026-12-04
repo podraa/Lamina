@@ -151,17 +151,21 @@ function render(root,data,u){
  }
  const section=(parent,title,description)=>{parent.append(heading(title,description));const result=el('div','stat-results');return result;};
  function overview(parent){
-   const rows=(data.ladder?.groups||[]).flatMap(g=>g.standings.map(t=>({...t,conference:g.name})));
-   const stats=aggregate(games,true),grid=el('div','stat-overview-grid');
-   const list=rows.length?rows:rosters.map(t=>({team:t.franchiseName,conference:t.franchise?.conference,games:null,wins:null,losses:null}));
-   for(const t of list){
-     const top=stats.filter(m=>m.teams.includes(t.team)&&m.games>0).sort((a,b)=>b.games-a.games||b.damageDealt-a.damageDealt)[0];
-     const node=btn('',()=>{state.controls=state.controls||{};state.controls.franchise={...(state.controls.franchise||{}),team:t.team};root.querySelector('[data-section="franchise"]')?.click();const select=root.querySelector('.section-pane:not([hidden]) select[aria-label="Franchise"]');if(select){select.value=t.team;select.dispatchEvent(new Event('change'));}},'stat-team-card');
-     const left=el('div','');left.append(el('small','muted',t.conference||'Franchise'),el('h3','',t.team),el('strong','stat-record',t.wins==null?'Unverified':t.wins+' – '+t.losses),el('span','small muted',top?'Most used: '+top.species:'No recorded appearances'));
-     node.append(left);if(top)node.append(icon('taken',top.species));grid.append(node);
-   }
-   parent.append(heading('League Overview'),grid);
-   if(!list.length)childrenEmpty(parent,'No franchise data available','');
+ const rows=(data.ladder?.groups||[]).flatMap(g=>g.standings.map(t=>({...t,conference:g.name})));
+ const stats=aggregate(games,true),teams=new Map(rosters.map(t=>[t.franchiseName,t]));
+ const list=rows.length?rows:rosters.map(t=>({team:t.franchiseName,conference:t.franchise?.conference,games:null,wins:null,losses:null}));
+ const groups=new Map();for(const t of list){const name=t.conference||'Franchises';if(!groups.has(name))groups.set(name,[]);groups.get(name).push(t);}
+ parent.append(heading('League Overview'));
+ for(const [name,entries] of groups){const section=el('section','overview-conference'),grid=el('div','stat-overview-grid');section.append(el('h3','overview-conference-title',name==='a'?'Conference A':name==='b'?'Conference B':name),grid);
+ for(const t of entries){
+ const roster=teams.get(t.team),mons=stats.filter(m=>m.teams.includes(t.team)&&m.games>0).sort((a,b)=>b.games-a.games||b.damageDealt-a.damageDealt);
+ const top=mons[0],featured=top?.species||roster?.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1))[0]?.name;
+ const node=btn('',()=>{state.controls=state.controls||{};state.controls.franchise={...(state.controls.franchise||{}),team:t.team};root.querySelector('[data-section="franchise"]')?.click();const select=root.querySelector('.section-pane:not([hidden]) select[aria-label="Franchise"]');if(select){select.value=t.team;select.dispatchEvent(new Event('change'));}},'stat-team-card overview-franchise');
+ const header=el('div','overview-franchise-head'),copy=el('div');copy.append(el('small','muted',t.games>0?'Rank '+t.rank:'Franchise'),el('h3','',t.team),el('strong','stat-record',t.games>0?t.wins+' – '+t.losses:'No results'));header.append(copy);if(featured)header.append(icon('taken',featured));node.append(header);
+ const strip=el('div','overview-roster-strip');for(const mon of (roster?.pokemon||[]).slice().sort((a,b)=>(b.points??-1)-(a.points??-1)).slice(0,5))strip.append(icon('taken',mon.name));node.append(strip);
+ const foot=el('div','overview-card-foot');foot.append(el('span','',top?'Most used: '+top.species:roster?roster.pokemonCount+' Pokémon · '+roster.knownPoints+' pts':'No recorded roster'),el('span','','›'));node.append(foot);grid.append(node);
+ }parent.append(section);}
+ if(!list.length)childrenEmpty(parent,'No franchise data available','');
  }
  function performance(parent,mode){
    const labels={search:['Pokémon Search','Search league Pokémon and open their individual profiles.'],damage:['Damage Board','Total, direct and indirect damage.'],assists:['Assist Leaderboard','Ranked by credited assists.'],golden:['Golden Fist','Kills minus deaths, with total kills as the tiebreaker.']};
