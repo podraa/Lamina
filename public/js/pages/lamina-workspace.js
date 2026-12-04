@@ -143,7 +143,7 @@ function updateLocation(){
 function prefetch(which){
  if(!s.leagueId||!s.profile||navigator.connection?.saveData||/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType||''))return;
  const league=encodeURIComponent(s.leagueId),view=normalizeView(which);
- const paths={rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder','read/rosters'],stats:['read/rosters','ladder'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
+ const paths={home:['read/season','ladder','read/free-agency','my-team','read/rosters','trade-history'],rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder','read/rosters'],stats:['read/rosters','ladder'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
  for(const p of paths)void request('/api/pilot/'+p+'/'+league).catch(()=>{});
  if(view==='stats')void request('/api/pilot/replay-facts/'+league+'?detail=1').catch(()=>{});
 }
@@ -214,11 +214,13 @@ async function refreshView(force=false){
  try{
    let data;
    if(view==='home'){
-     const settled=await Promise.allSettled([readSection('season',force),readSection('stats',force),readSection('free-agency',force),myTeam(force),readSection('rosters',force)]);
+     const settled=await Promise.allSettled([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)),readSection('free-agency',force),myTeam(force),readSection('rosters',force),request('/api/pilot/trade-history/'+encodeURIComponent(league))]);
      if(settled.every(x=>x.status==='rejected'))throw settled[0].reason;
      data={};
-     ['season','stats','free-agency','my-team','rosters'].forEach((key,i)=>{data[key]=settled[i].status==='fulfilled'?settled[i].value:null;});
-     data.unavailable=['season','stats','free-agency','my-team','rosters'].filter((_,i)=>settled[i].status==='rejected');
+     const keys=['season','ladder','free-agency','my-team','rosters','trades'];
+     keys.forEach((key,i)=>{const item=settled[i];data[key]=item.status==='fulfilled'&&item.value?.league?.leagueId===league?item.value:null;});
+     if(data.ladder?.season?.id!==data.season?.season?.id)data.ladder=null;
+     data.unavailable=keys.filter(k=>!data[k]);
    }else if(view==='ladder'){
      data=await request('/api/pilot/ladder/'+encodeURIComponent(s.leagueId));
      if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('Ladder response scope check failed');
@@ -298,47 +300,42 @@ async function refreshView(force=false){
  }finally{finish();}
 }
 function renderHome(root,data){
- const stats=data.stats?.metrics||{},pool=data['free-agency']||{},my=data['my-team'];
- const active=activeAssignment();
- root.append(heading(s.leagueName||'Home',seasonText()));
- if(data.unavailable?.length)root.append(el('div','alert','Some data could not load: '+data.unavailable.join(', ')+'. Refresh or check League Admin data health.'));
- 
- const actions=el('div','hero-actions');
- const shortcuts=[['','My Team','my-team'],['','Season','season'],['','Free Agency','free-agency'],['','Trades','trades']];
- for(const [sym,label,view] of shortcuts){const b=btn('',()=>setView(view));b.textContent=label;actions.append(b);}
- root.append(actions);
- const grid=el('div','home-grid');
- const teamCard=card(active?'Your franchise':'Your league identity');
- teamCard.panel.append(el('p','eyebrow',active?'CURRENT FRANCHISE':'LEAGUE MEMBER'));
- teamCard.panel.append(el('h3','',active?.franchiseName||s.leagueName));
- teamCard.panel.append(el('p','muted small',my?.season?.myParticipationStatus==='sitting_out'?'You are sitting out this season. Your franchise remains reserved.':(active?'Your active franchise assignment in this league.':'Browse your league and its current season.')));
- const chips=el('div','toolbar');chips.style.marginTop='13px';chips.append(tag(activeMembership()?.role||'Member'),tag(seasonText()));teamCard.panel.append(chips);
- teamCard.panel.append(btn('Open My Team  →',()=>setView('my-team')));
- grid.append(teamCard.panel);
- const fixture=card('From the published fixture list');
- const rounds=data.season?.rounds||[];
- const first=rounds.find(r=>(r.matches||[]).length);
- if(first){
-   const game=(first.matches||[]).find(m=>active&&(m.home===active.franchiseName||m.away===active.franchiseName))||first.matches[0];
-   fixture.panel.append(matchup(game,'Round '+first.week));
-   fixture.panel.append(btn('Browse every week  →',()=>setView('season')));
- }else fixture.panel.append(el('p','muted small','No published fixtures are available yet.'));
- grid.append(fixture.panel);root.append(grid);
- const lower=el('div','card-grid');const fa=card('Free Agency');
- fa.panel.append(el('p','subtitle','A quick look at published availability.'));
- const mons=(pool.pokemon||[]).filter(x=>x.availability==='available').slice(0,4);
- if(mons.length){for(const mon of mons)fa.panel.append(smallLine(mon.name,mon.points==null?'Unpriced':mon.points+' pts'));}
- else fa.panel.append(el('p','muted small','No verified available picks in this snapshot.'));
- fa.panel.append(btn('Explore the full pool  →',()=>setView('free-agency')));
- lower.append(fa.panel);
- const league=card('League activity');
- league.panel.append(el('p','subtitle','Published season data and the tools available today.'));
- league.panel.append(smallLine('Current season',seasonText()));
- league.panel.append(smallLine('Draft picks recorded',fmt(stats.draftPicks)));
- league.panel.append(smallLine('Replay records',data.replays?.reportedCount==null?'View archive':'View archive'));
- league.panel.append(btn('View season  →',()=>setView('season')));
- lower.append(league.panel);root.append(lower);
- root.append(el('p','small muted','Fixture ordering does not imply a match is upcoming. The imported schedule does not yet contain verified results or live match timestamps.'));
+ const pool=data['free-agency'],my=data['my-team'],active=activeAssignment(),ladder=data.ladder;
+ const teams=window.LaminaSeasonHub.visibleRosters(data.rosters?.teams),byName=new Map(teams.map(t=>[t.franchiseName,t]));
+ const verified=ladder&&!ladder.partialReplayIndex?ladder.matchResults||[]:[];
+ const week=window.LaminaSeasonHub.currentRound(data.season?.rounds,verified);
+ const weekLabel=week.week==null?'Season schedule':/^week\b/i.test(week.week)?week.week:'Week '+week.week;
+ const featured=name=>byName.get(name)?.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1))[0]?.name;
+ const crest=name=>{const mon=featured(name);return mon?icon('taken',mon):el('span','hub-initial',String(name||'?').slice(0,1));};
+ const score=m=>m.result?m.result.homeScore+' : '+m.result.awayScore:'VS';
+ const own=active&&my?.season?.myParticipationStatus!=='sitting_out'?week.matches.find(m=>[m.home,m.away].includes(active.franchiseName)):null;
+ const header=el('section','league-hub-head'),copy=el('div','hub-heading');
+ copy.append(el('span','eyebrow',seasonText()),el('h2','',s.leagueName||'League'),el('p','',teams.length+' active franchises'+(week.week==null?'':' · '+weekLabel)));
+ const status=el('div','hub-progress');status.append(el('strong','',week.allComplete?'Schedule complete':weekLabel),el('span','',ladder&&!ladder.partialReplayIndex?week.complete+' / '+week.total+' results verified':'Results not yet verified'));
+ const progress=el('progress');progress.max=week.total||1;progress.value=week.complete;progress.setAttribute('aria-label','Verified results in round');status.append(progress);
+ header.append(copy,status);root.append(header);
+ if(active){const personal=el('div','hub-personal');personal.append(el('div','',active.franchiseName),el('span','muted',my?.season?.myParticipationStatus==='sitting_out'?'Sitting out this season':own?'Your '+weekLabel.toLowerCase()+' match is '+(own.result?'recorded':'awaiting a result'):'No personal fixture in this round'),btn('My Team',()=>setView('my-team')));root.append(personal);}
+ const main=el('div','hub-main'),roundCard=card(weekLabel,week.allComplete?'Last published round':'First round with outstanding results');
+ const games=el('div','hub-match-list');
+ for(const m of week.matches){const row=el('div','hub-match'+(m===own?' hub-own-match':'')),home=el('div','hub-team'),away=el('div','hub-team hub-away');
+ home.append(crest(m.home),el('strong','',m.home));away.append(el('strong','',m.away),crest(m.away));
+ const middle=el('div','hub-score');middle.append(el('strong','',score(m)),el('small','muted',m.result?'Final':'Pending'));row.append(home,middle,away);games.append(row);}
+ if(!week.matches.length)games.append(el('p','muted','No published fixtures.'));
+ roundCard.panel.append(games,btn('Full fixture →',()=>{uiState('season').manualWeek=false;uiState('season').tab='fixtures';setView('season');}));
+ const standing=card('Standings','Verified league results');
+ const groups=ladder?.groups||[];
+ for(const g of groups){const list=el('div','hub-standings');if(groups.length>1)list.append(el('h4','muted',g.name));for(const t of (g.standings||[]).slice(0,4)){const row=el('div','hub-standing-row');row.append(el('span','hub-rank',t.games>0?String(t.rank):'–'),crest(t.team),el('strong','',t.team),el('span','hub-record',t.games>0?t.wins+'–'+t.losses:'No games'));list.append(row);}standing.panel.append(list);}
+ if(!groups.length)standing.panel.append(el('p','muted','Standings unavailable.'));
+ standing.panel.append(btn('Full ladder →',()=>setView('ladder')));main.append(roundCard.panel,standing.panel);root.append(main);
+ const lower=el('div','hub-lower'),movements=card('Recent movements'),fa=card('Free Agency');
+ for(const t of (data.trades?.trades||[]).slice(0,4)){const row=el('div','hub-movement'),label=el('div');label.append(el('strong','',t.franchises.map(f=>f.franchise).join(' · ')),el('small','muted',t.kind==='free_agency'?'Free Agency':'Trade'));const sprites=el('div','hub-movement-sprites');for(const n of t.franchises.flatMap(f=>f.received||[]).slice(0,5))sprites.append(icon('taken',n));row.append(label,sprites);movements.panel.append(row);}
+ if(!data.trades?.trades?.length)movements.panel.append(el('p','muted',data.trades?'No recorded movements.':'Movement history unavailable.'));
+ movements.panel.append(btn('All movements →',()=>setView('trades')));
+ const picks=(pool?.pokemon||[]).filter(m=>m.availability==='available').sort((a,b)=>(b.points??-1)-(a.points??-1)).slice(0,6);
+ if(picks.length){const grid=el('div','hub-fa-grid');for(const m of picks){const tile=el('div','hub-fa-mon');tile.append(icon('available',m.name),el('strong','',m.name),el('small','muted',m.points==null?'Unpriced':m.points+' pts'));grid.append(tile);}fa.panel.append(grid);}
+ else fa.panel.append(el('p','muted','No verified available picks.'));
+ fa.panel.append(btn('Browse Free Agency →',()=>setView('free-agency')));lower.append(movements.panel,fa.panel);root.append(lower);
+ if(data.unavailable?.length)root.append(el('p','small muted','Some league data is unavailable. Refresh to retry.'));
 }
 function smallLine(left,right){
  const r=el('div','team-line');append(r,el('strong','',left),el('span','count',right));return r;
@@ -439,30 +436,39 @@ function franchiseCard(t,onClick){
  b.addEventListener('click',onClick);return b;
 }
 function renderRosters(root,data){
- const teams=data.teams||[];root.append(heading('Rosters'));
+ const teams=window.LaminaSeasonHub.visibleRosters(data.teams);root.append(heading('Rosters'));
  if(data.reconciliationStatus==='reconciliation_required')root.append(el('p','small muted','Some ownership records need reconciliation in Admin.'));
  if(!teams.length){childrenEmpty(root,'No published rosters','');return;}
  const layout=el('div','roster-board'),picker=el('div','team-card-list'),detail=el('section','roster-selected panel'),search=el('input','roster-search');
  search.type='search';search.placeholder='Find franchise';search.setAttribute('aria-label','Find franchise');search.value=uiState('rosters').query||'';
- const left=el('section','team-browser panel');left.append(el('h3','','Franchises'),search,picker);
+ const left=el('section','team-browser panel');left.append(el('h3','','Active franchises'),search,picker);
+ let displayed=null,requested=null;
  const choose=t=>{
+   if(requested===t.franchiseName&&displayed===t.franchiseName)return;
+   const was=displayed;requested=t.franchiseName;
+   const update=()=>{
+   displayed=t.franchiseName;
    s.selected=t.franchiseName;uiState('rosters').selected=t.franchiseName;
    for(const b of picker.querySelectorAll('button[data-franchise]'))b.setAttribute('aria-pressed',String(b.dataset.franchise===t.franchiseName));
    detail.replaceChildren();
-   const header=el('div','selected-roster-header');header.append(el('h3','',t.franchiseName),el('p','muted',t.pokemonCount+' Pokémon · '+fmt(t.knownPoints)+' pts'+(t.franchise?.conference?' · '+t.franchise.conference:'')));detail.append(header);
+   const header=el('div','selected-roster-header');header.append(el('h3','',t.franchiseName),el('p','muted',t.pokemonCount+' Pokémon · '+fmt(t.knownPoints)+' pts'));detail.append(header);
    const grid=el('div','selected-roster-grid');
    for(const mon of [...t.pokemon].sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name))){
      const tile=el('div','selected-mon');tile.append(icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));grid.append(tile);
    }
-   detail.append(grid);animateIn(grid);
+   detail.append(grid);
+   if(was&&detail.isConnected&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)for(const [i,tile] of [...grid.children].entries()){tile.querySelector('.mon-glyph')?.animate?.([{opacity:.15,transform:'translateY(9px) scale(.94)'},{opacity:1,transform:'translateY(0) scale(1)'}],{duration:300,delay:Math.min(i*14,100),easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'});}
+   };
+   if(!was||!detail.isConnected)update();else void transitions.swap(update,{valid:()=>detail.isConnected&&requested===t.franchiseName&&s.view==='rosters',target:()=>detail,kind:'roster'}).catch(e=>note(safeMsg(e),true));
  };
- const paint=()=>{uiState('rosters').query=search.value;picker.replaceChildren();const groups=new Map();
- for(const t of teams.filter(t=>t.franchiseName.toLowerCase().includes(search.value.trim().toLowerCase()))){const conf=t.franchise?.conference||'Franchises';if(!groups.has(conf))groups.set(conf,[]);groups.get(conf).push(t);}
- for(const [conf,rows] of groups){const group=el('div','franchise-group');if(groups.size>1)group.append(el('h4','franchise-group-name',conf==='a'?'Conference A':conf==='b'?'Conference B':conf));for(const t of rows){
+ const paint=()=>{uiState('rosters').query=search.value;picker.replaceChildren();
+ const rows=teams.filter(t=>t.franchiseName.toLowerCase().includes(search.value.trim().toLowerCase()));
+ for(const t of rows){
  const b=btn('',()=>choose(t),'team-roster-card');b.dataset.franchise=t.franchiseName;b.setAttribute('aria-pressed',String(t.franchiseName===s.selected));
  const label=el('div','franchise-copy');label.append(el('strong','',t.franchiseName),el('small','',t.pokemonCount+' Pokémon'));
- const points=el('div','franchise-points');points.append(el('strong','',fmt(t.knownPoints)),el('small','','pts'));b.append(label,points,el('span','franchise-chevron','›'));group.append(b);}picker.append(group);}
- if(!groups.size)picker.append(el('p','small muted','No matching franchises.'));};
+ const points=el('div','franchise-points');points.append(el('strong','',fmt(t.knownPoints)),el('small','','pts'));b.append(label,points,el('span','franchise-chevron','›'));picker.append(b);}
+ if(!rows.length)picker.append(el('p','small muted','No matching franchises.'));
+ };
  choose(teams.find(t=>t.franchiseName===s.selected)||teams.find(t=>t.franchise?.franchiseId===activeAssignment()?.franchiseId)||teams[0]);paint();search.addEventListener('input',paint);layout.append(left,detail);root.append(layout);
 }
 function renderTrades(root,data){
@@ -909,7 +915,7 @@ async function submitClaimDecision(requestId,decision,control){
 function renderRosterEditor(root,info){
  const p=card('Manual roster transactions','Record agreed trades or Free Agency changes. No automated trade negotiation or trade-credit deduction.');
  if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){
-   p.panel.append(el('p','muted small','Roster writes require verified ownership, a published FA pool, configured rules and the D1 write flag.'));root.append(p.panel);return;
+   p.panel.append(el('p','muted small',!info?'Roster editor unavailable.':!info.writesEnabled?'Roster writes disabled.':!info.rulesConfigured?'Season roster rules need configuration.':info.status!=='reconciled'?'Restore or reconcile season participation and roster ownership first.':'Published Free Agency pool required.'));root.append(p.panel);return;
  }
  const scope={leagueId:info.league.leagueId,seasonId:info.season.id};
  const form=el('form','mvp-form'),kind=el('select');
@@ -1011,7 +1017,7 @@ function renderAdmin(root,data){
    for(const season of health.seasons||[])h.panel.append(smallLine(season.seasonName,season.seasonStatus+' · '+(season.updatedAt||'Unknown date')));
    for(const [name,result] of Object.entries(health.sections||{})){
      h.panel.append(smallLine(name.replaceAll('-',' '),result.status+(result.count==null?'':' · '+fmt(result.count)+' entries')));
-     if(result.reconciliation)for(const [key,label] of [['snapshotFranchises','Published roster keys'],['snapshotPokemon','Published Pokémon'],['verifiedD1Franchises','Assigned franchises'],['unmatchedSnapshotTeams','Unmatched roster keys'],['participationUnrecorded','Missing participation']])
+     if(result.reconciliation)for(const [key,label] of [['snapshotFranchises','Published roster keys'],['snapshotPokemon','Published Pokémon'],['verifiedD1Franchises','Assigned franchises'],['unmatchedSnapshotTeams','Unmatched roster keys'],['participationUnrecorded','Missing participation'],['missingParticipatingRosters','Participating franchises without rosters']])
        h.panel.append(smallLine(label,fmt(result.reconciliation[key])));
    }
    const diagnostics=el('details','diagnostics');diagnostics.append(el('summary','','Data health details'),h.panel);root.append(diagnostics);

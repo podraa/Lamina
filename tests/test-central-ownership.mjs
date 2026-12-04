@@ -79,3 +79,5 @@ test('roster reads are independent of malformed catalogue and My Team uses unamb
 });
 
 test('rostered forms absent from the pool still appear as taken',()=>{const result=reconcileOwnership(snap({Alpha:[{name:'Pikachu',points:5}]}),[member('Alpha','a')]);const mon=result.freeAgency.pokemon.find(x=>x.name==='Pikachu');assert.equal(mon.availability,'taken');assert.equal(mon.owner,'Alpha');});
+
+test('an explicitly participating franchise without a published roster prevents free-agent claims',()=>{const result=reconcileOwnership(snap({Alpha:['Mew']}),[member('Alpha','a'),member('Beta','b')]);assert.equal(result.report.missingParticipatingRosters,1);assert.equal(result.status,'reconciliation_required');assert.equal(result.freeAgency.available,0);assert.equal(result.freeAgency.pokemon.find(m=>m.name==='Gengar').availability,'unknown');});

@@ -91,7 +91,7 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
-  status:ownership.status,rulesConfigured:!!rules});
+  status:ownership.status,rulesConfigured:!!rules,writesEnabled:!!enabled,reconciliation:ownership.report});
 }
 export async function applyRosterTransaction(db,userId,email,leagueId,payload){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -106,12 +106,13 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload){
  AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
  AND EXISTS(SELECT 1 FROM league_trade_rules r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id
   AND r.salary_cap IS ? AND r.team_salary_caps=? AND r.min_roster_size=? AND r.max_roster_size IS ? AND r.team_trade_limit=? AND r.free_agency_trade_limit=? AND r.updated_at=?)
+ AND (SELECT COUNT(*) FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' WHERE a.league_id=league_seasons.league_id AND a.status='active')=?
  AND NOT EXISTS(SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS(
   SELECT 1 FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'
   JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active'
-  JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=league_seasons.id AND sm.status='participating'
-  WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.name=expected.value))`;
- const args=[JSON.stringify(plan.data),leagueId,season.seasonId,season.seasonData,userId,ruleRow.salary_cap,ruleRow.team_salary_caps,ruleRow.min_roster_size,ruleRow.max_roster_size,ruleRow.team_trade_limit,ruleRow.free_agency_trade_limit,ruleRow.updated_at,JSON.stringify(plan.operations.map(x=>x.franchise))];
+  LEFT JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=league_seasons.id
+  WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.id=json_extract(expected.value,'$[0]') AND f.name=json_extract(expected.value,'$[1]') AND sm.status IS json_extract(expected.value,'$[2]')))`;
+ const args=[JSON.stringify(plan.data),leagueId,season.seasonId,season.seasonData,userId,ruleRow.salary_cap,ruleRow.team_salary_caps,ruleRow.min_roster_size,ruleRow.max_roster_size,ruleRow.team_trade_limit,ruleRow.free_agency_trade_limit,ruleRow.updated_at,directory.length,JSON.stringify(directory.map(x=>[x.franchiseId,x.franchiseName,x.participation??null]))];
  const metadata=JSON.stringify({kind:plan.kind,source:'lamina-d1',tradeCreditsApplied:false});
  const audit="INSERT INTO admin_roster_transactions(id,league_id,season_id,actor_id,league_name,season_name,reason,transaction_type,operations,metadata) SELECT ?,league_id,id,?,?,?,?,?,?,? FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?";
  const result=await db.batch([db.prepare(sql).bind(...args),db.prepare(audit).bind(id,userId,league.leagueName,season.seasonName,plan.reason,plan.kind==='manual_trade'?'manual_trade':'roster_edit',JSON.stringify(plan.operations),metadata,leagueId,season.seasonId,id)]);
@@ -119,12 +120,13 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload){
  if(changed(result[1])!==1)return res(503,{error:'Roster transaction audit not confirmed'});
  return res(200,{saved:true,transactionId:id,kind:plan.kind});
 }
+export function rosterWritesEnabled(env){return env.LAMINA_ROSTER_WRITE_ENABLED!=='false'&&(env.LAMINA_ROSTER_WRITE_ENABLED==='true'||env.LAMINA_WRITE_PILOT_ENABLED==='true');}
 export async function handleRosterWrite(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  const match=new URL(request.url).pathname.match(/^\/api\/pilot\/roster-editor\/([^/]+)$/);
  if(!match||!UUID.test(match[1]))return reply(400,{error:'Invalid league'});
- const enabled=env.LAMINA_WRITE_PILOT_ENABLED==='true';
+ const enabled=rosterWritesEnabled(env);
  if(request.method==='POST'&&!enabled)return reply(423,{error:'Roster writes disabled until cutover'});
  let session;try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
  if(!session?.session?.id||!session?.user?.id||!session?.user?.email)return reply(401,{error:'Sign in first'});
