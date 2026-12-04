@@ -23,7 +23,7 @@ function misc(r,teams){
    if(!x?.species)return [];
    const side=k.split('|')[0],team=teams[side];
    if(!team)return [];
-   const fallback=Object.values(obj(r.luckPokemon)).filter(v=>v?.species===x.species).reduce((n,v)=>n+num(v.flinches),0);
+   const fallback=Object.entries(obj(r.luckPokemon)).filter(([key,v])=>key.split('|')[0]===side&&v?.species===x.species).reduce((n,[,v])=>n+num(v.flinches),0);
    return [{species:str(x.species),team,crits:num(x.crits),flinches:num(x.flinches)||fallback,downs:num(x.downs),fallen:num(x.fallen)}];
  });
  return {counters,events,singles,pokemon,turns:m.longestBattle==null?null:num(m.longestBattle),switches:m.mostSwitchesInBattle?.count==null?null:num(m.mostSwitchesInBattle.count),
@@ -35,7 +35,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
  // lightweight season totals are independent and retain their own limits.
  for(const raw of rows){
    const id=str(raw.replayId,180);
-   if(!/^[a-z0-9-]{5,180}$/i.test(id)||seen.has(id))continue;seen.add(id);
+   if(seen.has(id))continue;seen.add(id);if(!/^[a-z0-9-]{5,180}$/i.test(id)){excluded++;continue;}
    let r;try{r=typeof raw.replayData==='string'?JSON.parse(raw.replayData):raw.replayData;}catch{excluded++;continue;}
    const a=map.get(norm(r?.players?.p1)),b=map.get(norm(r?.players?.p2));
    if(!a||!b||a.franchiseId===b.franchiseId||!r?.mons){excluded++;continue;}

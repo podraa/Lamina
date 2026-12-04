@@ -95,7 +95,7 @@ function render(root,data,u){
  const {el,append,heading,btn,link,icon,childrenEmpty,pageTabs,uiState,card}=u;
  const p=data.performance,detail=p?.detail,games=detail?.games||[],rosters=data.rosters?.teams||[],state=uiState('stats');
  const format=(v,d=0)=>v==null?'N/A':Number(v).toLocaleString('en-AU',{minimumFractionDigits:d,maximumFractionDigits:d});
- const sourceIncomplete=!!(!detail||detail.limited||detail.excluded||p?.partialImport||p?.partialSideRosters);
+ const sourceIncomplete=!!(!detail||detail.limited||detail.excluded||p?.partialImport||p?.partialSideRosters||p?.truncated);
  const weeks=[...new Set(games.map(g=>g.week))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
  const weekOptions=[['all','All weeks'],...weeks.map(w=>[w,/^week\b/i.test(w)||w==='Unassigned'?w:'Week '+w])];
  const fields=(parent,items,key)=>{
@@ -123,7 +123,7 @@ function render(root,data,u){
  }
  function replayLink(g){const a=link('View replay','https://replay.pokemonshowdown.com/'+encodeURIComponent(g.id));a.target='_blank';a.rel='noopener noreferrer';return a;}
  function dialog(title,paint){
-   const d=el('dialog','stat-dialog'),header=el('div','stat-dialog-head');
+   const d=el('dialog','stat-dialog'),header=el('div','stat-dialog-head');d.setAttribute('aria-label',title);
    header.append(el('h2','',title),btn('Close',()=>d.close()));
    const body=el('div','stat-dialog-body');d.append(header,body);document.body.append(d);
    d.addEventListener('close',()=>d.remove(),{once:true});paint(body);d.showModal();
@@ -156,7 +156,7 @@ function render(root,data,u){
    const list=rows.length?rows:rosters.map(t=>({team:t.franchiseName,conference:t.franchise?.conference,games:null,wins:null,losses:null}));
    for(const t of list){
      const top=stats.filter(m=>m.teams.includes(t.team)&&m.games>0).sort((a,b)=>b.games-a.games||b.damageDealt-a.damageDealt)[0];
-     const node=btn('',()=>{state.controls=state.controls||{};state.controls.franchise={...(state.controls.franchise||{}),team:t.team};root.querySelector('[data-section="franchise"]')?.click();},'stat-team-card');
+     const node=btn('',()=>{state.controls=state.controls||{};state.controls.franchise={...(state.controls.franchise||{}),team:t.team};root.querySelector('[data-section="franchise"]')?.click();const select=root.querySelector('.section-pane:not([hidden]) select[aria-label="Franchise"]');if(select){select.value=t.team;select.dispatchEvent(new Event('change'));}},'stat-team-card');
      const left=el('div','');left.append(el('small','muted',t.conference||'Franchise'),el('h3','',t.team),el('strong','stat-record',t.wins==null?'Unverified':t.wins+' – '+t.losses),el('span','small muted',top?'Most used: '+top.species:'No recorded appearances'));
      node.append(left);if(top)node.append(icon('taken',top.species));grid.append(node);
    }
@@ -170,7 +170,6 @@ function render(root,data,u){
    parent.append(result);let dex=null,loading=false;
    watch(controls,()=>{
      const selection=scoped(controls.week.value),all=aggregate(selection);
-     // Whole-season totals can use the existing full projection if detail is capped.
      const rows=all.slice(),q=controls.query?.value.toLowerCase()||'',type=controls.type?.value||'all';
      let filtered=rows.filter(r=>!q||[r.species,...r.teams].join(' ').toLowerCase().includes(q));
      if(type!=='all'){
@@ -191,7 +190,7 @@ function render(root,data,u){
      else if(mode==='golden'){headers=['#',...baseHeaders,'K − D','Kills','Assists','Fallen','Games'];values=(m,i)=>[i+1,name(m),m.teams.join(', '),(m.diff>0?'+':'')+m.diff,m.kills,m.assists,m.deaths,m.games];}
      else{headers=[...baseHeaders,'Luck rank','Damage dealt','Damage taken','Kills','Kills/game','Assists','Fallen','Games','Avg dmg/game'];values=m=>[name(m),m.teams.join(', '),luckRanks.get(m.formId)??'N/A',format(m.damageDealt,1),format(m.damageTaken,1),m.kills,format(m.kpg,2),m.assists,m.deaths,m.games,format(m.dpg,1)];}
      table(result,headers,filtered.map(values));
-     if(type!=='all'&&dex&&!dex.dex)result.append(el('p','muted small','Type reference data is unavailable.'));
+     if(type!=='all'&&dex&&!dex.dex)result.append(el('p','muted small','Type reference data is unavailable.'));else if(type!=='all'&&rows.some(m=>window.SBL.laminaFaFilters.matches({name:m.species},{type,move:'',ability:'',stat:''},dex)===null))result.append(el('p','muted small','Some Pokémon lack type reference data and are excluded.'));
    });
  }
  function luckBoard(parent){
@@ -245,7 +244,7 @@ function render(root,data,u){
    });
  }
  root.append(heading('Stats',p?.season?.name||data.rosters?.season?.name||''));
- if(sourceIncomplete){const info=el('details','stat-coverage');info.append(el('summary','','Statistics coverage is incomplete'),el('p','small muted',!detail?'Detailed replay data could not be loaded.':games.length+' attributed games shown; '+detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views are limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));root.append(info);}
+ if(sourceIncomplete){const info=el('details','stat-coverage');info.append(el('summary','','Partial statistics · '+games.length+' attributed games shown'),el('p','small muted',!detail?'Detailed replay data could not be loaded.':games.length+' attributed games shown; '+detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views are limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));root.append(info);}
  const tabs=[['overview','League Overview'],['search','Pokémon Search'],['damage','Damage Board'],['assists','Assist Leaderboard'],['golden','Golden Fist'],['luck','Luckiest'],['misc','Misc'],['franchise','Franchise Stats'],['replays','Replay Browser']];
  pageTabs(root,tabs,state.tab,(body,key)=>{if(key==='overview')overview(body);else if(['search','damage','assists','golden'].includes(key))performance(body,key);else if(key==='luck')luckBoard(body);else if(key==='misc')miscBoard(body);else if(key==='franchise')franchise(body);else replays(body);});
 }

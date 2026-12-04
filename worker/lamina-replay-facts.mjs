@@ -133,7 +133,7 @@ export function projectReplayFacts(replayRows,aliasRows=[]){
      // Match original Stats damage semantics. Legacy parser versions assigned
      // all damage to direct; current versions explicitly record both classes.
      const legacy=Number(r.parserVersion||0)<3;
-     const known=legacy||(m.directDamage!=null&&m.indirectDamage!=null&&Number.isFinite(Number(m.directDamage))&&Number.isFinite(Number(m.indirectDamage)));
+     const known=legacy||(m.directDamage!=null&&m.indirectDamage!=null&&Number.isFinite(Number(m.directDamage))&&Number(m.directDamage)>=0&&Number.isFinite(Number(m.indirectDamage))&&Number(m.indirectDamage)>=0);
      const direct=legacy?integer(m.damageDealt):integer(m.directDamage),indirect=legacy?0:integer(m.indirectDamage);
      const stat={kills:m.kills,deaths:m.deaths,damageDealt:known?direct+indirect:m.damageDealt,
        directDamage:direct,indirectDamage:indirect,damageSplitKnown:known,

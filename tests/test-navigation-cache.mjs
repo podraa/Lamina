@@ -24,3 +24,5 @@ test('prefetch cache excludes admin, private notes and MVP',()=>{
  assert.equal(eligible('/api/pilot/read/rosters/'+id),true);
  for(const path of ['mvp','admin/overview','personal/notes','replay-import','roster-editor'])assert.equal(eligible('/api/pilot/'+path+'/'+id),false);
 });
+
+test('detailed Stats reads may be prefetched, arbitrary query strings may not',()=>{const path='/api/pilot/replay-facts/11111111-1111-4111-8111-111111111111';assert.equal(eligible(path+'?detail=1'),true);assert.equal(eligible(path+'?private=1'),false);});
