@@ -447,3 +447,6 @@ body.view-pending .site-header::after{opacity:.75;transform:scaleX(.76)}
 .page-navigation button[aria-current="page"],.section-tab[aria-pressed="true"]{border-bottom-color:transparent}.section-tab{position:relative}
 body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(12px)}
 @media(prefers-reduced-motion:reduce){.site-header::after,.page-navigation button::after,.section-tab::after{transition:none!important}.roster-enter{animation:none!important}}
+
+/* Keep the header and tab geometry steady across palettes and page changes. */
+.section-tabs{min-height:43px}.site-header .nav-inner button:focus-visible,.section-tab:focus-visible,.team-roster-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.view-root{min-height:50vh}.fa-controls{position:relative}.selected-mon,.fa-tile{isolation:isolate}.team-preview-sprites img,.fa-tile img,.selected-mon img{object-fit:contain}

@@ -1,5 +1,5 @@
-/* Lamina dual-theme staging workspace.
-   One UI, two skins. Session-scoped D1 reads. No Supabase calls.
+/* Lamina staging workspace.
+   One UI, shared colour palettes. Session-scoped D1 reads. No Supabase calls.
    No invented league records; missing metrics and votes are explicitly marked. */
 (()=>{
 'use strict';
@@ -134,7 +134,7 @@ function updateLocation(){
  u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
 }
 function prefetch(which){
- if(!s.leagueId||!s.profile||navigator.connection?.saveData)return;
+ if(!s.leagueId||!s.profile||navigator.connection?.saveData||/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType||''))return;
  const league=encodeURIComponent(s.leagueId),view=normalizeView(which);
  const paths={rosters:['read/rosters'], 'free-agency':['read/free-agency','rules'],season:['read/season','ladder'],stats:['replay-facts','read/stats'],'my-team':['my-team'],prep:['read/rosters','my-team'],trades:['trade-history']}[view]||[];
  for(const p of paths)void request('/api/pilot/'+p+'/'+league).catch(()=>{});
@@ -476,7 +476,8 @@ function renderAgency(root,data){
  const reset=btn('Clear filters',()=>{for(const [key,node] of Object.entries(fields)){filters[key]=['availability','mega'].includes(key)?'all':key==='sort'?'points':'';node.value=filters[key];}paint();});
  controls.append(basic,advanced,reset,message);root.append(controls,result);
  const dex=window.SBL.laminaFaFilters;
- let loaded=null,loading=false,limit=120;
+ let loaded=null,loading=false,limit=state.limit||120;
+ advanced.open=!!state.advanced;advanced.addEventListener('toggle',()=>{state.advanced=advanced.open;});
  const requiresDex=()=>!!(filters.type||filters.move||filters.ability||filters.stat||filters.sort==='stat'||filters.statMin!==''||filters.statMax!=='');
  function paint(){
    if(requiresDex()&&!loaded&&!loading){loading=true;dex.load().then(value=>{loaded=value;}).catch(()=>{loaded={dex:null,learnsets:null};}).finally(()=>{loading=false;paint();});}
@@ -504,7 +505,7 @@ function renderAgency(root,data){
      const star=btn(watched().includes(m.name)?'★ Watching':'☆ Watch',()=>{toggleWatch(m.name);star.textContent=watched().includes(m.name)?'★ Watching':'☆ Watch';},'watch-button');tile.append(star);grid.append(tile);
    }
    result.append(grid);
-   if(rows.length>limit)result.append(btn('Show more ('+(rows.length-limit)+' remaining)',()=>{limit+=120;paint();}));
+   if(rows.length>limit)result.append(btn('Show more ('+(rows.length-limit)+' remaining)',()=>{limit+=120;state.limit=limit;paint();}));
  }
  paint();
 }
@@ -612,12 +613,14 @@ function renderStats(root,data){
    for(const name of [...new Set(performance.pokemon.map(x=>x.franchiseName))].sort())team.append(new Option(name,name));
    sort.setAttribute('aria-label','Sort statistics');
    for(const [key,label] of [['games','Games'],['kills','Kills'],['deaths','Deaths'],['damageDealt','Damage dealt'],['damageTaken','Damage taken'],['assists','Assists']])sort.append(new Option(label,key));
+   const state=uiState('stats');search.value=state.query||'';team.value=state.team||'';sort.value=state.sort||'games';
    controls.append(search,team,sort);p.panel.append(controls);
    const wrap=el('div','stats-scroll'),table=el('table','stats-table'),head=el('thead'),header=el('tr');
    for(const name of ['Pokémon','Franchise','Games','K','D','K/D','Damage dealt','Damage taken','Assists'])header.append(el('th','',name));
    head.append(header);table.append(head);const body=el('tbody');table.append(body);wrap.append(table);p.panel.append(wrap);
    const count=el('p','small muted');p.panel.append(count);
    const paint=()=>{
+     state.query=search.value;state.team=team.value;state.sort=sort.value;
      const query=search.value.trim().toLowerCase(),key=sort.value;
      const rows=performance.pokemon.filter(x=>(!team.value||x.franchiseName===team.value)&&x.species.toLowerCase().includes(query)).sort((a,b)=>b[key]-a[key]||a.species.localeCompare(b.species));
      body.replaceChildren();for(const mon of rows){

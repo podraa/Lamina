@@ -25,7 +25,7 @@ test('player and spectator sections share the same navigation and data scope',()
   assert.match(js,/\/api\/pilot\/read\//);
   assert.match(js,/\/api\/pilot\/my-team\//);
   assert.match(js,/\/api\/pilot\/leagues\//);
-  assert.match(js,/response\.league\?\.leagueId!==s\.leagueId/);
+  assert.match(js,/response\.league\?\.leagueId!==league/);
 });
 test('original scenic art and two named theme variables are provided',()=>{
   assert.match(art,/<svg\s/);
