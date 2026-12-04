@@ -215,6 +215,11 @@ async function refreshView(force=false){
      data.results=ladder?.league?.leagueId===s.leagueId&&ladder.season?.id===data.season?.id&&!ladder.partialReplayIndex?ladder.matchResults||[]:null;
      if(canLeagueAdmin())data.editor=await request('/api/pilot/fixture-editor/'+encodeURIComponent(s.leagueId)).catch(()=>null);
    }
+   else if(view==='rosters'){
+     data=await readSection('rosters',force);
+     data.tradeHistory=await request('/api/pilot/trade-history/'+encodeURIComponent(s.leagueId)).catch(()=>null);
+     if(data.tradeHistory?.league?.leagueId!==s.leagueId)data.tradeHistory=null;
+   }
    else if(view==='free-agency'){
      data=await readSection('free-agency',force);
      data.leagueRules=await leagueRules(force).catch(()=>null);
@@ -408,6 +413,19 @@ function renderRosters(root,data){
  }
  if(!teams.length)childrenEmpty(cards,'No rosters can be displayed.',data.status==='no_active_season'?'No active D1 season is recorded.':data.status==='not_published'?'The active D1 season has no published roster snapshot.':'Check League Admin > Data health for missing or unmatched records.');
  layout.append(cards,detail);root.append(layout);
+ const history=card('Confirmed trade history','Commissioner-recorded trades across this league. Free Agency moves and corrections are excluded.');
+ if(!data.tradeHistory)history.panel.append(el('p','muted small','Trade history unavailable.'));
+ else{
+   for(const trade of data.tradeHistory.trades||[]){
+     const entry=el('div','team-line'),left=el('div');
+     left.append(el('strong','',trade.franchises.map(x=>x.franchise).join(' / ')));
+     for(const team of trade.franchises)left.append(el('p','small',team.franchise+' received '+team.received.join(', ')));
+     entry.append(left,el('span','muted small',trade.seasonName+' · '+(trade.recordedAt||'Date unavailable')));history.panel.append(entry);
+   }
+   if(!data.tradeHistory.trades?.length)history.panel.append(el('p','muted small','No verified confirmed trades recorded.'));
+   if(data.tradeHistory.partial||data.tradeHistory.invalidRecords)history.panel.append(el('p','muted small','History is partial; unsupported records are excluded.'));
+ }
+ root.append(history.panel);
 }
 function renderAgency(root,data){
  const mons=data.pokemon||[];

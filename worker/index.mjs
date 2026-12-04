@@ -123,6 +123,11 @@ export default {
       const { handleRosterWrite } = await import('./lamina-roster-write.mjs');
       return handleRosterWrite(request, env, ctx, getPilotSession);
     }
+    if (url.pathname.startsWith('/api/pilot/trade-history/')) {
+      const { getPilotSession } = await import('./lamina-auth.mjs');
+      const { handleTradeHistory } = await import('./lamina-trade-history.mjs');
+      return handleTradeHistory(request, env, ctx, getPilotSession);
+    }
     // CP4.200 read-heavy staging migration. Exact league-scoped, GET-only APIs.
     if (url.pathname.startsWith('/api/pilot/read/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
