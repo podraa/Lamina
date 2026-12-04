@@ -108,3 +108,14 @@ test('fixture results expose verified scores only; franchise-name impersonation 
  raw.players={p1:'Blue Team',p2:'Red Team'};raw.winner='Blue Team';fake.replayData=JSON.stringify(raw);
  assert.equal(projectLadder(data,fixture,people,[fake],[]).playedMatches,0);
 });
+
+test('Mega and Primal fainted identities count against their original brought slot',()=>{
+ const copy=structuredClone(replay),raw=JSON.parse(copy.replayData);
+ raw.teamRoster.p2=['Charizard','Magikarp','Clodsire','Clefable','Greninja','Haunter'];
+ raw.mons.b={side:'p2',species:'Charizard-Mega-X',deaths:1,damageDealt:17};
+ copy.replayData=JSON.stringify(raw);
+ const d=projectLadder(data,fixture,people,[copy],ALIASES);
+ assert.equal(d.matchResults[0].awayScore,5);
+ raw.mons.b.species='Unmatched Pokémon';copy.replayData=JSON.stringify(raw);
+ assert.equal(projectLadder(data,fixture,people,[copy],ALIASES).playedMatches,0);
+});
