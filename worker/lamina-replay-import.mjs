@@ -49,8 +49,10 @@ async function boundedText(response,limit){
 export async function fetchReplay(id,fetcher=fetch){
  if(!ID.test(id))throw Error('Invalid replay ID');
  let response;
- try{response=await fetcher('https://replay.pokemonshowdown.com/'+id+'.json',{redirect:'error',signal:AbortSignal.timeout(20000),headers:{accept:'application/json'}});}
+ try{response=await fetcher('https://replay.pokemonshowdown.com/'+id+'.json',{redirect:'manual',signal:AbortSignal.timeout(20000),headers:{accept:'application/json'}});}
  catch(e){throw new ReplayFetchError('FETCH_FAILED',e?.name==='TimeoutError'||e?.name==='AbortError'?'Showdown request timed out. Retry the same link.':'Could not connect to Showdown. Retry the same link.');}
+ // Manual mode works on older Workers compatibility dates. Never follow redirects.
+ if(response.status>=300&&response.status<400)throw new ReplayFetchError('REDIRECT_BLOCKED','Showdown returned a redirect instead of replay JSON.');
  if(!response.ok)throw new ReplayFetchError('HTTP_ERROR',response.status===404?'Showdown could not find this replay or its private link is incorrect (404).':'Showdown returned HTTP '+response.status+'. Retry when available.');
  let raw;
  try{raw=JSON.parse(await boundedText(response,MAX_BYTES));}catch(e){throw new ReplayFetchError('INVALID_RESPONSE',e?.message==='Replay exceeds size limit'?'Replay exceeds the import size limit.':'Showdown did not return valid replay JSON.');}

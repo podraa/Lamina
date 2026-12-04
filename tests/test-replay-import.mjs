@@ -109,7 +109,7 @@ test('private Showdown links fetch full id and accept authenticated base id resp
  const {db,d}=fixture(),base='gen9-test-123',password='a'.repeat(31),id=base+'-'+password+'pw';
  const get=async(url,options)=>{
   assert.equal(url,'https://replay.pokemonshowdown.com/'+id+'.json');
-  assert.equal(options.redirect,'error');
+  assert.equal(options.redirect,'manual');
   return new Response(JSON.stringify({id:base,password,private:1,formatid:'gen9ou',log}));
  };
  const raw=await fetchReplay(id,get);assert.equal(raw.id,base);assert.equal(Object.hasOwn(raw,'password'),false);
@@ -132,4 +132,19 @@ test('fetch failures are actionable and do not include private credentials',asyn
  const {db,d}=fixture(),id='gen9-test-123-'+'a'.repeat(31)+'pw';
  const r=await importReplay(db,U,E,A,{replay:id,seasonId:'s'},async()=>new Response('',{status:404}));
  assert.equal(r.status,422);assert.equal(r.body.code,'HTTP_ERROR');assert.match(r.body.error,/404/);assert.ok(!r.body.error.includes(id));assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
+});
+
+test('public replay fetch uses compatible manual redirect mode and refuses redirects',async()=>{
+ let calls=0;
+ const result=await fetchReplay('gen9-test-123',async(url,options)=>{
+  calls++;assert.equal(options.redirect,'manual');
+  assert.equal(url,'https://replay.pokemonshowdown.com/gen9-test-123.json');
+  return new Response(JSON.stringify({id:'gen9-test-123',formatid:'gen9ou',log}));
+ });
+ assert.equal(result.id,'gen9-test-123');
+ await assert.rejects(fetchReplay('gen9-test-123',async(url,options)=>{
+  calls++;assert.equal(options.redirect,'manual');
+  return new Response(null,{status:302,headers:{location:'https://example.invalid/private'}});
+ }),e=>e.code==='REDIRECT_BLOCKED');
+ assert.equal(calls,2);
 });
