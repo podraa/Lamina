@@ -21,7 +21,7 @@ function fixture(){
  CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);
  CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
  CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);
- CREATE TABLE league_seasons(id TEXT,league_id TEXT,season_key TEXT,name TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);
+ CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,season_key TEXT,name TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);
  CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
  CREATE TABLE sbl_mvp_matches(league_id TEXT,season_id TEXT,week TEXT,home_team TEXT,away_team TEXT,voting_open INTEGER,updated_by TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
    PRIMARY KEY(league_id,season_id,week,home_team,away_team));
