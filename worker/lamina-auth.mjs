@@ -218,7 +218,12 @@ export async function handlePilotAuth(request, env, ctx) {
       if (url.pathname.endsWith('request-password-reset')) {
         return json(200, { status: true });
       }
+      console.warn('[Lamina auth] SIGN_IN_ACCESS_REJECTED');
       return json(401, { error: 'Invalid email or password' });
+    }
+    if (url.pathname.endsWith('sign-in/email')) {
+      // Use the same canonical email as registration; never transform the password.
+      if(data.email!==email)request=new Request(request,{body:JSON.stringify({...data,email})});
     }
     if (url.pathname.endsWith('request-password-reset')) {
       // Ignore client-supplied redirectTo: only our staging pilot UI is allowed.
@@ -235,11 +240,13 @@ export async function handlePilotAuth(request, env, ctx) {
       request=new Request(request,{body:JSON.stringify({currentPassword:data.currentPassword,newPassword:data.newPassword,revokeOtherSessions:true})});
     }
     const response = nativeRegistration?await createPilotAuth(env, ctx,true).handler(request):await createPilotAuth(env, ctx).handler(request);
+    if(url.pathname==='/api/auth/sign-in/email'&&!response.ok)console.warn('[Lamina auth] SIGN_IN_PROVIDER_REJECTED',response.status);
     const headers = new Headers(response.headers);
     headers.set('cache-control', 'no-store');
     headers.set('referrer-policy', 'no-referrer');
     return new Response(response.body, {status: response.status, statusText: response.statusText, headers});
   } catch {
+    if(url.pathname==='/api/auth/sign-in/email')console.error('[Lamina auth] SIGN_IN_HANDLER_FAILED');
     // No sensitive auth errors or token contents are exposed to clients.
     return json(503, { error: 'Pilot authentication temporarily unavailable' });
   }
