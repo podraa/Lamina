@@ -1,5 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
+const WORKSPACE_RELEASE='CP4.246';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -13,7 +14,7 @@ export default {
     }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.241', migrationStage: 'auth-pilot-not-cutover',
+        status: 'ok', release: 'CP4.200', workspaceRelease: WORKSPACE_RELEASE, migrationStage: 'auth-pilot-not-cutover',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         productionDomainActive: productionDomainActive(env),legacyRouteGuardEnabled: env.LAMINA_LEGACY_ROUTE_GUARD==='true',
         registrationEnabled: env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true',
@@ -219,7 +220,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.241');
+      headers.set('x-lamina-workspace-release',WORKSPACE_RELEASE);
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);
