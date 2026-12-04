@@ -872,19 +872,19 @@ function openMonPicker({title,candidates,selected=[],multiple=false,blocked=[],o
  const clear=btn('Clear selection',()=>{draft.clear();if(!multiple){finish([]);return;}paint();});
  const apply=btn('Apply selection',()=>finish([...draft]),'primary-action');
  function finish(values){if(currentScope()===owner&&opener?.isConnected)onApply(values);d.close();}
- function paint(){
-  grid.replaceChildren();const q=search.value.trim().toLowerCase(),rows=[...choices.values()].filter(x=>x.name.toLowerCase().includes(q));
+ function paint(focusName=null){
+  const scroll=grid.scrollTop;grid.replaceChildren();const q=search.value.trim().toLowerCase(),rows=[...choices.values()].filter(x=>x.name.toLowerCase().includes(q));
   status.textContent=(multiple?draft.size+' selected · ':'')+rows.length+' Pokémon';
   for(const x of rows.slice(0,limit)){
-   const tile=btn('',()=>{if(!multiple){finish([x.name]);return;}if(draft.has(x.name))draft.delete(x.name);else if(draft.size<80)draft.add(x.name);paint();},'mon-picker-tile');
+   const tile=btn('',()=>{if(!multiple){finish([x.name]);return;}if(draft.has(x.name))draft.delete(x.name);else if(draft.size<80)draft.add(x.name);paint(x.name);},'mon-picker-tile');
    tile.disabled=disabled.has(x.name);tile.setAttribute('aria-pressed',String(draft.has(x.name)));
    tile.setAttribute('aria-label',x.name+(tile.disabled?' already selected in another slot':''));
-   tile.append(icon('taken',x.name),el('strong','',x.name));if(x.points!=null)tile.append(el('small','muted',x.points+' pts'));grid.append(tile);
+   tile.append(icon('taken',x.name),el('strong','',x.name));if(x.points!=null)tile.append(el('small','muted',x.points+' pts'));grid.append(tile);if(x.name===focusName)tile.focus({preventScroll:true});
   }
   if(!rows.length)grid.append(el('p','muted small','No matching Pokémon.'));
-  more.hidden=rows.length<=limit;apply.textContent='Apply '+draft.size+' selected';
+  grid.scrollTop=scroll;more.hidden=rows.length<=limit;apply.textContent='Apply '+draft.size+' selected';
  }
- search.addEventListener('input',()=>{limit=pageSize;paint();});
+ search.addEventListener('input',()=>{limit=pageSize;grid.scrollTop=0;paint();});
  footer.append(clear,more);if(multiple)footer.append(apply);
  d.append(header,search,status,grid,footer);document.body.append(d);
  d.addEventListener('close',()=>{d.remove();if(opener?.isConnected)opener.focus();},{once:true});

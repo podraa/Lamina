@@ -45,7 +45,8 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.match(js,/x-lamina-confirm':'install-mvp-schema'/);
   assert.match(js,/MVP.*migration|vote submission still being migrated|MVP schema needs setup/i);
   assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);
-  assert.match(js,/!write\|\|!allowed\|\|!m\.votingOpen/);
+  assert.match(js,/const editable=write&&allowed&&m\.votingOpen/);
+  assert.match(js,/submit\.disabled=!editable\|\|!ready/);
   assert.match(html,/noindex,nofollow/);
   assert.match(js,/No invented league records/);
   assert.match(js,/Sign in with your league account to open your workspace/);
