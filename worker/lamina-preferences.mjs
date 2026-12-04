@@ -67,7 +67,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
  else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
- else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width))){const clean=cleanPrepLayout(v),row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first(),prior=decode(row?.layout),old=cleanPrepLayout(prior.laminaPreferences?.prepLayout)??cleanPrepLayout(prior.widgets)??[];patch={prepLayout:[...clean,...old.filter(x=>['checklist','findings','gameplan'].includes(x.id)&&!clean.some(w=>w.id===x.id))]};}
+ else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepLayout:cleanPrepLayout(v)};
  else return res(400,{error:'Invalid preference value'});
  // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
  const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')

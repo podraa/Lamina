@@ -8,7 +8,7 @@ const tools=[
  ['matches','Replays','scouting','full'],['planner','Team Planner','analysis','full'],
  ['typechart','Type Chart','analysis','half'],['coverage','Team Coverage','analysis','full'],
  ['switch','Switch-In Analyser','analysis','full'],['speed','Speed Workbench','analysis','full'],
- ['notebook','Prep Notebook','prep','full']];
+ ['notebook','Prep Notebook','prep','full'],['checklist','Prep Checklist','prep','half'],['findings','Saved Findings','prep','half'],['gameplan','Game Plan','prep','full']];
 const meta=new Map(tools.map(([id,title,page,width])=>[id,{id,title,page,width}]));
 function cleanLayout(raw){
  const result=[],seen=new Set();
@@ -36,7 +36,7 @@ function render(root,data,ui){
  selects.append(select(your,'Your team'),select(opp,'Opponent'),swap,notebook);title.panel.append(selects);root.append(title.panel);
  if(teams.length<2){root.append(el('p','muted','At least two participating franchises are needed.'));return;}
  let layout=cleanLayout(data.team?.preferences?.prepLayout??null),page=pages.some(p=>p[0]===state.page)?state.page:'overview',editing=false,token=0,dragId=null;
- // Use legacy order/page/width; unsupported old widgets remain stored, not falsely presented.
+ // Use the saved widget order, page and width.
  const workspace=card('My Match Prep Workspace','Choose and arrange the tools you need. Your layout follows your account.');
  const status=el('span','small muted'),edit=btn('Edit layout',()=>{editing=!editing;layoutPaint();}),tabs=el('nav','lp-pages'),editor=el('div','lp-editor'),grid=el('div','lp-widget-grid'),widgets=new Map();
  workspace.panel.append(append(el('div','lp-toolbar'),status,edit),tabs,editor);root.append(workspace.panel,grid);
@@ -50,7 +50,7 @@ function render(root,data,ui){
   editor.hidden=!editing;editor.replaceChildren();
   if(editing){
    const preset=el('select');for(const [id,label] of [['standard','All tools'],['quick','Quick Prep'],['scouting','Scouting'],['planning','Team Planning']])preset.append(new Option(label,id));
-   editor.append(append(el('div','lp-toolbar'),preset,btn('Apply preset',()=>{const sets={quick:['overview','speed','switch','notebook'],scouting:['overview','threats','matches','notebook'],planning:['overview','planner','typechart','coverage','switch','speed','notebook']};if(confirm('Replace the widget arrangement? Notes will not be deleted.'))changeLayout(cleanLayout(null).filter(x=>preset.value==='standard'||sets[preset.value]?.includes(x.id)));})));
+   editor.append(append(el('div','lp-toolbar'),preset,btn('Apply preset',()=>{const sets={quick:['overview','speed','switch','notebook','checklist'],scouting:['overview','threats','matches','findings','notebook'],planning:['overview','planner','typechart','coverage','switch','speed','notebook','gameplan','checklist']};if(confirm('Replace the widget arrangement? Notes will not be deleted.'))changeLayout(cleanLayout(null).filter(x=>preset.value==='standard'||sets[preset.value]?.includes(x.id)));})));
    const library=el('div','lp-library');for(const m of meta.values()){const selected=layout.some(w=>w.id===m.id),b=btn((selected?'✓ ':'+ ')+m.title,()=>changeLayout(selected?layout.filter(w=>w.id!==m.id):[...layout,{id:m.id,page,width:m.width}]),'lp-library-tile');b.setAttribute('aria-pressed',String(selected));library.append(b);}editor.append(library);
   }
   // Move existing widget nodes, preserving input values and event listeners.
@@ -89,7 +89,10 @@ function render(root,data,ui){
   const ours=build(left),theirs=build(right),selectionKey=rosterId(left)+'|'+rosterId(right);
   state.selections??={};let selected=(state.selections[selectionKey]||[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
   const active=()=>ours.filter(m=>selected.includes(m.name)),selectedOrAll=()=>selected.length?active():ours;
-  const all=[...ours,...theirs];widgets.clear();widgets.set('notebook',notePanel);status.textContent=profiles.version?'Catalogue '+profiles.version:'Catalogue unavailable';
+  const all=[...ours,...theirs];widgets.clear();widgets.set('notebook',notePanel);
+  const tracking=SBL.laminaPrepItems.create({leagueId:data.team.league.leagueId,seasonId:data.team.season?.id,opponentId:rosterId(right),opponentName:right.franchiseName,valid:()=>run===token&&valid(),el,append,card,btn,request});
+  for(const [id,type] of [['checklist','task'],['findings','finding'],['gameplan','plan']])widgets.set(id,tracking.panel(type));
+  void tracking.load();status.textContent=profiles.version?'Catalogue '+profiles.version:'Catalogue unavailable';
   const set=(id,p)=>widgets.set(id,p.panel);
   const panel=(id,desc)=>card(meta.get(id).title,desc);
   const types=m=>m.types.join(' / ')||'Unknown typing';
@@ -97,7 +100,7 @@ function render(root,data,ui){
   const monButton=(m,action)=>{const b=btn('',action,'lp-mon');b.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',types(m)));return b;};
   function dossier(m){
    const d=el('dialog','lamina-mon-picker lp-dossier'),head=el('div','lp-toolbar'),body=el('div');head.append(el('h3','',m.name),btn('Close',()=>d.close()));body.append(selectedInfo(m));d.append(head,body);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
-   const loadBtn=btn('Show catalogued moves',async e=>{e.currentTarget.disabled=true;const moves=await movesFor(m,profiles.version);if(!d.open)return;body.append(el('p','small muted',moves.length?'Catalogue candidates, not confirmed current-format legality: '+moves.map(x=>x.name).join(', '):'Exact-form learnset unavailable.'));});body.append(loadBtn);
+   const loadBtn=btn('Show catalogued moves',async e=>{e.currentTarget.disabled=true;const moves=await movesFor(m,profiles.version);if(!d.open)return;body.append(el('p','small muted',moves.length?'Catalogue candidates, not confirmed current-format legality: '+moves.map(x=>x.name).join(', '):'Exact-form learnset unavailable.'));});body.append(loadBtn,btn('Save scouting finding',()=>tracking.addFinding(m.name+': '+(m.observations.length?m.observations.map(x=>x.name+' ('+x.games+' games)').join(', '):'No observed moves recorded.'),'overview')));
   }
   function selectedInfo(m){const box=el('div','lp-dossier-info');box.append(icon('taken',m.name),el('strong','',types(m)));if(m.profile){box.append(el('p','small',Object.entries(m.stats).map(([k,v])=>k.toUpperCase()+' '+v).join(' · ')),el('p','small muted',m.profile.abilities.join(', ')));}box.append(el('p','small',m.record.games==null?'No attributed usage data':m.record.games+' brought · '+m.record.kills+' KOs · '+m.record.deaths+' deaths'));const obs=el('div','lp-observations');for(const v of m.observations)obs.append(el('span','lp-chip',v.name+' · '+v.games+' games'));if(!obs.children.length)obs.append(el('span','small muted','No observed moves recorded.'));box.append(obs);return box;}
   const overview=panel('overview','Both teams, with identical compact sprite cards. Click a Pokémon to inspect usage and scouting.');
@@ -117,7 +120,7 @@ function render(root,data,ui){
    tiles.replaceChildren();const q=search.value.toLowerCase(),rows=intel.threats.filter(x=>(x.enemy.name+' '+types(x.enemy)).toLowerCase().includes(q));rows.sort((a,b)=>sort.value==='games'?(b.enemy.record.games||0)-(a.enemy.record.games||0):sort.value==='kos'?(b.enemy.record.kills||0)-(a.enemy.record.kills||0):(b.score??-1)-(a.score??-1));
    for(const x of rows){const b=monButton(x.enemy,async()=>{focus=x.enemy;threatPaint();if(!focus.candidateMoves.length){const m=focus;m.candidateMoves=(await movesFor(m,profiles.version)).map(x=>({...x,evidence:'catalogued'}));if(run===token&&valid())threatPaint();}});b.setAttribute('aria-pressed',String(focus===x.enemy));b.append(el('span','lp-chip',x.score===null?'Unassessed':x.score+'% baseline'),el('small','muted',(x.enemy.record.games||0)+' brought · '+(x.enemy.record.kills||0)+' KOs'));tiles.append(b);}
    detail.replaceChildren();const t=intel.threats.find(x=>x.enemy===focus);if(!t)return;
-   detail.append(selectedInfo(t.enemy),el('p','small muted',t.label+' · '+t.evidence+(loadedAll?'':' · Select a Pokémon to load its moves')));
+   detail.append(selectedInfo(t.enemy),el('p','small muted',t.label+' · '+t.evidence+(loadedAll?'':' · Select a Pokémon to load its moves')),btn('Save threat finding',()=>tracking.addFinding(t.enemy.name+': '+t.label+'; '+t.pairs.filter(x=>x.best).map(x=>x.ally.name+' - '+x.best.name+' ('+x.best.evidence+' baseline)').join('; '),'threats')));
    for(const p of t.pairs){const line=el('div','lp-detail-row');line.append(icon('taken',p.ally.name),el('strong','',p.ally.name),el('span','small',p.best?p.best.name+' · ~'+p.estimatedPercent+'% · '+p.best.evidence:p.maxMultiplier!=null?ratio(p.maxMultiplier)+' typing only':'Unassessed'));detail.append(line);}
   }
   search.addEventListener('input',threatPaint);sort.addEventListener('change',threatPaint);
@@ -154,6 +157,7 @@ function render(root,data,ui){
   for(const g of games){const id=g.replayId||g.id;if(id&&/^[a-z0-9-]+$/i.test(id))matches.panel.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),link('Watch replay','https://replay.pokemonshowdown.com/'+id)));}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));set('matches',matches);
   function updateSelection(){state.selections[selectionKey]=[...selected];plannerPaint();threatPaint();matrixPaint();swPaint();}
+  planner.panel.append(btn('Save selected six to game plan',()=>{if(selected.length!==6){status.textContent='Choose six Pokémon before saving your plan.';return;}void tracking.addPlan('Selected six: '+selected.join(', '),'planner');}));
   plannerPaint();threatPaint();matrixPaint();speedPaint();fillAttack();layoutPaint();
  }
  your.addEventListener('change',()=>{fill(opp,your.value,opp.value);void load();});opp.addEventListener('change',()=>void load());layoutPaint();void load();
