@@ -7,12 +7,13 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
  */
 import {loadPilotLeague} from './lamina-league.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
-import {readSeasonReplayInputs} from './lamina-replay-facts.mjs';
+import {readSeasonReplayInputs,formId} from './lamina-replay-facts.mjs';
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const canon=x=>String(x??'').trim().toLowerCase();
 const username=x=>canon(x).replace(/[^a-z0-9]/g,'');
-const species=x=>canon(x).replace(/[^a-z0-9]/g,'');
+const species=x=>formId(typeof x==='string'?x:x?.species||x?.name);
+const permanentBase=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{
  'content-type':'application/json; charset=utf-8','cache-control':'private, no-store',
  'vary':'Cookie','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
@@ -27,7 +28,13 @@ function replayRemaining(r,side){
  if(ids.some(x=>!x)||new Set(ids).size!==ids.length)return null;
  const fainted=new Set();
  for(const mon of Object.values(r.mons||{})){
-  if(mon?.side===side&&Number(mon.deaths)>0&&ids.includes(species(mon.species)))fainted.add(species(mon.species));
+  if(mon?.side!==side||!(Number(mon.deaths)>0))continue;
+  const observed=species(mon.species);
+  const candidates=ids.includes(observed)?[observed]:ids.filter(x=>permanentBase(x)===permanentBase(observed));
+  // A permanent Mega/Primal evolution belongs to its brought slot. Unknown
+  // or ambiguous fainted identities cannot produce a verified differential.
+  if(candidates.length!==1)return null;
+  fainted.add(candidates[0]);
  }
  return ids.length-fainted.size;
 }
