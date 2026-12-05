@@ -6,6 +6,7 @@ import {loadPilotLeague} from './lamina-league.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {readSeasonSnapshot,projectRosters,reconcileOwnership,ownershipKey} from './lamina-ownership.mjs';
 import {normalizeTradeRules,validateRosterProposal} from './lamina-rules.mjs';
+import {tradeTiming,pendingMovements,orderedMovements} from './lamina-trade-timing.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const res=(status,body)=>({status,body});
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
@@ -86,21 +87,62 @@ async function context(db,userId,email,leagueId){
 export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules,league}=c.body;
- const ownership=reconcileOwnership(season.seasonData,directory);
+ const snapshot=readSeasonSnapshot(season.seasonData),queue=pendingMovements(snapshot);
+ const ownership=reconcileOwnership(snapshot,directory);
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
+  timing:tradeTiming(snapshot),pending:orderedMovements(queue).map(q=>({...q,overdue:Date.parse(q.effectiveAt)<=Date.now()})),
   status:ownership.status,rulesConfigured:!!rules,writesEnabled:!!enabled,reconciliation:ownership.report});
+}
+// Validate future transactions against a projected copy, never publish that copy.
+// Pokémon involved in a queued movement are reserved against other movements.
+export function validatePending(snapshot,directory,rules,queue){
+ let data=structuredClone(readSeasonSnapshot(snapshot));const reserved=new Set();
+ for(const item of orderedMovements(queue)){
+  const touched=new Set(item.operations.flatMap(o=>[...o.remove,...o.add]).map(ownershipKey));
+  for(const k of touched)if(reserved.has(k))throw Error('Pokémon already involved in a queued movement: '+k);
+  for(const k of touched)reserved.add(k);
+  data=planRosterTransaction(data,directory,rules,item).data;
+ }
+ return data;
+}
+export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.now(),newId=crypto.randomUUID()){
+ const data=structuredClone(readSeasonSnapshot(snapshot)),queue=pendingMovements(data);
+ const editId=payload?.editTradeId,prior=editId?queue.find(q=>q.id===editId):null;
+ if(editId&&!prior)throw Error('Queued trade no longer exists; refresh');
+ if(prior&&payload.kind!==prior.kind)throw Error('Transaction type cannot change when editing');
+ if(payload.kind==='correction'){
+  if(editId)throw Error('Cannot edit a queued trade into a correction');
+  const plan=planRosterTransaction(data,directory,rules,payload);
+  const reserved=new Set(queue.flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(ownershipKey));
+  if(plan.operations.some(o=>[...o.remove,...o.add].some(n=>reserved.has(ownershipKey(n)))))throw Error('Edit or resolve the queued movement before correcting these Pokémon');
+  validatePending(plan.data,directory,rules,queue);
+  return {...plan,id:newId,status:'effective',previous:null};
+ }
+ const timing=tradeTiming(data,now),choice=timing?.choices.find(c=>c.weeksAhead===payload.weeksAhead);
+ if(!choice)throw Error('Choose an available next or following fixture week; configure the season start date and fixture first');
+ const plan=planRosterTransaction(data,directory,rules,payload);
+ const item={id:prior?.id||newId,kind:plan.kind,reason:plan.reason,operations:plan.operations,week:choice.week,effectiveAt:choice.effectiveAt,seasonStartDate:timing.seasonStartDate,revision:newId};
+ const next=queue.filter(q=>q.id!==item.id).concat(item);
+ if(next.length>200)throw Error('Pending movement limit reached');
+ validatePending(data,directory,rules,next);
+ data.settings.laminaPendingMovements=orderedMovements(next);
+ return {...item,data,status:'queued',previous:prior||null};
 }
 export async function applyRosterTransaction(db,userId,email,leagueId,payload){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
- const {season,directory,rules,ruleRow,league}=c.body;
+ const {season,directory,rules}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
- let plan;try{plan=planRosterTransaction(season.seasonData,directory,rules,payload);}catch(e){return res(400,{error:e.message});}
+ let plan;try{plan=prepareRosterMutation(season.seasonData,directory,rules,payload);}catch(e){return res(400,{error:e.message});}
+ return commitMovement(db,c.body,userId,leagueId,plan);
+}
+async function commitMovement(db,context,userId,leagueId,plan){
+ const {season,directory,ruleRow,league}=context;
  if(typeof db.batch!=='function')return res(503,{error:'Transactional writes unavailable'});
- const id=crypto.randomUUID();plan.data.settings.rosterMutationId=id;
- const sql=String.raw`
+ const id=plan.id,mutation=crypto.randomUUID();plan.data.settings.rosterMutationId=mutation;
+ let sql=String.raw`
  UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP
  WHERE league_id=? AND id=? AND status='active' AND data=?
  AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
@@ -113,13 +155,53 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload){
   LEFT JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=league_seasons.id
   WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.id=json_extract(expected.value,'$[0]') AND f.name=json_extract(expected.value,'$[1]') AND sm.status IS json_extract(expected.value,'$[2]')))`;
  const args=[JSON.stringify(plan.data),leagueId,season.seasonId,season.seasonData,userId,ruleRow.salary_cap,ruleRow.team_salary_caps,ruleRow.min_roster_size,ruleRow.max_roster_size,ruleRow.team_trade_limit,ruleRow.free_agency_trade_limit,ruleRow.updated_at,directory.length,JSON.stringify(directory.map(x=>[x.franchiseId,x.franchiseName,x.participation??null]))];
- const metadata=JSON.stringify({kind:plan.kind,source:'lamina-d1',tradeCreditsApplied:false});
- const audit="INSERT INTO admin_roster_transactions(id,league_id,season_id,actor_id,league_name,season_name,reason,transaction_type,operations,metadata) SELECT ?,league_id,id,?,?,?,?,?,?,? FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?";
- const result=await db.batch([db.prepare(sql).bind(...args),db.prepare(audit).bind(id,userId,league.leagueName,season.seasonName,plan.reason,plan.kind==='manual_trade'?'manual_trade':'roster_edit',JSON.stringify(plan.operations),metadata,leagueId,season.seasonId,id)]);
+ const meta={kind:plan.kind,source:'lamina-d1',tradeCreditsApplied:false,status:plan.status,...(plan.effectiveAt?{effectiveAt:plan.effectiveAt,effectiveWeek:plan.week,revision:plan.revision}:{}),...(plan.status==='effective'&&plan.effectiveAt?{appliedAt:new Date().toISOString()}: {})};
+ let audit, auditArgs;
+ if(plan.previous){
+  const prior=plan.previous;
+  sql+=" AND EXISTS(SELECT 1 FROM admin_roster_transactions t WHERE t.id=? AND t.league_id=league_seasons.league_id AND t.season_id=league_seasons.id AND json_extract(t.metadata,'$.status')='queued' AND json_extract(t.metadata,'$.revision')=?)";
+  args.push(id,prior.revision);
+  // Keep confirmation date, original actor and previous revisions in metadata.
+  audit="UPDATE admin_roster_transactions SET operations=?,reason=?,metadata=json_patch(metadata,json(?)) WHERE id=? AND league_id=? AND season_id=? AND json_extract(metadata,'$.revision')=? AND EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?)";
+  const previousRow=await db.prepare("SELECT metadata FROM admin_roster_transactions WHERE id=? AND league_id=? AND season_id=?").bind(id,leagueId,season.seasonId).first();
+  if(!previousRow)return res(409,{error:'Queued movement history missing'});
+  const old=JSON.parse(previousRow.metadata);
+  if(plan.status==='queued'){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week}];}
+  auditArgs=[JSON.stringify(plan.operations),plan.reason,JSON.stringify(meta),id,leagueId,season.seasonId,prior.revision,leagueId,season.seasonId,mutation];
+ }else{
+  audit="INSERT INTO admin_roster_transactions(id,league_id,season_id,actor_id,league_name,season_name,reason,transaction_type,operations,metadata) SELECT ?,league_id,id,?,?,?,?,?,?,? FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?";
+  auditArgs=[id,userId,league.leagueName,season.seasonName,plan.reason,plan.kind==='manual_trade'?'manual_trade':'roster_edit',JSON.stringify(plan.operations),JSON.stringify(meta),leagueId,season.seasonId,mutation];
+ }
+ const result=await db.batch([db.prepare(sql).bind(...args),db.prepare(audit).bind(...auditArgs)]);
  if(changed(result[0])!==1)return res(409,{error:'Roster, rules, role or participation changed; refresh'});
  if(changed(result[1])!==1)return res(503,{error:'Roster transaction audit not confirmed'});
- return res(200,{saved:true,transactionId:id,kind:plan.kind});
+ return res(200,{saved:true,transactionId:id,kind:plan.kind,status:plan.status,effectiveAt:plan.effectiveAt??null,effectiveWeek:plan.week??null});
 }
+// Activate from current data, not the stale snapshot recorded when queued.
+// A blocked movement is retained for admin review; independent leagues continue.
+export async function activateDueMovements(db,now=Date.now()){
+ const seasons=(await db.prepare("SELECT id,league_id AS leagueId,data FROM league_seasons WHERE status='active' AND CASE WHEN json_valid(data) THEN json_type(data,'$.settings.laminaPendingMovements')='array' AND json_array_length(data,'$.settings.laminaPendingMovements')>0 ELSE 0 END ORDER BY id LIMIT 201").all()).results||[];
+ let applied=0,blocked=0;
+ for(const row of seasons.slice(0,200)){
+  try{
+   const queue=orderedMovements(pendingMovements(readSeasonSnapshot(row.data)));
+   for(const item of queue.filter(q=>Date.parse(q.effectiveAt)<=now)){
+    const actor=await db.prepare("SELECT l.id,l.email FROM league_members m JOIN legacy_auth_users l ON l.id=m.user_id WHERE m.league_id=? AND m.status='active' AND m.role IN ('commissioner','manager') ORDER BY CASE WHEN m.role='commissioner' THEN 0 ELSE 1 END,m.user_id LIMIT 1").bind(row.leagueId).first();
+    if(!actor){blocked++;break;}
+    const c=await context(db,actor.id,actor.email,row.leagueId);if(c.status!==200||c.body.season.seasonId!==row.id){blocked++;break;}
+    const data=readSeasonSnapshot(c.body.season.seasonData),current=pendingMovements(data).find(q=>q.id===item.id);
+    if(!current||current.revision!==item.revision||Date.parse(current.effectiveAt)>now)continue;
+    const rounds=data.settings.fixture?.rounds||[];
+    if(data.settings.seasonStartDate!==current.seasonStartDate||!rounds.some(r=>Number(String(r.week).replace(/^week\s*/i,''))===current.week)){blocked++;break;}
+    let plan;try{plan=planRosterTransaction(data,c.body.directory,c.body.rules,current);plan.data.settings.laminaPendingMovements=pendingMovements(data).filter(q=>q.id!==current.id);validatePending(plan.data,c.body.directory,c.body.rules,plan.data.settings.laminaPendingMovements);}catch{blocked++;break;}
+    const result=await commitMovement(db,c.body,actor.id,row.leagueId,{...plan,...current,data:plan.data,previous:current,status:'effective'});
+    if(result.status===200)applied++;else{blocked++;break;}
+   }
+  }catch{blocked++;}
+ }
+ return {applied,blocked};
+}
+
 export function rosterWritesEnabled(env){return env.LAMINA_ROSTER_WRITE_ENABLED!=='false'&&(env.LAMINA_ROSTER_WRITE_ENABLED==='true'||env.LAMINA_WRITE_PILOT_ENABLED==='true');}
 export async function handleRosterWrite(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
