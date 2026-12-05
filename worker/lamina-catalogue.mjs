@@ -1,4 +1,5 @@
 import {ownershipKey} from './lamina-ownership.mjs';
+import {openStaticCatalogue} from './lamina-static-catalogue.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
 const decode=(v,fallback)=>{try{return JSON.parse(v)??fallback;}catch{return fallback;}};
@@ -42,6 +43,12 @@ export async function catalogueMoveSearch(db,term){
  const complete=Number(meta.expected)>0&&actual===Number(meta.expected);
  return {version:meta.version,complete,known:complete?rows.map(r=>r.id):matches,matches};
 }
+export async function openCatalogue(env,origin){
+ const snapshot=await openStaticCatalogue(env,origin);
+ if(snapshot)return snapshot;
+ const db=env.AUTH_DB;
+ return {source:'d1',profiles:names=>catalogueProfiles(db,names),learnset:name=>catalogueLearnset(db,name),moveSearch:term=>catalogueMoveSearch(db,term)};
+}
 export async function handleCatalogue(req,env,ctx,getSession){
  if(req.method!=='GET')return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
@@ -49,12 +56,13 @@ export async function handleCatalogue(req,env,ctx,getSession){
  const session=await getSession(req,env,ctx),u=session?.user;
  if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
+ const catalogue=await openCatalogue(env,new URL(req.url).origin);
  const params=new URL(req.url).searchParams,learnset=params.get('learnset');
- if(learnset!==null){if(!learnset.trim()||learnset.length>120)return reply(400,{error:'Invalid exact form'});return reply(200,await catalogueLearnset(env.AUTH_DB,learnset));}
- const move=params.get('move');if(move!==null){if(!move.trim()||move.length>80)return reply(400,{error:'Invalid move search'});return reply(200,await catalogueMoveSearch(env.AUTH_DB,move));}
- if(params.get('all')==='1')return reply(200,await catalogueProfiles(env.AUTH_DB,null));
+ if(learnset!==null){if(!learnset.trim()||learnset.length>120)return reply(400,{error:'Invalid exact form'});return reply(200,await catalogue.learnset(learnset));}
+ const move=params.get('move');if(move!==null){if(!move.trim()||move.length>80)return reply(400,{error:'Invalid move search'});return reply(200,await catalogue.moveSearch(move));}
+ if(params.get('all')==='1')return reply(200,await catalogue.profiles(null));
  const names=params.getAll('name');
  if(names.length>100||names.some(x=>!x.trim()||x.length>120))return reply(400,{error:'Request up to 100 exact Pokémon names'});
- return reply(200,await catalogueProfiles(env.AUTH_DB,names));
+ return reply(200,await catalogue.profiles(names));
  }catch{return reply(503,{error:'Catalogue unavailable'});}
 }
