@@ -1146,7 +1146,7 @@ function renderRosterEditor(root,info){
    }
    const active=fields.slice(0,trade?2:1),validTeams=active.every(f=>f.team.value)&&(!trade||fields[0].team.value!==fields[1].team.value);
    const validChanges=trade?active.every(f=>f.remove.length):!!(fields[0].remove.length||fields[0].add.length)&&(kind.value!=='free_agency'||!!fields[0].add.length);
-   const scheduled=kind.value!=='correction';timingLabel.hidden=!scheduled;cancelEdit.hidden=!editingTrade;kind.disabled=!!editingTrade;editingLabel.textContent=editingTrade?'Editing queued transaction. Current ownership will not change.':'';submit.textContent=editingTrade?'Save trade changes':scheduled?'Queue transaction':'Record correction';submit.disabled=!validTeams||!validChanges||!reason.value.trim()||(scheduled&&!timing.value);
+   const scheduled=kind.value!=='correction';timingLabel.hidden=!scheduled;cancelEdit.hidden=!editingTrade;kind.disabled=!!editingTrade;editingLabel.textContent=editingTrade?(editingTrade.status==='effective'?'Editing applied trade: saving reverses the original exchange now and queues the replacement.':'Editing queued transaction. Current ownership will not change.'):'';submit.textContent=editingTrade?.status==='effective'?'Reverse and queue replacement':editingTrade?'Save trade changes':scheduled?'Queue transaction':'Record correction';submit.disabled=!validTeams||!validChanges||!reason.value.trim()||(scheduled&&!timing.value);
    summary.textContent=scheduled?(!timing.value?'No future fixture week available. Check the season calendar.':(trade?'Both outgoing selections are exchanged at the chosen week boundary.':'Acquisition becomes effective at the chosen week boundary.')):'Correction applies immediately.';
  }
  for(let i=0;i<2;i++){
@@ -1156,7 +1156,7 @@ function renderRosterEditor(root,info){
    label.append(team);
    const removeList=el('div','txn-selected'),addList=el('div','txn-selected'),addTitle=el('h4','','Add Pokémon');
    const f={group,team,remove:[],add:[],removeList,addList,addTitle};fields.push(f);
-   f.removeButton=btn('Select outgoing Pokémon',()=>openMonPicker({title:'Remove from '+team.value,candidates:info.teams.find(t=>t.name===team.value)?.pokemon||[],selected:f.remove,multiple:true,onApply:v=>{f.remove=v;paint();}}));
+   f.removeButton=btn('Select outgoing Pokémon',()=>openMonPicker({title:'Remove from '+team.value,candidates:(editingTrade?.status==='effective'?editingTrade.teams:info.teams).find(t=>t.name===team.value)?.pokemon||[],selected:f.remove,multiple:true,onApply:v=>{f.remove=v;paint();}}));
    f.addButton=btn('Select from Free Agency',()=>openMonPicker({title:'Available Free Agents',candidates:available,selected:f.add,multiple:true,onApply:v=>{f.add=v;paint();}}));
    team.addEventListener('change',()=>{f.remove=[];f.add=[];paint();});
    const out=el('div','txn-side'),incoming=el('div','txn-side');out.append(el('h4','','Remove / send Pokémon'),removeList,f.removeButton);incoming.append(addTitle,addList,f.addButton);
@@ -1170,22 +1170,34 @@ function renderRosterEditor(root,info){
    const trade=kind.value==='manual_trade';
    const operations=fields.slice(0,trade?2:1).map((f,i)=>({franchise:f.team.value,remove:[...f.remove],add:[...(trade?fields[1-i].remove:f.add)]}));
    const preview=operations.map(o=>o.franchise+': remove '+(o.remove.join(', ')||'none')+'; add '+(o.add.join(', ')||'none')).join('\n');
-   if(!confirm((editingTrade?'Save these changes to the queued transaction?':kind.value==='correction'?'Apply this roster correction now?':'Queue this movement for '+timing.options[timing.selectedIndex]?.text+'?')+'\n'+preview))return;
+   if(!confirm((editingTrade?.status==='effective'?'Reverse the already-applied trade now and queue this replacement? Past replay results will not change.':editingTrade?'Save these changes to the queued transaction?':kind.value==='correction'?'Apply this roster correction now?':'Queue this movement for '+timing.options[timing.selectedIndex]?.text+'?')+'\n'+preview))return;
    submit.disabled=true;for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=true;
    try{
-     const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:reason.value,operations,...(kind.value==='correction'?{}:{weeksAhead:Number(timing.value),expectedEffectiveAt:info.timing.choices.find(c=>c.weeksAhead===Number(timing.value))?.effectiveAt}),...(editingTrade?{editTradeId:editingTrade.id,expectedRevision:editingTrade.revision}:{})})});
+     const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:reason.value,operations,...(kind.value==='correction'?{}:{weeksAhead:Number(timing.value),expectedEffectiveAt:info.timing.choices.find(c=>c.weeksAhead===Number(timing.value))?.effectiveAt}),...(editingTrade?.status==='effective'?{action:'requeue',transactionId:editingTrade.id,expectedRevision:editingTrade.revision,confirm:true}:editingTrade?{editTradeId:editingTrade.id,expectedRevision:editingTrade.revision}:{})})});
      const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Transaction not confirmed');
-     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note(result.status==='queued'?'Movement queued for Week '+result.effectiveWeek+'. Current rosters unchanged.':'Roster correction recorded.');}
+     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note(result.status==='queued'?'Movement queued for Week '+result.effectiveWeek+(editingTrade?.status==='effective'?'. Original trade reversed.':'. Current rosters unchanged.'):'Roster correction recorded.');}
    }catch(err){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Roster transaction failed: '+safeMsg(err),true);}
    finally{for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=false;paint();}
  });
+ async function cancelMovement(q){
+  const applied=q.status==='effective';if(!confirm(applied?'Reverse and cancel this completed trade? Current rosters will be restored where safe. Past replay results remain unchanged.':'Cancel this queued movement? It will not affect ownership.'))return;
+  try{const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'cancel',transactionId:q.id,expectedRevision:q.revision,seasonId:scope.seasonId,confirm:true})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Cancellation not confirmed');if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note(applied?'Trade reversed and cancelled.':'Queued movement cancelled.');}}catch(err){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Cancellation failed: '+safeMsg(err),true);}
+ }
+ function beginEdit(q){
+  editingTrade=q;kind.value=q.kind;for(let i=0;i<fields.length;i++){const f=fields[i],o=q.operations[i];f.team.value=o?.franchise||'';f.remove=[...(o?.remove||[])];f.add=q.kind==='manual_trade'?[]:[...(o?.add||[])];}
+  reason.value=q.reason||'Confirmed trade';const choice=(info.timing?.choices||[]).find(c=>c.effectiveAt===q.effectiveAt);timing.value=choice?String(choice.weeksAhead):q.status==='effective'?String(info.timing?.choices?.[0]?.weeksAhead||''):'';paint();form.scrollIntoView({block:'start',behavior:'smooth'});
+ }
  const queued=card('Queued movements','Recorded now, effective at the selected fixture week. Edit a movement before it is applied.');
  if(!info.pending?.length)queued.panel.append(el('p','small muted','No queued movements.'));
  for(const q of info.pending||[]){const row=el('div','txn-franchise');row.append(el('strong','',(q.kind==='manual_trade'?'Trade':'Free Agency')+' · Week '+q.week),el('p','small muted',timingDate(q.effectiveAt)+(q.overdue?' · Overdue, awaiting activation or review':'')));
   for(const o of q.operations)row.append(el('p','small',o.franchise+': sends '+(o.remove.join(', ')||'none')+'; receives '+(o.add.join(', ')||'none')));
-  row.append(btn('Edit trade',()=>{editingTrade=q;kind.value=q.kind;for(let i=0;i<fields.length;i++){const f=fields[i],o=q.operations[i];f.team.value=o?.franchise||'';f.remove=[...(o?.remove||[])];f.add=q.kind==='manual_trade'?[]:[...(o?.add||[])];}reason.value=q.reason;const choice=(info.timing?.choices||[]).find(c=>c.effectiveAt===q.effectiveAt);timing.value=choice?String(choice.weeksAhead):'';paint();form.scrollIntoView({block:'start',behavior:'smooth'});}));queued.panel.append(row);
+  row.append(btn('Edit trade',()=>beginEdit(q)),btn('Delete queued trade',()=>cancelMovement(q)));queued.panel.append(row);
  }
- root.append(p.panel,queued.panel);
+ const applied=card('Applied trades','Current-season completed exchanges. Requeue restores original ownership now and schedules the replacement. Deleting reverses and cancels the exchange; audit records are retained.');
+ if(!info.applied?.length)applied.panel.append(el('p','small muted','No applied trades recorded in this season.'));
+ for(const q of info.applied||[]){const row=el('div','txn-franchise');row.append(el('strong','','Trade · '+(q.week?'Week '+q.week:'Previously applied')),el('p','small muted',q.createdAt||''));for(const o of q.operations)row.append(el('p','small',o.franchise+': sends '+o.remove.join(', ')+'; receives '+o.add.join(', ')));const edit=btn('Edit / requeue trade',()=>beginEdit(q)),remove=btn('Delete / reverse trade',()=>cancelMovement(q));edit.disabled=!q.canReverse||!info.timing?.choices?.length;remove.disabled=!q.canReverse;if(q.blockedReason)row.append(el('p','small muted',q.blockedReason));row.append(edit,remove);applied.panel.append(row);}
+ if(info.appliedPartial)applied.panel.append(el('p','small muted','Showing the most recent 100 applied trades.'));
+ root.append(p.panel,queued.panel,applied.panel);
 }
 function renderParticipationRepair(root,info){
  if(!info||info.league?.leagueId!==s.leagueId||info.status==='complete')return;
