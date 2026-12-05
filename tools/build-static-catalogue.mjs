@@ -6,6 +6,7 @@ import {homedir,tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
+import {verifyStaticCatalogue} from './verify-static-catalogue.mjs';
 const tables=['pokemon_catalog_meta','pokemon_catalog','pokemon_moves','pokemon_learnsets'];
 const stats=['hp','atk','def','spa','spd','spe'];
 const key=x=>typeof x==='string'&&/^[a-z0-9]+$/.test(x);
@@ -71,6 +72,14 @@ export function buildCatalogue(data){
 function exec(cmd,args,opts={}){const r=spawnSync(cmd,args,{encoding:'utf8',maxBuffer:64*1024*1024,...opts});if(r.error||r.status!==0)fail(cmd+' failed: '+(r.error?.message||r.stderr||r.status));return r.stdout||'';}
 export function main(args=process.argv.slice(2)){
  const arg=k=>{const i=args.indexOf(k);return i<0?null:args[i+1];};
+ const publish=args.includes('--publish');
+ if(publish){
+  const git=(...a)=>exec('git',a).trim();
+  if(git('branch','--show-current')!=='cloudflare-staging'||git('status','--porcelain'))fail('Use a clean cloudflare-staging checkout before publishing');
+  if(!/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)podraa\/Lamina(?:\.git)?$/i.test(git('remote','get-url','origin')))fail('Origin must be podraa/Lamina');
+  exec('git',['fetch','origin','cloudflare-staging']);
+  if(git('rev-parse','HEAD')!==git('rev-parse','origin/cloudflare-staging'))fail('Checkout is not current. Run git pull --ff-only first.');
+ }
  const dump=resolve(arg('--dump')||join(homedir(),'Downloads','battle-tower-backup.dump'));
  const pg=arg('--pg-restore')||(process.platform==='win32'?'C:\\Program Files\\PostgreSQL\\19\\bin\\pg_restore.exe':'pg_restore');
  if(!existsSync(dump))fail('Original archive not found: '+dump);
@@ -87,6 +96,14 @@ export function main(args=process.argv.slice(2)){
    try{mkdirSync(join(stage,'learnsets'));for(const [p,s] of files){if(Buffer.byteLength(s)>20*1024*1024)fail('Asset exceeds size bound '+p);writeFileSync(join(stage,p),s);}renameSync(stage,snapshotDir);}finally{rmSync(stage,{recursive:true,force:true});}
   }
   const pointer=join(root,'manifest.json.tmp');writeFileSync(pointer,JSON.stringify(manifest)+'\n');renameSync(pointer,join(root,'manifest.json'));
+  verifyStaticCatalogue(root,true);
+  if(publish){
+   exec('git',['add','--','public/catalogue/manifest.json','public/catalogue/'+manifest.snapshot]);
+   const staged=exec('git',['diff','--cached','--name-only']).trim().split(/\r?\n/).filter(Boolean);
+   if(staged.some(p=>p!=='public/catalogue/manifest.json'&&!p.startsWith('public/catalogue/'+manifest.snapshot+'/')))fail('Unexpected staged path; no commit made');
+   if(staged.length){exec('git',['commit','-m','Publish verified static Pokemon catalogue '+manifest.snapshot]);exec('git',['push','origin','cloudflare-staging']);console.log('Published verified reference assets to deployment branch. Confirm Cloudflare build success.');}
+   else console.log('Snapshot already committed; no changes to publish.');
+  }
   console.log('Verified public catalogue '+manifest.snapshot+' / '+manifest.version+': '+JSON.stringify(manifest.counts));
   console.log('Generated '+files.size+' reference assets; no D1 writes. Commit public/catalogue to the deployment branch to publish.');
  }finally{rmSync(tmp,{recursive:true,force:true});}
