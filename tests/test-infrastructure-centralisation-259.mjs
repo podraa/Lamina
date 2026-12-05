@@ -19,7 +19,15 @@ test('account readiness classifies reset-eligible, provisioned, revoked and manu
  }
  sqlite.exec('INSERT INTO lamina_account_access VALUES(\'ready\',\'active\'),(\'waiting\',\'active\'),(\'revoked\',\'revoked\');INSERT INTO "user" VALUES(\'ready\',\'ready@example.org\'),(\'waiting\',\'waiting@example.org\'),(\'other\',\'collision@example.org\');INSERT INTO "account" VALUES(\'ready\',\'ready\',\'credential\',\'hash\'),(\'waiting\',\'waiting\',\'credential\',NULL)');
  assert.deepEqual(await accountReadiness(db),{ready:1,awaiting_password:1,self_service:1,revoked:1,manual_review:2});
- assert.equal(classifyAccount({eligible:1,email:'invalid'}),'manual_review');sqlite.close();
+ assert.equal(classifyAccount({eligible:1,email:'invalid'}),'manual_review');
+ const detail=await accountReadiness(db,{includeExceptions:true});
+ assert.equal(detail.exceptions.length,2);
+ assert.equal(detail.exceptions[0].username,'bad');
+ assert.ok(detail.exceptions[0].reasons.some(x=>x.includes('rejected')));
+ assert.equal(detail.exceptions[1].username,'collision');
+ assert.ok(detail.exceptions[1].reasons.some(x=>x.includes('conflicts')));
+ assert.doesNotMatch(JSON.stringify(detail),/@example\.org|passwordHash|accountId/);
+ sqlite.close();
 });
 function replayFixture(){
  const {sqlite,db}=database();
