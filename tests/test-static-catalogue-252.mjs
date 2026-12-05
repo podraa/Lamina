@@ -80,3 +80,30 @@ test('PostgreSQL text array fields from original archive round-trip without losi
  assert.deepEqual(textArray('{}','test'),[]);
  for(const bad of ['{NULL}','{a,}','{,a}','{{a}}','{"a}','{a}x','[null]'])assert.throws(()=>textArray(bad,'test'),/Invalid/);
 });
+
+test('incomplete profiles preserve exact source counts and only inherit explicitly declared cosmetic data',async()=>{
+ const f=fixture();
+ f.pokemon_catalog[0].raw_data=JSON.stringify({cosmeticFormes:['Garchomp-Cosmetic','Garchomp-Conflicting']});
+ const add=(pokemon_id,base_stats='{}')=>f.pokemon_catalog.push({pokemon_id,source_version:v,name:pokemon_id,base_species:'Garchomp',types:'{}',base_stats,abilities:'{}'});
+ add('garchompcosmetic');add('garchompconflicting','{"hp":70}');add('garchompregional');
+ f.pokemon_catalog_meta[0].species_count='6';
+ const b=buildCatalogue(f),all=JSON.parse(b.files.get('profiles.json'));
+ assert.equal(b.manifest.counts.species,6);
+ assert.equal(all.find(x=>x.id==='garchompcosmetic').profileSource,'garchomp');
+ assert.equal(all.find(x=>x.id==='garchompconflicting').profileStatus,'unavailable');
+ assert.equal(all.find(x=>x.id==='garchompregional').profileStatus,'unavailable');
+ assert.equal(b.profileReport.length,3);
+ const c=await openStaticCatalogue({ASSETS:assets(b)},'https://laminaapp.org');
+ const p=await c.profiles(['garchompcosmetic','garchompregional','garchompconflicting']);
+ assert.equal(p.profiles.length,1);assert.deepEqual(p.missing,['garchompregional','garchompconflicting']);
+ assert.equal((await c.learnset('garchompcosmetic')).available,false);
+ const audit=await c.audit();assert.equal(audit.counts.species,6);assert.equal(audit.ids.size,4);assert.equal(audit.unavailable.length,2);
+});
+test('invalid cosmetic parent never supplies fabricated attributes',()=>{
+ const f=fixture();
+ f.pokemon_catalog[0].raw_data=JSON.stringify({cosmeticFormes:['Togekiss']});
+ f.pokemon_catalog[0].abilities='null';
+ f.pokemon_catalog[2].base_stats='{}';
+ const b=buildCatalogue(f);
+ assert.equal(b.profileReport.filter(x=>x.status==='unavailable').length,2);
+});

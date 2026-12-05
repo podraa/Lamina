@@ -32,7 +32,7 @@ export async function openStaticCatalogue(env,origin){
   const all=await read('profiles.json');
   if(!Array.isArray(all)||all.length!==m.counts.species)throw Error('Static species count mismatch');
   const wanted=names===null?null:[...new Set(names.map(ownershipKey).filter(Boolean))],set=wanted===null?null:new Set(wanted);
-  const result=set===null?all:all.filter(p=>set.has(p.id));
+  const result=all.filter(p=>p.profileStatus!=='unavailable'&&(set===null||set.has(p.id)));
   const present=new Set(result.map(p=>p.id));
   return {version:m.version,profiles:result,missing:(wanted||[]).filter(x=>!present.has(x)),learnsetsAvailable:true};
  }
@@ -51,13 +51,13 @@ export async function openStaticCatalogue(env,origin){
   return {version:m.version,complete:true,known:[...ids],matches:[...matches].sort()};
  }
  async function audit(){
-  const [p,moves,index]=await Promise.all([profiles(null),read('moves.json'),read('move-index.json')]);
-  const available=new Set(p.profiles.map(x=>x.id)),learned=new Set(),total=Object.entries(index).reduce((n,[move,list])=>{
-   if(!own(moves,move)||!Array.isArray(list)||new Set(list).size!==list.length||list.some(x=>!available.has(x)||!ids.has(x)))throw Error('Static reverse index mismatch');
+  const [p,moves,index]=await Promise.all([read('profiles.json'),read('moves.json'),read('move-index.json')]);
+  const allIds=new Set(p.map(x=>x.id)),available=new Set(p.filter(x=>x.profileStatus!=='unavailable').map(x=>x.id)),unavailable=p.filter(x=>x.profileStatus==='unavailable').map(x=>x.id),learned=new Set(),total=Object.entries(index).reduce((n,[move,list])=>{
+   if(!own(moves,move)||!Array.isArray(list)||new Set(list).size!==list.length||list.some(x=>!allIds.has(x)||!ids.has(x)))throw Error('Static reverse index mismatch');
    for(const x of list)learned.add(x);return n+list.length;
   },0);
-  if(available.size!==m.counts.species||Object.keys(moves).length!==m.counts.moves||total!==m.counts.learnsets||learned.size!==ids.size)throw Error('Static catalogue counts mismatch');
-  return {version:m.version,snapshot:m.snapshot,counts:m.counts,ids:available,learned};
+  if(allIds.size!==m.counts.species||p.length!==allIds.size||Object.keys(moves).length!==m.counts.moves||total!==m.counts.learnsets||learned.size!==ids.size)throw Error('Static catalogue counts mismatch');
+  return {version:m.version,snapshot:m.snapshot,counts:m.counts,ids:available,learned,unavailable};
  }
  return {source:'static',manifest:m,profiles,learnset,moveSearch,audit};
 }

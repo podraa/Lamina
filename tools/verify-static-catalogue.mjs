@@ -18,6 +18,20 @@ export function verifyStaticCatalogue(root=resolve('public/catalogue'),required=
  const read=p=>{const bytes=readFileSync(join(base,p));if(hash(bytes)!==m.checksums[p])throw Error('Asset checksum mismatch '+p);return JSON.parse(bytes);};
  const profiles=read('profiles.json'),moves=read('moves.json'),index=read('move-index.json'),ids=new Set(profiles.map(x=>x.id)),expected=new Map();let count=0;
  if(ids.size!==m.counts.species||profiles.length!==ids.size||Object.keys(moves).length!==m.counts.moves||profiles.some(x=>x.version!==m.version))throw Error('Species or move count mismatch');
+ const byId=new Map(profiles.map(p=>[p.id,p]));
+ const statKeys=['hp','atk','def','spa','spd','spe'];
+ const valid=p=>Array.isArray(p.types)&&p.types.length>=1&&p.types.length<=2&&p.types.every(t=>typeof t==='string'&&t.trim())&&p.stats&&statKeys.every(k=>Number.isFinite(p.stats[k])&&p.stats[k]>0)&&Array.isArray(p.abilities)&&p.abilities.length>0&&p.abilities.every(a=>typeof a==='string'&&a.trim());
+ for(const p of profiles){
+  if(p.profileStatus==='unavailable'){
+   if(!Array.isArray(p.profileIssues)||!p.profileIssues.length||p.types?.length!==0||Object.keys(p.stats||{}).length||p.abilities?.length!==0)throw Error('Invalid unavailable profile '+p.id);
+  }else{
+   if(!valid(p))throw Error('Invalid analysis profile '+p.id);
+   if(p.profileStatus==='cosmetic_inherited'){
+    const parent=byId.get(p.profileSource);
+    if(!parent||parent.id===p.id||parent.profileStatus||!valid(parent)||JSON.stringify([parent.types,parent.stats,parent.abilities])!==JSON.stringify([p.types,p.stats,p.abilities]))throw Error('Invalid cosmetic parent '+p.id);
+   }else if(p.profileStatus!==undefined)throw Error('Unknown profile status '+p.id);
+  }
+ }
  for(const mon of m.learnsetIds){
   if(!ids.has(mon))throw Error('Unknown species '+mon);
   const rows=read('learnsets/'+mon+'.json'),seen=new Set();
