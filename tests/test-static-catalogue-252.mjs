@@ -47,3 +47,19 @@ test('missing manifest falls back, disabled static rolls back, corrupted file do
  const c=await openStaticCatalogue({ASSETS:assets(b,key=>key==='profiles.json'?new Response('[]'):null)},'https://laminaapp.org');await assert.rejects(c.profiles(null),/checksum/);
  const d=await openStaticCatalogue({ASSETS:assets(b,key=>key==='learnsets/garchomp.json'?new Response(null,{status:404}):null)},'https://laminaapp.org');await assert.rejects(d.learnset('garchomp'),/unavailable/);
 });
+
+test('deployment verifier checks every exact learnset file, not only aggregate counts',async()=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os'),{join}=await import('node:path');
+ const {verifyStaticCatalogue}=await import('../tools/verify-static-catalogue.mjs');
+ const root=mkdtempSync(join(tmpdir(),'catalogue-verify-test-'));
+ try{
+  const b=buildCatalogue(fixture()),base=join(root,b.manifest.snapshot);
+  mkdirSync(join(base,'learnsets'),{recursive:true});
+  writeFileSync(join(root,'manifest.json'),JSON.stringify(b.manifest));
+  for(const [p,s] of b.files)writeFileSync(join(base,p),s);
+  assert.equal(verifyStaticCatalogue(root,true).counts.learnsets,3);
+  writeFileSync(join(base,'learnsets','garchomp.json'),'[]');
+  assert.throws(()=>verifyStaticCatalogue(root,true),/checksum/);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
