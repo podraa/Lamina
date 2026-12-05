@@ -111,7 +111,7 @@ export function validatePending(snapshot,directory,rules,queue){
 export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.now(),newId=crypto.randomUUID()){
  const data=structuredClone(readSeasonSnapshot(snapshot)),queue=pendingMovements(data);
  const editId=payload?.editTradeId,prior=editId?queue.find(q=>q.id===editId):null;
- if(editId&&!prior)throw Error('Queued trade no longer exists; refresh');
+ if(editId&&(!prior||payload.expectedRevision!==prior.revision))throw Error('Queued trade changed or no longer exists; refresh');
  if(prior&&payload.kind!==prior.kind)throw Error('Transaction type cannot change when editing');
  if(payload.kind==='correction'){
   if(editId)throw Error('Cannot edit a queued trade into a correction');
@@ -123,6 +123,7 @@ export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.
  }
  const timing=tradeTiming(data,now),choice=timing?.choices.find(c=>c.weeksAhead===payload.weeksAhead);
  if(!choice)throw Error('Choose an available next or following fixture week; configure the season start date and fixture first');
+ if(payload.expectedEffectiveAt!==choice.effectiveAt)throw Error('Fixture week changed; refresh before confirming');
  const plan=planRosterTransaction(data,directory,rules,payload);
  const item={id:prior?.id||newId,kind:plan.kind,reason:plan.reason,operations:plan.operations,week:choice.week,effectiveAt:choice.effectiveAt,seasonStartDate:timing.seasonStartDate,revision:newId};
  const next=queue.filter(q=>q.id!==item.id).concat(item);
