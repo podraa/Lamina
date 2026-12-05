@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tradeTiming,pendingMovements} from '../worker/lamina-trade-timing.mjs';
-import {prepareRosterMutation,planRosterTransaction,validatePending,reverseAppliedTrade} from '../worker/lamina-roster-write.mjs';
+import {prepareRosterMutation,planRosterTransaction,validatePending,reverseAppliedTrade,restoreMissingDropPrices} from '../worker/lamina-roster-write.mjs';
 import {projectTradeHistory} from '../worker/lamina-trade-history.mjs';
 const now=Date.parse('2026-12-05T02:00:00Z');
 const roster={settings:{seasonStartDate:'2026-11-30',fixture:{rounds:[1,2,3,4].map(week=>({week,matches:[]}))},rosters:{A:[{name:'Pikachu',points:10},{name:'Raichu',points:10}],B:[{name:'Gengar',points:10},{name:'Haunter',points:10}]},freeAgency:{mons:[{name:'Eevee',points:10},{name:'Ditto',points:10}]}}};
@@ -77,7 +77,7 @@ test('Free Agency reversal restores drops, releases acquisitions, and keeps orig
  const legacy={...prior,rawMetadata:'{}'};
  assert.ok(reverseAppliedTrade(applied.data,directory,rules,legacy,[]).settings.rosters.A.some(m=>m.name==='Pikachu'&&m.points===10));
  const missing=structuredClone(applied.data);missing.settings.freeAgency.mons=missing.settings.freeAgency.mons.filter(m=>m.name!=='Pikachu');
- assert.throws(()=>reverseAppliedTrade(missing,directory,rules,legacy,[]),/verified priced Free Agent/);
+ assert.throws(()=>reverseAppliedTrade(missing,directory,rules,legacy,[]),/No verified historical price/);
  const noPrice=structuredClone(applied.data);noPrice.settings.freeAgency.mons=noPrice.settings.freeAgency.mons.filter(m=>m.name!=='Eevee');
  assert.throws(()=>reverseAppliedTrade(noPrice,directory,rules,prior,[]),/verified Free Agency price/);
  const later={id:'later',transactionType:'roster_edit',createdAt:'2026-12-02T00:00:00Z',operations:JSON.stringify([{franchise:'B',remove:[],add:['Pikachu']}]),metadata:JSON.stringify({kind:'correction'})};
@@ -87,4 +87,24 @@ test('acquisition without a drop can be reversed',()=>{
  const p=planRosterTransaction(roster,directory,rules,{kind:'free_agency',reason:'Acquire',operations:[{franchise:'A',remove:[],add:['Eevee']}]});
  const restored=reverseAppliedTrade(p.data,directory,rules,{id:'FA',kind:'free_agency',status:'effective',operations:p.operations,createdAt:'2026-12-01T00:00:00Z',rawMetadata:'{}'},[]);
  assert.deepEqual(restored.settings.rosters,roster.settings.rosters);
+});
+
+test('legacy missing FA drop prices recovered from same-season draft evidence without mutating input',()=>{
+ const source=structuredClone(roster);
+ const fa={kind:'free_agency',reason:'Legacy',operations:[{franchise:'A',remove:['Pikachu'],add:['Eevee']}]};
+ const applied=planRosterTransaction(source,directory,rules,fa).data;
+ applied.settings.freeAgency.mons=applied.settings.freeAgency.mons.filter(m=>m.name!=='Pikachu');
+ const prior={id:'FA',kind:'free_agency',status:'effective',operations:fa.operations,createdAt:'2026-12-01T00:00:00Z',rawMetadata:'{}'};
+ const original=JSON.stringify(applied);
+ const recovery=restoreMissingDropPrices(applied,prior,[{name:'Pikachu',points:10}]);
+ assert.deepEqual(recovery.recovered,[{name:'Pikachu',points:10,source:'season_draft_ledger'}]);
+ const reversed=reverseAppliedTrade(applied,directory,rules,prior,[],[{name:'Pikachu',points:10}]);
+ assert.equal(reversed.settings.rosters.A.find(m=>m.name==='Pikachu').points,10);
+ assert.equal(JSON.stringify(applied),original);
+ assert.throws(()=>reverseAppliedTrade(applied,directory,rules,prior,[],[{name:'Pikachu',points:10},{name:'Pikachu',points:11}]),/Conflicting historical prices/);
+ assert.throws(()=>reverseAppliedTrade(applied,directory,rules,prior,[],[{name:'Pikachu',points:null}]),/No verified historical price/);
+ applied.settings.draft={picks:[{name:'Pikachu',points:10}]};
+ assert.equal(restoreMissingDropPrices(applied,prior).recovered[0].source,'season_draft_picks');
+ applied.settings.draft={pool:[{name:'Pikachu',points:10,costTbd:true}]};
+ assert.throws(()=>restoreMissingDropPrices(applied,prior),/No verified historical price/);
 });

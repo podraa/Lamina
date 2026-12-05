@@ -32,7 +32,7 @@ test('default-off roster writes never access D1',async()=>{
 
 test('atomic roster update and audit commit together; failed audit rolls back',async()=>{
  const d=new DatabaseSync(':memory:');
- d.exec("CREATE TABLE legacy_auth_users(id TEXT,email TEXT);CREATE TABLE leagues(id TEXT,name TEXT);CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);CREATE TABLE league_trade_rules(league_id TEXT,season_id TEXT,salary_cap REAL,team_salary_caps TEXT,min_roster_size INTEGER,max_roster_size INTEGER,team_trade_limit INTEGER,free_agency_trade_limit INTEGER,updated_at TEXT);CREATE TABLE admin_roster_transactions(id TEXT PRIMARY KEY,league_id TEXT,season_id TEXT,actor_id TEXT,league_name TEXT,season_name TEXT,reason TEXT,transaction_type TEXT,operations TEXT,metadata TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);");
+ d.exec("CREATE TABLE draft_picks(league_id TEXT,season_id TEXT,mon_name TEXT,points REAL,reverted_at TEXT);CREATE TABLE legacy_auth_users(id TEXT,email TEXT);CREATE TABLE leagues(id TEXT,name TEXT);CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);CREATE TABLE league_trade_rules(league_id TEXT,season_id TEXT,salary_cap REAL,team_salary_caps TEXT,min_roster_size INTEGER,max_roster_size INTEGER,team_trade_limit INTEGER,free_agency_trade_limit INTEGER,updated_at TEXT);CREATE TABLE admin_roster_transactions(id TEXT PRIMARY KEY,league_id TEXT,season_id TEXT,actor_id TEXT,league_name TEXT,season_name TEXT,reason TEXT,transaction_type TEXT,operations TEXT,metadata TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);");
  const league='l',user='u',email='one@example.test';
  d.prepare('INSERT INTO leagues VALUES (?,?)').run(league,'League');
  for(const [id,name,role] of [[user,'Alpha','commissioner'],['v','Beta','player']]){
@@ -98,6 +98,22 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  const cancelFA=await applyRosterTransaction(db,user,email,league,{action:'cancel',transactionId:f.body.transactionId,expectedRevision:JSON.parse(faAudit().metadata).revision,confirm:true,seasonId:'s'},now);
  assert.equal(cancelFA.status,200,JSON.stringify(cancelFA.body));assert.equal(current().settings.rosters.Alpha[0].custom,'keep');
  assert.equal(JSON.parse(faAudit().metadata).status,'cancelled');
+ // Simulate a pre-scheduler FA transaction that lost its dropped roster-only entry.
+ const legacySnapshot=planRosterTransaction(current(),directory,rules,fa).data;
+ legacySnapshot.settings.freeAgency.mons=legacySnapshot.settings.freeAgency.mons.filter(m=>m.name!=='Mew');
+ d.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify(legacySnapshot));
+ d.prepare('INSERT INTO admin_roster_transactions(id,league_id,season_id,actor_id,league_name,season_name,reason,transaction_type,operations,metadata,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run('legacy',league,'s',user,'League','Season','Legacy FA','roster_edit',JSON.stringify(fa.operations),JSON.stringify({kind:'free_agency',tradeCreditsApplied:false}),'2026-12-05T00:00:00Z');
+ const pick=d.prepare('INSERT INTO draft_picks VALUES(?,?,?,?,?)');
+ pick.run(league,'s','Mew',10,null);pick.run(league,'other','Mew',99,null);pick.run('other','s','Mew',98,null);pick.run(league,'s','Mew',97,'2026-11-30');
+ const legacyInfo=await loadRosterEditor(db,user,email,league,true);
+ assert.equal(legacyInfo.body.applied.find(x=>x.id==='legacy').canReverse,true);
+ const legacyRequeue=await applyRosterTransaction(db,user,email,league,{...fa,action:'requeue',transactionId:'legacy',expectedRevision:null,confirm:true},now);
+ assert.equal(legacyRequeue.status,200,JSON.stringify(legacyRequeue.body));
+ assert.equal(current().settings.rosters.Alpha[0].points,10);
+ const legacyMeta=JSON.parse(d.prepare("SELECT metadata FROM admin_roster_transactions WHERE id='legacy'").get().metadata);
+ assert.equal(legacyMeta.priceRecoveries[0].source,'season_draft_ledger');
+ assert.equal(legacyMeta.priceRecoveries[0].points,10);
+ assert.equal((await applyRosterTransaction(db,user,email,league,{action:'cancel',transactionId:'legacy',expectedRevision:legacyMeta.revision,confirm:true,seasonId:'s'},now)).status,200);
  const saved=d.prepare('SELECT data FROM league_seasons').get().data;
  d.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_roster_transactions BEGIN SELECT RAISE(ABORT,'audit failed'); END;");
  await assert.rejects(applyRosterTransaction(db,user,email,league,{seasonId:'s',kind:'free_agency',reason:'Acquire',operations:[{franchise:'Alpha',remove:[],add:['Pikachu']}],weeksAhead:1,expectedEffectiveAt:new Date(monday).toISOString()},now));
