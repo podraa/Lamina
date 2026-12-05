@@ -108,3 +108,16 @@ test('legacy missing FA drop prices recovered from same-season draft evidence wi
  applied.settings.draft={pool:[{name:'Pikachu',points:10,costTbd:true}]};
  assert.throws(()=>restoreMissingDropPrices(applied,prior),/No verified historical price/);
 });
+
+test('historical cap acknowledgement is not a general roster validation bypass',()=>{
+ const fa={kind:'free_agency',reason:'Legacy',operations:[{franchise:'A',remove:['Pikachu'],add:['Eevee']}],weeksAhead:1,expectedEffectiveAt:trade.expectedEffectiveAt};
+ const applied=planRosterTransaction(roster,directory,rules,fa).data;
+ const prior={id:'FA',kind:'free_agency',status:'effective',operations:fa.operations,createdAt:'2026-12-01T00:00:00Z',rawMetadata:'{}'};
+ const strict={...rules,teamSalaryCaps:{A:19}};
+ assert.throws(()=>reverseAppliedTrade(applied,directory,strict,prior,[]),/explicit restoration acknowledgement/);
+ const warnings=[];
+ const reversed=reverseAppliedTrade(applied,directory,strict,prior,[],[],{allowHistoricalCap:true,warnings});
+ assert.deepEqual(warnings,[{franchise:'A',points:20,cap:19,overBy:1}]);
+ assert.throws(()=>prepareRosterMutation(reversed,directory,strict,{...fa,historicalInverse:true,allowHistoricalCap:true},now,'T'),/salary cap/);
+ assert.throws(()=>reverseAppliedTrade(applied,directory,{...strict,minRosterSize:3},prior,[],[],{allowHistoricalCap:true}),/minimum/);
+});
