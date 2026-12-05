@@ -24,11 +24,12 @@ test('approved imported member can self-provision without changing membership or
  assert.equal(await prepareExistingRecovery(env,email),true);
  assert.equal(d.prepare('SELECT password FROM "account"').get().password,'existing-hash');
 });
-test('revoked, duplicate, unapproved, inactive and conflicting identities fail closed',async()=>{
+test('revoked, duplicate, blocked, inactive and conflicting identities fail closed',async()=>{
  for(const sql of [
   "INSERT INTO lamina_account_access(user_id,status) VALUES ('u','revoked')",
   "INSERT INTO legacy_auth_users VALUES ('other','member@example.test')",
-  "UPDATE profiles SET status='pending'",
+  "UPDATE profiles SET status='rejected'",
+  "UPDATE profiles SET email='different@example.test'",
   "UPDATE league_members SET status='removed'",
   "UPDATE leagues SET status='inactive'",
   "INSERT INTO \"user\"(id,name,email,createdAt,updatedAt) VALUES ('other','Other','member@example.test','now','now')"
@@ -36,6 +37,18 @@ test('revoked, duplicate, unapproved, inactive and conflicting identities fail c
   const {d,env}=fixture();d.exec(sql);assert.equal(await prepareExistingRecovery(env,email),false,sql);
   assert.equal(d.prepare("SELECT COUNT(*) AS n FROM lamina_account_access WHERE status='active'").get().n,0);
  }
+});
+test('imported pending profile with active membership recovers without changing the profile or league',async()=>{
+ const {d,env}=fixture();d.exec("UPDATE profiles SET status='pending'");
+ assert.equal(await prepareExistingRecovery(env,email),true);
+ assert.equal(d.prepare("SELECT status FROM profiles WHERE id='u'").get().status,'pending');
+ assert.equal(d.prepare("SELECT status FROM league_members WHERE user_id='u'").get().status,'active');
+ assert.equal(d.prepare("SELECT status FROM lamina_account_access WHERE user_id='u'").get().status,'active');
+ assert.equal(d.prepare('SELECT password FROM "account"').get().password,null);
+});
+test('pending profile without an active league does not gain access',async()=>{
+ const {d,env}=fixture();d.exec("UPDATE profiles SET status='pending'; UPDATE league_members SET status='pending'");
+ assert.equal(await prepareExistingRecovery(env,email),false);
 });
 test('disabled self-service and one-account mode do not provision',async()=>{
  const {env}=fixture();

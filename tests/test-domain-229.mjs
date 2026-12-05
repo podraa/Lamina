@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import worker from '../worker/index.mjs';
+import worker,{WORKSPACE_RELEASE} from '../worker/index.mjs';
 import {legacyDomainRedirect,productionDomainActive,productionOrigin,previousOrigin} from '../worker/lamina-domain.mjs';
 const live={AUTH_BASE_URL:productionOrigin,AUTH_PILOT_ENABLED:'true',LAMINA_REGISTRATION_ENABLED:'true',LAMINA_MULTI_ACCOUNT_ENABLED:'true'};
 const old={...live,AUTH_BASE_URL:previousOrigin};
@@ -38,7 +38,7 @@ test('old API writes and reads do not cross origins; health remains accessible f
  assert.equal(legacyDomainRedirect(new Request(previousOrigin+'/api/pilot/me'),live),null);
  for(const origin of [previousOrigin,productionOrigin]){
   const r=await worker.fetch(new Request(origin+'/api/health'),live,{});
-  const h=await r.json();assert.equal(h.workspaceRelease,'CP4.241');assert.equal(h.productionDomainActive,true);assert.equal(h.registrationEnabled,true);assert.equal(h.multiAccountEnabled,true);
+  const h=await r.json();assert.match(WORKSPACE_RELEASE,/^CP4\.\d+$/);assert.equal(h.workspaceRelease,WORKSPACE_RELEASE);assert.equal(h.productionDomainActive,true);assert.equal(h.registrationEnabled,true);assert.equal(h.multiAccountEnabled,true);
  }
  const r=await worker.fetch(new Request(previousOrigin+'/api/health'),old,{});assert.equal((await r.json()).productionDomainActive,false);
 });

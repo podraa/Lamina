@@ -29,7 +29,7 @@ export async function inspectRecovery(env,email){
  else if(!result.selfServiceEnabled)reason='SELF_SERVICE_DISABLED';
  else if(details.eligibleForProvision)reason='ELIGIBLE_FOR_SELF_SERVICE';
  else if(!details.legacyEmailCanonical&&l.email.toLowerCase()!==email)reason='IMPORTED_EMAIL_WHITESPACE';
- else if(details.grantStatus==='missing'&&(details.profileStatus!=='approved'||!details.profileEmailMatches))reason='PROFILE_NOT_APPROVED_OR_MISMATCHED';
+ else if(details.grantStatus==='missing'&&(!['approved','pending'].includes(details.profileStatus)||!details.profileEmailMatches))reason='PROFILE_STATUS_BLOCKED_OR_EMAIL_MISMATCH';
  else if(details.grantStatus==='missing'&&!details.activeLeagueMemberships)reason='NO_ACTIVE_LEAGUE_MEMBERSHIP';
  else if(creds.length>1||creds.some(c=>!c.identityMatches))reason='CREDENTIAL_CONFLICT';
  else if(details.passwordSet&&details.grantStatus==='missing')reason='EXISTING_PASSWORD_WITHOUT_GRANT';
