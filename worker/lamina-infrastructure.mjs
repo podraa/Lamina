@@ -1,3 +1,4 @@
+import {openStaticCatalogue} from './lamina-static-catalogue.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {readSeasonSnapshot,projectRosters,ownershipKey} from './lamina-ownership.mjs';
@@ -5,7 +6,7 @@ import {reviewedParsers} from './generated-parsers/index.mjs';
 const required={table:['legacy_auth_users','user','account','session','verification','rateLimit','lamina_account_access','profiles','leagues','league_members','franchises','franchise_assignments','league_seasons','league_season_memberships','league_member_preferences','match_prep_layouts','match_prep_notes','match_prep_items','pokemon_catalog','pokemon_catalog_meta','pokemon_moves','pokemon_learnsets','replay_parser_versions','replay_parser_active','replays','league_replays','sbl_mvp_ballots','sbl_mvp_matches','sbl_mvp_event_log','lamina_mvp_assignments','lamina_mvp_publications','admin_logs'],trigger:['mvp_vote_insert_audit','mvp_vote_update_audit','mvp_window_insert_audit','mvp_window_update_audit','lamina_mvp_lock_reopen','lamina_mvp_lock_insert','lamina_mvp_lock_update'],index:['sbl_mvp_one_admin_per_game','franchise_assignments_one_active_franchise','franchise_assignments_one_active_user']};
 const first=async(db,q,...v)=>db.prepare(q).bind(...v).first();
 const count=async(db,q,...v)=>Number((await first(db,q,...v))?.n||0);
-export async function infrastructureAudit(db){
+export async function infrastructureAudit(db,staticSource=null){
  const objects=(await db.prepare("SELECT name,type FROM sqlite_master WHERE type IN ('table','trigger','index')").all()).results||[];
  const missing=Object.entries(required).flatMap(([type,names])=>names.filter(name=>!objects.some(o=>o.type===type&&o.name===name)));
  const checks=[];
@@ -27,6 +28,15 @@ export async function infrastructureAudit(db){
   add('ownership','Active ownership integrity',invalid||duplicate||multiple||seasonLinks?'blocked':'pass',invalid+' invalid assignments; '+duplicate+' conflicting ownership groups; '+multiple+' leagues with multiple active seasons; '+seasonLinks+' inconsistent season memberships.');
  });
  await check('catalogue','Catalogue data and roster coverage',async()=>{
+  if(staticSource){
+   const a=await staticSource.audit(),seasons=(await db.prepare("SELECT data FROM league_seasons WHERE status='active' LIMIT 101").all()).results||[];
+   if(seasons.length>100)throw Error('Audit bound exceeded');
+   const rostered=new Set();let invalid=0;
+   for(const row of seasons){try{for(const t of projectRosters(readSeasonSnapshot(row.data)).teams)for(const mon of t.pokemon)rostered.add(ownershipKey(mon.name));}catch{invalid++;}}
+   const absent=[...rostered].filter(x=>!a.ids.has(x)),noLearnset=[...rostered].filter(x=>a.ids.has(x)&&!a.learned.has(x));
+   add('catalogue','Catalogue data and roster coverage',absent.length||invalid?'blocked':noLearnset.length?'review':'pass','Static snapshot '+a.snapshot+': '+a.counts.species+' species, '+a.counts.moves+' moves, '+a.counts.learnsets+' learnset rows; '+absent.length+' missing roster forms; '+noLearnset.length+' roster forms without exact learnsets; '+invalid+' invalid league snapshots. Manifest and index counts verified.'+(absent.length?' Missing: '+absent.slice(0,30).join(', '):'')+(noLearnset.length?' Missing exact learnsets: '+noLearnset.slice(0,30).join(', '):''));
+   return;
+  }
   const m=await first(db,'SELECT active_version AS version,species_count AS species,move_count AS moves,learnset_count AS learnsets FROM pokemon_catalog_meta WHERE singleton=1');
   if(!m?.version){add('catalogue','Catalogue data and roster coverage','blocked','No active catalogue version.');return;}
   const [species,moves,learnsets,covered,seasons]=await Promise.all([
@@ -55,11 +65,11 @@ export async function infrastructureAudit(db){
   const singleCopy=await count(db,`SELECT COUNT(*) n FROM (SELECT a.league_id,a.season_id,a.replay_id FROM league_replays a JOIN league_seasons s ON s.id=a.season_id AND s.league_id=a.league_id AND s.status='active' WHERE NOT EXISTS(SELECT 1 FROM replays b WHERE b.league_id=a.league_id AND b.season_id=a.season_id AND b.replay_id=a.replay_id) UNION ALL SELECT a.league_id,a.season_id,a.replay_id FROM replays a JOIN league_seasons s ON s.id=a.season_id AND s.league_id=a.league_id AND s.status='active' WHERE NOT EXISTS(SELECT 1 FROM league_replays b WHERE b.league_id=a.league_id AND b.season_id=a.season_id AND b.replay_id=a.replay_id))`);
   add('replays','Replay stores and active parser',!ready||conflict||factConflict?'blocked':singleCopy?'review':'pass',(ready?'Verified parser v'+parser.version:'No verified active parser')+'; '+conflict+' fixture/result conflicts; '+factConflict+' raw derived-fact differences; '+singleCopy+' single-store records. Differences require review, not automatic overwriting.');
  });
- add('external','External cutover verification','review','Run the verified local backup and catalogue restore workflow, then confirm live user acceptance. Legacy route guard remains opt-in and reversible. No automatic cutover or legacy deletion.');
+ add('external','External cutover verification','review','Publish and verify the static catalogue snapshot, then confirm live user acceptance. D1 catalogue remains a rollback source. Legacy route guard remains opt-in and reversible. No automatic cutover or legacy deletion.');
  return {checks,readOnly:true,readyForReview:checks.every(c=>c.status!=='blocked'),backendCutoverComplete:false};
 }
 export async function handleInfrastructure(req,env,ctx,getSession){
  const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
  if(req.method!=='GET')return reply(405,{error:'Method not allowed'});if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
- try{const s=await getSession(req,env,ctx),u=s?.user;if(!s?.session?.id||!u?.id)return reply(401,{error:'Sign in first'});if(!await authorizedPilotAccount(env,u)||!(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin)return reply(403,{error:'Site admin required'});return reply(200,await infrastructureAudit(env.AUTH_DB));}catch{return reply(503,{error:'Infrastructure audit unavailable'});}
+ try{const s=await getSession(req,env,ctx),u=s?.user;if(!s?.session?.id||!u?.id)return reply(401,{error:'Sign in first'});if(!await authorizedPilotAccount(env,u)||!(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin)return reply(403,{error:'Site admin required'});return reply(200,await infrastructureAudit(env.AUTH_DB,await openStaticCatalogue(env,new URL(req.url).origin)));}catch{return reply(503,{error:'Infrastructure audit unavailable'});}
 }

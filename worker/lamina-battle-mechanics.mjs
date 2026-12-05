@@ -1,8 +1,8 @@
-/* Version-pinned standard Gen 9 calculator. D1 remains the species/move
+/* Version-pinned standard Gen 9 calculator. The shared catalogue remains the species/move
  authority; the bundled engine supplies mechanics, not a second roster dex.
  No substitution of unsupported or divergent custom forms. */
 import {calculate,Pokemon,Move,Field,Generations} from '@smogon/calc';
-import {catalogueProfiles,catalogueLearnset} from './lamina-catalogue.mjs';
+import {catalogueProfiles,catalogueLearnset,openCatalogue} from './lamina-catalogue.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {ownershipKey} from './lamina-ownership.mjs';
 const gen=Generations.get(9),stats=['hp','atk','def','spa','spd','spe'];
@@ -66,11 +66,11 @@ export function calculateScenario(attacker,defender,move,profiles,moveMeta,field
  if(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<min||!Number.isFinite(hp)||hp<=0)throw Error('Damage result unavailable');
  return {min,max,hp,minPercent:100*min/hp,maxPercent:100*max/hp,hits:result.move.hits,attacker:attacker.name,defender:defender.name,move:moveData.name};
 }
-export async function calculateMatchup(db,p){
+export async function calculateMatchup(db,p,catalogue={profiles:names=>catalogueProfiles(db,names),learnset:name=>catalogueLearnset(db,name)}){
  if(!p||p.generation!==9||!validName(p.attacker?.name)||!validName(p.move?.id)||!Array.isArray(p.defenders)||!p.defenders.length||p.defenders.length>12||p.defenders.some(d=>!validName(d?.name)))return res(400,{error:'Select a Gen 9 attacker, move and up to 12 defenders'});
- const profiles=await catalogueProfiles(db,[p.attacker.name,...p.defenders.map(d=>d.name)]);
+ const profiles=await catalogue.profiles([p.attacker.name,...p.defenders.map(d=>d.name)]);
  if(!profiles.version||p.catalogueVersion!==profiles.version)return res(409,{error:'Catalogue changed; refresh the matchup'});
- const learned=await catalogueLearnset(db,p.attacker.name);
+ const learned=await catalogue.learnset(p.attacker.name);
  if(learned.version!==profiles.version)return res(409,{error:'Catalogue changed; refresh'});
  const move=learned.moves.find(m=>m.id===ownershipKey(p.move.id));
  if(!move)return res(422,{error:'Exact-form move evidence is unavailable'});
@@ -86,6 +86,6 @@ export async function handleBattleMechanics(req,env,ctx,getSession){
  if(req.headers.get('origin')!==new URL(req.url).origin||!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return reply(403,{error:'Invalid origin or content type'});
  try{const session=await getSession(req,env,ctx),u=session?.user;if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
  const raw=await req.text();if(raw.length>16000)return reply(413,{error:'Scenario too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
- const r=await calculateMatchup(env.AUTH_DB,p);return reply(r.status,r.body);
+ const r=await calculateMatchup(env.AUTH_DB,p,await openCatalogue(env,new URL(req.url).origin));return reply(r.status,r.body);
  }catch{return reply(503,{error:'Battle calculator unavailable'});}
 }

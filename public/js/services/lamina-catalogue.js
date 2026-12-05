@@ -1,4 +1,4 @@
-/* Exact D1 catalogue lookup, shared by all new analysis panels. No base-form fallback. */
+/* Exact shared catalogue lookup, shared by all new analysis panels. No base-form fallback. */
 (()=>{
  const SBL=window.SBL=window.SBL||{};
  const key=x=>String(x||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^primal[ -]+(kyogre|groudon)$/,'$1-primal').replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2').replace(/^mega[ -]+(.+)$/,'$1-mega').replace(/[^a-z0-9]/g,'');
