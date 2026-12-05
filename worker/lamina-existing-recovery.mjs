@@ -9,7 +9,7 @@ export const existingRecoveryEligibilitySQL=String.raw`SELECT l.id,lower(trim(l.
  AND (SELECT COUNT(*) FROM legacy_auth_users x WHERE lower(x.email)=lower(l.email))=1
  AND NOT EXISTS(SELECT 1 FROM lamina_account_access g WHERE g.user_id=l.id AND g.status<>'active')
  AND (EXISTS(SELECT 1 FROM lamina_account_access g WHERE g.user_id=l.id AND g.status='active')
- OR (p.status='approved' AND lower(p.email)=lower(l.email)
+ OR (p.status IN ('approved','pending') AND lower(p.email)=lower(l.email)
  AND EXISTS(SELECT 1 FROM league_members m JOIN leagues q ON q.id=m.league_id AND q.status='active' WHERE m.user_id=l.id AND m.status='active')))
  AND NOT EXISTS(SELECT 1 FROM "user" u WHERE (u.id=l.id OR lower(u.email)=lower(l.email)) AND NOT(u.id=l.id AND lower(u.email)=lower(l.email)))
  AND NOT EXISTS(SELECT 1 FROM "account" a WHERE a."userId"=l.id AND a."providerId"='credential' AND a."accountId"<>l.id)
