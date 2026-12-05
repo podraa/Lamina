@@ -83,7 +83,8 @@ export async function sendCloudflareAccountEmail(env,recipient,secureURL,verific
     from:{email:'accounts@laminaapp.org',name:'Lamina'},
     to:recipient,
     subject:verification?'Verify your Lamina email':'Set your Lamina password',
-    text:'Use this secure link to '+(verification?'verify your Lamina email':'set your Lamina password')+'. It expires in 1 hour.\n\n'+secureURL+'\n\nIf you did not request this, you can ignore this message.'\n  });
+    text:'Use this secure link to '+(verification?'verify your Lamina email':'set your Lamina password')+'. It expires in 1 hour.\n\n'+secureURL+'\n\nIf you did not request this, you can ignore this message.'
+  });
 }
 async function sendPilotEmail(env, userEmail, link, verification=false) {
   console.info('[Lamina auth pilot] PASSWORD_RESET_EMAIL_CALLBACK');
