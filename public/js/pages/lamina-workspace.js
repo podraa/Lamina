@@ -1435,6 +1435,11 @@ function renderSiteAdmin(root,data){
  if(!data.infrastructure)infra.panel.append(el('p','muted','Audit unavailable.'));
  else for(const c of data.infrastructure.checks||[]){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',c.label),el('p','small muted',c.detail)),tag(c.status));infra.panel.append(row);}
  root.append(infra.panel);
+ const recovery=card('Account recovery diagnostics','Check an original account email. Read-only; does not send email, change access or reset a password.');
+ const email=el('input'),out=el('div','small muted');email.type='email';email.autocomplete='off';email.placeholder='Original account email';email.setAttribute('aria-label','Original account email');out.setAttribute('role','status');
+ const check=btn('Check account',async()=>{const value=email.value.trim();if(!value||!email.checkValidity()){out.textContent='Enter a valid email.';return;}check.disabled=true;out.textContent='Checking…';
+ try{const r=await fetch('/api/pilot/admin/recovery-inspection',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email:value})});const x=await r.json();if(!r.ok)throw Error(x.error||'Inspection unavailable');out.replaceChildren(el('strong','',String(x.reason).replaceAll('_',' ')));for(const [k,v] of Object.entries(x)){if(k==='reason')continue;out.append(smallLine(k.replace(/([A-Z])/g,' $1'),v===null?'Unknown':String(v)));}}catch(e){out.textContent=safeMsg(e);}finally{check.disabled=false;}});
+ recovery.panel.append(email,check,out);root.append(recovery.panel);
  root.append(metrics([
    ['Leagues',fmt(t.leagues),'Imported D1 rows'],
    ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],
