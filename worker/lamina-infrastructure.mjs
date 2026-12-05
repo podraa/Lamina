@@ -16,10 +16,8 @@ export async function infrastructureAudit(db,staticSource=null){
  add('schema','Required database objects',missing.length?'blocked':'pass',missing.length?missing.join(', '):'Required auth, catalogue, ownership and MVP objects present.');
  async function check(id,label,fn){try{await fn();}catch{add(id,label,'blocked','Check unavailable; verify schema and live data.');}}
  await check('accounts','Account identity and access',async()=>{
-  const missingGrant=await count(db,`SELECT COUNT(*) n FROM legacy_auth_users l WHERE EXISTS(SELECT 1 FROM league_members m WHERE m.user_id=l.id AND m.status='active') AND NOT EXISTS(SELECT 1 FROM lamina_account_access g JOIN "user" u ON u.id=g.user_id JOIN "account" a ON a."userId"=u.id AND a."providerId"='credential' AND a."accountId"=u.id WHERE g.user_id=l.id AND g.status='active' AND lower(u.email)=lower(l.email))`);
   const mismatched=await count(db,`SELECT COUNT(*) n FROM lamina_account_access g LEFT JOIN legacy_auth_users l ON l.id=g.user_id LEFT JOIN "user" u ON u.id=g.user_id WHERE g.status='active' AND (l.id IS NULL OR u.id IS NULL OR lower(l.email)<>lower(u.email))`);
   const duplicate=await count(db,"SELECT COUNT(*) n FROM (SELECT lower(trim(email)) FROM legacy_auth_users WHERE email IS NOT NULL AND trim(email)<>'' GROUP BY lower(trim(email)) HAVING count(*)>1)");
-  const notSet=await count(db,`SELECT COUNT(*) n FROM lamina_account_access g JOIN "account" a ON a."userId"=g.user_id AND a."providerId"='credential' AND a."accountId"=g.user_id WHERE g.status='active' AND a.password IS NULL`);
   accountReview=await accountReadiness(db);
   const a=accountReview;
   add('accounts','Account identity and access',mismatched||duplicate?'blocked':a.manual_review||a.self_service||a.awaiting_password?'review':'pass',a.ready+' ready; '+a.self_service+' eligible for self-service password reset; '+a.awaiting_password+' provisioned awaiting password setup; '+a.revoked+' revoked or blocked grants (not restored); '+a.manual_review+' require manual identity review; '+mismatched+' inconsistent grants; '+duplicate+' duplicate email groups.');
