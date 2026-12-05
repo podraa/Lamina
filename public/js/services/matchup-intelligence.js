@@ -195,6 +195,46 @@
     }
     return chosen;
   }
+  // Independent of replay frequency. Compare the same neutral level-100,
+  // 31-IV, zero-EV/no-item baseline in both directions. These are screening
+  // options, never guarantees of safe switching, set legality or turn order.
+  const utilityMoves=new Set(['stealthrock','spikes','toxicspikes','stickyweb','defog','rapidspin','mortalspin','tidyup','taunt','encore','trick','switcheroo','thunderwave','willowisp','toxic','knockoff','partingshot','haze','roar','whirlwind','yawn','reflect','lightscreen','auroraveil']);
+  const setupMoves=new Set(['swordsdance','nastyplot','dragondance','quiverdance','calmmind','bulkup','shellsmash','shiftgear','agility','rockpolish','irondefense','curse','tailglow','bellydrum','coil','growth','workup','victorydance','geomancy','tidyup']);
+  function threatAssessment(enemy,pairs){
+    const total=pairs.length,enemySpeed=statsOf(enemy).spe,observed=seenOf(enemy);
+    const roles=[];
+    for(const [kind,keys] of [['Utility',utilityMoves],['Setup',setupMoves]]){
+      const matches=candidateMoves(enemy).filter(m=>keys.has(id(m.name))&&(!unverifiedCustomForm(enemy)||observed.has(id(m.name))));
+      const names=[...new Set([...matches.map(m=>m.name),...(enemy.observedMoves||[]).filter(m=>keys.has(id(m)))])];
+      if(names.length)roles.push({kind,moves:names,observed:names.filter(n=>observed.has(id(n)))});
+    }
+    const options=pairs.map(p=>{
+      const allySpeed=statsOf(p.ally).spe,own=pair(p.ally,enemy),incoming=p.estimatedPercent,outgoing=own.estimatedPercent;
+      const faster=enemySpeed===null||allySpeed===null?null:enemySpeed>allySpeed;
+      const slower=enemySpeed===null||allySpeed===null?null:enemySpeed<allySpeed;
+      const direct=incoming!==null&&outgoing!==null&&incoming<=35&&outgoing>=45;
+      const revenge=slower===true&&outgoing!==null&&outgoing>=65;
+      return {ally:p.ally,incoming,outgoing,own,faster,slower,direct,revenge};
+    });
+    const incomingKnown=options.filter(p=>p.incoming!==null),outgoingKnown=options.filter(p=>p.outgoing!==null),speedKnown=options.filter(p=>p.faster!==null);
+    const threatened=incomingKnown.filter(p=>p.incoming>=45).length,outspeeds=speedKnown.filter(p=>p.faster).length;
+    const direct=options.filter(p=>p.direct).length,revenge=options.filter(p=>p.revenge).length,answers=options.filter(p=>p.direct||p.revenge).length;
+    const hardToBreak=outgoingKnown.filter(p=>p.outgoing<45).length;
+    if(total&&outgoingKnown.length===total&&hardToBreak>=Math.ceil(total*2/3))roles.push({kind:'Defensive',moves:[],observed:[]});
+    if(total&&speedKnown.length===total&&outspeeds>=Math.ceil(total*2/3))roles.push({kind:'Speed',moves:[],observed:[]});
+    if(total&&incomingKnown.length===total&&threatened>=Math.ceil(total/2))roles.unshift({kind:'Offensive',moves:[],observed:[]});
+    const complete=total>0&&incomingKnown.length===total&&outgoingKnown.length===total&&speedKnown.length===total;
+    const metrics={total,threatened,outspeeds,answers,direct,revenge,incomingKnown:incomingKnown.length,outgoingKnown:outgoingKnown.length,speedKnown:speedKnown.length};
+    if(!complete)return {score:null,level:'unknown',label:'Unassessed',reason:total?'Incomplete damage, counterplay or Speed evidence. Unknown is not low threat.':'Choose a team to assess.',metrics,roles,options,components:null};
+    const damage=incomingKnown.reduce((n,p)=>n+Math.min(100,p.incoming),0)/total;
+    const breadth=threatened/total*100,counterplay=(total-answers)/total*100,speed=outspeeds/total*100;
+    const score=Math.round(damage*.30+breadth*.25+counterplay*.25+speed*.20);
+    const high=score>=70&&threatened>=Math.ceil(total/2)&&answers<=Math.floor(total/3);
+    const level=high?'high':score>=40&&threatened>0?'medium':'low';
+    const label=high?'High offensive threat':level==='medium'?'Moderate offensive threat':'Limited immediate pressure';
+    const reason=threatened+'/'+total+' face meaningful damage; '+outspeeds+'/'+total+' outsped; '+answers+' potential counterplay options.';
+    return {score,level,label,reason,metrics,roles,options,components:{damage:Math.round(damage),breadth:Math.round(breadth),counterplay:Math.round(counterplay),speed:Math.round(speed)}};
+  }
   function evaluate({your=[],opponent=[],selected=[],games=0}={}){
     const active=selected.length?your.filter(m=>selected.some(x=>id(x)===id(m.species))):[];
     const allPairs=new Map();
@@ -217,7 +257,7 @@
       const score=top.length?Math.min(100,Math.round(top.reduce((s,x)=>s+x,0)/top.length)):null;
       const possible=coverage.get(id(enemy.species))||[];
       const best=pairs.filter(p=>p.best).sort((a,b)=>(b.estimatedPercent??-1)-(a.estimatedPercent??-1))[0]||null;
-      return {enemy,pairs,affected,confirmed,missing,assessed:assessed.length,
+      return {enemy,pairs,affected,confirmed,missing,assessed:assessed.length,assessment:threatAssessment(enemy,pairs),
         score,label:!active.length?'Choose your six':score===null?'Damage unassessed':
           missing?'Partial matchup data':score>=70?'Strong offensive potential':score>=40?'Moderate offensive potential':'Limited projected damage',
         evidence:possible.length?'Hypothetical four-move screen':'Move data unavailable',
@@ -248,5 +288,5 @@
     suggestions.sort((a,b)=>b.gain-a.gain||a.incoming.species.localeCompare(b.incoming.species));
     return {active,opponent,threats,weaknesses,suggestions:suggestions.slice(0,3),lookup};
   }
-  SBL.matchupIntelligence={pair,scouting,evaluate,id,screenMove,coverageFour,pressureTier,assessOptions,isConditionalMove,unverifiedCustomForm,candidateMoves:screenableMoves};
+  SBL.matchupIntelligence={pair,scouting,evaluate,threatAssessment,id,screenMove,coverageFour,pressureTier,assessOptions,isConditionalMove,unverifiedCustomForm,candidateMoves:screenableMoves};
 })();
