@@ -59,6 +59,16 @@ export function planRosterTransaction(snapshot,directory,rules,payload){
    a.record.add.push(name(a.mon));
  }
  if(kind==='free_agency'&&!added.size)throw Error('Free Agency transaction requires an acquisition');
+ // Preserve exact dropped roster entries for future reversal. Ensure a
+ // roster-only drop has a published priced pool entry after the acquisition.
+ const droppedEntries=kind==='free_agency'?[...removed.values()].map(x=>structuredClone(x.mon)):null;
+ if(droppedEntries){
+  const published=new Set(data.settings.freeAgency.mons.map(key));
+  for(const mon of droppedEntries)if(!published.has(key(mon))){
+   if(typeof mon!=='object'||mon.points==null||!Number.isFinite(Number(mon.points)))throw Error('Dropped Pokémon has no verified pool price');
+   data.settings.freeAgency.mons.push({name:mon.name,points:mon.points,...(mon.isMega===true?{isMega:true}:{})});published.add(key(mon));
+  }
+ }
  for(const op of operations){
    raw[op.rosterKey]=raw[op.rosterKey].filter(mon=>!removed.has(key(mon)));
    for(const a of added.values())if(a.rosterKey===op.rosterKey)raw[op.rosterKey].push(a.mon);
@@ -71,7 +81,7 @@ export function planRosterTransaction(snapshot,directory,rules,payload){
    if(!validation.valid)throw Error(op.franchise+': '+validation.errors.join('; '));
  }
  if(reconcileOwnership(data,directory).status!=='reconciled')throw Error('Resulting ownership is inconsistent');
- return {data,kind,reason,operations:operations.map(({rosterKey,...op})=>op)};
+ return {data,kind,reason,operations:operations.map(({rosterKey,...op})=>op),...(droppedEntries?{droppedEntries}:{})};
 }
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
@@ -90,16 +100,16 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const snapshot=readSeasonSnapshot(season.seasonData),queue=pendingMovements(snapshot);
  const ownership=reconcileOwnership(snapshot,directory);
  const records=await movementRecords(db,leagueId,season.seasonId);
- const applied=records.filter(isEffectiveManualTrade).slice(0,100).map(row=>{
-  const prior=decodeMovement(row);let reason=null,teams=null;
-  try{const reversed=reverseAppliedTrade(snapshot,directory,rules,prior,records);teams=projectRosters(reversed).teams.filter(t=>directory.some(d=>d.franchiseName===t.franchiseName&&d.participation==='participating')).map(t=>({name:t.franchiseName,pokemon:t.pokemon.map(m=>m.name)}));}catch(e){reason=e.message;}
-  const {rawMetadata,rawOperations,...safe}=prior;return {...safe,canReverse:!reason,blockedReason:reason,teams};
+ const applied=records.filter(isEffectiveMovement).slice(0,100).map(row=>{
+  const prior=decodeMovement(row);let reason=null,teams=null,availableDelta=null;
+  try{const reversed=reverseAppliedTrade(snapshot,directory,rules,prior,records);const restored=reconcileOwnership(reversed,directory);teams=restored.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)}));if(prior.kind==='free_agency'){const affected=touched(prior.operations);availableDelta={remove:prior.operations[0].remove,add:restored.freeAgency.pokemon.filter(m=>affected.has(key(m))&&m.availability==='available').map(m=>({name:m.name,points:m.points}))};}}catch(e){reason=e.message;}
+  const {rawMetadata,rawOperations,...safe}=prior;return {...safe,canReverse:!reason,blockedReason:reason,teams,availableDelta};
  });
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
-  applied,appliedPartial:records.filter(isEffectiveManualTrade).length>100,
+  applied,appliedPartial:records.filter(isEffectiveMovement).length>100,
   timing:tradeTiming(snapshot),pending:orderedMovements(queue).map(q=>({...q,overdue:Date.parse(q.effectiveAt)<=Date.now()})),
   status:ownership.status,rulesConfigured:!!rules,writesEnabled:!!enabled,reconciliation:ownership.report});
 }
@@ -139,7 +149,7 @@ export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.
  data.settings.laminaPendingMovements=orderedMovements(next);
  return {...item,data,status:'queued',previous:prior||null};
 }
-// Only current-season, recorded two-franchise exchanges can be reversed.
+// Only current-season, recorded trades and Free Agency movements can be reversed.
 // No hard deletes: retain original operations and revisions for audit.
 async function movementRecords(db,leagueId,seasonId){
  const rows=(await db.prepare("SELECT id,transaction_type AS transactionType,operations,metadata,reason,created_at AS createdAt FROM admin_roster_transactions WHERE league_id=? AND season_id=? ORDER BY created_at DESC,id DESC LIMIT 1001").bind(leagueId,seasonId).all()).results||[];
@@ -150,11 +160,11 @@ function decodeMovement(row){
  const meta=JSON.parse(row.metadata||'{}'),operations=JSON.parse(row.operations);
  return {id:row.id,kind:row.transactionType==='manual_trade'?'manual_trade':meta.kind,reason:row.reason,operations,status:meta.status||'effective',revision:meta.revision||null,effectiveAt:meta.effectiveAt||null,week:meta.effectiveWeek||null,createdAt:row.createdAt,appliedAt:meta.appliedAt||null,rawMetadata:row.metadata,rawOperations:row.operations};
 }
-function isEffectiveManualTrade(row){try{const x=decodeMovement(row);return x.kind==='manual_trade'&&x.status==='effective';}catch{return false;}}
+function isEffectiveMovement(row){try{const x=decodeMovement(row);return ['manual_trade','free_agency'].includes(x.kind)&&x.status==='effective';}catch{return false;}}
 const touched=ops=>new Set(ops.flatMap(o=>[...o.remove,...o.add]).map(ownershipKey));
 export function reverseAppliedTrade(snapshot,directory,rules,prior,records){
- if(prior.kind!=='manual_trade'||prior.status!=='effective')throw Error('Only effective manual trades can be reversed');
- if(!Array.isArray(prior.operations)||prior.operations.length!==2)throw Error('Invalid original exchange');
+ if(!['manual_trade','free_agency'].includes(prior.kind)||prior.status!=='effective')throw Error('Only effective trades or Free Agency movements can be reversed');
+ if(!Array.isArray(prior.operations)||prior.operations.length!==(prior.kind==='manual_trade'?2:1))throw Error('Invalid original movement');
  const meta=JSON.parse(prior.rawMetadata||'{}');
  if(meta.tradeCreditsApplied===true)throw Error('Trade credit history requires manual review');
  const keys=touched(prior.operations),stamp=Date.parse(prior.appliedAt||prior.createdAt);
@@ -168,7 +178,21 @@ export function reverseAppliedTrade(snapshot,directory,rules,prior,records){
  }
  const queue=pendingMovements(readSeasonSnapshot(snapshot));
  if(queue.some(q=>[...touched(q.operations)].some(k=>keys.has(k))))throw Error('A queued movement already involves these Pokémon');
- const reversed=planRosterTransaction(snapshot,directory,rules,{kind:'manual_trade',reason:'Reverse recorded exchange',operations:prior.operations.map(o=>({franchise:o.franchise,remove:o.add,add:o.remove}))}).data;
+ const reversed=planRosterTransaction(snapshot,directory,rules,{kind:prior.kind==='manual_trade'?'manual_trade':'correction',reason:'Reverse recorded movement',operations:prior.operations.map(o=>({franchise:o.franchise,remove:o.add,add:o.remove}))}).data;
+ if(prior.kind==='free_agency'){
+  const op=prior.operations[0],pool=reversed.settings.freeAgency.mons;
+  // A removed acquisition must actually return to the priced published pool.
+  for(const n of op.add)if(!pool.some(m=>key(m)===ownershipKey(n)&&typeof m==='object'&&m.points!=null&&Number.isFinite(Number(m.points))))throw Error('Acquired Pokémon no longer has a verified Free Agency price: '+n);
+  if(Array.isArray(meta.droppedEntries)){
+   const restore=new Map(meta.droppedEntries.map(m=>[key(m),m]));
+   if(restore.size!==op.remove.length||op.remove.some(n=>!restore.has(ownershipKey(n))))throw Error('Original dropped roster entries do not match recorded movement');
+   const team=Object.keys(reversed.settings.rosters).find(n=>norm(n)===norm(op.franchise));
+   reversed.settings.rosters[team]=reversed.settings.rosters[team].map(m=>restore.has(key(m))?structuredClone(restore.get(key(m))):m);
+   const projected=projectRosters(reversed).teams.find(t=>t.franchiseName===team);
+   if(projected.pokemon.some(m=>m.points==null)||!validateRosterProposal(rules,{franchiseName:op.franchise,points:projected.knownPoints,count:projected.pokemonCount}).valid)throw Error('Restored roster violates current rules or has unknown points');
+   if(reconcileOwnership(reversed,directory).status!=='reconciled')throw Error('Restored ownership is inconsistent');
+  }
+ }
  validatePending(reversed,directory,rules,queue);
  return reversed;
 }
@@ -196,7 +220,7 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
    if(payload.action==='cancel'){
     plan={...prior,data,status:'cancelled',revision,previous:prior,historyMutation:true};
    }else{
-    if(prior.status!=='effective'||payload.kind!==prior.kind)throw Error('Only an effective manual trade can be requeued');
+    if(prior.status!=='effective'||payload.kind!==prior.kind)throw Error('Only an effective trade or Free Agency movement can be requeued');
     plan=prepareRosterMutation(data,directory,rules,payload,now,revision);
     plan.id=prior.id;plan.data.settings.laminaPendingMovements=orderedMovements(plan.data.settings.laminaPendingMovements.map(q=>q.id===revision?{...q,id:prior.id}:q));validatePending(plan.data,directory,rules,plan.data.settings.laminaPendingMovements);
     plan.previous=prior;plan.historyMutation=true;
@@ -223,6 +247,8 @@ async function commitMovement(db,context,userId,leagueId,plan){
   WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.id=json_extract(expected.value,'$[0]') AND f.name=json_extract(expected.value,'$[1]') AND sm.status IS json_extract(expected.value,'$[2]')))`;
  const args=[JSON.stringify(plan.data),leagueId,season.seasonId,season.seasonData,userId,ruleRow.salary_cap,ruleRow.team_salary_caps,ruleRow.min_roster_size,ruleRow.max_roster_size,ruleRow.team_trade_limit,ruleRow.free_agency_trade_limit,ruleRow.updated_at,directory.length,JSON.stringify(directory.map(x=>[x.franchiseId,x.franchiseName,x.participation??null]))];
  const meta={kind:plan.kind,source:'lamina-d1',tradeCreditsApplied:false,status:plan.status,...(plan.revision?{revision:plan.revision}:{}),...(plan.effectiveAt?{effectiveAt:plan.effectiveAt,effectiveWeek:plan.week}:{}),...(plan.status==='effective'&&plan.effectiveAt?{appliedAt:new Date().toISOString()}: {})};
+ if(plan.kind==='free_agency'&&plan.status==='effective'&&Array.isArray(plan.droppedEntries))meta.droppedEntries=plan.droppedEntries;
+ if(plan.kind==='free_agency'&&plan.historyMutation)meta.droppedEntries=null;
  let audit, auditArgs;
  if(plan.previous){
   const prior=plan.previous;
@@ -238,7 +264,7 @@ async function commitMovement(db,context,userId,leagueId,plan){
   const previousRow=await db.prepare("SELECT metadata FROM admin_roster_transactions WHERE id=? AND league_id=? AND season_id=?").bind(id,leagueId,season.seasonId).first();
   if(!previousRow)return res(409,{error:'Queued movement history missing'});
   const old=JSON.parse(previousRow.metadata||'{}');
-  if(plan.status==='queued'||plan.historyMutation){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week,status:prior.status||'queued',appliedAt:prior.appliedAt||null}];}
+  if(plan.status==='queued'||plan.historyMutation){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week,status:prior.status||'queued',appliedAt:prior.appliedAt||null,...(Array.isArray(old.droppedEntries)?{droppedEntries:old.droppedEntries}:{})}];}
   if(plan.historyMutation){meta.appliedAt=null;if(plan.status==='cancelled'){meta.cancelledAt=new Date().toISOString();meta.cancelledBy=userId;}else{meta.requeuedAt=new Date().toISOString();meta.requeuedBy=userId;}}
   if(plan.historyMutation){
    audit="UPDATE admin_roster_transactions SET operations=?,reason=?,metadata=json_patch(COALESCE(metadata,'{}'),json(?)) WHERE id=? AND league_id=? AND season_id=? AND metadata IS ? AND operations IS ? AND EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?)";

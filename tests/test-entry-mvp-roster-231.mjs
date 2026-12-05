@@ -11,7 +11,7 @@ test('public entry preserves account actions and uses the shared responsive pres
 test('shared sprite picker, dedicated admin tabs, automatic trade exchange and replay player labels',()=>{
  const js=read('public/js/pages/lamina-workspace.js');
  assert.match(js,/function openMonPicker/);assert.match(js,/d\.showModal\(\)/);
- assert.match(js,/blocked:picks\.filter/);assert.match(js,/candidates:available/);
+ assert.match(js,/blocked:picks\.filter/);assert.match(js,/candidates:acquisitionChoices\(\)/);assert.match(js,/editingTrade\.availableDelta/);assert.match(js,/delta\.remove/);assert.match(js,/delta\.add/);
  assert.match(js,/trade\?fields\[1-i\]\.remove:f\.add/);
  assert.match(js,/admin-mvp/);assert.match(js,/admin-rosters/);assert.match(js,/meta\.p1/);assert.match(js,/meta\.p2/);
  assert.match(js,/viewer\?\.participating/);

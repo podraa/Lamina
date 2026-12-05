@@ -62,3 +62,29 @@ test('cancelled movements are omitted from public history',()=>{
  const p=projectTradeHistory([{transactionType:'manual_trade',operations:trade.operations,metadata:{status:'cancelled'}}]);
  assert.equal(p.trades.length,0);
 });
+
+test('Free Agency reversal restores drops, releases acquisitions, and keeps original roster metadata where recorded',()=>{
+ const source=structuredClone(roster);source.settings.rosters.A[0].custom='preserve';
+ const fa={kind:'free_agency',reason:'Agreed',operations:[{franchise:'A',remove:['Pikachu'],add:['Eevee']}]};
+ const applied=planRosterTransaction(source,directory,rules,fa);
+ assert.ok(applied.data.settings.freeAgency.mons.some(m=>m.name==='Pikachu'&&m.points===10));
+ const prior={id:'FA',kind:'free_agency',status:'effective',operations:applied.operations,createdAt:'2026-12-01T00:00:00Z',rawMetadata:JSON.stringify({droppedEntries:applied.droppedEntries})};
+ const restored=reverseAppliedTrade(applied.data,directory,rules,prior,[]);
+ assert.equal(restored.settings.rosters.A.find(m=>m.name==='Pikachu').custom,'preserve');
+ assert.ok(!restored.settings.rosters.A.some(m=>m.name==='Eevee'));
+ const replace=prepareRosterMutation(restored,directory,rules,{...fa,weeksAhead:1,expectedEffectiveAt:trade.expectedEffectiveAt,operations:[{franchise:'A',remove:['Pikachu'],add:['Ditto']}]},now,'new');
+ assert.equal(replace.status,'queued');assert.ok(replace.data.settings.rosters.A.some(m=>m.name==='Pikachu'));
+ const legacy={...prior,rawMetadata:'{}'};
+ assert.ok(reverseAppliedTrade(applied.data,directory,rules,legacy,[]).settings.rosters.A.some(m=>m.name==='Pikachu'&&m.points===10));
+ const missing=structuredClone(applied.data);missing.settings.freeAgency.mons=missing.settings.freeAgency.mons.filter(m=>m.name!=='Pikachu');
+ assert.throws(()=>reverseAppliedTrade(missing,directory,rules,legacy,[]),/verified priced Free Agent/);
+ const noPrice=structuredClone(applied.data);noPrice.settings.freeAgency.mons=noPrice.settings.freeAgency.mons.filter(m=>m.name!=='Eevee');
+ assert.throws(()=>reverseAppliedTrade(noPrice,directory,rules,prior,[]),/verified Free Agency price/);
+ const later={id:'later',transactionType:'roster_edit',createdAt:'2026-12-02T00:00:00Z',operations:JSON.stringify([{franchise:'B',remove:[],add:['Pikachu']}]),metadata:JSON.stringify({kind:'correction'})};
+ assert.throws(()=>reverseAppliedTrade(applied.data,directory,rules,prior,[later]),/later or same-time/);
+});
+test('acquisition without a drop can be reversed',()=>{
+ const p=planRosterTransaction(roster,directory,rules,{kind:'free_agency',reason:'Acquire',operations:[{franchise:'A',remove:[],add:['Eevee']}]});
+ const restored=reverseAppliedTrade(p.data,directory,rules,{id:'FA',kind:'free_agency',status:'effective',operations:p.operations,createdAt:'2026-12-01T00:00:00Z',rawMetadata:'{}'},[]);
+ assert.deepEqual(restored.settings.rosters,roster.settings.rosters);
+});
