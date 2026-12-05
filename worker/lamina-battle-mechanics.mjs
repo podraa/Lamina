@@ -16,7 +16,7 @@ const sameTypes=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&
 const enumValue=(x,choices)=>typeof x==='string'&&choices.includes(x);
 function exactSpecies(p){
  if(!p)return null;
- const s=lookup(gen.species,p.id);
+ const s=lookup(gen.species,p.canonicalId||p.id);
  return s&&sameTypes(s.types,p.types)&&stats.every(k=>s.baseStats[k]===p.stats[k])?s:null;
 }
 function exactMove(m){
