@@ -6,6 +6,7 @@ const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'c
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export const widgets=['overview','threats','typechart','coverage','switch','speed','damage','notebook','checklist'];
 const prepTools=new Set(['overview','threats','planner','typechart','coverage','switch','speed','matches','notebook','checklist','findings','gameplan']);
+const pilotTools=new Set(['overview','threats','typechart','coverage','switch','speed','notebook']);
 const prepPages=new Set(['overview','scouting','analysis','prep']);
 const defaults={overview:'overview',threats:'scouting',matches:'scouting',planner:'analysis',typechart:'analysis',coverage:'analysis',switch:'analysis',speed:'analysis',notebook:'prep',checklist:'prep',findings:'prep',gameplan:'prep'};
 export function cleanPrepLayout(raw){
@@ -40,7 +41,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -70,6 +71,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
  else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
+ else if(field==='prepPilotLayout'&&Array.isArray(v)&&v.length<=pilotTools.size&&v.every(w=>pilotTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepPilotLayout:cleanPrepLayout(v)};
  else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepLayout:cleanPrepLayout(v)};
  else return res(400,{error:'Invalid preference value'});
  // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
