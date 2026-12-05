@@ -1,6 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.253';
+export const WORKSPACE_RELEASE='CP4.254';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
