@@ -1,7 +1,14 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.262';
+export const WORKSPACE_RELEASE='CP4.263';
 export default {
+  async scheduled(event,env,ctx){
+    if(env.AUTH_PILOT_ENABLED!=='true')return;
+    const {activateDueMovements,rosterWritesEnabled}=await import('./lamina-roster-write.mjs');
+    if(!rosterWritesEnabled(env))return;
+    const result=await activateDueMovements(env.AUTH_DB,event.scheduledTime);
+    if(result.applied||result.blocked)console.log('[Lamina scheduled movements]',JSON.stringify(result));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const domainRedirect=legacyDomainRedirect(request,env);
