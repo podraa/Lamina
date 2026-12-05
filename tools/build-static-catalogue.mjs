@@ -30,6 +30,34 @@ export function parseCopy(sql,table){
 }
 const unique=(arr,k,label)=>{const map=new Map();for(const row of arr){if(!key(row[k])||map.has(row[k]))fail('Invalid or duplicate '+label+' key');map.set(row[k],row);}return map;};
 const json=(v,label)=>{try{return JSON.parse(v);}catch{fail('Invalid JSON: '+label);}};
+
+// PostgreSQL text[] is COPY-escaped first, then array-escaped. Parse the
+// one-dimensional array without silently accepting nulls or malformed data.
+export function textArray(v,label){
+ if(typeof v!=='string')fail('Invalid array: '+label);
+ if(v.startsWith('[')){
+  const a=json(v,label);if(!Array.isArray(a)||a.some(x=>typeof x!=='string'))fail('Invalid array: '+label);return a;
+ }
+ if(!v.startsWith('{')||!v.endsWith('}'))fail('Invalid PostgreSQL array: '+label);
+ if(v==='{}')return [];
+ const a=[];let i=1,end=v.length-1;
+ const invalid=()=>fail('Invalid PostgreSQL array: '+label);
+ while(i<end){
+  let s='',quoted=v[i]==='"',closed=!quoted;
+  if(quoted)i++;
+  while(i<end){
+   const ch=v[i++];
+   if(ch==='\\'){if(i>=end)invalid();s+=v[i++];continue;}
+   if(quoted){if(ch==='"'){closed=true;break;}s+=ch;}
+   else {if(ch===','){i--;break;}if(ch==='{'||ch==='}'||ch==='"')invalid();s+=ch;}
+  }
+  if(!closed||(!quoted&&(!s||s.toUpperCase()==='NULL')))invalid();
+  a.push(s);
+  if(i===end)return a;
+  if(v[i++]!==','||i===end)invalid();
+ }
+ return invalid();
+}
 export function buildCatalogue(data){
  const metas=data.pokemon_catalog_meta.filter(x=>['1','t','true'].includes(String(x.singleton).toLowerCase()));
  if(metas.length!==1||!metas[0].active_version)fail('Missing active source manifest');
@@ -40,7 +68,7 @@ export function buildCatalogue(data){
  const speciesMap=unique(species,'pokemon_id','species'),moveMap=unique(moves,'move_id','move');
  if(species.length>3500)fail('Species count exceeds API bound');
  const profiles=[...speciesMap.values()].map(r=>{
-  const types=json(r.types,'types'),s=json(r.base_stats,'base stats'),abilities=json(r.abilities,'abilities');
+  const types=textArray(r.types,'types '+r.pokemon_id),s=json(r.base_stats,'base stats'),abilities=json(r.abilities,'abilities');
   if(typeof r.name!=='string'||!r.name||!Array.isArray(types)||!types.length||types.length>2||types.some(t=>typeof t!=='string'||!t)||!s||!stats.every(k=>Number.isFinite(s[k])&&s[k]>0)||!abilities||typeof abilities!=='object')fail('Invalid species '+r.pokemon_id);
   return {id:r.pokemon_id,name:r.name,types:types.map(t=>t[0].toUpperCase()+t.slice(1).toLowerCase()),stats:Object.fromEntries(stats.map(k=>[k,s[k]])),abilities:Object.values(abilities).filter(x=>typeof x==='string'),version};
  }).sort((a,b)=>a.id.localeCompare(b.id));
@@ -53,7 +81,7 @@ export function buildCatalogue(data){
  for(const r of learnsets){
   if(!speciesMap.has(r.pokemon_id)||!moveMap.has(r.move_id))fail('Orphan learnset '+r.pokemon_id+'/'+r.move_id);
   const k=r.pokemon_id+'/'+r.move_id;if(seen.has(k))fail('Duplicate learnset '+k);seen.add(k);
-  const sources=json(r.sources,'learnset sources');if(!Array.isArray(sources)||sources.some(s=>typeof s!=='string'))fail('Invalid source evidence '+k);
+  const sources=textArray(r.sources,'learnset sources '+k);if(!Array.isArray(sources)||sources.some(s=>typeof s!=='string'))fail('Invalid source evidence '+k);
   if(!per.has(r.pokemon_id))per.set(r.pokemon_id,[]);
   per.get(r.pokemon_id).push([r.move_id,sources]);
   if(!reverse.has(r.move_id))reverse.set(r.move_id,[]);

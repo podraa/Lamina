@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildCatalogue,parseCopy} from '../tools/build-static-catalogue.mjs';
+import {buildCatalogue,parseCopy,textArray} from '../tools/build-static-catalogue.mjs';
 import {openStaticCatalogue} from '../worker/lamina-static-catalogue.mjs';
 import {openCatalogue} from '../worker/lamina-catalogue.mjs';
 const v='test-source',stats=JSON.stringify({hp:100,atk:100,def:100,spa:100,spd:100,spe:100});
@@ -67,4 +67,16 @@ test('deployment verifier checks every exact learnset file, not only aggregate c
 test('PostgreSQL boolean singleton COPY value selects the active manifest',()=>{
  const f=fixture();f.pokemon_catalog_meta[0].singleton='t';assert.equal(buildCatalogue(f).manifest.version,v);
  f.pokemon_catalog_meta[0].singleton='f';assert.throws(()=>buildCatalogue(f),/Missing active source manifest/);
+});
+
+test('PostgreSQL text array fields from original archive round-trip without losing source entries',()=>{
+ const f=fixture();
+ f.pokemon_catalog[0].types='{Grass,Poison}';
+ f.pokemon_learnsets[0].sources='{3L1,9M,"7S0"}';
+ const b=buildCatalogue(f);
+ assert.deepEqual(JSON.parse(b.files.get('profiles.json'))[0].types,['Grass','Poison']);
+ assert.deepEqual(JSON.parse(b.files.get('learnsets/garchomp.json'))[0][1],['3L1','9M','7S0']);
+ assert.deepEqual(textArray('{"a,b","a\\"b","a\\\\b"}','test'),['a,b','a"b','a\\b']);
+ assert.deepEqual(textArray('{}','test'),[]);
+ for(const bad of ['{NULL}','{a,}','{,a}','{{a}}','{"a}','{a}x','[null]'])assert.throws(()=>textArray(bad,'test'),/Invalid/);
 });
