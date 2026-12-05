@@ -63,3 +63,8 @@ test('deployment verifier checks every exact learnset file, not only aggregate c
   assert.throws(()=>verifyStaticCatalogue(root,true),/checksum/);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('PostgreSQL boolean singleton COPY value selects the active manifest',()=>{
+ const f=fixture();f.pokemon_catalog_meta[0].singleton='t';assert.equal(buildCatalogue(f).manifest.version,v);
+ f.pokemon_catalog_meta[0].singleton='f';assert.throws(()=>buildCatalogue(f),/Missing active source manifest/);
+});
