@@ -18,7 +18,7 @@ export function projectTradeHistory(rows){
    const same=(a,b)=>JSON.stringify(a.map(ownershipKey).sort())===JSON.stringify(b.map(ownershipKey).sort());
    if(kind==='manual_trade'&&(!projected[0].sent.length||!projected[1].sent.length||projected[0].franchise===projected[1].franchise||!same(projected[0].sent,projected[1].received)||!same(projected[1].sent,projected[0].received))){invalid++;continue;}
    if(kind==='free_agency'&&!projected[0].received.length&&!projected[0].sent.length){invalid++;continue;}
-   trades.push({kind,seasonName:text(row.seasonName,160)||'Historical season',recordedAt:text(row.createdAt,80),franchises:projected});
+   trades.push({kind,seasonName:text(row.seasonName,160)||'Historical season',recordedAt:text(row.createdAt,80),...(meta?.status==='queued'||meta?.status==='effective'?{status:meta.status,effectiveAt:text(meta.effectiveAt,80),effectiveWeek:Number.isInteger(meta.effectiveWeek)?meta.effectiveWeek:null,appliedAt:text(meta.appliedAt,80)}:{}),franchises:projected});
  }
  return {trades,invalidRecords:invalid};
 }
