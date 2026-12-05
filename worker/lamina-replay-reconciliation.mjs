@@ -4,7 +4,7 @@ import {siteAdminFor} from './lamina-admin.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 const active=" JOIN league_seasons s ON s.id=r.season_id AND s.league_id=r.league_id AND s.status='active' ";
 const real="r.replay_id NOT LIKE '\\_\\_%' ESCAPE '\\' AND length(r.replay_id) BETWEEN 1 AND 220";
-const valid="CASE WHEN json_valid(r.replay_data) THEN json_type(r.replay_data)='object' AND json_type(r.replay_data,'$.players.p1')='text' AND length(json_extract(r.replay_data,'$.players.p1'))>0 AND json_type(r.replay_data,'$.players.p2')='text' AND length(json_extract(r.replay_data,'$.players.p2'))>0 AND json_type(r.replay_data,'$.winner')='text' AND json_type(r.replay_data,'$.mons')='object' ELSE 0 END";
+const valid="CASE WHEN json_valid(r.replay_data) THEN json_type(r.replay_data)='object' AND json_type(r.replay_data,'$.players.p1')='text' AND length(json_extract(r.replay_data,'$.players.p1'))>0 AND json_type(r.replay_data,'$.players.p2')='text' AND length(json_extract(r.replay_data,'$.players.p2'))>0 AND json_type(r.replay_data,'$.winner')='text' AND lower(trim(json_extract(r.replay_data,'$.winner'))) IN (lower(trim(json_extract(r.replay_data,'$.players.p1'))),lower(trim(json_extract(r.replay_data,'$.players.p2')))) AND json_type(r.replay_data,'$.mons')='object' ELSE 0 END";
 const missing="NOT EXISTS(SELECT 1 FROM league_replays p WHERE p.league_id=r.league_id AND p.replay_id=r.replay_id)";
 const sameSeason="EXISTS(SELECT 1 FROM league_replays p WHERE p.league_id=r.league_id AND p.season_id=r.season_id AND p.replay_id=r.replay_id)";
 const scope="EXISTS(SELECT 1 FROM site_admins a WHERE a.user_id=? AND a.status='active' AND a.role IN ('admin','super_admin','superadmin'))";
