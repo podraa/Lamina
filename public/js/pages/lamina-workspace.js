@@ -536,7 +536,7 @@ function renderTrades(root,data){
  for(const t of (data.trades||[]).filter(t=>(kind.value==='all'||t.kind===kind.value)&&(!team.value||t.franchises.some(f=>f.franchise===team.value)))){
    const day=date(t.recordedAt);if(day!==lastDate){list.append(el('h3','movement-date',day));lastDate=day;}
    const box=el('article','panel movement-card'),head=el('div','movement-header');
-   head.append(tag(t.kind==='free_agency'?'Free Agency':'Trade',t.kind==='free_agency'?'available':''),el('span','muted small',t.seasonName));box.append(head);
+   head.append(tag(t.kind==='free_agency'?'Free Agency':'Trade',t.kind==='free_agency'?'available':''),el('span','muted small',t.seasonName));if(t.status==='queued')head.append(tag('Queued',''),el('span','small muted','Effective Week '+t.effectiveWeek+' · '+date(t.effectiveAt)));else if(t.status==='effective'&&t.effectiveWeek)head.append(tag('Effective','available'),el('span','small muted','Week '+t.effectiveWeek));box.append(head);
    if(t.kind==='manual_trade'){
      const [a,b]=t.franchises,exchange=el('div','trade-exchange'),left=el('div','exchange-side'),right=el('div','exchange-side');
      left.append(el('h3','',a.franchise),group('Receives',a.received));right.append(el('h3','',b.franchise),group('Receives',b.received));
@@ -1113,7 +1113,7 @@ async function submitClaimDecision(requestId,decision,control,kind='claim'){
  }finally{control.disabled=false;}
 }
 function renderRosterEditor(root,info){
- const p=card('Manual roster transactions','Record agreed trades or Free Agency changes. No automated trade negotiation or trade-credit deduction.');
+ const p=card('Manual roster transactions','Record confirmed trades and Free Agency acquisitions for a future fixture week. Corrections are immediate; trade credits are not deducted automatically.');
  if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){
    p.panel.append(el('p','muted small',!info?'Roster editor unavailable.':!info.writesEnabled?'Roster writes disabled.':!info.rulesConfigured?'Season roster rules need configuration.':info.status!=='reconciled'?'Restore or reconcile season participation and roster ownership first.':'Published Free Agency pool required.'));root.append(p.panel);return;
  }
@@ -1122,10 +1122,14 @@ function renderRosterEditor(root,info){
  kind.setAttribute('aria-label','Transaction type');
  for(const [value,label] of [['correction','Roster correction'],['free_agency','Free Agency acquisition'],['manual_trade','Confirmed manual trade']])kind.append(new Option(label,value));
  kindLabel.append(kind);form.append(kindLabel);
- const groups=el('div','txn-groups'),fields=[];
+ const groups=el('div','txn-groups'),fields=[];let editingTrade=null;
+ const timing=el('select'),timingLabel=el('label','txn-label','Effective week');timing.setAttribute('aria-label','Effective week');timingLabel.append(timing);form.append(timingLabel);
+ const timingDate=x=>new Date(x).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'})+' UTC';
+ for(const c of info.timing?.choices||[])timing.append(new Option((c.weeksAhead===1?'Next week':'Week after next')+' (Week '+c.week+', '+timingDate(c.effectiveAt)+')',String(c.weeksAhead)));
+ const editingLabel=el('p','small muted');form.append(editingLabel);
  const reason=el('textarea');reason.required=true;reason.maxLength=500;reason.rows=2;reason.placeholder='Reason or agreed trade reference';reason.setAttribute('aria-label','Transaction reason');
  const submit=el('button','primary-action','Record transaction');submit.type='submit';
- const summary=el('p','small muted'),footer=el('div','ballot-footer');footer.append(summary,submit);
+ const summary=el('p','small muted'),footer=el('div','ballot-footer');const cancelEdit=btn('Cancel edit',()=>{editingTrade=null;kind.disabled=false;kind.value='correction';for(const f of fields){f.team.value='';f.remove=[];f.add=[];}reason.value='';paint();});cancelEdit.type='button';footer.append(summary,cancelEdit,submit);
  const available=(info.available||[]).filter(x=>x.points!=null);
  function selectedList(container,names,placeholder){container.replaceChildren();if(!names.length){container.append(el('p','small muted',placeholder));return;}for(const name of names)container.append(selectedSprite(name));}
  function paint(){
@@ -1142,8 +1146,8 @@ function renderRosterEditor(root,info){
    }
    const active=fields.slice(0,trade?2:1),validTeams=active.every(f=>f.team.value)&&(!trade||fields[0].team.value!==fields[1].team.value);
    const validChanges=trade?active.every(f=>f.remove.length):!!(fields[0].remove.length||fields[0].add.length)&&(kind.value!=='free_agency'||!!fields[0].add.length);
-   submit.disabled=!validTeams||!validChanges||!reason.value.trim();
-   summary.textContent=trade?'Both outgoing selections are exchanged automatically.':'Only verified available Pokémon may be added.';
+   const scheduled=kind.value!=='correction';timingLabel.hidden=!scheduled;cancelEdit.hidden=!editingTrade;kind.disabled=!!editingTrade;editingLabel.textContent=editingTrade?'Editing queued transaction. Current ownership will not change.':'';submit.textContent=editingTrade?'Save trade changes':scheduled?'Queue transaction':'Record correction';submit.disabled=!validTeams||!validChanges||!reason.value.trim()||(scheduled&&!timing.value);
+   summary.textContent=scheduled?(!timing.value?'No future fixture week available. Check the season calendar.':(trade?'Both outgoing selections are exchanged at the chosen week boundary.':'Acquisition becomes effective at the chosen week boundary.')):'Correction applies immediately.';
  }
  for(let i=0;i<2;i++){
    const group=el('section','txn-franchise'),team=el('select'),label=el('label','txn-label',i?'Second franchise':'Franchise');
@@ -1158,7 +1162,7 @@ function renderRosterEditor(root,info){
    const out=el('div','txn-side'),incoming=el('div','txn-side');out.append(el('h4','','Remove / send Pokémon'),removeList,f.removeButton);incoming.append(addTitle,addList,f.addButton);
    group.append(label,out,incoming);groups.append(group);
  }
- kind.addEventListener('change',()=>{for(const f of fields){f.remove=[];f.add=[];}paint();});
+ kind.addEventListener('change',()=>{for(const f of fields){f.remove=[];f.add=[];}paint();});timing.addEventListener('change',paint);
  reason.addEventListener('input',paint);const reasonLabel=el('label','txn-label','Transaction reason');reasonLabel.append(reason);
  form.append(groups,reasonLabel,footer);p.panel.append(form);paint();
  form.addEventListener('submit',async e=>{
@@ -1166,16 +1170,22 @@ function renderRosterEditor(root,info){
    const trade=kind.value==='manual_trade';
    const operations=fields.slice(0,trade?2:1).map((f,i)=>({franchise:f.team.value,remove:[...f.remove],add:[...(trade?fields[1-i].remove:f.add)]}));
    const preview=operations.map(o=>o.franchise+': remove '+(o.remove.join(', ')||'none')+'; add '+(o.add.join(', ')||'none')).join('\n');
-   if(!confirm('Record this roster transaction?\n'+preview))return;
+   if(!confirm((editingTrade?'Save these changes to the queued transaction?':kind.value==='correction'?'Apply this roster correction now?':'Queue this movement for '+timing.options[timing.selectedIndex]?.text+'?')+'\n'+preview))return;
    submit.disabled=true;for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=true;
    try{
-     const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:reason.value,operations})});
+     const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:reason.value,operations,...(kind.value==='correction'?{}:{weeksAhead:Number(timing.value),expectedEffectiveAt:info.timing.choices.find(c=>c.weeksAhead===Number(timing.value))?.effectiveAt}),...(editingTrade?{editTradeId:editingTrade.id,expectedRevision:editingTrade.revision}:{})})});
      const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Transaction not confirmed');
-     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note('Roster transaction recorded.');}
+     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note(result.status==='queued'?'Movement queued for Week '+result.effectiveWeek+'. Current rosters unchanged.':'Roster correction recorded.');}
    }catch(err){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Roster transaction failed: '+safeMsg(err),true);}
    finally{for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=false;paint();}
  });
- root.append(p.panel);
+ const queued=card('Queued movements','Recorded now, effective at the selected fixture week. Edit a movement before it is applied.');
+ if(!info.pending?.length)queued.panel.append(el('p','small muted','No queued movements.'));
+ for(const q of info.pending||[]){const row=el('div','txn-franchise');row.append(el('strong','',(q.kind==='manual_trade'?'Trade':'Free Agency')+' · Week '+q.week),el('p','small muted',timingDate(q.effectiveAt)+(q.overdue?' · Overdue, awaiting activation or review':'')));
+  for(const o of q.operations)row.append(el('p','small',o.franchise+': sends '+(o.remove.join(', ')||'none')+'; receives '+(o.add.join(', ')||'none')));
+  row.append(btn('Edit trade',()=>{editingTrade=q;kind.value=q.kind;for(let i=0;i<fields.length;i++){const f=fields[i],o=q.operations[i];f.team.value=o?.franchise||'';f.remove=[...(o?.remove||[])];f.add=q.kind==='manual_trade'?[]:[...(o?.add||[])];}reason.value=q.reason;const choice=(info.timing?.choices||[]).find(c=>c.effectiveAt===q.effectiveAt);timing.value=choice?String(choice.weeksAhead):'';paint();form.scrollIntoView({block:'start',behavior:'smooth'});}));queued.panel.append(row);
+ }
+ root.append(p.panel,queued.panel);
 }
 function renderParticipationRepair(root,info){
  if(!info||info.league?.leagueId!==s.leagueId||info.status==='complete')return;
