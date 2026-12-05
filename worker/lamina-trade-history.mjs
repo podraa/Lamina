@@ -11,7 +11,7 @@ export function projectTradeHistory(rows){
  for(const row of rows){
    let ops,meta;try{ops=typeof row.operations==='string'?JSON.parse(row.operations):row.operations;meta=typeof row.metadata==='string'?JSON.parse(row.metadata):row.metadata;}catch{invalid++;continue;}
    const kind=row.transactionType==='roster_edit'?(meta?.kind==='free_agency'?'free_agency':null):row.transactionType==='manual_trade'||row.transactionType==null?'manual_trade':null;
-   if(!kind)continue;
+   if(!kind||meta?.status==='cancelled')continue;
    if(!Array.isArray(ops)||ops.length!==(kind==='manual_trade'?2:1)){invalid++;continue;}
    const projected=ops.map(o=>({franchise:text(o?.franchise,160),sent:Array.isArray(o?.remove)?o.remove.map(x=>text(x,120)):null,received:Array.isArray(o?.add)?o.add.map(x=>text(x,120)):null}));
    if(projected.some(o=>!o.franchise||!o.sent||!o.received||o.sent.length>80||o.received.length>80||[...o.sent,...o.received].some(x=>!x))){invalid++;continue;}

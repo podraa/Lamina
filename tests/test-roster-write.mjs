@@ -32,7 +32,7 @@ test('default-off roster writes never access D1',async()=>{
 
 test('atomic roster update and audit commit together; failed audit rolls back',async()=>{
  const d=new DatabaseSync(':memory:');
- d.exec("CREATE TABLE legacy_auth_users(id TEXT,email TEXT);CREATE TABLE leagues(id TEXT,name TEXT);CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);CREATE TABLE league_trade_rules(league_id TEXT,season_id TEXT,salary_cap REAL,team_salary_caps TEXT,min_roster_size INTEGER,max_roster_size INTEGER,team_trade_limit INTEGER,free_agency_trade_limit INTEGER,updated_at TEXT);CREATE TABLE admin_roster_transactions(id TEXT PRIMARY KEY,league_id TEXT,season_id TEXT,actor_id TEXT,league_name TEXT,season_name TEXT,reason TEXT,transaction_type TEXT,operations TEXT,metadata TEXT);");
+ d.exec("CREATE TABLE legacy_auth_users(id TEXT,email TEXT);CREATE TABLE leagues(id TEXT,name TEXT);CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT);CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);CREATE TABLE league_trade_rules(league_id TEXT,season_id TEXT,salary_cap REAL,team_salary_caps TEXT,min_roster_size INTEGER,max_roster_size INTEGER,team_trade_limit INTEGER,free_agency_trade_limit INTEGER,updated_at TEXT);CREATE TABLE admin_roster_transactions(id TEXT PRIMARY KEY,league_id TEXT,season_id TEXT,actor_id TEXT,league_name TEXT,season_name TEXT,reason TEXT,transaction_type TEXT,operations TEXT,metadata TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);");
  const league='l',user='u',email='one@example.test';
  d.prepare('INSERT INTO leagues VALUES (?,?)').run(league,'League');
  for(const [id,name,role] of [[user,'Alpha','commissioner'],['v','Beta','player']]){
@@ -70,6 +70,15 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  assert.equal((await activateDueMovements(db,later)).applied,1);
  assert.equal(current().settings.rosters.Beta[0].name,'Mew');assert.equal(current().settings.rosters.Beta[0].custom,'keep');
  assert.equal(current().settings.laminaPendingMovements.length,0);assert.equal(JSON.parse(audit().metadata).status,'effective');
+ assert.equal((await activateDueMovements(db,later)).applied,0);
+ const effective=JSON.parse(audit().metadata);
+ const requeue=await applyRosterTransaction(db,user,email,league,{...payload,action:'requeue',transactionId:created.body.transactionId,expectedRevision:effective.revision,confirm:true},now);
+ assert.equal(requeue.status,200,JSON.stringify(requeue.body));assert.equal(requeue.body.transactionId,created.body.transactionId);
+ assert.equal(current().settings.rosters.Alpha[0].name,'Mew');assert.equal(current().settings.rosters.Alpha[0].custom,'keep');
+ assert.equal(JSON.parse(audit().metadata).status,'queued');assert.equal(current().settings.laminaPendingMovements.length,1);
+ const cancel=await applyRosterTransaction(db,user,email,league,{action:'cancel',transactionId:created.body.transactionId,expectedRevision:JSON.parse(audit().metadata).revision,confirm:true,seasonId:'s'},now);
+ assert.equal(cancel.status,200,JSON.stringify(cancel.body));assert.equal(JSON.parse(audit().metadata).status,'cancelled');
+ assert.equal(current().settings.laminaPendingMovements.length,0);assert.equal(current().settings.rosters.Alpha[0].name,'Mew');
  assert.equal((await activateDueMovements(db,later)).applied,0);
  const saved=d.prepare('SELECT data FROM league_seasons').get().data;
  d.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_roster_transactions BEGIN SELECT RAISE(ABORT,'audit failed'); END;");
