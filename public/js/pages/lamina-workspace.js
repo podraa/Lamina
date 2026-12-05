@@ -983,6 +983,8 @@ function renderMvp(root,data,{review=false}={}){
      const existing=m.ownBallots?.find(b=>b.role===role);
      const picks=['firstPick','secondPick','thirdPick'].map(k=>existing?.[k]||'');
      const editable=write&&allowed&&m.votingOpen&&Array.isArray(candidates)&&candidates.length>=3;
+     if(m.candidateSource==='awaiting_verified_participants'&&!m.releasedAt)p.panel.append(el('p','small muted','Verified match participants unavailable. Ask a league admin to review the replay.'));
+     if(m.candidateSource==='verified_replay')p.panel.append(el('p','small muted','Choose Pokémon brought to this match, regardless of later trades.'));
      const form=el('form','lamina-ballot-form'),slots=el('div','ballot-slots'),footer=el('div','ballot-footer'),hint=el('span','small muted');
      const submit=el('button','primary-action',existing?'Update ballot':'Save ballot');submit.type='submit';
      function paint(){
@@ -992,7 +994,7 @@ function renderMvp(root,data,{review=false}={}){
          const pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';paint();}}),'ballot-pick-button');
          pick.disabled=!editable;pick.setAttribute('aria-label','Choose '+(3-i)+' point Pokémon');pick.append(selectedSprite(picks[i]));slot.append(label,pick);slots.append(slot);
        }
-       const ready=picks.every(Boolean)&&new Set(picks).size===3;submit.disabled=!editable||!ready;
+       const ready=picks.every(n=>n&&candidates.includes(n))&&new Set(picks).size===3;submit.disabled=!editable||!ready;
        hint.textContent=existing?'Saved ballot. Changes are allowed while voting is open.':picks.filter(Boolean).length+' of 3 selected';
      }
      paint();form.append(slots);if(editable){footer.append(hint,submit);form.append(footer);}
