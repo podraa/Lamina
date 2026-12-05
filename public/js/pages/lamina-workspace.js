@@ -1455,6 +1455,7 @@ function renderSiteAdmin(root,data){
  root.append(el('div','alert','This is not the old Supabase Admin Hub. Admin mutations, queue inspection, and account management remain intentionally unavailable in Cloudflare staging until their permission boundaries are tested.'));
 }
 async function initialise(){
+ void fetch('/api/health',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(h=>{if(typeof h?.workspaceRelease==='string'&&/^CP4\.\d+$/.test(h.workspaceRelease))$('workspaceRelease').textContent=h.workspaceRelease+(h.backendCutoverComplete?'':' · Staging');}).catch(()=>{});
  const themeSelect=$('themeSelect');themeSelect.replaceChildren();
  for(const p of themeList())themeSelect.append(new Option(p.name,p.id));
  if(window.SBLTheme.getCustom())themeSelect.append(new Option('Custom','custom'));
