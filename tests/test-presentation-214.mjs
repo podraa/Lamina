@@ -15,7 +15,9 @@ test('theme selection saves palette without legacy layout injection',()=>{
 test('presentation includes the original account palette library and sprite choices',()=>{
  assert.match(html,/lamina-presentation\.css/);
  const account=block('function renderSettings','async function submitClaimDecision');
- for(const x of ['theme-swatch','theme-favorite','getFavorites','getRecent','setSpriteStyle','HOME','Gen 5'])assert.ok(account.includes(x));
+ for(const x of ['theme-swatch','theme-favorite',"accountList('favorites')","accountList('recent')",'setSpriteStyle','HOME','Gen 5'])assert.ok(account.includes(x));
+ assert.match(account,/persistPreference\(\{themeFavorites:next\}\)/);
+ assert.doesNotMatch(account,/SBLTheme\.(getFavorites|getRecent|toggleFavorite)/);
 });
 test('roster list has no duplicate sprites and shares aligned panels',()=>{
  const roster=block('function renderRosters','function renderTrades');
