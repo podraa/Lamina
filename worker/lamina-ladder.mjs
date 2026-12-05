@@ -52,6 +52,28 @@ function aliases(rows){
  for(const key of ambiguous)map.delete(key);
  return map;
 }
+// The brought slots are historical match evidence. Never add species from
+// current rosters, or arbitrary observed Transform/Illusion forms.
+export function replayMvpCandidates(r){
+ const names=new Map();
+ for(const side of ['p1','p2']){
+  const roster=r?.teamRoster?.[side];
+  if(!Array.isArray(roster)||roster.length<1||roster.length>6)return [];
+  const seen=new Set();
+  for(const slot of roster){
+   const name=typeof slot==='string'?slot:slot?.species||slot?.name;
+   const id=species(slot);
+   if(typeof name!=='string'||!id||name.length>100||seen.has(id))return [];
+   seen.add(id);
+   const special=Object.values(r.mons||{}).filter(m=>m?.side===side&&typeof m.species==='string'&&species(m.species)!==id&&permanentBase(species(m.species))===id);
+   const evolved=[...new Map(special.map(m=>[species(m.species),m.species])).values()];
+   const label=evolved.length===1?evolved[0]:name;
+   if(label.length>100)return [];
+   names.set(formId(label),label);
+  }
+ }
+ return [...names.values()].sort((a,b)=>a.localeCompare(b));
+}
 function parsedReplay(row,known,aliasMap){
  const r=parse(row.replayData??row.replay_data);
  if(!r?.players?.p1||!r?.players?.p2||!r?.winner)return null;
@@ -74,7 +96,7 @@ function parsedReplay(row,known,aliasMap){
    const n=Number(mon.damageDealt);
    if(Number.isFinite(n)&&n>=0)damage[mon.side]+=n;
  }
- return {week:week(r.week),p1,p2,winner,winnerScore:w,loserScore:l,damage};
+ return {week:week(r.week),p1,p2,winner,winnerScore:w,loserScore:l,damage,mvpCandidates:replayMvpCandidates(r)};
 }
 function rank(a,b){return b.wins-a.wins||b.diff-a.diff||b.damageDealt-a.damageDealt||a.team.localeCompare(b.team,undefined,{sensitivity:'base'});}
 function indexName(map,name){return map.get(canon(name));}
@@ -82,7 +104,7 @@ function indexName(map,name){return map.get(canon(name));}
  * Takes only the season's published participant directory, published fixture,
  * and scoped replay records. Returns public standings, never raw match data.
  */
-export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows=[]){
+export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows=[],{includeMvpCandidates=false}={}){
  const data=parse(snapshot);
  if(!data?.settings||!Array.isArray(fixture?.rounds))throw Error('Invalid ladder source');
  const names=new Map();
@@ -127,7 +149,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
    loser.losses++;loser.games++;loser.diff-=margin;loser.form.push('L');
    indexName(standings,result.p1).damageDealt+=result.damage.p1;
    indexName(standings,result.p2).damageDealt+=result.damage.p2;
-   matchResults.push({week:round.week,home:match.home,away:match.away,winner:result.winner,homeScore:result.winner===home.team?result.winnerScore:result.loserScore,awayScore:result.winner===away.team?result.winnerScore:result.loserScore});
+   matchResults.push({week:round.week,home:match.home,away:match.away,winner:result.winner,homeScore:result.winner===home.team?result.winnerScore:result.loserScore,awayScore:result.winner===away.team?result.winnerScore:result.loserScore,...(includeMvpCandidates?{mvpCandidates:result.mvpCandidates}:{})});
    played++;
   }
  }
@@ -188,7 +210,7 @@ async function participants(db,leagueId,seasonId){
  ORDER BY f.name LIMIT 200`).bind(seasonId,leagueId).all();
  return out.results||[];
 }
-export async function loadLadder(db,userId,email,leagueId){
+export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const season=await db.prepare(`SELECT id AS seasonId,name AS seasonName,data AS seasonData
@@ -199,7 +221,7 @@ export async function loadLadder(db,userId,email,leagueId){
  const fixture=projectPublishedFixtures(season.seasonData);
  const people=await participants(db,leagueId,season.seasonId);
  const replay=await readSeasonReplayInputs(db,leagueId,season.seasonId);
- const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases);
+ const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases,{includeMvpCandidates});
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
     ...projected,partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }
