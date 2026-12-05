@@ -87,6 +87,9 @@ function toggleUserPreview(){
 }
 function stamp(){return 'Staging snapshot · '+seasonText();}
 function currentScope(){return s.profile?.accountId+'|'+s.leagueId;}
+function accountKey(field){return 'lamina:account:'+s.profile?.accountId+':'+field;}
+function accountList(field){try{const v=JSON.parse(store.get(accountKey(field),'[]'));return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}catch{return [];}}
+function saveAccountList(field,values){if(s.profile?.accountId)store.set(accountKey(field),JSON.stringify(values));}
 function watchKey(){return 'lamina:watch:'+currentScope();}
 function notesKey(){return 'lamina:notes:'+currentScope();}
 function watched(){try{const v=JSON.parse(store.get(watchKey(),'[]'));return Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,200):[];}catch{return [];}}
@@ -96,8 +99,10 @@ const fetchPreferences=(league=s.leagueId)=>preferenceService.load(league);
 async function hydratePreferences(){
  const scope=currentScope(),league=s.leagueId;
  try{const p=await fetchPreferences(league);if(scope!==currentScope()||!p)return;
- if(p.theme&&themeList().some(t=>t.id===p.theme))setTheme(p.theme,false);
- if(p.spriteStyle)window.SBL.pokemon.setSpriteStyle(p.spriteStyle);
+ setTheme(p.theme||store.get(accountKey('theme'),'snowfall'),false);
+ const sprite=p.spriteStyle||store.get(accountKey('sprite'),'3d');window.SBL.pokemon.setSpriteStyle(sprite,false);store.set(accountKey('sprite'),window.SBL.pokemon.getSpriteStyle());
+ if(Array.isArray(p.themeFavorites))saveAccountList('favorites',p.themeFavorites);
+ if(Array.isArray(p.themeRecent))saveAccountList('recent',p.themeRecent);
  if(Array.isArray(p.watchlist))store.set(watchKey(),JSON.stringify(p.watchlist));
  }catch{/* existing browser preferences remain available offline */}
 }
@@ -109,18 +114,18 @@ function toggleWatch(name){
 function themeList(){return window.SBLTheme.list();}
 function setTheme(value,sync=true){
  const legacy={trainer:'snowfall',clubhouse:'lavender-light'};
- const palette=window.SBLTheme.resolve(legacy[value]||value||'snowfall');
+ const palette=window.SBLTheme.resolve(value==='custom'?'snowfall':legacy[value]||value||'snowfall');
  s.theme=palette.id;document.body.dataset.theme='palette';
  const map={bg:'bg',surface:'panel','surface-2':'panelAlt','surface-3':'panelAlt',ink:'text',muted:'textDim',line:'border',accent:'accent','accent-ink':'accentText','accent-2':'accent2',focus:'accent',chip:'panelAlt','chip-ink':'text',rail:'panel','rail-ink':'text'};
  for(const [key,field] of Object.entries(map))if(/^#[0-9a-f]{6}$/i.test(palette[field]||''))document.body.style.setProperty('--'+key,palette[field]);
  const dark=parseInt(palette.bg.slice(1,3),16)+parseInt(palette.bg.slice(3,5),16)+parseInt(palette.bg.slice(5,7),16)<384;
  document.body.dataset.paletteMode=dark?'dark':'light';document.documentElement.style.colorScheme=dark?'dark':'light';
- $('themeSelect').value=palette.id;store.set('lamina:theme',palette.id);
+ $('themeSelect').value=palette.id;if(s.profile?.accountId)store.set(accountKey('theme'),palette.id);
  const trigger=$('themePickerButton');if(trigger){trigger.textContent=palette.name;trigger.style.setProperty('--palette-dot',palette.accent);}
- window.SBLTheme.rememberPalette?.(palette.id);
+
  document.querySelectorAll('[data-palette-id]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.paletteId===palette.id)));
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',palette.bg);
- if(sync&&s.profile&&s.leagueId&&palette.id!=='custom')void persistPreference({theme:palette.id}).catch(()=>{});
+ if(sync&&s.profile&&s.leagueId){const recent=[palette.id,...accountList('recent').filter(x=>x!==palette.id)].slice(0,12);saveAccountList('recent',recent);void persistPreference({theme:palette.id}).catch(()=>{});void persistPreference({themeRecent:recent}).catch(()=>{});}
 }
 const readCache=window.LaminaNavigationCache.create();
 const renderedViews=window.LaminaNavigationCache.createViews();
@@ -1051,15 +1056,15 @@ function renderSettings(root){
  identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',s.userPreview?'Coach preview':activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
  const choices=el('div','sprite-choice-grid');
  for(const [style,title,description] of [['3d','HOME','Modern artwork'],['2d','Gen 5','Classic pixel sprites']]){
-   const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style);void persistPreference({spriteStyle:style}).catch(()=>{});renderedViews.clear();document.querySelectorAll('[data-sprite-name]:not([data-sprite-override])').forEach(n=>n.replaceWith(icon(n.classList.contains('available')?'available':n.classList.contains('taken')?'taken':'unknown',n.dataset.spriteName)));for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));},'sprite-choice');
+   const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style,false);store.set(accountKey('sprite'),style);void persistPreference({spriteStyle:style}).catch(()=>{});renderedViews.clear();document.querySelectorAll('[data-sprite-name]:not([data-sprite-override])').forEach(n=>n.replaceWith(icon(n.classList.contains('available')?'available':n.classList.contains('taken')?'taken':'unknown',n.dataset.spriteName)));for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));},'sprite-choice');
    b.dataset.spriteStyle=style;b.setAttribute('aria-pressed',String(window.SBL.pokemon.getSpriteStyle()===style));b.append(icon('taken','Pikachu',style),append(el('div'),el('strong','',title),el('small','muted',description)));choices.append(b);
  }
  sprite.panel.append(choices);shell.append(identity.panel,sprite.panel);root.append(shell);
  renderPaletteLibrary(root);
- const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());store.remove(notesKey());void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
+ const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());try{const prefix=notesKey()+'|';for(const k of Object.keys(localStorage))if(k.startsWith(prefix))store.remove(k);}catch{}void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
 }
 function renderPaletteLibrary(root){
- const themes=themeList().slice();if(window.SBLTheme.getCustom())themes.push(window.SBLTheme.resolve('custom'));
+ const themes=themeList().slice();
  const p=card('Colour themes','Choose a palette. All pages use the same layout.');
  const group=el('div','theme-groups'),grid=el('div','theme-swatch-grid'),state=uiState('my-team');
  const category=t=>{const id=t.id,g=String(t.group||'').toLowerCase();
@@ -1074,14 +1079,14 @@ function renderPaletteLibrary(root){
  const groups=['Essentials','All','Favorites','Recent',...new Set(themes.map(category))];let selected=groups.includes(state.themeGroup)?state.themeGroup:'Essentials';
  const paint=()=>{
    state.themeGroup=selected;for(const b of group.children)b.setAttribute('aria-pressed',String(b.dataset.group===selected));grid.replaceChildren();
-   const fav=window.SBLTheme.getFavorites(),recent=window.SBLTheme.getRecent();
+   const fav=accountList('favorites'),recent=accountList('recent');
    const filtered=selected==='Recent'?recent.map(id=>themes.find(t=>t.id===id)).filter(Boolean):themes.filter(t=>selected==='All'||selected==='Favorites'&&fav.includes(t.id)||selected==='Essentials'&&['amber','slate','ivory','emerald','cobalt','violet','paper','snowfall'].includes(t.id)||category(t)===selected);
    for(const t of filtered){
      const wrap=el('div','theme-swatch-card'),b=btn('',()=>setTheme(t.id),'theme-swatch'),preview=el('span','palette-preview'),nav=el('span','palette-nav'),mock=el('span','palette-body'),a=el('span'),c=el('span');
      const color=(node,key,value)=>{if(/^#[0-9a-f]{6}$/i.test(value||''))node.style.setProperty(key,value);};
      color(preview,'background-color',t.bg);color(preview,'border-color',t.border);color(nav,'background-color',t.accent);color(a,'background-color',t.panel);color(c,'background-color',t.panelAlt);mock.append(a,c);preview.append(nav,mock);
      b.dataset.paletteId=t.id;b.setAttribute('aria-pressed',String(s.theme===t.id));b.setAttribute('aria-label','Use '+t.name+' theme');b.append(preview,el('span','palette-name',t.name));
-     const star=btn(fav.includes(t.id)?'★':'☆',()=>{const on=window.SBLTheme.toggleFavorite(t.id).includes(t.id);if(selected==='Favorites')paint();else{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));}},'theme-favorite');
+     const star=btn(fav.includes(t.id)?'★':'☆',()=>{const current=accountList('favorites');const next=current.includes(t.id)?current.filter(id=>id!==t.id):[...current,t.id];const on=next.includes(t.id);saveAccountList('favorites',next);void persistPreference({themeFavorites:next}).catch(()=>{});if(selected==='Favorites')paint();else{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));}},'theme-favorite');
      star.setAttribute('aria-label','Favorite '+t.name);star.setAttribute('aria-pressed',String(fav.includes(t.id)));wrap.append(b,star);grid.append(wrap);
    }if(!filtered.length)childrenEmpty(grid,'No themes in this group','');
  };
@@ -1436,6 +1441,12 @@ function renderSiteAdmin(root,data){
  const infra=card('Infrastructure readiness','Read-only live D1 checks. Passing these checks is not final cutover approval.');
  if(!data.infrastructure)infra.panel.append(el('p','muted','Audit unavailable.'));
  else for(const c of data.infrastructure.checks||[]){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',c.label),el('p','small muted',c.detail)),tag(c.status));infra.panel.append(row);}
+ const rr=data.infrastructure?.replayReview;
+ if(rr?.copyable>0&&!rr.invalid&&!rr.scopeConflicts&&data.infrastructure.checks?.find(c=>c.id==='replays')?.status!=='blocked')infra.panel.append(btn('Copy legacy-only replays',async e=>{
+   if(!confirm('Copy '+rr.copyable+' legacy-only replay records into the canonical store? Originals, fixture results and MVP votes will remain unchanged.'))return;
+   const b=e.currentTarget;b.disabled=true;
+   try{const r=await fetch('/api/pilot/admin/replay-reconciliation',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});const x=await r.json();if(!r.ok||x.saved!==true)throw Error(x.error||'Reconciliation not confirmed');s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note(x.copied+' legacy replay records copied. Originals retained.');}catch(err){note(safeMsg(err),true);}finally{b.disabled=false;}
+ }));
  root.append(infra.panel);
  const recovery=card('Account recovery diagnostics','Check an original account email. Read-only; does not send email, change access or reset a password.');
  const email=el('input'),out=el('div','small muted');email.type='email';email.autocomplete='off';email.placeholder='Original account email';email.setAttribute('aria-label','Original account email');out.setAttribute('role','status');
@@ -1460,8 +1471,7 @@ async function initialise(){
  void fetch('/api/health',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(h=>{if(typeof h?.workspaceRelease==='string'&&/^CP4\.\d+$/.test(h.workspaceRelease))$('workspaceRelease').textContent=h.workspaceRelease+(h.backendCutoverComplete?'':' · Staging');}).catch(()=>{});
  const themeSelect=$('themeSelect');themeSelect.replaceChildren();
  for(const p of themeList())themeSelect.append(new Option(p.name,p.id));
- if(window.SBLTheme.getCustom())themeSelect.append(new Option('Custom','custom'));
- setTheme(store.get('lamina:theme',window.SBLTheme.getSavedId()||'snowfall'),false);
+ setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);
  document.querySelectorAll('button[data-view]').forEach(button=>{button.addEventListener('click',()=>setView(button.dataset.view));let intent;button.addEventListener('pointerenter',()=>{intent=setTimeout(()=>prefetch(button.dataset.view),100);});button.addEventListener('pointerleave',()=>clearTimeout(intent));button.addEventListener('focus',()=>prefetch(button.dataset.view));});
  $('themePickerButton').addEventListener('click',()=>{const d=$('themePickerDialog'),body=$('themePickerBody');body.replaceChildren();renderPaletteLibrary(body);d.showModal();});
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
@@ -1476,15 +1486,16 @@ async function initialise(){
    if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
    const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
    if(!memberships.length){location.replace('/auth-pilot.html?mode=join');return;}
-   const requested=params.get('league')||store.get('lamina:last-league',LEAGUE_DEFAULT);
+   setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);
+   const requested=params.get('league')||store.get(accountKey('last-league'),LEAGUE_DEFAULT);
    const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];
    if(params.has('league')&&selected.leagueId!==requested)throw Error('Requested league is not available to this account');
    s.leagueId=selected.leagueId;s.leagueName=selected.leagueName;
    const select=$('leagueSelect');select.replaceChildren();
    for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
    select.value=s.leagueId;
-   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set('lamina:last-league',s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void hydratePreferences().then(()=>{if(s.leagueId===m.leagueId)setView('home');});});
-   store.set('lamina:last-league',s.leagueId);
+   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set(accountKey('last-league'),s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void hydratePreferences().then(()=>{if(s.leagueId===m.leagueId)setView('home');});});
+   store.set(accountKey('last-league'),s.leagueId);
    await hydratePreferences();
    s.adminAccess=await request('/api/pilot/admin/access').catch(()=>null);
    if(s.adminAccess?.readOnly!==true)s.adminAccess=null;

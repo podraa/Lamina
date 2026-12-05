@@ -1,6 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.258';
+export const WORKSPACE_RELEASE='CP4.259';
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -128,6 +128,7 @@ export default {
     }
     // Feature-gated current-season MVP voting migration. No production write cutover.
     if(url.pathname==='/api/pilot/admin/recovery-inspection'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleRecoveryInspection}=await import('./lamina-recovery-inspection.mjs');return handleRecoveryInspection(request,env,ctx,getPilotSession);}
+    if(url.pathname==='/api/pilot/admin/replay-reconciliation'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleReplayReconciliation}=await import('./lamina-replay-reconciliation.mjs');return handleReplayReconciliation(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/infrastructure'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleInfrastructure}=await import('./lamina-infrastructure.mjs');return handleInfrastructure(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/parsers'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserAdmin}=await import('./lamina-parser-admin.mjs');return handleParserAdmin(request,env,ctx,getPilotSession);}
     if (url.pathname === '/api/pilot/admin/mvp-setup') {

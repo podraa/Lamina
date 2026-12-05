@@ -41,7 +41,7 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
   // Fixed site-admin operations have their own role and origin tests.
   const directPosts=js.match(/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/g)||[];
-  assert.deepEqual(directPosts,["fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST"]);
+  assert.deepEqual(directPosts,["fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST"]);
   assert.match(js,/x-lamina-confirm':'install-mvp-schema'/);
   assert.match(js,/MVP.*migration|vote submission still being migrated|MVP schema needs setup/i);
   assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);
@@ -56,7 +56,11 @@ test('preferences and notes retain account/league-scoped local fallback',()=>{
   assert.match(js,/localStorage/);
   assert.match(js,/lamina:watch:/);
   assert.match(js,/lamina:notes:/);
-  assert.match(js,/lamina:theme/);
+  assert.match(js,/lamina:account:/);
+  assert.match(js,/accountKey\('theme'\)/);
+  assert.match(js,/accountKey\('sprite'\)/);
+  assert.doesNotMatch(js,/store\.(get|set)\('lamina:theme'/);
+  assert.doesNotMatch(js,/store\.(get|set)\('lamina:last-league'/);
   const service=readFileSync(new URL('../public/js/services/lamina-preferences.js',import.meta.url),'utf8');
   assert.match(service,/\/api\/pilot\/personal\/preferences\//);
   assert.match(js,/SBL\.laminaPreferences\.create/);
