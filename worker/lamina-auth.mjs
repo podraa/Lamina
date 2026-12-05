@@ -5,6 +5,7 @@
  */
 import { betterAuth } from 'better-auth';
 import {allowedLoginEmail,authorizedPilotAccount} from './lamina-account-access.mjs';
+import {prepareExistingRecovery,recoveryProvisionAllowed} from './lamina-existing-recovery.mjs';
 import {registrationEnabled,validEmail,validUsername,registrationConflict,pendingNativeUser,activateVerifiedRegistration} from './lamina-registration.mjs';
 
 const json = (status, body) => new Response(JSON.stringify(body), {
@@ -60,9 +61,14 @@ export function configurationValid(env, requestURL) {
 }
 
 // Returns names of failed checks only. Never log secret contents or email addresses.
-function deliveryConfigurationFailures(env) {
+export function deliveryConfigurationFailures(env) {
   const failures = [];
   if (env.AUTH_EMAIL_ENABLED !== 'true') failures.push('AUTH_EMAIL_ENABLED_NOT_TRUE');
+  if(env.AUTH_EMAIL_PROVIDER==='cloudflare'){
+    if(typeof env.AUTH_EMAIL?.send!=='function')failures.push('CLOUDFLARE_EMAIL_BINDING_MISSING');
+    return failures;
+  }
+  if(env.AUTH_EMAIL_PROVIDER&&env.AUTH_EMAIL_PROVIDER!=='resend'){failures.push('AUTH_EMAIL_PROVIDER_INVALID');return failures;}
   if (typeof env.RESEND_API_KEY !== 'string' || !env.RESEND_API_KEY.trim()) {
     failures.push('RESEND_API_KEY_MISSING');
   }
@@ -72,6 +78,14 @@ function deliveryConfigurationFailures(env) {
   return failures;
 }
 
+export async function sendCloudflareAccountEmail(env,recipient,secureURL,verification=false){
+  return env.AUTH_EMAIL.send({
+    from:{email:'accounts@laminaapp.org',name:'Lamina'},
+    to:recipient,
+    subject:verification?'Verify your Lamina email':'Set your Lamina password',
+    text:'Use this secure link to '+(verification?'verify your Lamina email':'set your Lamina password')+'. It expires in 1 hour.\n\n'+secureURL+'\n\nIf you did not request this, you can ignore this message.'
+  });
+}
 async function sendPilotEmail(env, userEmail, link, verification=false) {
   console.info('[Lamina auth pilot] PASSWORD_RESET_EMAIL_CALLBACK');
   const failedDeliveryChecks = deliveryConfigurationFailures(env);
@@ -83,6 +97,18 @@ async function sendPilotEmail(env, userEmail, link, verification=false) {
   else if (!(await allowedLoginEmail(env,userEmail))) {
     console.warn('[Lamina auth pilot] EMAIL_RECIPIENT_OUTSIDE_PILOT');
     throw new Error('Recipient outside auth pilot');
+  }
+  if(env.AUTH_EMAIL_PROVIDER==='cloudflare'){
+    console.info('[Lamina auth] CLOUDFLARE_EMAIL_REQUEST_STARTED');
+    try{
+      const result=await sendCloudflareAccountEmail(env,userEmail,link,verification);
+      if(!result?.messageId)throw Error('Missing delivery acknowledgement');
+      console.info('[Lamina auth] CLOUDFLARE_EMAIL_ACCEPTED');
+      return;
+    }catch{
+      console.error('[Lamina auth] CLOUDFLARE_EMAIL_SEND_FAILED');
+      throw Error('Email transport unavailable');
+    }
   }
   console.info('[Lamina auth pilot] RESEND_REQUEST_STARTED');
   let response;
@@ -216,7 +242,7 @@ export async function handlePilotAuth(request, env, ctx) {
     let data;
     try { data = await request.clone().json(); } catch { return json(400, { error: 'Invalid JSON' }); }
     const email = String(data?.email || '').trim().toLowerCase();
-    if (!(await allowedLoginEmail(env,email)) && !(await activateVerifiedRegistration(env,email))) {
+    if (!(await allowedLoginEmail(env,email)) && !(await activateVerifiedRegistration(env,email)) && !(url.pathname.endsWith('request-password-reset') && await recoveryProvisionAllowed(env,request) && await prepareExistingRecovery(env,email))) {
       if(url.pathname.endsWith('sign-in/email')&&registrationEnabled(env)&&await pendingNativeUser(env.AUTH_DB,email))return json(403,{error:'Verify your email first, then sign in. You can resend the verification link below.'});
       // Do not reveal if a different email has an existing legacy account.
       if (url.pathname.endsWith('request-password-reset')) {
