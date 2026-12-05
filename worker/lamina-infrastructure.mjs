@@ -1,3 +1,5 @@
+import {accountReadiness} from './lamina-account-readiness.mjs';
+import {replayReadiness} from './lamina-replay-reconciliation.mjs';
 import {openStaticCatalogue} from './lamina-static-catalogue.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
@@ -9,7 +11,7 @@ const count=async(db,q,...v)=>Number((await first(db,q,...v))?.n||0);
 export async function infrastructureAudit(db,staticSource=null){
  const objects=(await db.prepare("SELECT name,type FROM sqlite_master WHERE type IN ('table','trigger','index')").all()).results||[];
  const missing=Object.entries(required).flatMap(([type,names])=>names.filter(name=>!objects.some(o=>o.type===type&&o.name===name)));
- const checks=[];
+ const checks=[];let accountReview=null,replayReview=null;
  function add(id,label,status,detail){checks.push({id,label,status,detail});}
  add('schema','Required database objects',missing.length?'blocked':'pass',missing.length?missing.join(', '):'Required auth, catalogue, ownership and MVP objects present.');
  async function check(id,label,fn){try{await fn();}catch{add(id,label,'blocked','Check unavailable; verify schema and live data.');}}
@@ -18,7 +20,9 @@ export async function infrastructureAudit(db,staticSource=null){
   const mismatched=await count(db,`SELECT COUNT(*) n FROM lamina_account_access g LEFT JOIN legacy_auth_users l ON l.id=g.user_id LEFT JOIN "user" u ON u.id=g.user_id WHERE g.status='active' AND (l.id IS NULL OR u.id IS NULL OR lower(l.email)<>lower(u.email))`);
   const duplicate=await count(db,"SELECT COUNT(*) n FROM (SELECT lower(trim(email)) FROM legacy_auth_users WHERE email IS NOT NULL AND trim(email)<>'' GROUP BY lower(trim(email)) HAVING count(*)>1)");
   const notSet=await count(db,`SELECT COUNT(*) n FROM lamina_account_access g JOIN "account" a ON a."userId"=g.user_id AND a."providerId"='credential' AND a."accountId"=g.user_id WHERE g.status='active' AND a.password IS NULL`);
-  add('accounts','Account identity and access',mismatched||duplicate?'blocked':missingGrant||notSet?'review':'pass',missingGrant+' active-member identities without a usable grant; '+mismatched+' inconsistent grants; '+duplicate+' duplicate email groups; '+notSet+' granted credentials awaiting password setup. Revoked accounts are never restored automatically.');
+  accountReview=await accountReadiness(db);
+  const a=accountReview;
+  add('accounts','Account identity and access',mismatched||duplicate?'blocked':a.manual_review||a.self_service||a.awaiting_password?'review':'pass',a.ready+' ready; '+a.self_service+' eligible for self-service password reset; '+a.awaiting_password+' provisioned awaiting password setup; '+a.revoked+' revoked or blocked grants (not restored); '+a.manual_review+' require manual identity review; '+mismatched+' inconsistent grants; '+duplicate+' duplicate email groups.');
  });
  await check('ownership','Active ownership integrity',async()=>{
   const invalid=await count(db,`SELECT COUNT(*) n FROM franchise_assignments a WHERE a.status='active' AND (NOT EXISTS(SELECT 1 FROM league_members m WHERE m.user_id=a.user_id AND m.league_id=a.league_id AND m.status='active') OR NOT EXISTS(SELECT 1 FROM franchises f WHERE f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'))`);
@@ -62,11 +66,12 @@ export async function infrastructureAudit(db,staticSource=null){
   const ready=parser?.status==='deployed'&&checksum===parser.sha&&reviewedParsers.some(p=>p.version===parser.version&&p.sha===parser.sha);
   const conflict=await count(db,`SELECT COUNT(*) n FROM league_replays a JOIN replays b ON a.league_id=b.league_id AND a.season_id=b.season_id AND a.replay_id=b.replay_id JOIN league_seasons s ON s.id=a.season_id AND s.league_id=a.league_id AND s.status='active' WHERE json_valid(a.replay_data) AND json_valid(b.replay_data) AND (json_extract(a.replay_data,'$.winner') IS NOT json_extract(b.replay_data,'$.winner') OR json_extract(a.replay_data,'$.week') IS NOT json_extract(b.replay_data,'$.week') OR json_extract(a.replay_data,'$.weekOverride') IS NOT json_extract(b.replay_data,'$.weekOverride'))`);
   const factConflict=await count(db,`SELECT COUNT(*) n FROM league_replays a JOIN replays b ON a.league_id=b.league_id AND a.season_id=b.season_id AND a.replay_id=b.replay_id JOIN league_seasons s ON s.id=a.season_id AND s.league_id=a.league_id AND s.status='active' WHERE (json_extract(a.replay_data,'$.players') IS NOT json_extract(b.replay_data,'$.players') OR json_extract(a.replay_data,'$.mons') IS NOT json_extract(b.replay_data,'$.mons') OR json_extract(a.replay_data,'$.parserSourceSha256') IS NOT json_extract(b.replay_data,'$.parserSourceSha256'))`);
-  const singleCopy=await count(db,`SELECT COUNT(*) n FROM (SELECT a.league_id,a.season_id,a.replay_id FROM league_replays a JOIN league_seasons s ON s.id=a.season_id AND s.league_id=a.league_id AND s.status='active' WHERE NOT EXISTS(SELECT 1 FROM replays b WHERE b.league_id=a.league_id AND b.season_id=a.season_id AND b.replay_id=a.replay_id) UNION ALL SELECT a.league_id,a.season_id,a.replay_id FROM replays a JOIN league_seasons s ON s.id=a.season_id AND s.league_id=a.league_id AND s.status='active' WHERE NOT EXISTS(SELECT 1 FROM league_replays b WHERE b.league_id=a.league_id AND b.season_id=a.season_id AND b.replay_id=a.replay_id))`);
-  add('replays','Replay stores and active parser',!ready||conflict||factConflict?'blocked':singleCopy?'review':'pass',(ready?'Verified parser v'+parser.version:'No verified active parser')+'; '+conflict+' fixture/result conflicts; '+factConflict+' raw derived-fact differences; '+singleCopy+' single-store records. Differences require review, not automatic overwriting.');
+  replayReview=await replayReadiness(db);
+  const r=replayReview;
+  add('replays','Replay stores and active parser',!ready||conflict||factConflict||r.invalid||r.scopeConflicts?'blocked':r.legacyOnly?'review':'pass',(ready?'Verified parser v'+parser.version:'No verified active parser')+'; '+conflict+' fixture/result conflicts; '+factConflict+' raw derived-fact differences; '+r.primaryOnly+' canonical-only records (normal); '+r.legacyOnly+' legacy-only records; '+r.copyable+' safe to copy; '+r.invalid+' invalid legacy records; '+r.scopeConflicts+' cross-season conflicts. Legacy records retained.');
  });
  add('external','External cutover verification','review','Publish and verify the static catalogue snapshot, then confirm live user acceptance. D1 catalogue remains a rollback source. Legacy route guard remains opt-in and reversible. No automatic cutover or legacy deletion.');
- return {checks,readOnly:true,readyForReview:checks.every(c=>c.status!=='blocked'),backendCutoverComplete:false};
+ return {checks,accountReview,replayReview,readOnly:true,readyForReview:checks.every(c=>c.status!=='blocked'),backendCutoverComplete:false};
 }
 export async function handleInfrastructure(req,env,ctx,getSession){
  const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
