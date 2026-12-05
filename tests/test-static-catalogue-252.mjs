@@ -107,3 +107,27 @@ test('invalid cosmetic parent never supplies fabricated attributes',()=>{
  const b=buildCatalogue(f);
  assert.equal(b.profileReport.filter(x=>x.status==='unavailable').length,2);
 });
+
+test('browser publication round-trips one gzip archive and rejects corrupted or extra paths',async()=>{
+ const {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os'),{join}=await import('node:path'),{gunzipSync,gzipSync}=await import('node:zlib');
+ const {packCatalogue,unpackCatalogue}=await import('../tools/unpack-static-catalogue.mjs');
+ const root=mkdtempSync(join(tmpdir(),'catalogue-archive-test-'));
+ try{
+  const b=buildCatalogue(fixture()),source=join(root,'source'),base=join(source,b.manifest.snapshot),dest=join(root,'dest'),archive=join(root,'catalogue-snapshot.json.gz');
+  mkdirSync(join(base,'learnsets'),{recursive:true});
+  writeFileSync(join(source,'manifest.json'),JSON.stringify(b.manifest));
+  for(const [p,s] of b.files)writeFileSync(join(base,p),s);
+  assert.equal(unpackCatalogue(archive,dest),null);
+  packCatalogue(source,archive);
+  assert.equal(unpackCatalogue(archive,dest).snapshot,b.manifest.snapshot);
+  assert.equal(unpackCatalogue(archive,dest).counts.learnsets,3);
+  assert.equal(readFileSync(join(dest,b.manifest.snapshot,'profiles.json'),'utf8'),b.files.get('profiles.json'));
+  const body=JSON.parse(gunzipSync(readFileSync(archive)).toString('utf8'));
+  const bad=join(root,'bad');
+  body.files['profiles.json']='[]';writeFileSync(archive,gzipSync(JSON.stringify(body)));
+  assert.throws(()=>unpackCatalogue(archive,bad),/checksum/);assert.equal(existsSync(join(bad,'manifest.json')),false);
+  body.files['../private.txt']='x';writeFileSync(archive,gzipSync(JSON.stringify(body)));
+  assert.throws(()=>unpackCatalogue(archive,bad),/file list/);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
