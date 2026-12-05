@@ -102,7 +102,7 @@ export function buildCatalogue(data){
    // Only an explicit same-version cosmetic declaration permits inheritance.
    // Never substitute a regional, Mega, Primal or other battle-changing form.
    const sameBase=!r.base_species||normalize(r.base_species)===normalize(parent.name)||normalize(r.base_species)===parent.pokemon_id;
-   const conflict=(f.validTypes&&JSON.stringify(types.map(normalize))!==JSON.stringify(p.types.map(normalize)))||
+   const conflict=p.problems.length>0||(f.validTypes&&JSON.stringify(types.map(normalize))!==JSON.stringify(p.types.map(normalize)))||
     (f.validStats&&stats.some(k=>s[k]!==p.s[k]))||
     (f.validAbilities&&JSON.stringify(Object.values(abilities).map(normalize).sort())!==JSON.stringify(Object.values(p.abilities).map(normalize).sort()));
    const missingTypes=r.types==null||Array.isArray(types)&&types.length===0;
