@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tradeTiming,pendingMovements} from '../worker/lamina-trade-timing.mjs';
-import {prepareRosterMutation,planRosterTransaction,validatePending} from '../worker/lamina-roster-write.mjs';
+import {prepareRosterMutation,planRosterTransaction,validatePending,reverseAppliedTrade} from '../worker/lamina-roster-write.mjs';
 import {projectTradeHistory} from '../worker/lamina-trade-history.mjs';
 const now=Date.parse('2026-12-05T02:00:00Z');
 const roster={settings:{seasonStartDate:'2026-11-30',fixture:{rounds:[1,2,3,4].map(week=>({week,matches:[]}))},rosters:{A:[{name:'Pikachu',points:10},{name:'Raichu',points:10}],B:[{name:'Gengar',points:10},{name:'Haunter',points:10}]},freeAgency:{mons:[{name:'Eevee',points:10},{name:'Ditto',points:10}]}}};
@@ -45,4 +45,20 @@ test('Free Agency queued, corrections immediate, reserved corrections rejected',
 test('queued public history exposes effective timing without private reason or actor',()=>{
  const p=projectTradeHistory([{transactionType:'manual_trade',seasonName:'Season',createdAt:'2026-12-05',operations:trade.operations,metadata:{status:'queued',effectiveAt:trade.expectedEffectiveAt,effectiveWeek:2,actorId:'secret',reason:'secret'}}]);
  assert.equal(p.trades[0].status,'queued');assert.equal(p.trades[0].effectiveWeek,2);assert.doesNotMatch(JSON.stringify(p),/secret/);
+});
+
+test('legacy immediate trade can be reversed, but later overlapping changes and queued conflicts block reversal',()=>{
+ const applied=planRosterTransaction(roster,directory,rules,trade).data;
+ const prior={id:'old',kind:'manual_trade',status:'effective',operations:trade.operations,createdAt:'2026-12-01T00:00:00Z',rawMetadata:JSON.stringify({kind:'manual_trade',source:'lamina-d1',tradeCreditsApplied:false})};
+ const restored=reverseAppliedTrade(applied,directory,rules,prior,[]);
+ assert.ok(restored.settings.rosters.A.some(m=>m.name==='Pikachu'));assert.ok(restored.settings.rosters.B.some(m=>m.name==='Gengar'));
+ const later={id:'later',transactionType:'roster_edit',createdAt:'2026-12-02T00:00:00Z',operations:JSON.stringify([{franchise:'B',remove:['Pikachu'],add:['Eevee']}]),metadata:JSON.stringify({kind:'correction'})};
+ assert.throws(()=>reverseAppliedTrade(applied,directory,rules,prior,[later]),/later or same-time/);
+ assert.throws(()=>reverseAppliedTrade(roster,directory,rules,prior,[]),/not uniquely owned/);
+ const next=prepareRosterMutation(applied,directory,rules,{...trade,operations:trade.operations.map(o=>({franchise:o.franchise,remove:o.add,add:o.remove}))},now,'R');
+ assert.throws(()=>reverseAppliedTrade(next.data,directory,rules,prior,[]),/queued movement/);
+});
+test('cancelled movements are omitted from public history',()=>{
+ const p=projectTradeHistory([{transactionType:'manual_trade',operations:trade.operations,metadata:{status:'cancelled'}}]);
+ assert.equal(p.trades.length,0);
 });
