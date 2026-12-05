@@ -14,11 +14,12 @@ const meta=new Map(tools.map(([id,title,page,width])=>[id,{id,title,page,width}]
 function cleanLayout(raw){
  const result=[],seen=new Set();
  for(const x of Array.isArray(raw)?raw:tools.map(([id,title,page,width])=>({id,page,width}))){
-  const m=meta.get(typeof x==='string'?x:x?.id);if(!m||!Pilot.ids.includes(m.id)||seen.has(m.id))continue;seen.add(m.id);
+  const m=meta.get(typeof x==='string'?x:x?.id);if(!m||seen.has(m.id))continue;seen.add(m.id);
   result.push({id:m.id,page:pages.some(p=>p[0]===x.page)?x.page:m.page,width:x.width==='half'?'half':x.width==='full'?'full':m.width});
  }
  return result;
 }
+function cleanPilotLayout(raw){return cleanLayout(raw).filter(w=>Pilot.ids.includes(w.id));}
 function render(root,data,ui){
  const {el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,notes,state}=ui;
  const generation=state.renderGeneration=(state.renderGeneration||0)+1,valid=()=>ui.valid()&&state.renderGeneration===generation;
@@ -38,7 +39,7 @@ function render(root,data,ui){
  const notebook=btn('Notebook',()=>{page='prep';layoutPaint();});
  selects.append(select(your,'Your team'),select(opp,'Opponent'),swap,notebook);title.panel.append(selects);shell.append(title.panel);
  if(teams.length<2){root.append(el('p','muted','At least two participating franchises are needed.'));return;}
- let layout=cleanLayout(data.team?.preferences?.prepPilotLayout??state.pilotLayout??null),page=pages.some(p=>p[0]===state.page)?state.page:'overview',editing=false,token=0,dragId=null;
+ let layout=cleanPilotLayout(data.team?.preferences?.prepPilotLayout??state.pilotLayout??null),page=pages.some(p=>p[0]===state.page)?state.page:'overview',editing=false,token=0,dragId=null;
  // Use the saved widget order, page and width.
  const workspace=card('Your workspace',null);workspace.panel.classList.add('lp-workspace');
  const status=el('span','small muted'),edit=btn('Edit layout',()=>{editing=!editing;layoutPaint();}),tabs=el('nav','lp-pages'),editor=el('div','lp-editor'),grid=el('div','lp-widget-grid'),widgets=new Map();
@@ -46,14 +47,14 @@ function render(root,data,ui){
  const notePanel=notes();
  let revision=0;
  function saveLayout(){if(!valid())return;const v=++revision,payload=layout.map(x=>({...x}));status.textContent='Saving layout…';persist({prepPilotLayout:payload}).then(()=>{if(valid()&&v===revision)status.textContent='Layout saved';},()=>{if(valid()&&v===revision)status.textContent='Layout not synced';});}
- function changeLayout(next){layout=cleanLayout(next);state.pilotLayout=layout;layoutPaint();saveLayout();}
+ function changeLayout(next){layout=cleanPilotLayout(next);state.pilotLayout=layout;layoutPaint();saveLayout();}
  function layoutPaint(){
   state.page=page;tabs.replaceChildren();edit.textContent=editing?'Done editing':'Edit layout';edit.setAttribute('aria-pressed',String(editing));
   for(const [id,name] of pages){const b=btn(name,()=>{page=id;layoutPaint();},'section-tab');b.setAttribute('aria-pressed',String(page===id));tabs.append(b);}
   editor.hidden=!editing;editor.replaceChildren();
   if(editing){
    const preset=el('select');for(const [id,label] of [['standard','All tools'],['quick','Quick Prep'],['scouting','Scouting'],['planning','Team Planning']])preset.append(new Option(label,id));
-   editor.append(append(el('div','lp-toolbar'),preset,btn('Apply preset',()=>{const sets={quick:['overview','speed','switch','notebook','checklist'],scouting:['overview','threats','matches','findings','notebook'],planning:['overview','planner','typechart','coverage','switch','speed','notebook','gameplan','checklist']};if(confirm('Replace the widget arrangement? Notes will not be deleted.'))changeLayout(cleanLayout(null).filter(x=>preset.value==='standard'||sets[preset.value]?.includes(x.id)));})));
+   editor.append(append(el('div','lp-toolbar'),preset,btn('Apply preset',()=>{const sets={quick:['overview','speed','switch','notebook','checklist'],scouting:['overview','threats','matches','findings','notebook'],planning:['overview','planner','typechart','coverage','switch','speed','notebook','gameplan','checklist']};if(confirm('Replace the widget arrangement? Notes will not be deleted.'))changeLayout(cleanPilotLayout(null).filter(x=>preset.value==='standard'||sets[preset.value]?.includes(x.id)));})));
    const library=el('div','lp-library');for(const m of [...meta.values()].filter(m=>Pilot.ids.includes(m.id))){const selected=layout.some(w=>w.id===m.id),b=btn((selected?'✓ ':'+ ')+m.title,()=>changeLayout(selected?layout.filter(w=>w.id!==m.id):[...layout,{id:m.id,page,width:m.width}]),'lp-library-tile');b.setAttribute('aria-pressed',String(selected));library.append(b);}editor.append(library);
   }
   // Move existing widget nodes, preserving input values and event listeners.
@@ -246,5 +247,5 @@ function render(root,data,ui){
  }
  your.addEventListener('change',()=>{fill(opp,your.value,opp.value);void load();});opp.addEventListener('change',()=>void load());layoutPaint();void load();
 }
-SBL.laminaPrep={render,cleanLayout};
+SBL.laminaPrep={render,cleanLayout,cleanPilotLayout};
 })();
