@@ -132,11 +132,11 @@ export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.
  data.settings.laminaPendingMovements=orderedMovements(next);
  return {...item,data,status:'queued',previous:prior||null};
 }
-export async function applyRosterTransaction(db,userId,email,leagueId,payload){
+export async function applyRosterTransaction(db,userId,email,leagueId,payload,now=Date.now()){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
- let plan;try{plan=prepareRosterMutation(season.seasonData,directory,rules,payload);}catch(e){return res(400,{error:e.message});}
+ let plan;try{plan=prepareRosterMutation(season.seasonData,directory,rules,payload,now);}catch(e){return res(400,{error:e.message});}
  return commitMovement(db,c.body,userId,leagueId,plan);
 }
 async function commitMovement(db,context,userId,leagueId,plan){
