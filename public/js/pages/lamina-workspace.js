@@ -1086,7 +1086,7 @@ function renderPaletteLibrary(root){
      const color=(node,key,value)=>{if(/^#[0-9a-f]{6}$/i.test(value||''))node.style.setProperty(key,value);};
      color(preview,'background-color',t.bg);color(preview,'border-color',t.border);color(nav,'background-color',t.accent);color(a,'background-color',t.panel);color(c,'background-color',t.panelAlt);mock.append(a,c);preview.append(nav,mock);
      b.dataset.paletteId=t.id;b.setAttribute('aria-pressed',String(s.theme===t.id));b.setAttribute('aria-label','Use '+t.name+' theme');b.append(preview,el('span','palette-name',t.name));
-     const star=btn(fav.includes(t.id)?'★':'☆',()=>{const next=fav.includes(t.id)?fav.filter(id=>id!==t.id):[...fav,t.id];const on=next.includes(t.id);saveAccountList('favorites',next);void persistPreference({themeFavorites:next}).catch(()=>{});if(selected==='Favorites')paint();else{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));}},'theme-favorite');
+     const star=btn(fav.includes(t.id)?'★':'☆',()=>{const current=accountList('favorites');const next=current.includes(t.id)?current.filter(id=>id!==t.id):[...current,t.id];const on=next.includes(t.id);saveAccountList('favorites',next);void persistPreference({themeFavorites:next}).catch(()=>{});if(selected==='Favorites')paint();else{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));}},'theme-favorite');
      star.setAttribute('aria-label','Favorite '+t.name);star.setAttribute('aria-pressed',String(fav.includes(t.id)));wrap.append(b,star);grid.append(wrap);
    }if(!filtered.length)childrenEmpty(grid,'No themes in this group','');
  };
@@ -1442,7 +1442,7 @@ function renderSiteAdmin(root,data){
  if(!data.infrastructure)infra.panel.append(el('p','muted','Audit unavailable.'));
  else for(const c of data.infrastructure.checks||[]){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',c.label),el('p','small muted',c.detail)),tag(c.status));infra.panel.append(row);}
  const rr=data.infrastructure?.replayReview;
- if(rr?.copyable>0&&!rr.invalid&&!rr.scopeConflicts)infra.panel.append(btn('Copy legacy-only replays',async e=>{
+ if(rr?.copyable>0&&!rr.invalid&&!rr.scopeConflicts&&data.infrastructure.checks?.find(c=>c.id==='replays')?.status!=='blocked')infra.panel.append(btn('Copy legacy-only replays',async e=>{
    if(!confirm('Copy '+rr.copyable+' legacy-only replay records into the canonical store? Originals, fixture results and MVP votes will remain unchanged.'))return;
    const b=e.currentTarget;b.disabled=true;
    try{const r=await fetch('/api/pilot/admin/replay-reconciliation',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});const x=await r.json();if(!r.ok||x.saved!==true)throw Error(x.error||'Reconciliation not confirmed');s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note(x.copied+' legacy replay records copied. Originals retained.');}catch(err){note(safeMsg(err),true);}finally{b.disabled=false;}
