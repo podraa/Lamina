@@ -14,7 +14,8 @@ function fixture(){
 }
 test('diagnostic distinguishes missing provisioning, inactive membership and revocation without returning identity',async()=>{
  const {d,env}=fixture();const email='member@example.test';
- let r=await inspectRecovery(env,email);assert.equal(r.reason,'ELIGIBLE_FOR_SELF_SERVICE');assert.equal(r.grantStatus,'missing');assert.ok(!JSON.stringify(r).includes(email));
+ d.exec("UPDATE profiles SET status='pending'");
+ let r=await inspectRecovery(env,email);assert.equal(r.reason,'ELIGIBLE_FOR_SELF_SERVICE');assert.equal(r.grantStatus,'missing');assert.equal(r.profileStatus,'pending');assert.equal(r.eligibleForProvision,true);assert.ok(!JSON.stringify(r).includes(email));
  d.exec("UPDATE league_members SET status='removed'");assert.equal((await inspectRecovery(env,email)).reason,'NO_ACTIVE_LEAGUE_MEMBERSHIP');
  d.exec("INSERT INTO lamina_account_access(user_id,status) VALUES ('u','revoked')");assert.equal((await inspectRecovery(env,email)).reason,'ACCESS_REVOKED');
  assert.equal((await inspectRecovery(env,'unknown@example.test')).reason,'NO_IMPORTED_IDENTITY');
