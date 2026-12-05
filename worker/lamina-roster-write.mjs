@@ -93,7 +93,7 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const applied=records.filter(isEffectiveManualTrade).slice(0,100).map(row=>{
   const prior=decodeMovement(row);let reason=null,teams=null;
   try{const reversed=reverseAppliedTrade(snapshot,directory,rules,prior,records);teams=projectRosters(reversed).teams.filter(t=>directory.some(d=>d.franchiseName===t.franchiseName&&d.participation==='participating')).map(t=>({name:t.franchiseName,pokemon:t.pokemon.map(m=>m.name)}));}catch(e){reason=e.message;}
-  return {...prior,canReverse:!reason,blockedReason:reason,teams};
+  const {rawMetadata,rawOperations,...safe}=prior;return {...safe,canReverse:!reason,blockedReason:reason,teams};
  });
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
@@ -198,7 +198,7 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
    }else{
     if(prior.status!=='effective'||payload.kind!==prior.kind)throw Error('Only an effective manual trade can be requeued');
     plan=prepareRosterMutation(data,directory,rules,payload,now,revision);
-    plan.id=prior.id;plan.data.settings.laminaPendingMovements=plan.data.settings.laminaPendingMovements.map(q=>q.id===revision?{...q,id:prior.id}:q);
+    plan.id=prior.id;plan.data.settings.laminaPendingMovements=orderedMovements(plan.data.settings.laminaPendingMovements.map(q=>q.id===revision?{...q,id:prior.id}:q));validatePending(plan.data,directory,rules,plan.data.settings.laminaPendingMovements);
     plan.previous=prior;plan.historyMutation=true;
    }
   }else plan=prepareRosterMutation(season.seasonData,directory,rules,payload,now);
@@ -237,7 +237,7 @@ async function commitMovement(db,context,userId,leagueId,plan){
   audit="UPDATE admin_roster_transactions SET operations=?,reason=?,metadata=json_patch(metadata,json(?)) WHERE id=? AND league_id=? AND season_id=? AND json_extract(metadata,'$.revision')=? AND EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?)";
   const previousRow=await db.prepare("SELECT metadata FROM admin_roster_transactions WHERE id=? AND league_id=? AND season_id=?").bind(id,leagueId,season.seasonId).first();
   if(!previousRow)return res(409,{error:'Queued movement history missing'});
-  const old=JSON.parse(previousRow.metadata);
+  const old=JSON.parse(previousRow.metadata||'{}');
   if(plan.status==='queued'||plan.historyMutation){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week,status:prior.status||'queued',appliedAt:prior.appliedAt||null}];}
   if(plan.historyMutation){meta.appliedAt=null;if(plan.status==='cancelled'){meta.cancelledAt=new Date().toISOString();meta.cancelledBy=userId;}else{meta.requeuedAt=new Date().toISOString();meta.requeuedBy=userId;}}
   if(plan.historyMutation){
