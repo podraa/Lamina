@@ -20,7 +20,8 @@ function cleanLayout(raw){
  return result;
 }
 function render(root,data,ui){
- const {el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,valid,notes,state}=ui;
+ const {el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,notes,state}=ui;
+ const generation=state.renderGeneration=(state.renderGeneration||0)+1,valid=()=>ui.valid()&&state.renderGeneration===generation;
  const persist=patch=>persistPreference(patch,scope.split('|').at(-1));
  const C=SBL.laminaCatalogue,M=SBL.matchups,I=SBL.matchupIntelligence;
  const shell=el('div','lp-pilot');root.append(shell);
@@ -37,7 +38,7 @@ function render(root,data,ui){
  const notebook=btn('Notebook',()=>{page='prep';layoutPaint();});
  selects.append(select(your,'Your team'),select(opp,'Opponent'),swap,notebook);title.panel.append(selects);shell.append(title.panel);
  if(teams.length<2){root.append(el('p','muted','At least two participating franchises are needed.'));return;}
- let layout=cleanLayout(state.pilotLayout??data.team?.preferences?.prepPilotLayout??null),page=pages.some(p=>p[0]===state.page)?state.page:'overview',editing=false,token=0,dragId=null;
+ let layout=cleanLayout(data.team?.preferences?.prepPilotLayout??state.pilotLayout??null),page=pages.some(p=>p[0]===state.page)?state.page:'overview',editing=false,token=0,dragId=null;
  // Use the saved widget order, page and width.
  const workspace=card('Your workspace',null);workspace.panel.classList.add('lp-workspace');
  const status=el('span','small muted'),edit=btn('Edit layout',()=>{editing=!editing;layoutPaint();}),tabs=el('nav','lp-pages'),editor=el('div','lp-editor'),grid=el('div','lp-widget-grid'),widgets=new Map();
@@ -77,13 +78,13 @@ function render(root,data,ui){
  const evidence=new Map((perf?.pokemon||[]).map(x=>[x.franchiseId+'|'+C.key(x.species),x]));
  const stat=(id,name)=>evidence.get(id+'|'+C.key(name))||{};
  async function movesFor(mon,version){
-  const evidence=await C.moveEvidence(mon,version);
-  mon.moveEvidenceStatus=evidence.status;
-  mon.candidateMoves=evidence.moves;
-  return evidence.moves;
+  if(mon.moveEvidenceStatus==='available'||mon.moveEvidenceStatus==='unavailable')return mon.candidateMoves;
+  if(mon.movePending)return mon.movePending;
+  mon.movePending=C.moveEvidence(mon,version).then(evidence=>{mon.moveEvidenceStatus=evidence.status;mon.candidateMoves=evidence.moves;return evidence.moves;}).finally(()=>{mon.movePending=null;});
+  return mon.movePending;
  }
  async function load(){
-  const run=++token;state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
+  const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
   let profiles;try{profiles=await C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name));}catch{profiles={version:null,entries:new Map()};}
   if(run!==token||!valid())return;
@@ -91,7 +92,7 @@ function render(root,data,ui){
   const ours=build(left),theirs=build(right),selectionKey=rosterId(left)+'|'+rosterId(right);
   state.selections??={};let selected=(state.selections[selectionKey]||[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
   const active=()=>ours.filter(m=>selected.includes(m.name)),selectedOrAll=()=>selected.length?active():ours;
-  const all=[...ours,...theirs];widgets.clear();
+  widgets.clear();
   const tracking=SBL.laminaPrepItems.create({leagueId:data.team.league.leagueId,seasonId:data.team.season?.id,opponentId:rosterId(right),opponentName:right.franchiseName,valid:()=>run===token&&valid(),el,append,card,btn,request});
   const personal=card('Prep Notebook','Private notes, matchup tasks, findings and game plan.');personal.panel.append(notePanel);for(const [id,type] of [['checklist','task'],['findings','finding'],['gameplan','plan']]){const box=el('details','lp-disclosure');box.append(el('summary','',meta.get(id).title),tracking.panel(type));personal.panel.append(box);}widgets.set('notebook',personal.panel);
   void tracking.load();status.textContent=profiles.version?'Catalogue '+profiles.version:'Catalogue unavailable';
@@ -129,12 +130,12 @@ function render(root,data,ui){
   const threat=panel('threats','Opponent roster and detailed dossier. Scouting frequency is separate from projected offensive pressure.');
   const threatTools=el('div','lp-toolbar'),search=el('input'),sort=el('select'),tiles=el('div','lp-sprite-grid'),detail=el('div','lp-threat-detail');search.type='search';search.placeholder='Find Pokémon or type';search.setAttribute('aria-label','Find opponent');for(const [v,t] of [['pressure','Matchup pressure'],['games','Bring count'],['kos','KOs']])sort.append(new Option(t,v));
   let focus=null,intel=null,loadedAll=false;
-  const loadAll=btn('Analyse all opponent moves',async e=>{const b=e.currentTarget;b.disabled=true;try{await Promise.all(theirs.map(async m=>{await movesFor(m,profiles.version);}));if(run!==token||!valid())return;loadedAll=theirs.every(m=>m.moveEvidenceStatus!=='request_failed');threatPaint();}finally{b.disabled=false;}});
+  const loadAll=btn('Analyse all opponent moves',async e=>{const b=e.currentTarget;b.disabled=true;try{const pending=[...theirs,...selectedOrAll()];for(let i=0;i<pending.length;i+=4){await Promise.all(pending.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(run!==token||!valid())return;}if(run!==token||!valid())return;loadedAll=theirs.every(m=>m.moveEvidenceStatus!=='request_failed');threatPaint();}finally{b.disabled=false;}});
   threatTools.append(search,sort,loadAll);threat.panel.append(threatTools,tiles,detail);set('threats',threat);
   function threatPaint(){
    intel=I.evaluate({your:ours,opponent:theirs,selected:selectedOrAll().map(m=>m.name),games:(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right))).length});
    tiles.replaceChildren();const q=search.value.toLowerCase(),rows=intel.threats.filter(x=>(x.enemy.name+' '+types(x.enemy)).toLowerCase().includes(q));rows.sort((a,b)=>sort.value==='games'?(b.enemy.record.games||0)-(a.enemy.record.games||0):sort.value==='kos'?(b.enemy.record.kills||0)-(a.enemy.record.kills||0):(b.score??-1)-(a.score??-1));
-   for(const x of rows){const b=monButton(x.enemy,async()=>{focus=x.enemy;threatPaint();if(focus.moveEvidenceStatus!=='available'&&focus.moveEvidenceStatus!=='unavailable'){const m=focus;await Promise.all([movesFor(m,profiles.version),...selectedOrAll().filter(a=>!a.moveEvidenceStatus).map(a=>movesFor(a,profiles.version))]);if(run===token&&valid())threatPaint();}});b.setAttribute('aria-pressed',String(focus===x.enemy));b.dataset.pressure=x.score===null?'unknown':x.score>=70?'high':x.score>=40?'medium':'low';b.append(el('span','lp-pressure',x.score===null?'Unassessed':x.score>=70?'High potential':x.score>=40?'Moderate':'Limited'),el('small','muted',x.enemy.record.games==null?'No usage data':x.enemy.record.games+' brought · '+x.enemy.record.kills+' KOs'));tiles.append(b);}
+   for(const x of rows){const b=monButton(x.enemy,async()=>{focus=x.enemy;threatPaint();const m=focus;await movesFor(m,profiles.version);const pending=selectedOrAll().filter(a=>!['available','unavailable'].includes(a.moveEvidenceStatus));for(let i=0;i<pending.length;i+=4){await Promise.all(pending.slice(i,i+4).map(a=>movesFor(a,profiles.version)));if(run!==token||!valid())return;}if(run===token&&valid())threatPaint();});b.setAttribute('aria-pressed',String(focus===x.enemy));b.dataset.pressure=x.score===null?'unknown':x.score>=70?'high':x.score>=40?'medium':'low';b.append(el('span','lp-pressure',x.score===null?'Unassessed':x.score>=70?'High potential':x.score>=40?'Moderate':'Limited'),el('small','muted',x.enemy.record.games==null?'No usage data':x.enemy.record.games+' brought · '+x.enemy.record.kills+' KOs'));tiles.append(b);}
    detail.replaceChildren();const t=intel.threats.find(x=>x.enemy===focus);if(!t){detail.append(el('p','lp-empty','Select an opponent to reveal its scouting dossier and matchup options.'));return;}
    detail.append(selectedInfo(t.enemy),el('p','small muted',t.label+' · '+t.evidence+(t.enemy.moveEvidenceStatus==='request_failed'?' · Move request failed; select to retry':t.enemy.moveEvidenceStatus==='unavailable'?' · Exact-form learnset unavailable':loadedAll||t.enemy.moveEvidenceStatus==='available'?'':' · Select a Pokémon to load its moves')),btn('Save threat finding',()=>tracking.addFinding(t.enemy.name+': '+t.label+'; '+t.pairs.filter(x=>x.best).map(x=>x.ally.name+' - '+x.best.name+' ('+x.best.evidence+' baseline)').join('; '),'threats')));
    const answers=el('div','lp-answer-grid');for(const p of t.pairs){const own=I.pair(p.ally,t.enemy),comparison=I.assessOptions(own,p),line=el('div','lp-answer-card');line.dataset.tone=comparison.tone;line.append(icon('taken',p.ally.name),el('strong','',p.ally.name),el('span','lp-pressure',comparison.label),el('small','muted',p.best?p.best.name+' · ~'+p.estimatedPercent+'% incoming · '+p.best.evidence:p.maxMultiplier!=null?ratio(p.maxMultiplier)+' typing only':'Incoming unassessed'),el('small','muted',own.best?own.best.name+' · ~'+own.estimatedPercent+'% outgoing':'Outgoing unassessed'));answers.append(line);}detail.append(el('h4','','Matchup options'),answers);
@@ -154,11 +155,12 @@ function render(root,data,ui){
    const summary=el('div','lp-coverage-summary');summary.append(icon('taken',a.name),append(el('div'),el('h3','',a.name),typePills(a)),append(el('div'),el('strong','',model.count+'/'+targets.length),el('small','muted','Opponents with meaningful 2×+ coverage')),append(el('div'),el('small','muted','Up to four attacking types'),el('strong','',model.best.map(x=>x.type).join(' · ')||'None established')));coverageBody.append(summary);
    const map=el('div','lp-coverage-map'),typeGrid=el('div','lp-type-grid'),targetGrid=el('div','lp-coverage-targets');
    for(const row of model.rows){const b=btn('',()=>{const d=el('dialog','lamina-mon-picker lp-dossier'),h=append(el('div','lp-toolbar'),el('h3','',row.type+' moves'),btn('Close',()=>d.close()));d.append(h);for(const m of row.moves)d.append(append(el('div','lp-detail-row'),el('strong','',m.name),el('small','muted',m.category+' · '+(m.power||'Variable')+' BP · '+(m.evidence||'Catalogue candidate'))));if(!row.moves.length)d.append(el('p','muted','No screened damaging candidate.'));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();},'lp-coverage-type');b.dataset.tone=row.hits.length?'edge':row.advantage||row.moves.length?'caution':'unknown';b.append(el('strong','',row.type),el('small','',row.hits.length?row.hits.length+' meaningful':row.advantage?row.advantage+' type edges':row.moves.length?'Candidate':'No candidate'));typeGrid.append(b);}
-   for(const p of model.pairs){const b=monButton(p.mon,()=>dossier(p.mon));b.dataset.pressure=p.estimatedPercent===null?'unknown':p.estimatedPercent>=45?'high':p.estimatedPercent>=20?'medium':'low';b.append(el('strong','lp-coverage-value',p.estimatedPercent===null?'?':'~'+p.estimatedPercent+'%'),el('small','muted',p.best?p.best.name+' · '+p.best.evidence:'Damage unassessed'));targetGrid.append(b);}
+   for(const p of model.pairs){const b=monButton(p.mon,()=>dossier(p.mon));b.dataset.pressure=p.estimatedPercent===null?'unknown':p.estimatedPercent>=45?'low':p.estimatedPercent>=20?'medium':'high';b.append(el('strong','lp-coverage-value',p.estimatedPercent===null?'?':'~'+p.estimatedPercent+'%'),el('small','muted',p.best?p.best.name+' · '+p.best.evidence:'Damage unassessed'));targetGrid.append(b);}
    map.append(append(el('section'),el('h4','','Attacking type map'),typeGrid),append(el('section'),el('h4','','Opponent pressure'),targetGrid));coverageBody.append(map);
   }
-  const loadCoverage=btn('Analyse coverage',async e=>{const b=e.currentTarget,n=++coverageRun,a=(coverageSide.value==='ours'?ours:theirs).find(m=>m.name===coverageMon.value);if(!a)return;b.disabled=true;coverageStatus.textContent='Loading move evidence…';try{await movesFor(a,profiles.version);if(run===token&&valid()&&n===coverageRun)coveragePaint();}finally{b.disabled=false;}});
-  coverageSide.addEventListener('change',()=>{coverageRun++;fillCoverage();coveragePaint();});coverageMon.addEventListener('change',()=>{coverageRun++;coveragePaint();});
+  const loadCoverage=btn('Analyse coverage',()=>void analyseCoverage());
+  async function analyseCoverage(){const b=loadCoverage,n=++coverageRun,a=(coverageSide.value==='ours'?ours:theirs).find(m=>m.name===coverageMon.value);if(!a)return;b.disabled=true;coverageStatus.textContent='Loading move evidence…';try{await movesFor(a,profiles.version);if(run===token&&valid()&&n===coverageRun)coveragePaint();}finally{if(n===coverageRun)b.disabled=false;}}
+  coverageSide.addEventListener('change',()=>{fillCoverage();coveragePaint();void analyseCoverage();});coverageMon.addEventListener('change',()=>{coveragePaint();void analyseCoverage();});
   coverage.panel.append(covControls,loadCoverage,coverageStatus,coverageBody);set('coverage',coverage);
   function matrixPaint(){const a=chartSide.value==='ours'?selectedOrAll():theirs;chartBody.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));fillCoverage();coveragePaint();}
   const speed=panel('speed','Compare selected Pokémon against every opponent. Positive nature, 252 Speed EVs by default; change the scenario independently for each side.');
