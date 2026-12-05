@@ -8,6 +8,7 @@ import {policyReady,policyState,eligible,autoAssign,releaseResult,saveReviewerSe
  */
 import {loadPilotLeague} from './lamina-league.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
+import {formId} from './lamina-replay-facts.mjs';
 import {readSeasonSnapshot,projectRosters} from './lamina-ownership.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const canon=x=>String(x??'').trim().toLowerCase();
@@ -25,6 +26,14 @@ function key(m){return JSON.stringify([m.week,m.home,m.away]);}
 function findMatch(matches,payload){
  return matches.find(m=>m.week===payload?.week&&m.home===payload?.home&&m.away===payload?.away)||null;
 }
+export function verifyMatchPicks(candidates,picks){
+ if(!Array.isArray(picks)||picks.length!==3||picks.some(x=>typeof x!=='string'||!x.trim()||x.length>100))return null;
+ const keys=picks.map(formId);if(keys.some(x=>!x)||new Set(keys).size!==3)return null;
+ const allowed=new Map(candidates.map(x=>[formId(x),x]));
+ const approved=keys.map(x=>allowed.get(x)||null);
+ return approved.every(Boolean)?approved:null;
+}
+// Historical manual-window mode only. Live regular-season voting uses verified replay candidates.
 export function verifyPicks(snapshot,match,picks){
  if(!Array.isArray(picks)||picks.length!==3||picks.some(x=>typeof x!=='string'||!x.trim()||x.length>100))
    return null;
@@ -52,13 +61,13 @@ async function scoped(db,userId,email,leagueId){
 // Automatic voting mode derives completed matches from verified fixture results.
 function isSeasonClosed(season){return !!JSON.parse(season.seasonData).settings?.laminaMvpClosedAt;}
 async function completedGames(db,userId,email,leagueId,season){
- const ladder=await loadLadder(db,userId,email,leagueId);
+ const ladder=await loadLadder(db,userId,email,leagueId,{includeMvpCandidates:true});
  if(ladder.status!==200||ladder.body.season?.id!==season.seasonId||ladder.body.partialReplayIndex)throw Error('Verified results unavailable');
- return {keys:new Set(ladder.body.matchResults.map(key)),complete:ladder.body.playedMatches>0&&ladder.body.unverifiedMatches===0};
+ return {keys:new Set(ladder.body.matchResults.map(key)),candidates:new Map(ladder.body.matchResults.map(m=>[key(m),m.mvpCandidates||[]])),complete:ladder.body.playedMatches>0&&ladder.body.unverifiedMatches===0};
 }
-async function autoWindow(db,userId,email,leagueId,season,match){
+async function autoWindow(db,userId,email,leagueId,season,match,completed=null){
  if(isSeasonClosed(season))return result(409,{error:'Regular-season voting has ended'});
- const completed=await completedGames(db,userId,email,leagueId,season);
+ completed??=await completedGames(db,userId,email,leagueId,season);
  if(!completed.keys.has(key(match)))return result(409,{error:'Awaiting a verified match result'});
  // Materialize the window only on an eligible ballot attempt. Never reopen a released match.
  const sql="INSERT INTO sbl_mvp_matches(league_id,season_id,week,home_team,away_team,voting_open,updated_by) SELECT s.league_id,s.id,?,?,?,1,? FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? AND NOT EXISTS(SELECT 1 FROM lamina_mvp_publications p WHERE p.league_id=s.league_id AND p.season_id=s.id AND p.week=? AND p.home_team=? AND p.away_team=?) ON CONFLICT(league_id,season_id,week,home_team,away_team) DO UPDATE SET voting_open=1,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP WHERE sbl_mvp_matches.voting_open=0";
@@ -130,13 +139,14 @@ export async function loadPilotMvp(db,userId,email,leagueId,{writeAvailable=fals
  const reviewerNames=new Map((names.results||[]).map(x=>[x.id,String(x.username||'').slice(0,80)]));
  const matches=published.map(m=>{
   const canCoachVote=!!own&&participating&&(m.home===own||m.away===own);
-  const approved=verifyAvailableCandidates(season.seasonData,m);
+  const approved=automatic?(completed.candidates.get(key(m))||[]):verifyAvailableCandidates(season.seasonData,m);
   const ownBallots=mine.get(key(m))||[],window=windowMap.get(key(m));
   const canAdminVote=manager&&admin?.selected!==false&&assigned.get(key(m))===userId&&eligible(admin,m)&&!canCoachVote;
   const releasedAt=released.get(key(m))||null;
   return {...m,votingOpen:!releasedAt&&(automatic?!seasonClosed&&completed.keys.has(key(m)):window?.isOpen===1),releasedAt,
    ...(automatic?{completed:completed.keys.has(key(m))}:{}),
    canCoachVote,canAdminVote,canManageWindow:manager,ownBallots,
+   ...(automatic?{candidateSource:approved.length>=3?'verified_replay':'awaiting_verified_participants'}:{}),
    ...(manager?{reviewerAssigned:assigned.has(key(m)),reviewerLabel:assigned.has(key(m))?(reviewerNames.get(assigned.get(key(m)))||'Assigned admin'):null,ballotProgress:progress.get(key(m))||{coaches:0,admins:0,complete:false}}:{}),
    candidates:canCoachVote?approved:[],adminCandidates:canAdminVote?approved:[]};
  });
@@ -182,13 +192,16 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
  if(!participating || !access.activeFranchise ||
    ![match.home,match.away].includes(access.activeFranchise.franchiseName))
    return result(403,{error:'Only participating match coaches may vote'});
- const picks=verifyPicks(season.seasonData,match,payload.picks);
- if(!picks)return result(400,{error:'Select three distinct Pokémon from the two published rosters'});
+ const completed=automatic?await completedGames(db,userId,email,leagueId,season):null;
+ const candidates=completed?.candidates.get(key(match))||[];
+ if(automatic&&candidates.length<3)return result(409,{error:'Verified match participants unavailable; ask a league admin to review the replay'});
+ const picks=automatic?verifyMatchPicks(candidates,payload.picks):verifyPicks(season.seasonData,match,payload.picks);
+ if(!picks)return result(400,{error:automatic?'Select three distinct Pokémon brought to the verified match':'Select three distinct Pokémon from the two published rosters'});
  // Atomically recheck the window, active season, participation, membership
  // and current franchise ownership inside the same SQLite INSERT/UPSERT.
  // A vote rejected by a closed window must not change a saved ballot.
  if(!await policyReady(db))return result(423,{error:'MVP publication migration required'});
- if(automatic){const ready=await autoWindow(db,userId,email,leagueId,season,match);if(ready.status!==200)return ready;}
+ if(automatic){const ready=await autoWindow(db,userId,email,leagueId,season,match,completed);if(ready.status!==200)return ready;}
  const sql=String.raw`
  INSERT INTO sbl_mvp_ballots
  (league_id,season_id,week,home_team,away_team,voter_id,voter_role,first_pick,second_pick,third_pick)
@@ -276,12 +289,15 @@ export async function castPilotAdminBallot(db,userId,email,leagueId,payload,{aut
  if(!['commissioner','manager'].includes(access.league.role))return result(404,{error:'League management not available'});
  const match=findMatch(published,payload);
  if(!match)return result(404,{error:'Published fixture match not found'});
- const picks=verifyPicks(season.seasonData,match,payload.picks);
- if(!picks)return result(400,{error:'Select three distinct Pokémon from the two published rosters'});
+ const completed=automatic?await completedGames(db,userId,email,leagueId,season):null;
+ const candidates=completed?.candidates.get(key(match))||[];
+ if(automatic&&candidates.length<3)return result(409,{error:'Verified match participants unavailable; ask a league admin to review the replay'});
+ const picks=automatic?verifyMatchPicks(candidates,payload.picks):verifyPicks(season.seasonData,match,payload.picks);
+ if(!picks)return result(400,{error:automatic?'Select three distinct Pokémon brought to the verified match':'Select three distinct Pokémon from the two published rosters'});
  if(!await policyReady(db))return result(423,{error:'MVP publication migration required'});
  const state=await policyState(db,leagueId,season.seasonId);
  if(state.assignments.find(a=>key(a)===key(match))?.adminId!==userId||state.admins.find(a=>a.adminId===userId)?.selected===false||!eligible(state.admins.find(a=>a.adminId===userId),match))return result(403,{error:'Only the assigned independent admin can review this match'});
- if(automatic){const ready=await autoWindow(db,userId,email,leagueId,season,match);if(ready.status!==200)return ready;}
+ if(automatic){const ready=await autoWindow(db,userId,email,leagueId,season,match,completed);if(ready.status!==200)return ready;}
  const sql=`
  INSERT INTO sbl_mvp_ballots(league_id,season_id,week,home_team,away_team,voter_id,voter_role,first_pick,second_pick,third_pick)
  SELECT w.league_id,w.season_id,w.week,w.home_team,w.away_team,?,'admin',?,?,?
