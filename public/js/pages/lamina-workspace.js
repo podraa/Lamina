@@ -1441,6 +1441,12 @@ function renderSiteAdmin(root,data){
  const infra=card('Infrastructure readiness','Read-only live D1 checks. Passing these checks is not final cutover approval.');
  if(!data.infrastructure)infra.panel.append(el('p','muted','Audit unavailable.'));
  else for(const c of data.infrastructure.checks||[]){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',c.label),el('p','small muted',c.detail)),tag(c.status));infra.panel.append(row);}
+ const exceptions=data.infrastructure?.accountReview?.exceptions||[];
+ if(exceptions.length){
+  const review=card('Account exceptions','Read-only eligibility blockers. No grants or identity records are changed.');
+  for(const x of exceptions){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',x.username),el('p','small muted',x.reasons.join('; '))),tag('review'));review.panel.append(row);}
+  infra.panel.append(review.panel);
+ }
  const rr=data.infrastructure?.replayReview;
  if(rr?.copyable>0&&!rr.invalid&&!rr.scopeConflicts&&data.infrastructure.checks?.find(c=>c.id==='replays')?.status!=='blocked')infra.panel.append(btn('Copy legacy-only replays',async e=>{
    if(!confirm('Copy '+rr.copyable+' legacy-only replay records into the canonical store? Originals, fixture results and MVP votes will remain unchanged.'))return;
