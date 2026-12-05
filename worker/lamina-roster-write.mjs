@@ -14,7 +14,8 @@ const changed=r=>Number(r?.meta?.changes??r?.changes??0);
 const name=x=>typeof x==='string'?x:x?.name;
 const key=x=>ownershipKey(name(x));
 const norm=x=>String(x??'').trim().toLowerCase();
-export function planRosterTransaction(snapshot,directory,rules,payload){
+// The optional cap exception is internal only; request payloads cannot set it.
+export function planRosterTransaction(snapshot,directory,rules,payload,{historicalInverse=false}={}){
  const data=structuredClone(readSeasonSnapshot(snapshot));
  const reconciled=reconcileOwnership(data,directory);
  if(reconciled.status!=='reconciled'||reconciled.freeAgency.status!=='published'||!rules)throw Error('Published ownership, Free Agency and rules must be reconciled first');
@@ -78,7 +79,8 @@ export function planRosterTransaction(snapshot,directory,rules,payload){
    const team=projected.teams.find(t=>t.franchiseName===op.rosterKey);
    if(team.pokemon.some(m=>m.points==null))throw Error('Unknown roster cost for '+op.franchise);
    const validation=validateRosterProposal(rules,{franchiseName:op.franchise,points:team.knownPoints,count:team.pokemonCount});
-   if(!validation.valid)throw Error(op.franchise+': '+validation.errors.join('; '));
+   const errors=validation.errors.filter(e=>!historicalInverse||e!=='Roster exceeds configured salary cap');
+   if(errors.length)throw Error(op.franchise+': '+errors.join('; '));
  }
  if(reconcileOwnership(data,directory).status!=='reconciled')throw Error('Resulting ownership is inconsistent');
  return {data,kind,reason,operations:operations.map(({rosterKey,...op})=>op),...(droppedEntries?{droppedEntries}:{})};
@@ -102,9 +104,9 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const records=await movementRecords(db,leagueId,season.seasonId);
  const draftPrices=records.some(row=>isEffectiveMovement(row)&&decodeMovement(row).kind==='free_agency')?await loadDraftPrices(db,leagueId,season.seasonId):[];
  const applied=records.filter(isEffectiveMovement).slice(0,100).map(row=>{
-  const prior=decodeMovement(row);let reason=null,teams=null,availableDelta=null;
-  try{const reversed=reverseAppliedTrade(snapshot,directory,rules,prior,records,draftPrices);const restored=reconcileOwnership(reversed,directory);teams=restored.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)}));if(prior.kind==='free_agency'){const affected=touched(prior.operations);availableDelta={remove:prior.operations[0].remove,add:restored.freeAgency.pokemon.filter(m=>affected.has(key(m))&&m.availability==='available').map(m=>({name:m.name,points:m.points}))};}}catch(e){reason=e.message;}
-  const {rawMetadata,rawOperations,...safe}=prior;return {...safe,canReverse:!reason,blockedReason:reason,teams,availableDelta};
+  const prior=decodeMovement(row);let reason=null,teams=null,availableDelta=null,restoreWarnings=[];
+  try{const reversed=reverseAppliedTrade(snapshot,directory,rules,prior,records,draftPrices,{allowHistoricalCap:true,warnings:restoreWarnings});const restored=reconcileOwnership(reversed,directory);teams=restored.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)}));if(prior.kind==='free_agency'){const affected=touched(prior.operations);availableDelta={remove:prior.operations[0].remove,add:restored.freeAgency.pokemon.filter(m=>affected.has(key(m))&&m.availability==='available').map(m=>({name:m.name,points:m.points}))};}}catch(e){reason=e.message;}
+  const {rawMetadata,rawOperations,...safe}=prior;return {...safe,canReverse:!reason,blockedReason:reason,teams,availableDelta,restoreWarnings:reason?[]:restoreWarnings};
  });
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
@@ -196,7 +198,7 @@ export function restoreMissingDropPrices(snapshot,prior,draftPrices=[]){
  }
  return {data,recovered};
 }
-export function reverseAppliedTrade(snapshot,directory,rules,prior,records,draftPrices=[]){
+export function reverseAppliedTrade(snapshot,directory,rules,prior,records,draftPrices=[],{allowHistoricalCap=false,warnings=[]}={}){
  if(!['manual_trade','free_agency'].includes(prior.kind)||prior.status!=='effective')throw Error('Only effective trades or Free Agency movements can be reversed');
  if(!Array.isArray(prior.operations)||prior.operations.length!==(prior.kind==='manual_trade'?2:1))throw Error('Invalid original movement');
  const meta=JSON.parse(prior.rawMetadata||'{}');
@@ -213,7 +215,7 @@ export function reverseAppliedTrade(snapshot,directory,rules,prior,records,draft
  const queue=pendingMovements(readSeasonSnapshot(snapshot));
  if(queue.some(q=>[...touched(q.operations)].some(k=>keys.has(k))))throw Error('A queued movement already involves these Pokémon');
  const recovered=restoreMissingDropPrices(snapshot,prior,draftPrices);
- const reversed=planRosterTransaction(recovered.data,directory,rules,{kind:prior.kind==='manual_trade'?'manual_trade':'correction',reason:'Reverse recorded movement',operations:prior.operations.map(o=>({franchise:o.franchise,remove:o.add,add:o.remove}))}).data;
+ const reversed=planRosterTransaction(recovered.data,directory,rules,{kind:prior.kind==='manual_trade'?'manual_trade':'correction',reason:'Reverse recorded movement',operations:prior.operations.map(o=>({franchise:o.franchise,remove:o.add,add:o.remove}))},{historicalInverse:true}).data;
  if(prior.kind==='free_agency'){
   const op=prior.operations[0],pool=reversed.settings.freeAgency.mons;
   // A removed acquisition must actually return to the priced published pool.
@@ -224,8 +226,21 @@ export function reverseAppliedTrade(snapshot,directory,rules,prior,records,draft
    const team=Object.keys(reversed.settings.rosters).find(n=>norm(n)===norm(op.franchise));
    reversed.settings.rosters[team]=reversed.settings.rosters[team].map(m=>restore.has(key(m))?structuredClone(restore.get(key(m))):m);
    const projected=projectRosters(reversed).teams.find(t=>t.franchiseName===team);
-   if(projected.pokemon.some(m=>m.points==null)||!validateRosterProposal(rules,{franchiseName:op.franchise,points:projected.knownPoints,count:projected.pokemonCount}).valid)throw Error('Restored roster violates current rules or has unknown points');
+   if(projected.pokemon.some(m=>m.points==null))throw Error('Restored roster has unknown points');
    if(reconcileOwnership(reversed,directory).status!=='reconciled')throw Error('Restored ownership is inconsistent');
+  }
+ }
+ // Evaluate final historical roster costs, after exact entries are restored.
+ // Only the cap can be acknowledged, not size, unknown prices or ownership.
+ for(const op of prior.operations){
+  const t=projectRosters(reversed).teams.find(x=>norm(x.franchiseName)===norm(op.franchise));
+  if(!t||t.pokemon.some(m=>m.points==null))throw Error('Restored roster has unknown points');
+  const v=validateRosterProposal(rules,{franchiseName:op.franchise,points:t.knownPoints,count:t.pokemonCount});
+  const errors=v.errors.filter(e=>e!=='Roster exceeds configured salary cap');
+  if(errors.length)throw Error(op.franchise+': '+errors.join('; '));
+  if(v.cap!==null&&t.knownPoints>v.cap){
+   if(!allowHistoricalCap)throw Error(op.franchise+': historical roster '+t.knownPoints+' points exceeds configured cap '+v.cap+'; explicit restoration acknowledgement required');
+   warnings.push({franchise:op.franchise,points:t.knownPoints,cap:v.cap,overBy:t.knownPoints-v.cap});
   }
  }
  validatePending(reversed,directory,rules,queue);
@@ -244,11 +259,12 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
    if(prior.revision!==(payload.expectedRevision??null))throw Error('Transaction changed; refresh');
    if(!['queued','effective'].includes(prior.status))throw Error('Transaction is no longer active');
    let data=structuredClone(readSeasonSnapshot(season.seasonData));
-   let priceRecoveries=[];
+   let priceRecoveries=[],restoreWarnings=[];
    if(prior.status==='effective'){
     const draftPrices=prior.kind==='free_agency'?await loadDraftPrices(db,leagueId,season.seasonId):[];
     priceRecoveries=restoreMissingDropPrices(data,prior,draftPrices).recovered;
-    data=reverseAppliedTrade(data,directory,rules,prior,records,draftPrices);
+    data=reverseAppliedTrade(data,directory,rules,prior,records,draftPrices,{allowHistoricalCap:true,warnings:restoreWarnings});
+    if(restoreWarnings.length&&JSON.stringify(payload.acknowledgedRestorationCaps)!==JSON.stringify(restoreWarnings))throw Error('Restored roster exceeds the configured cap; refresh and acknowledge the exact restoration warning');
    }
    else{
     const queued=pendingMovements(data).find(q=>q.id===prior.id);
@@ -264,7 +280,10 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
     plan=prepareRosterMutation(data,directory,rules,payload,now,revision);
     plan.id=prior.id;plan.data.settings.laminaPendingMovements=orderedMovements(plan.data.settings.laminaPendingMovements.map(q=>q.id===revision?{...q,id:prior.id}:q));validatePending(plan.data,directory,rules,plan.data.settings.laminaPendingMovements);
     plan.previous=prior;plan.historyMutation=true;
+    // A replacement must repair the over-cap historical team itself.
+    for(const w of restoreWarnings)if(!plan.operations.some(o=>o.franchise===w.franchise))throw Error('Replacement must include '+w.franchise+' to restore cap compliance');
    }
+   if(restoreWarnings.length)plan.restoreWarnings=restoreWarnings;
    if(priceRecoveries.length)plan.priceRecoveries=priceRecoveries;
   }else plan=prepareRosterMutation(season.seasonData,directory,rules,payload,now);
  }catch(e){return res(400,{error:e.message});}
@@ -306,7 +325,7 @@ async function commitMovement(db,context,userId,leagueId,plan){
   if(!previousRow)return res(409,{error:'Queued movement history missing'});
   const old=JSON.parse(previousRow.metadata||'{}');
   if(plan.status==='queued'||plan.historyMutation){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week,status:prior.status||'queued',appliedAt:prior.appliedAt||null,...(Array.isArray(old.droppedEntries)?{droppedEntries:old.droppedEntries}:{})}];}
-  if(plan.historyMutation){if(plan.priceRecoveries?.length)meta.priceRecoveries=[...(Array.isArray(old.priceRecoveries)?old.priceRecoveries:[]),...plan.priceRecoveries.map(x=>({...x,recoveredAt:new Date().toISOString(),actorId:userId}))];meta.appliedAt=null;if(plan.status==='cancelled'){meta.cancelledAt=new Date().toISOString();meta.cancelledBy=userId;}else{meta.requeuedAt=new Date().toISOString();meta.requeuedBy=userId;}}
+  if(plan.historyMutation){if(plan.restoreWarnings?.length)meta.historicalRestorations=[...(Array.isArray(old.historicalRestorations)?old.historicalRestorations:[]),{at:new Date().toISOString(),actorId:userId,action:plan.status,capWarnings:plan.restoreWarnings}];if(plan.priceRecoveries?.length)meta.priceRecoveries=[...(Array.isArray(old.priceRecoveries)?old.priceRecoveries:[]),...plan.priceRecoveries.map(x=>({...x,recoveredAt:new Date().toISOString(),actorId:userId}))];meta.appliedAt=null;if(plan.status==='cancelled'){meta.cancelledAt=new Date().toISOString();meta.cancelledBy=userId;}else{meta.requeuedAt=new Date().toISOString();meta.requeuedBy=userId;}}
   if(plan.historyMutation){
    audit="UPDATE admin_roster_transactions SET operations=?,reason=?,metadata=json_patch(COALESCE(metadata,'{}'),json(?)) WHERE id=? AND league_id=? AND season_id=? AND metadata IS ? AND operations IS ? AND EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?)";
    auditArgs=[JSON.stringify(plan.operations),plan.reason,JSON.stringify(meta),id,leagueId,season.seasonId,prior.rawMetadata,prior.rawOperations,leagueId,season.seasonId,mutation];
