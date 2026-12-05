@@ -17,7 +17,7 @@
   },
   "main": "./worker/index.mjs",
   "build": {
-    "command": "node tools/build-replay-parsers.mjs && node tools/verify-static-catalogue.mjs"
+    "command": "node tools/build-replay-parsers.mjs && node tools/unpack-static-catalogue.mjs && node tools/verify-static-catalogue.mjs"
   },
   "compatibility_date": "2026-11-26",
   "assets": {
