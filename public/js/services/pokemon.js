@@ -20,13 +20,16 @@
     'ani':'https://play.pokemonshowdown.com/sprites/ani/'
   };
   const SPRITE_PREF_KEY='sbl_sprite_style';
+  let accountSpriteStyle=null;
   function getSpriteStyle(){
+    if(accountSpriteStyle!==null)return accountSpriteStyle;
     // Keep the existing stored values for backwards compatibility: 3d = HOME,
     // 2d = Gen 5. HD is an explicit per-render override and is never a user preference.
     try { return localStorage.getItem(SPRITE_PREF_KEY)==='2d' ? '2d' : '3d'; } catch { return '3d'; }
   }
   function setSpriteStyle(style, persist=true){
     const next=style==='2d'||style==='gen5'?'2d':'3d';
+    accountSpriteStyle=persist?null:next;
     try { if(persist) localStorage.setItem(SPRITE_PREF_KEY,next); } catch {}
     document.documentElement.dataset.sblSpriteStyle=next;
     document.querySelectorAll('img.sbl-remote-sprite').forEach(img=>{
