@@ -13,7 +13,7 @@ export default {
     }
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
-        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.241', migrationStage: 'auth-pilot-not-cutover', recoveryRelease:'CP4.249',
+        status: 'ok', release: 'CP4.200', workspaceRelease: 'CP4.251', migrationStage: 'auth-pilot-not-cutover', recoveryRelease:'CP4.251',
         backendCutoverComplete: false, authPilotEnabled: env.AUTH_PILOT_ENABLED === 'true',
         productionDomainActive: productionDomainActive(env),legacyRouteGuardEnabled: env.LAMINA_LEGACY_ROUTE_GUARD==='true',
         registrationEnabled: env.LAMINA_REGISTRATION_ENABLED==='true'&&env.LAMINA_MULTI_ACCOUNT_ENABLED==='true',
@@ -220,7 +220,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       const headers=new Headers(asset.headers);
       headers.set('cache-control','no-store');
-      headers.set('x-lamina-workspace-release','CP4.241');
+      headers.set('x-lamina-workspace-release','CP4.251');
       return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers});
     }
     return env.ASSETS.fetch(request);
