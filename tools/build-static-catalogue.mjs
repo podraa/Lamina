@@ -67,10 +67,57 @@ export function buildCatalogue(data){
  for(const [rows,field] of [[species,'species_count'],[moves,'move_count'],[learnsets,'learnset_count']])if(!rows.length||rows.length!==Number(meta[field]))fail('Active source manifest mismatch: '+field+' expected '+meta[field]+', actual '+rows.length);
  const speciesMap=unique(species,'pokemon_id','species'),moveMap=unique(moves,'move_id','move');
  if(species.length>3500)fail('Species count exceeds API bound');
+ const normalize=x=>String(x??'').toLowerCase().replace(/♀/g,'f').replace(/♂/g,'m').replace(/[^a-z0-9]/g,'');
+ const cosmeticParents=new Map();
+ for(const r of species){
+  let raw;try{raw=JSON.parse(r.raw_data||'{}');}catch{continue;}
+  if(!Array.isArray(raw?.cosmeticFormes))continue;
+  for(const label of raw.cosmeticFormes){
+   if(typeof label!=='string')continue;
+   const id=normalize(label);if(!speciesMap.has(id)||id===r.pokemon_id)continue;
+   if(!cosmeticParents.has(id))cosmeticParents.set(id,new Set());
+   cosmeticParents.get(id).add(r.pokemon_id);
+  }
+ }
+ function fields(r){
+  const problems=[];let types=[],s={},abilities={};
+  try{types=r.types==null?[]:textArray(r.types,'types '+r.pokemon_id);}catch{problems.push('malformed types');}
+  try{s=json(r.base_stats,'base stats');}catch{problems.push('malformed base stats');}
+  try{abilities=json(r.abilities,'abilities');}catch{problems.push('malformed abilities');}
+  const validTypes=Array.isArray(types)&&types.length>0&&types.length<=2&&types.every(t=>typeof t==='string'&&t.trim());
+  const validStats=!!s&&stats.every(k=>Number.isFinite(s[k])&&s[k]>0);
+  const validAbilities=!!abilities&&typeof abilities==='object'&&!Array.isArray(abilities)&&Object.values(abilities).some(x=>typeof x==='string'&&x.trim());
+  if(!validTypes)problems.push('missing or invalid types');
+  if(!validStats)problems.push('missing or invalid base stats');
+  if(!validAbilities)problems.push('missing or invalid abilities');
+  return {types,s,abilities,validTypes,validStats,validAbilities,problems};
+ }
+ const profileReport=[];
  const profiles=[...speciesMap.values()].map(r=>{
-  const types=textArray(r.types,'types '+r.pokemon_id),s=json(r.base_stats,'base stats'),abilities=json(r.abilities,'abilities');
-  if(typeof r.name!=='string'||!r.name||!Array.isArray(types)||!types.length||types.length>2||types.some(t=>typeof t!=='string'||!t)||!s||!stats.every(k=>Number.isFinite(s[k])&&s[k]>0)||!abilities||typeof abilities!=='object')fail('Invalid species '+r.pokemon_id);
-  return {id:r.pokemon_id,name:r.name,types:types.map(t=>t[0].toUpperCase()+t.slice(1).toLowerCase()),stats:Object.fromEntries(stats.map(k=>[k,s[k]])),abilities:Object.values(abilities).filter(x=>typeof x==='string'),version};
+  if(typeof r.name!=='string'||!r.name.trim())fail('Missing species name '+r.pokemon_id);
+  const f=fields(r),parents=cosmeticParents.get(r.pokemon_id);
+  let {types,s,abilities}=f,source=null;
+  if(f.problems.length&&parents?.size===1){
+   const parent=speciesMap.get([...parents][0]),p=fields(parent);
+   // Only an explicit same-version cosmetic declaration permits inheritance.
+   // Never substitute a regional, Mega, Primal or other battle-changing form.
+   const sameBase=!r.base_species||normalize(r.base_species)===normalize(parent.name)||normalize(r.base_species)===parent.pokemon_id;
+   const conflict=(f.validTypes&&JSON.stringify(types.map(normalize))!==JSON.stringify(p.types.map(normalize)))||
+    (f.validStats&&stats.some(k=>s[k]!==p.s[k]))||
+    (f.validAbilities&&JSON.stringify(Object.values(abilities).map(normalize).sort())!==JSON.stringify(Object.values(p.abilities).map(normalize).sort()));
+   const missingTypes=r.types==null||Array.isArray(types)&&types.length===0;
+   const missingStats=r.base_stats==null||s===null||!!s&&typeof s==='object'&&stats.every(k=>s[k]==null||s[k]===0);
+   const missingAbilities=r.abilities==null||abilities===null||!!abilities&&typeof abilities==='object'&&Object.keys(abilities).length===0;
+   if(!p.problems.length&&sameBase&&!conflict&&!f.problems.some(x=>x.startsWith('malformed'))&&(f.validTypes||missingTypes)&&(f.validStats||missingStats)&&(f.validAbilities||missingAbilities)){
+    types=p.types;s=p.s;abilities=p.abilities;source=parent.pokemon_id;
+   }
+  }
+  if(f.problems.length&&!source){
+   profileReport.push({id:r.pokemon_id,status:'unavailable',reasons:f.problems});
+   return {id:r.pokemon_id,name:r.name,types:[],stats:{},abilities:[],version,profileStatus:'unavailable',profileIssues:f.problems};
+  }
+  if(source)profileReport.push({id:r.pokemon_id,status:'cosmetic_inherited',source});
+  return {id:r.pokemon_id,name:r.name,types:types.map(t=>t[0].toUpperCase()+t.slice(1).toLowerCase()),stats:Object.fromEntries(stats.map(k=>[k,s[k]])),abilities:Object.values(abilities).filter(x=>typeof x==='string'&&x.trim()),version,...(source?{profileStatus:'cosmetic_inherited',profileSource:source}:{})};
  }).sort((a,b)=>a.id.localeCompare(b.id));
  const dictionary=Object.fromEntries([...moveMap.values()].sort((a,b)=>a.move_id.localeCompare(b.move_id)).map(r=>{
   const power=r.base_power===null?null:Number(r.base_power);
@@ -95,7 +142,7 @@ export function buildCatalogue(data){
  const checksums=Object.fromEntries([...files].sort((a,b)=>a[0].localeCompare(b[0])).map(([p,s])=>[p,hash(s)]));
  const snapshot=hash(JSON.stringify([version,checksums])).slice(0,24);
  const manifest={schema:1,version,snapshot,counts:{species:species.length,moves:moves.length,learnsets:learnsets.length},learnsetIds:ids,checksums};
- return {manifest,files};
+ return {manifest,files,profileReport};
 }
 function exec(cmd,args,opts={}){const r=spawnSync(cmd,args,{encoding:'utf8',maxBuffer:64*1024*1024,...opts});if(r.error||r.status!==0)fail(cmd+' failed: '+(r.error?.message||r.stderr||r.status));return r.stdout||'';}
 export function main(args=process.argv.slice(2)){
@@ -115,7 +162,9 @@ export function main(args=process.argv.slice(2)){
  try{
   const data={};
   for(const table of tables){const file=join(tmp,table+'.sql');exec(pg,['--data-only','--no-owner','--no-acl','--schema=public','--table='+table,'--file='+file,dump]);data[table]=parseCopy(readFileSync(file,'utf8'),table);}
-  const {manifest,files}=buildCatalogue(data);
+  const {manifest,files,profileReport}=buildCatalogue(data);
+  for(const issue of profileReport)console.log('Profile '+issue.id+': '+issue.status+(issue.source?' from '+issue.source:' ('+issue.reasons.join(', ')+')'));
+  console.log('Profile validation: '+profileReport.filter(x=>x.status==='cosmetic_inherited').length+' explicitly declared cosmetic forms resolved; '+profileReport.filter(x=>x.status==='unavailable').length+' incomplete forms retained but unavailable for analysis.');
   const root=resolve('public/catalogue'),snapshotDir=join(root,manifest.snapshot);
   mkdirSync(root,{recursive:true});
   if(existsSync(snapshotDir)){for(const [p,s] of files)if(!existsSync(join(snapshotDir,p))||readFileSync(join(snapshotDir,p),'utf8')!==s)fail('Existing snapshot differs: '+p);}
