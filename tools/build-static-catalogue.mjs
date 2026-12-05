@@ -31,7 +31,7 @@ export function parseCopy(sql,table){
 const unique=(arr,k,label)=>{const map=new Map();for(const row of arr){if(!key(row[k])||map.has(row[k]))fail('Invalid or duplicate '+label+' key');map.set(row[k],row);}return map;};
 const json=(v,label)=>{try{return JSON.parse(v);}catch{fail('Invalid JSON: '+label);}};
 export function buildCatalogue(data){
- const metas=data.pokemon_catalog_meta.filter(x=>String(x.singleton)==='1');
+ const metas=data.pokemon_catalog_meta.filter(x=>['1','t','true'].includes(String(x.singleton).toLowerCase()));
  if(metas.length!==1||!metas[0].active_version)fail('Missing active source manifest');
  const meta=metas[0],version=meta.active_version;
  const select=table=>data[table].filter(x=>x.source_version===version);
