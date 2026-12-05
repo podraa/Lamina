@@ -9,9 +9,9 @@ const {laminaPrepPilot:P,laminaPrep,matchupIntelligence:I,matchups:M}=window.SBL
 const plain=x=>JSON.parse(JSON.stringify(x));
 test('pilot is seven tools, legacy widgets are excluded, and user layout order/width remains configurable',()=>{
  assert.deepEqual(plain(P.ids),['overview','threats','typechart','coverage','switch','speed','notebook']);
- assert.equal(laminaPrep.cleanLayout(null).length,7);
- assert.deepEqual(plain(laminaPrep.cleanLayout([{id:'speed',page:'overview',width:'half'},{id:'planner',page:'analysis'},{id:'speed'},{id:'gameplan'}])),[{id:'speed',page:'overview',width:'half'}]);
- assert.deepEqual(plain(laminaPrep.cleanLayout([])),[]);
+ assert.equal(laminaPrep.cleanPilotLayout(null).length,7);
+ assert.deepEqual(plain(laminaPrep.cleanPilotLayout([{id:'speed',page:'overview',width:'half'},{id:'planner',page:'analysis'},{id:'speed'},{id:'gameplan'}])),[{id:'speed',page:'overview',width:'half'}]);
+ assert.deepEqual(plain(laminaPrep.cleanPilotLayout([])),[]);
 });
 test('coverage separates meaningful damage from typing, excludes Solar Beam and leaves unknowns unknown',()=>{
  const stats={hp:100,atk:100,def:100,spa:100,spd:100,spe:100};
