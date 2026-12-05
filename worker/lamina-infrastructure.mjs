@@ -18,7 +18,7 @@ export async function infrastructureAudit(db,staticSource=null){
  await check('accounts','Account identity and access',async()=>{
   const mismatched=await count(db,`SELECT COUNT(*) n FROM lamina_account_access g LEFT JOIN legacy_auth_users l ON l.id=g.user_id LEFT JOIN "user" u ON u.id=g.user_id WHERE g.status='active' AND (l.id IS NULL OR u.id IS NULL OR lower(l.email)<>lower(u.email))`);
   const duplicate=await count(db,"SELECT COUNT(*) n FROM (SELECT lower(trim(email)) FROM legacy_auth_users WHERE email IS NOT NULL AND trim(email)<>'' GROUP BY lower(trim(email)) HAVING count(*)>1)");
-  accountReview=await accountReadiness(db);
+  accountReview=await accountReadiness(db,{includeExceptions:true});
   const a=accountReview;
   add('accounts','Account identity and access',mismatched||duplicate?'blocked':a.manual_review||a.self_service||a.awaiting_password?'review':'pass',a.ready+' ready; '+a.self_service+' eligible for self-service password reset; '+a.awaiting_password+' provisioned awaiting password setup; '+a.revoked+' revoked or blocked grants (not restored); '+a.manual_review+' require manual identity review; '+mismatched+' inconsistent grants; '+duplicate+' duplicate email groups.');
  });
@@ -68,7 +68,7 @@ export async function infrastructureAudit(db,staticSource=null){
   const r=replayReview;
   add('replays','Replay stores and active parser',!ready||conflict||factConflict||r.invalid||r.scopeConflicts?'blocked':r.legacyOnly?'review':'pass',(ready?'Verified parser v'+parser.version:'No verified active parser')+'; '+conflict+' fixture/result conflicts; '+factConflict+' raw derived-fact differences; '+r.primaryOnly+' canonical-only records (normal); '+r.legacyOnly+' legacy-only records; '+r.copyable+' safe to copy; '+r.invalid+' invalid legacy records; '+r.scopeConflicts+' cross-season conflicts. Legacy records retained.');
  });
- add('external','External cutover verification','review','Publish and verify the static catalogue snapshot, then confirm live user acceptance. D1 catalogue remains a rollback source. Legacy route guard remains opt-in and reversible. No automatic cutover or legacy deletion.');
+ add('external','External cutover verification','review','Confirm live user acceptance and review outstanding account exceptions before cutover. D1 catalogue remains a rollback source. Legacy route guard remains opt-in and reversible. No automatic cutover or legacy deletion.');
  return {checks,accountReview,replayReview,readOnly:true,readyForReview:checks.every(c=>c.status!=='blocked'),backendCutoverComplete:false};
 }
 export async function handleInfrastructure(req,env,ctx,getSession){
