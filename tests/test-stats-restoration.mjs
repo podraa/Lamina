@@ -75,3 +75,12 @@ test('audit attributes implicit actors, distinguishes missing damage from actual
 test('normal event projection excludes technical provenance while preserving real event facts',()=>{
  const raw=JSON.parse(replay('gen9-test-8').replayData);raw.parserRelease='2.7';raw.mons.a.killLog=[{turn:2,victim:'Gengar',cause:'Flamethrower'}];const full=buildStatsDetail([{replayId:'gen9-test-8',replayData:JSON.stringify(raw)}],aliases,projectReplayFacts,resolve,formId);const view=publicStatsDetail(full);assert.equal(view.games[0].events[0].killer,'Charizard-Mega-X');assert.equal(view.games[0].events[0].damage,null);for(const k of ['parserRelease','parserVersion','sourceLog','damageField','damageMeaning'])assert.ok(!JSON.stringify(view).includes('"'+k+'"'));assert.equal(publicStatsDetail(full,true).games[0].events[0].sourceLog,'killLog');
 });
+
+
+test('season leaderboards no longer expose redundant Scope selectors; replay browser retains Week filter',()=>{
+ assert.doesNotMatch(source,/\['week','Scope',/);
+ assert.equal((source.match(/scoped\(controls\.week\.value\)/g)||[]).length,1);
+ assert.match(source,/\['week','Week',weekOptions\]/);
+ assert.match(source,/const selection=games,all=aggregate\(selection\)/);
+ assert.match(source,/const selection=games,covered=selection\.filter/);
+});

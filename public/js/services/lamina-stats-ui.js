@@ -112,7 +112,7 @@ function render(root,data,u){
      if(options&&node.selectedIndex<0)node.selectedIndex=0;
      node.setAttribute('aria-label',title);label.append(node);box.append(label);nodes[id]=node;
      node.addEventListener(options?'change':'input',()=>{values[id]=node.value;});
-   }parent.append(box);return nodes;
+   }if(items.length)parent.append(box);return nodes;
  };
  const watch=(controls,paint)=>{for(const node of Object.values(controls))node.addEventListener(node.tagName==='SELECT'?'change':'input',paint);paint();};
  const scoped=week=>week==='all'?games:games.filter(g=>g.week===week);
@@ -208,10 +208,10 @@ function render(root,data,u){
  function performance(parent,mode){
    const labels={search:['Pokémon Search','Search league Pokémon and open their individual profiles.'],damage:['Damage Leaderboard','Total, direct and indirect damage, plus actual HP restored (% of maximum HP).'],assists:['Assist Leaderboard','Ranked by credited assists.'],golden:['Golden Fist','Kills minus deaths, with total kills as the tiebreaker.']};
    const result=section(parent,...labels[mode]);
-   const controls=fields(parent,[['week','Scope',weekOptions],...(mode==='search'?[['query','Search Pokémon or franchise'],['type','Type',[['all','All types'],...['Normal','Fire','Water','Electric','Grass','Ice','Fighting','Poison','Ground','Flying','Psychic','Bug','Rock','Ghost','Dragon','Dark','Steel','Fairy'].map(t=>[t,t])]]]:[]),...(mode==='damage'?[['damage','Damage type',[['damageDealt','Total damage'],['directDamage','Direct damage'],['indirectDamage','Indirect damage'],['damageHealed','Damage healed']]]]:[])],mode);
+   const controls=fields(parent,[...(mode==='search'?[['query','Search Pokémon or franchise'],['type','Type',[['all','All types'],...['Normal','Fire','Water','Electric','Grass','Ice','Fighting','Poison','Ground','Flying','Psychic','Bug','Rock','Ghost','Dragon','Dark','Steel','Fairy'].map(t=>[t,t])]]]:[]),...(mode==='damage'?[['damage','Damage type',[['damageDealt','Total damage'],['directDamage','Direct damage'],['indirectDamage','Indirect damage'],['damageHealed','Damage healed']]]]:[])],mode);
    parent.append(result);let dex=null,loading=false;
    watch(controls,()=>{
-     const selection=scoped(controls.week.value),all=aggregate(selection);
+     const selection=games,all=aggregate(selection);
      const rows=all.slice(),q=controls.query?.value.toLowerCase()||'',type=controls.type?.value||'all';
      let filtered=rows.filter(r=>!q||[r.species,...r.teams].join(' ').toLowerCase().includes(q));
      if(type!=='all'){
@@ -237,9 +237,9 @@ function render(root,data,u){
  }
  function luckBoard(parent){
    const result=section(parent,'Luckiest','Original probability-weighted parser luck scores. Deterministic events do not earn luck.');
-   const controls=fields(parent,[['week','Scope',weekOptions],['mode','View',[['team','Franchise'],['pokemon','Pokémon'],['game','Battle']]]],'luck');parent.append(result);
-   watch(controls,()=>{const rows=aggregateLuck(scoped(controls.week.value),controls.mode.value);result.replaceChildren();
-     table(result,['#','Name','Luck','Crits','Dodges','Low-acc hits','Status / secondary','Flinches','Confusion','Protect','Full paras','Sleep','Freeze'],rows.map((m,i)=>[i+1,m.species?monLabel(m,()=>profile({species:m.species,formId:ident(m.species),teams:m.teams},scoped(controls.week.value))):m.label,format(m.score,2),numeric(m.crits),numeric(m.dodges),numeric(m.lowAccuracyHits),format(numeric(m.statusDodgeLuck)+numeric(m.secondaryLuck)+numeric(m.secondaryDodgeLuck),2),numeric(m.flinches),numeric(m.confusionSelfHits),numeric(m.protectSuccesses),numeric(m.fullParalysis),format(m.sleepDurationLuck,2),format(m.freezeDurationLuck,2)]));
+   const controls=fields(parent,[['mode','View',[['team','Franchise'],['pokemon','Pokémon'],['game','Battle']]]],'luck');parent.append(result);
+   watch(controls,()=>{const rows=aggregateLuck(games,controls.mode.value);result.replaceChildren();
+     table(result,['#','Name','Luck','Crits','Dodges','Low-acc hits','Status / secondary','Flinches','Confusion','Protect','Full paras','Sleep','Freeze'],rows.map((m,i)=>[i+1,m.species?monLabel(m,()=>profile({species:m.species,formId:ident(m.species),teams:m.teams},games)):m.label,format(m.score,2),numeric(m.crits),numeric(m.dodges),numeric(m.lowAccuracyHits),format(numeric(m.statusDodgeLuck)+numeric(m.secondaryLuck)+numeric(m.secondaryDodgeLuck),2),numeric(m.flinches),numeric(m.confusionSelfHits),numeric(m.protectSuccesses),numeric(m.fullParalysis),format(m.sleepDurationLuck,2),format(m.freezeDurationLuck,2)]));
    });
  }
  function miscBoard(parent){
@@ -252,10 +252,10 @@ function render(root,data,u){
  function flowBoard(parent){
    const result=section(parent,'Damage & Recovery','Actual HP lost or restored, measured as a percentage of each affected Pokémon’s maximum HP. Separate from KO and assist scoring.');
    const categories=[...new Set(games.flatMap(g=>(g.hpFlow?.rows||[]).map(r=>r.category)))].sort();
-   const controls=fields(parent,[['week','Scope',weekOptions],['direction','View',[['damage','Damage sources'],['healing','Recovery sources']]],['category','Category',[['all','All categories'],...categories.map(c=>[c,c])]],['group','Rank by',[['effect','Effect'],['source','Responsible Pokémon'],['target','Affected Pokémon'],['pair','Effect and Pokémon']]]],'hp-flow');
+   const controls=fields(parent,[['direction','View',[['damage','Damage sources'],['healing','Recovery sources']]],['category','Category',[['all','All categories'],...categories.map(c=>[c,c])]],['group','Rank by',[['effect','Effect'],['source','Responsible Pokémon'],['target','Affected Pokémon'],['pair','Effect and Pokémon']]]],'hp-flow');
    parent.append(result);
    watch(controls,()=>{
-     const selection=scoped(controls.week.value),covered=selection.filter(g=>g.hpFlow),direction=controls.direction.value,category=controls.category.value,group=controls.group.value;
+     const selection=games,covered=selection.filter(g=>g.hpFlow),direction=controls.direction.value,category=controls.category.value,group=controls.group.value;
      const rows=covered.flatMap(g=>g.hpFlow.rows).filter(x=>x.direction===direction&&(category==='all'||x.category===category));
      result.replaceChildren();result.append(el('p','muted small',covered.length+' of '+selection.length+' replays have HP-flow data. Older records are excluded, not counted as zero.'));
      if(covered.some(g=>g.hpFlow.unknownEvents>0))result.append(el('p','muted small','Some HP changes could not be measured. Totals may be incomplete.'));
@@ -275,9 +275,9 @@ function render(root,data,u){
  }
  function franchise(parent){
    const result=section(parent,'Franchise Stats','Current published roster, including Pokémon with no recorded appearances.');
-   const controls=fields(parent,[['team','Franchise',rosters.map(t=>[t.franchiseName,t.franchiseName])],['week','Scope',weekOptions]],'franchise');parent.append(result);
+   const controls=fields(parent,[['team','Franchise',rosters.map(t=>[t.franchiseName,t.franchiseName])]],'franchise');parent.append(result);
    watch(controls,()=>{
-     const selected=rosters.find(t=>t.franchiseName===controls.team.value),selection=scoped(controls.week.value);result.replaceChildren();
+     const selected=rosters.find(t=>t.franchiseName===controls.team.value),selection=games;result.replaceChildren();
      if(!selected){childrenEmpty(result,'No published roster available','');return;}
      const actual=aggregate(selection,true).filter(m=>m.teams.includes(selected.franchiseName)),claimed=new Set();
      const rows=[...selected.pokemon].sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name)).map(mon=>{
