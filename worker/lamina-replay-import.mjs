@@ -236,7 +236,7 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   if(!chosen||!baseline||!Object.hasOwn(parsers,chosen.sha)||!Object.hasOwn(parsers,baseline.sha))return res(409,{error:'Reviewed parser selection changed; refresh'});
   if(parsed.some((x,i)=>originals[i]!==null&&(!x||!same(current,x)||(x.week??null)!==(current.week??null)||!!x.weekOverride!==!!current.weekOverride)))return res(409,{error:'Replay stores disagree; reconcile before validation'});
   let before,next;
-  try{const raw=await fetchReplay(id,fetcher);before=parsers[baseline.sha](raw,id);next=parsers[chosen.sha](raw,id);}catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Reviewed parser could not process the replay. Stored data unchanged.'});}
+  try{const raw=await fetchReplay(id,fetcher);before=parsers[baseline.sha](raw,id);next=parsers[chosen.sha](raw,id,{auditEvidence:true});}catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Reviewed parser could not process the replay. Stored data unchanged.'});}
   if(!next?.mons||!next?.luck||!same(current,next)||!same(current,before))return res(409,{error:'Replay participants or winner disagree with the stored match'});
   const bounded=report=>({...report,changeCount:report.changes.length,sectionCount:report.sections.length,changes:report.changes.slice(0,200),sections:report.sections.slice(0,100),baseline:{...report.baseline,warnings:report.baseline.warnings.slice(0,100),issues:report.baseline.issues.slice(0,100)},candidate:{...report.candidate,warnings:report.candidate.warnings.slice(0,100),issues:report.candidate.issues.slice(0,100)}});
   const comparison=bounded(compareParsed(before,next)),storedComparison=bounded(compareParsed(current,next));
