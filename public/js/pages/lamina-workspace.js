@@ -779,6 +779,20 @@ function renderReplayValidation(root,info){
    if(comparison.changeCount>comparison.changes.length||comparison.sectionCount>comparison.sections.length)section.append(el('p','small muted','Report detail truncated to the server safety limit.'));
    d.append(section);
   }
+  const evidence=c.evidence;
+  if(evidence){
+   const e=el('details','diagnostics');e.append(el('summary','',evidence.uncreditedFaintCount+' uncredited faints · '+evidence.relevantDamageCount+' relevant damage events'));
+   for(const x of evidence.uncreditedFaints)e.append(el('p','small','Turn '+(x.turn??'?')+' · '+x.pokemon+' · '+(x.cause||'Unknown cause')));
+   for(const x of evidence.damageTrace)e.append(el('p','small','Turn '+x.turn+' · '+(x.source||'Uncredited')+' → '+x.target+' · '+x.amount+' '+x.kind+' · '+(x.effect||x.cause||'Unknown effect')+' · '+x.before+' → '+x.after+' HP'));
+   if(!evidence.damageTraceAvailable)e.append(el('p','small muted','Damage event trace requires parser v2.14 or newer.'));
+   if(evidence.damageTraceCaptured<evidence.damageTraceCount||evidence.relevantDamageCount>evidence.damageTrace.length)e.append(el('p','small muted','Some damage evidence omitted by report limits.'));
+   d.append(e);
+   const events=el('details','diagnostics');events.append(el('summary','',evidence.eventChangeCount+' KO, death and assist event differences'));
+   const describe=x=>x?[x.killer,x.victim,x.cause,x.damage==null?null:x.damage+' damage',x.percent==null?null:x.percent+'%'].filter(y=>y!=null).join(' · '):'None';
+   for(const x of evidence.eventChanges)events.append(el('p','small',x.pokemon+' · '+x.field+' · turn '+(x.after?.turn??x.before?.turn??'?')+'\n'+describe(x.before)+' → '+describe(x.after)));
+   if(evidence.eventChangeCount>evidence.eventChanges.length)events.append(el('p','small muted','Event details truncated.'));
+   d.append(events);
+  }
   if(c.candidate.warnings.length){const w=el('details','diagnostics');w.append(el('summary','',c.candidate.warnings.length+' parser warnings'));for(const x of c.candidate.warnings)w.append(el('p','small muted','Turn '+(x.turn??'?')+' · '+x.code+(x.hpToken?' · '+(x.event||'HP')+' '+(x.slot||'')+' · token: '+x.hpToken:'')));d.append(w);}
   report.append(d);
  }

@@ -39,8 +39,27 @@ export function compareParsed(b,c,expected=null){
   for(const field of ['killLog','deathLog','assistLog','moves','moveDamage','items','confirmedItems','inferredItems','itemEvidence'])if(stable(left.get(k)?.[field])!==stable(right.get(k)?.[field]))sections.push({pokemon:k,section:field});
  }
  for(const field of ['teamRoster','luck','luckPokemon','misc','missImpact','damageCalcCases'])if(stable(b[field])!==stable(c[field]))sections.push({section:field});
+ // Compare the semantic contents of KO/assist events rather than simply
+ // saying the array changed when the new parser adds finishing damage.
+ const safe=x=>typeof x==='string'?x.slice(0,100):null;
+ const event=e=>({turn:Number.isFinite(e?.turn)?e.turn:null,killer:safe(e?.killer),victim:safe(e?.victim),cause:safe(e?.cause),damage:Number.isFinite(e?.damage)?e.damage:null,percent:Number.isFinite(e?.percent)?e.percent:null});
+ const eventChanges=[],uncreditedFaints=[];
+ let eventChangeCount=0,uncreditedFaintCount=0;
+ for(const k of new Set([...left.keys(),...right.keys()])){
+  for(const field of ['killLog','deathLog','assistLog']){
+   const a=(left.get(k)?.[field]||[]).map(event),b=(right.get(k)?.[field]||[]).map(event);
+   const remaining=[...b];
+   for(const x of a){const i=remaining.findIndex(y=>stable(x)===stable(y));if(i>=0)remaining.splice(i,1);else{const same=remaining.findIndex(y=>x.turn===y.turn&&x.killer===y.killer&&x.victim===y.victim);const after=same>=0?remaining.splice(same,1)[0]:null;eventChangeCount++;if(eventChanges.length<200)eventChanges.push({pokemon:k,field,before:x,after});}}
+   for(const after of remaining){eventChangeCount++;if(eventChanges.length<200)eventChanges.push({pokemon:k,field,before:null,after});}
+   if(field==='deathLog')for(const x of b)if(!x.killer){uncreditedFaintCount++;if(uncreditedFaints.length<100)uncreditedFaints.push({pokemon:k,...x});}
+  }
+ }
+ const changedSources=new Set(changes.filter(x=>['damageDealt','directDamage','indirectDamage'].includes(x.metric)).map(x=>x.pokemon));
+ const damageRows=Array.isArray(c.auditEvidence?.damage)?c.auditEvidence.damage:[];
+ const relevant=damageRows.filter(x=>x.kind==='uncredited'||changedSources.has(x.sourceSide+'|'+x.source));
+ const evidence={eventChanges,eventChangeCount,uncreditedFaints,uncreditedFaintCount,damageTraceAvailable:!!c.auditEvidence,damageTraceCount:c.auditEvidence?.damageCount??null,damageTraceCaptured:damageRows.length,relevantDamageCount:relevant.length,damageTrace:relevant.slice(0,300)};
  const candidate=inspectParsed(c);
- return {baseline:inspectParsed(b),candidate,changes,sections,checks,reviewRequired:changes.length>0||sections.length>0||candidate.issues.length>0||!!c.attribution?.invalidHpEvents||!!c.attribution?.unattributedFaints};
+ return {baseline:inspectParsed(b),candidate,changes,sections,checks,evidence,reviewRequired:changes.length>0||sections.length>0||candidate.issues.length>0||!!c.attribution?.invalidHpEvents||!!c.attribution?.unattributedFaints};
 }
 
-export function compareReplay(raw,id,base,candidate,expected=null){return {id,...compareParsed(base.parse(raw,id),candidate.parse(raw,id),expected)};}
+export function compareReplay(raw,id,base,candidate,expected=null){return {id,...compareParsed(base.parse(raw,id),candidate.parse(raw,id,{auditEvidence:true}),expected)};}
