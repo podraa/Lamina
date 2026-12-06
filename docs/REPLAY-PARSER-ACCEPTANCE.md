@@ -52,3 +52,8 @@ Use Site Admin > Parser Testing Hub to compare reviewed parser versions on arbit
 ## CP4.280 testing consolidation
 
 The league-level Replay Parser Lab is retired, including the legacy validation action (returns HTTP 410). Site Admin > Parser Testing Hub is the only parser testing interface. Normal league replay import, editing, deletion and active-parser reprocessing remain unchanged. The site-wide test hub is read-only and does not modify competitive data.
+
+
+## CP4.282 / v2.19 guaranteed critical hits
+
+Flower Trick and existing guaranteed-crit moves are excluded from team/Pokémon luck, Misc critical-hit counts and critical-hit calculator review cases. Actual damage, KO credit and factual per-move critHits metadata remain unchanged. Explicit Laser Focus, Merciless against poisoned targets and observable modern critical-stage combinations are also excluded. Unknown hidden items/abilities are not guessed. Full historical probability modelling and complex transferred/suppressed states remain future work. Reprocess with v2.19 after activation and audit.
