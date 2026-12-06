@@ -28,7 +28,7 @@ export async function policyState(db,leagueId,seasonId){
  return {rows,admins:[...map.values()].map(a=>({...a,selected:selection===null||selection.includes(a.adminId)})),selection,assignments:assignments.results||[],legacy:legacy.results||[],publications:publications.results||[]};
 }
 export const eligible=(a,m)=>!!a&&!a.franchises.some(f=>[norm(m.home),norm(m.away)].includes(norm(f)));
-export function balanceReviewers(matches,admins,existing=[],legacy=[]){
+function balanceRound(matches,admins,existing=[],legacy=[],seasonLoads=new Map()){
  const byMatch=new Map(matches.map(m=>[matchKey(m),m])),byAdmin=new Map(admins.map(a=>[a.adminId,a]));
  if(byMatch.size!==matches.length||byAdmin.size!==admins.length)throw Error('Ambiguous fixtures or admins');
  const fixed=new Map(),persisted=new Map(),pending=new Map(),loads=new Map(admins.map(a=>[a.adminId,0]));
@@ -56,12 +56,27 @@ export function balanceReviewers(matches,admins,existing=[],legacy=[]){
    for(const [game,owner] of pending)if(owner===current)
     for(const next of allowed(byMatch.get(game)))if(!paths.has(next)){paths.set(next,{from:current,game});queue.push(next);}
   }
-  queue.sort((a,b)=>loads.get(a)-loads.get(b)||a.localeCompare(b));
+  queue.sort((a,b)=>loads.get(a)-loads.get(b)||(seasonLoads.get(a)||0)-(seasonLoads.get(b)||0)||a.localeCompare(b));
   let current=queue[0];loads.set(current,loads.get(current)+1);
   while(current!==null){const p=paths.get(current);pending.set(p.game,current);current=p.from;}
  }
  const additions=[...fixed,...pending].filter(([k])=>!persisted.has(k)).map(([k,adminId])=>({...byMatch.get(k),adminId}));
  return {additions,unavailable,workloads:admins.map(a=>({adminId:a.adminId,count:loads.get(a.adminId)})),assigned:fixed.size+pending.size};
+}
+// Balance independently in each published round. Season totals break ties,
+// never override the round's workload objective.
+export function balanceReviewers(matches,admins,existing=[],legacy=[]){
+ const keys=new Set(matches.map(matchKey)),ids=new Set(admins.map(a=>a.adminId));
+ if(keys.size!==matches.length||ids.size!==admins.length||[...existing,...legacy].some(x=>!keys.has(matchKey(x))))throw Error('Ambiguous fixtures or admins');
+ const rounds=new Map(),loads=new Map(admins.map(a=>[a.adminId,0]));
+ for(const m of matches){if(!rounds.has(m.week))rounds.set(m.week,[]);rounds.get(m.week).push(m);}
+ const additions=[],unavailable=[];let assigned=0;
+ for(const [week,round] of rounds){
+  const p=balanceRound(round,admins,existing.filter(x=>x.week===week),legacy.filter(x=>x.week===week),loads);
+  additions.push(...p.additions);unavailable.push(...p.unavailable);assigned+=p.assigned;
+  for(const w of p.workloads)loads.set(w.adminId,loads.get(w.adminId)+w.count);
+ }
+ return {additions,unavailable,assigned,workloads:admins.map(a=>({adminId:a.adminId,count:loads.get(a.adminId)}))};
 }
 export async function saveReviewerSelection(db,userId,leagueId,ctx,payload){
  const {access,season}=ctx;
@@ -85,27 +100,34 @@ export async function saveReviewerSelection(db,userId,leagueId,ctx,payload){
  ]);
  return changes(out[0])===1&&changes(out[2])===1?result(200,{saved:true,removedUnsubmitted:changes(out[1])}):result(409,{error:'Reviewer selection change not confirmed; refresh'});
 }
-export async function autoAssign(db,userId,leagueId,ctx){
+export async function autoAssign(db,userId,leagueId,ctx,{rebalance=false}={}){
  const {access,season,published}=ctx;
  if(!manager(access))return result(404,{error:'League management not available'});
  if(!season)return result(409,{error:'No active season'});
  const state=await policyState(db,leagueId,season.seasonId);
- let plan;try{plan=balanceReviewers(published,state.admins,state.assignments,state.legacy);}catch(e){return result(409,{error:e.message});}
+ const lockedKeys=new Set([...state.legacy,...state.publications].map(matchKey));
+ const fixed=rebalance?state.assignments.filter(a=>lockedKeys.has(matchKey(a))):state.assignments;
+ let plan;try{plan=balanceReviewers(published,state.admins,fixed,state.legacy);}catch(e){return result(409,{error:e.message});}
+ const before=new Map(state.assignments.map(x=>[matchKey(x),x.adminId]));
+ plan.additions=plan.additions.filter(x=>before.get(matchKey(x))!==x.adminId);
+ // A deselected reviewer with no eligible replacement cannot silently retain a new assignment.
+ if(rebalance&&plan.unavailable.some(m=>before.has(matchKey(m))))return result(409,{error:'Some previously assigned games have no eligible reviewer; adjust reviewer selection first'});
  if(!plan.additions.length)return result(200,{saved:true,assigned:plan.assigned,unassigned:plan.unavailable.length,added:0});
  const encode=rows=>JSON.stringify(rows.map(r=>[r.week,r.home,r.away,r.adminId]));
  const directory=JSON.stringify(state.rows.map(r=>[r.adminId,r.franchise??null]));
  const values=JSON.stringify(plan.additions.map(r=>[r.week,r.home,r.away,r.adminId]));
- const sql="WITH admins AS ("+adminSql+"), prior AS ("+assignSql+"), ballots AS ("+ballotSql+"), valid AS ("+
+ const sql="WITH admins AS ("+adminSql+"), prior AS ("+assignSql+"), ballots AS ("+ballotSql+"), publications AS (SELECT week,home_team AS home,away_team AS away,released_at AS releasedAt FROM lamina_mvp_publications WHERE league_id=? AND season_id=?), valid AS ("+
  "SELECT s.id,s.league_id FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? "+
  "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) "+
  "AND (SELECT COUNT(*) FROM admins)=json_array_length(?) AND NOT EXISTS(SELECT json_array(adminId,franchise) FROM admins EXCEPT SELECT value FROM json_each(?)) "+
  "AND (SELECT COUNT(*) FROM prior)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM prior EXCEPT SELECT value FROM json_each(?)) "+
- "AND (SELECT COUNT(*) FROM ballots)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM ballots EXCEPT SELECT value FROM json_each(?))) "+
+ "AND (SELECT COUNT(*) FROM ballots)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM ballots EXCEPT SELECT value FROM json_each(?)) "+
+ "AND (SELECT COUNT(*) FROM publications)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,releasedAt) FROM publications EXCEPT SELECT value FROM json_each(?))) "+
  "INSERT INTO lamina_mvp_assignments(league_id,season_id,week,home_team,away_team,admin_id,assigned_by) "+
- "SELECT valid.league_id,valid.id,json_extract(v.value,'$[0]'),json_extract(v.value,'$[1]'),json_extract(v.value,'$[2]'),json_extract(v.value,'$[3]'),? FROM valid CROSS JOIN json_each(?) v";
- const prior=encode(state.assignments),ballots=encode(state.legacy);
+ "SELECT valid.league_id,valid.id,json_extract(v.value,'$[0]'),json_extract(v.value,'$[1]'),json_extract(v.value,'$[2]'),json_extract(v.value,'$[3]'),? FROM valid CROSS JOIN json_each(?) v WHERE 1=1 ON CONFLICT(league_id,season_id,week,home_team,away_team) DO UPDATE SET admin_id=excluded.admin_id,assigned_by=excluded.assigned_by";
+ const prior=encode(state.assignments),ballots=encode(state.legacy),publications=JSON.stringify(state.publications.map(x=>[x.week,x.home,x.away,x.releasedAt]));
  const out=await db.prepare(sql).bind(leagueId,leagueId,season.seasonId,leagueId,season.seasonId,
- leagueId,season.seasonId,season.seasonData,userId,directory,directory,prior,prior,ballots,ballots,userId,values).run();
+ leagueId,season.seasonId,leagueId,season.seasonId,season.seasonData,userId,directory,directory,prior,prior,ballots,ballots,publications,publications,userId,values).run();
  return changes(out)===plan.additions.length?result(200,{saved:true,assigned:plan.assigned,unassigned:plan.unavailable.length,added:plan.additions.length}):result(409,{error:'Assignments or season changed; refresh'});
 }
 export async function releaseResult(db,userId,leagueId,ctx,match){
