@@ -163,7 +163,7 @@ export async function loadPilotMvp(db,userId,email,leagueId,{writeAvailable=fals
  }
  return result(200,{league:{leagueId,leagueName:access.league.leagueName},
   season:{id:season.seasonId,name:season.seasonName},matches:matches.map(m=>({...m,...(m.releasedAt&&!truncated?{result:[...(matchTotals.get(key(m))||new Map()).values()].sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name))}:{})})),
-  ...(manager?{reviewerSelection:policy.selection??null,reviewerWorkloads:policy.admins.map((a,i)=>({adminId:a.adminId,selected:a.selected!==false,label:[reviewerNames.get(a.adminId),a.franchises.join(' / ')].filter(Boolean).join(' · ')||'Non-playing admin '+(i+1)+' · '+a.adminId.slice(-6),mine:a.adminId===userId,count:policy.assignments.filter(x=>x.adminId===a.adminId).length})),assignedMatches:policy.assignments.length}:{}),
+  ...(manager?{reviewerSelection:policy.selection??null,reviewerWorkloads:policy.admins.map((a,i)=>({adminId:a.adminId,selected:a.selected!==false,label:[reviewerNames.get(a.adminId),a.franchises.join(' / ')].filter(Boolean).join(' · ')||'Non-playing admin '+(i+1)+' · '+a.adminId.slice(-6),mine:a.adminId===userId,count:policy.assignments.filter(x=>x.adminId===a.adminId).length,byRound:[...new Set(published.map(m=>m.week))].map(week=>({week,count:policy.assignments.filter(x=>x.adminId===a.adminId&&x.week===week).length}))})),assignedMatches:policy.assignments.length}:{}),
   viewer:{participating:!!participating,leagueAdmin:manager,selectedReviewer:!!admin&&admin.selected!==false},
   ...(manager?{allBallotsComplete:published.length>0&&published.every(m=>progress.get(key(m))?.complete)}:{}),
   policyReady:installed,automaticVoting:automatic,seasonVotingClosed:seasonClosed,regularSeasonComplete:completed?.complete??false,
@@ -321,7 +321,7 @@ export async function manageMvpPolicy(db,userId,email,leagueId,payload,{automati
  if(!ctx.body.season||payload.seasonId!==ctx.body.season.seasonId)return result(409,{error:'Active season changed; refresh'});
  if(!await policyReady(db))return result(423,{error:'MVP publication migration required'});
  if(payload.operation==='reviewers')return saveReviewerSelection(db,userId,leagueId,ctx.body,payload);
- if(payload.operation==='assign')return autoAssign(db,userId,leagueId,ctx.body);
+ if(payload.operation==='assign')return autoAssign(db,userId,leagueId,ctx.body,{rebalance:payload.rebalance===true});
  if(automatic&&!isSeasonClosed(ctx.body.season))return result(409,{error:'Release results after regular-season voting closes'});
  return releaseResult(db,userId,leagueId,ctx.body,findMatch(ctx.body.published,payload));
 }
