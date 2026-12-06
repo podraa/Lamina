@@ -285,6 +285,7 @@ function render(root,data,u){
    });
  }
  root.append(heading('Stats',p?.season?.name||data.rosters?.season?.name||''));
+ if(p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays)root.append(el('p','small muted',(p.excludedNonFixtureReplays||0)+' non-fixture or ambiguous replay(s) excluded; '+(p.excludedLegacyOnlyReplays||0)+' legacy-only replay(s) await reconciliation.'));
  if(sourceIncomplete){const info=el('details','stat-coverage');info.append(el('summary','','Partial statistics · '+games.length+' attributed games shown'),el('p','small muted',!detail?'Detailed replay data could not be loaded.':games.length+' attributed games shown; '+detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views are limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));root.append(info);}
  const tabs=[['overview','League Overview'],['search','Pokémon Search'],['damage','Damage Leaderboard'],['assists','Assist Leaderboard'],['golden','Golden Fist'],['luck','Luckiest'],['misc','Misc'],['franchise','Franchise Stats'],['replays','Replay Browser']];
  pageTabs(root,tabs,state.tab,(body,key)=>{if(key==='overview')overview(body);else if(['search','damage','assists','golden'].includes(key))performance(body,key);else if(key==='luck')luckBoard(body);else if(key==='misc')miscBoard(body);else if(key==='franchise')franchise(body);else replays(body);});
