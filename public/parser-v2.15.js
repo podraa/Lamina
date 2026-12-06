@@ -630,13 +630,14 @@
     // residual bucket is intentionally not assigned to a random Pokémon.
     const attribution={observedDamage:0,creditedDirect:0,creditedIndirect:0,unattributedDamage:0,unattributedFaints:0,invalidHpEvents:0};
     // Optional diagnostics only: no extra event ledger in saved replays.
-    const audit=options?.auditEvidence===true?{damage:[],damageCount:0}:null;
+    const audit=options?.auditEvidence===true?{damage:[],damageCount:0,provenance:[],provenanceCount:0}:null;
+    function auditOrigin(event,slot,effect,source,explicit){if(!audit)return;audit.provenanceCount++;if(audit.provenance.length>=300)return;const rec={turn:currentTurn,event,slot,subject:slots[slot]?.species||null,effect:safeEffect(effect),sourceSide:source?.side||null,source:source?.species||null,explicitSourceSlot:explicit||null,previousMove:lastMove?.turn===currentTurn?safeEffect(lastMove.move):null,previousMoveSource:lastMove?.turn===currentTurn?lastMove.source:null,previousMoveTargets:lastMove?.turn===currentTurn?lastMove.targets:[]};audit.provenance.push(rec);deferIdentityLabel(rec,'source',source);}
     const safeEffect=x=>String(x||'').replace(/[^a-z0-9 .:'-]/gi,'').slice(0,80);
     function auditDamage(slot,source,target,amount,kind,cause,tags,before,after){
       if(!audit)return;
       audit.damageCount++;
       if(audit.damage.length>=2000)return;
-      const rec={turn:currentTurn,sourceSide:source?.side||null,source:source?.species||null,targetSide:target?.side||null,target:target?.species||null,amount,kind,cause:safeEffect(cause),effect:safeEffect(tags.match(/\[from\]\s*([^|\[]+)/i)?.[1]),explicitSourceSlot:ofSlotFromTag(tags),previousMove:lastMove?.turn===currentTurn?safeEffect(lastMove.move):null,before,after};
+      const rec={turn:currentTurn,sourceSide:source?.side||null,source:source?.species||null,targetSide:target?.side||null,target:target?.species||null,amount,kind,cause:safeEffect(cause),effect:safeEffect(tags.match(/\[from\]\s*([^|\[]+)/i)?.[1]),explicitSourceSlot:ofSlotFromTag(tags),previousMove:lastMove?.turn===currentTurn?safeEffect(lastMove.move):null,previousMoveSource:lastMove?.turn===currentTurn?lastMove.source:null,previousMoveTargets:lastMove?.turn===currentTurn?lastMove.targets:[],targetSlot:slot,before,after};
       audit.damage.push(rec);
       deferIdentityLabel(rec,'source',source);
       deferIdentityLabel(rec,'target',target);
@@ -1560,6 +1561,7 @@
           }
           if(!setter&&lastMove?.turn===currentTurn&&(moveKey(lastMove.move)===moveKey(weather)||(weather==='Snow'&&lastMove.move==='Snowscape')))setter=lastMove.sourceStats;
           if(setter) weatherSetter[weather] = setter;
+          auditOrigin('weather',null,weather,setter,ofSlotFromTag(tags));
         }
       } else if(cmd === '-start'){
         const slotFull = parts[2];
@@ -1616,7 +1618,8 @@
           }
           if(origin&&origin.side!==sideOf(slot))poisonSourceByMon[mk]={stats:origin,cause:kind==='Toxic Spikes'?kind:'residual '+poisonCode};
           else delete poisonSourceByMon[mk];
-        }
+          auditOrigin('poison',slot,statusTags.split('|').filter(x=>!x.startsWith('[of]')).join(' '),origin,explicit);
+        }else if(poisonCode==='brn'){auditOrigin('burn',slot,statusTags.split('|').filter(x=>!x.startsWith('[of]')).join(' '),inflictorStats,ofSlotFromTag(statusTags));}
         if(inflictorStats) {
           statusSourceByMon[mk] = inflictorStats;
           const inflictorSide = inflictorStats.side;
@@ -2060,6 +2063,7 @@
             hazardSetter[side] ||= {};
             if(setter&&setter.side!==side)hazardSetter[side][hazard]=setter;
             else delete hazardSetter[side][hazard];
+            auditOrigin('hazard',side,hazard,setter,explicit);
           }
         }
         if((side==='p1'||side==='p2')&&/^(?:move:\s*)?Toxic Spikes$/i.test(condition)){
@@ -2070,6 +2074,7 @@
               lastMove?.turn===currentTurn&&lastMove.move==='Toxic Spikes'?lastMove.sourceStats:null;
             if(setter&&setter.side!==side)toxicSpikesSetter[side]=setter;
             else delete toxicSpikesSetter[side];
+            auditOrigin('hazard',side,'Toxic Spikes',setter,explicit);
           }
         }
         if((side === 'p1' || side === 'p2') && SCREEN_CONDITIONS.has(condition)){
