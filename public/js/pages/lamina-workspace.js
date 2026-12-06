@@ -978,6 +978,13 @@ function renderPrepNotes(data){
  });
  noteCard.panel.append(textarea);if(synced&&localNote&&localNote!==data.note.content)noteCard.panel.append(btn('Restore local draft',()=>{textarea.value=localNote;feedback.textContent='Local draft restored. Save to sync.';}));noteCard.panel.append(save,feedback);return noteCard.panel;
 }
+async function readUpdatedMvp(scope,data){
+ const owner=currentScope(),snapshot=s.data;
+ readCache.clear();renderedViews.clear();
+ const fresh=await request('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId));
+ if(owner!==currentScope()||snapshot!==s.data||fresh.league?.leagueId!==scope.leagueId||fresh.season?.id!==scope.seasonId||!Array.isArray(fresh.matches))throw Error('MVP scope changed');
+ Object.assign(data,fresh);return fresh;
+}
 async function submitMvp(scope,operation,match,extra,control){
  if(s.leagueId!==scope.leagueId||!['my-team','admin'].includes(s.view)||s.userPreview&&operation!=='coach-ballot')return;
  control.disabled=true;
@@ -988,7 +995,10 @@ async function submitMvp(scope,operation,match,extra,control){
    });
    const body=await response.json().catch(()=>({}));
    if(!response.ok||body.saved!==true)throw Error(body.error||'MVP change was not confirmed');
-   if(s.leagueId===scope.leagueId&&(s.view==='my-team'||s.view==='admin')){await refreshView(true);note('MVP change saved in D1.');}return true;
+   if(s.leagueId===scope.leagueId&&(s.view==='my-team'||s.view==='admin')){
+    if(['coach-ballot','admin-ballot'].includes(operation)){readCache.clear();renderedViews.clear();note('Ballot saved.');}
+    else{await refreshView(true);note('MVP change saved in D1.');}
+   }return true;
  }catch(e){if(s.leagueId===scope.leagueId&&(s.view==='my-team'||s.view==='admin'))note('MVP change failed: '+safeMsg(e),true);return false;}
  finally{control.disabled=false;}
 }
@@ -1071,9 +1081,16 @@ function renderMvp(root,data,{review=false}={}){
    if(m.candidateSource==='awaiting_verified_participants'&&!m.releasedAt)detail.append(el('p','small muted','Verified match participants unavailable. Ask a league admin to review the replay.'));
    const form=el('form','lamina-ballot-form'),slots=el('div','ballot-slots'),footer=el('div','ballot-footer'),hint=el('span','small muted'),submit=el('button','primary-action',saved?'Update ballot':'Save ballot');submit.type='submit';
    function paintSlots(){slots.replaceChildren();for(let i=0;i<3;i++){const slot=el('div','ballot-slot'),pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';paintSlots();}}),'ballot-pick-button');pick.disabled=!editable;pick.setAttribute('aria-label','Choose '+(3-i)+' point Pokémon');pick.append(selectedSprite(picks[i]));slot.append(el('span','ballot-rank',String(3-i)+' points'),pick);slots.append(slot);}
-    submit.disabled=!editable||new Set(picks).size!==3||!picks.every(n=>candidates.includes(n));hint.textContent=picks.filter(Boolean).length+' of 3 selected';}
+    const ready=new Set(picks).size===3&&picks.every(n=>candidates.includes(n));submit.disabled=!editable||!ready;hint.textContent=picks.filter(Boolean).length+' of 3 selected';}
    paintSlots();form.append(slots);if(editable){footer.append(hint,submit);form.append(footer);}
-   form.addEventListener('submit',async e=>{e.preventDefault();if(!editable||submit.disabled||owner!==currentScope())return;const ok=await submitMvp(scope,role+'-ballot',m,{picks:[...picks]},submit);if(ok&&d.open)d.close();});detail.append(form);
+   form.addEventListener('submit',async e=>{e.preventDefault();if(!editable||submit.disabled||owner!==currentScope())return;const submitted=[...picks],ok=await submitMvp(scope,role+'-ballot',m,{picks:submitted},submit);
+    if(!ok||owner!==currentScope()||!root.isConnected)return;
+    // Confirmed write: update only this inbox, preserving tab and page position.
+    m.ownBallots=[...(m.ownBallots||[]).filter(b=>b.role!==role),{role,firstPick:submitted[0],secondPick:submitted[1],thirdPick:submitted[2]}];
+    if(d.open)d.close();
+    const repaint=()=>{if(owner!==currentScope()||!root.isConnected)return;const scroll=window.scrollY;root.replaceChildren();renderMvp(root,data,{review});window.scrollTo({top:scroll,behavior:'instant'});};
+    repaint();
+    try{await readUpdatedMvp(scope,data);repaint();}catch{if(owner===currentScope())note('Ballot saved. Latest server counts unavailable; refresh if needed.');}});detail.append(form);
   }
   if(m.result?.length){detail.append(el('h3','','Released result'));for(const r of m.result)detail.append(smallLine(r.name,r.points+' pts'));}
   else if(resultOnly)detail.append(el('p','muted','No released result available.'));
@@ -1084,14 +1101,15 @@ function renderPrivateMvp(root,data){
  const scope={leagueId:data.league.leagueId,seasonId:data.season?.id},owner=currentScope(),write=data.writeAvailable===true&&!data.readOnly;
  const p=card('Private ballots','Admin only · Unreleased');
  const status=el('p','small muted'),body=el('div','mvp-private-body'),load=btn('Load private ballots',()=>void fetchView(load),'primary-action');
+ let currentView=null,reopen=null;
  p.panel.append(status,load,body);root.append(p.panel);
  requestAnimationFrame(()=>{if(valid()&&!load.disabled&&!load.hidden)void fetchView(load);});
  const valid=()=>owner===currentScope()&&s.view==='admin'&&s.subview==='admin-mvp'&&canLeagueAdmin()&&p.panel.isConnected;
  async function fetchView(control){if(!valid())return;control.disabled=true;status.textContent='Loading saved ballots…';try{
    const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId)+'?private=1',{credentials:'same-origin',cache:'no-store'}),view=await response.json();
    if(!response.ok||view.private!==true||view.league?.leagueId!==scope.leagueId||view.season?.id!==scope.seasonId)throw Error(view.error||'Private view unavailable');
-   if(!valid())return;load.hidden=true;status.textContent=view.ballotCount+' ballots · '+view.ballotCount*6+' points';paint(view);
- }catch(e){if(valid())status.textContent=safeMsg(e);}finally{control.disabled=false;}}
+   if(!valid())return;currentView=view;load.hidden=true;status.textContent=view.ballotCount+' ballots · '+view.ballotCount*6+' points';paint(view);
+ }catch(e){if(valid()){status.textContent=safeMsg(e);load.hidden=false;load.textContent='Retry loading ballots';}}finally{control.disabled=false;}}
  function paint(view){
   body.replaceChildren();
   if(view.orphanBallotCount)body.append(el('p','alert',view.orphanBallotCount+' ballots no longer match a published fixture. Excluded from the tally; investigate before release.'));
@@ -1123,6 +1141,7 @@ function renderPrivateMvp(root,data){
      const tally=el('div','mvp-match-tally');tally.append(el('strong','','Match tally'),el('small','muted',m.votes.length*6+' / 18 points'));for(const r of m.totals)tally.append(smallLine(r.name,r.points+' pts'));detail.append(tally);
    }
    week.addEventListener('change',paintMatches);filter.addEventListener('change',paintMatches);paintMatches();
+   if(reopen){const m=view.matches.find(x=>x.week===reopen.week&&x.home===reopen.home&&x.away===reopen.away);reopen=null;if(m)openMatch(m);}
   }draw();
  }
  function voteStrip(vote){const box=el('div','mvp-vote-strip');for(const [i,n] of vote.picks.entries()){const item=el('div','mvp-vote-pick');item.append(el('small','muted',String(3-i)+' pts'),icon('taken',n),el('strong','',n));box.append(item);}if(!vote.validPicks||!vote.eligible)box.append(el('p','alert','Check eligibility or replay participants before release.'));const audit=el('details','mvp-vote-audit');audit.append(el('summary','small muted','Submission details'),el('small','muted',vote.submittedAt||''));if(vote.reference)audit.append(el('p','small muted','Reference: '+vote.reference));box.append(audit);return box;}
@@ -1132,7 +1151,7 @@ function renderPrivateMvp(root,data){
   const picks=existing?[...existing.picks]:['','',''];const check=el('label','filter-field'),confirmBox=el('input');confirmBox.type='checkbox';check.append(confirmBox,document.createTextNode(existing?'I confirm this correction replaces the saved coach vote.':'I confirm these are the coach’s submitted votes.'));
   function render(){slots.replaceChildren();for(let i=0;i<3;i++){const pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates:m.candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';render();}}),'ballot-pick-button'),wrap=el('div','ballot-slot');pick.append(selectedSprite(picks[i]));wrap.append(el('span','ballot-rank',String(3-i)+' points'),pick);slots.append(wrap);}save.disabled=!confirmBox.checked||!ref.value.trim()||new Set(picks).size!==3||!picks.every(n=>m.candidates.includes(n));}
   ref.addEventListener('input',render);confirmBox.addEventListener('change',render);form.append(el('p','small muted',m.week+' · '+m.home+' vs '+m.away+' · recorded as the coach, not an extra admin ballot.'),slots,ref,check,hint,save);d.append(head,form);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
-  form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||save.disabled)return;save.disabled=true;try{const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:scope.seasonId,week:m.week,home:m.home,away:m.away,franchise:slot.franchise,picks,reference:ref.value.trim(),confirm:true,...(existing?{replace:true,expectedPicks:existing.picks,expectedSubmittedAt:existing.submittedAt}:{})})});const x=await response.json();if(!response.ok||x.saved!==true)throw Error(x.error||'Vote not saved');d.close();if(valid()){uiState('admin').mvpAdminMode='private';await refreshView(true);note('Discord coach ballot recorded.');}}catch(err){hint.textContent=safeMsg(err);render();}});
+  form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||save.disabled)return;save.disabled=true;try{const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:scope.seasonId,week:m.week,home:m.home,away:m.away,franchise:slot.franchise,picks,reference:ref.value.trim(),confirm:true,...(existing?{replace:true,expectedPicks:existing.picks,expectedSubmittedAt:existing.submittedAt}:{})})});const x=await response.json();if(!response.ok||x.saved!==true)throw Error(x.error||'Vote not saved');d.close();if(valid()){const scroll=window.scrollY;reopen={week:m.week,home:m.home,away:m.away};body.replaceChildren();currentView=null;note('Discord coach ballot recorded.');await Promise.allSettled([readUpdatedMvp(scope,data),fetchView(load)]);if(valid())window.scrollTo({top:scroll,behavior:'instant'});}}catch(err){hint.textContent=safeMsg(err);render();}});
   render();d.showModal();
  }
 }
