@@ -37,3 +37,8 @@ League Admin > Replays > Replay Parser Lab runs selected reviewed baseline and c
 ## v2.16 Life Orb self-KO assists
 
 Only an explicitly tagged lethal Life Orb damage event invokes this rule; it never credits a kill. An opponent receives one assist per faint for >=25% max-HP lifetime damage, >=10% remaining damage, or strictly enough remaining damage to have survived nominal recoil. Healing scales remaining contributions proportionally across the entire deficit, including self/unknown damage. Full healing clears only remaining contributions. Known lifetime damage persists across revival; remaining contributions reset at faint. Public 100/48-unit health bars estimate recoil at 10%; exact denominators use floored recoil. Invalid HP clears uncertain remaining damage, not known lifetime damage. Independent ordinary KO/item-removal rules are unchanged for non-Life-Orb faints. Audit exports include awarded and rejected candidates and threshold evidence.
+
+
+## v2.17 entry poison and omitted charge targets
+
+Confirmed Toxic Spikes can attribute bare poison status during switch-in, not after a new move/turn or when an explicit unrelated source exists. Toxic Debris ability events can supply the hazard setter. Untagged damage after a recognized charging attack can resolve an omitted or side-only target when exactly one opposing active slot exists and the action has not failed. Explicit delayed-hit evidence takes precedence. Audit includes faint-time HP, last move and last damage evidence; uncredited faint targets included in relevant damage traces. Regieleki remains unverified pending original evidence.
