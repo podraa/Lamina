@@ -47,3 +47,8 @@ Confirmed Toxic Spikes can attribute bare poison status during switch-in, not af
 ## CP4.279 independent Site Admin Parser Testing Hub
 
 Use Site Admin > Parser Testing Hub to compare reviewed parser versions on arbitrary completed Showdown raw logs or public/private replay links. Load historical IDs from available legacy replay tables, or upload original logs/JSON manifests. This test endpoint performs no D1 writes, does not call activation or match import, and does not require a league/season context. Raw logs are not persisted; the queue lives in the current page session. Audit results include the raw log SHA and both parser checksums, but omit raw logs and private replay passwords. Historical availability depends on retained IDs and Showdown accessibility; export original logs separately for reproducibility. Ties/incomplete games are not accepted by the current parser contract. Acceptance still requires manual semantic review, not merely invariant success.
+
+
+## CP4.280 testing consolidation
+
+The league-level Replay Parser Lab is retired, including the legacy validation action (returns HTTP 410). Site Admin > Parser Testing Hub is the only parser testing interface. Normal league replay import, editing, deletion and active-parser reprocessing remain unchanged. The site-wide test hub is read-only and does not modify competitive data.

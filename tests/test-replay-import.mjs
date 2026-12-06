@@ -219,19 +219,12 @@ test('reprocess uses selected parser, preserves fixture and winner, rejects fail
  assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs WHERE action_type='reprocess_replay'").get().n,1);
 });
 
-test('read-only validation runs two reviewed parsers against the same raw replay, never mutates active parser or storage',async()=>{
+test('league replay validation is retired; no fetch, registry or replay changes',async()=>{
  const {db,d}=fixture();assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,201);
- const info=(await loadReplayImport(db,U,E,A,true)).body;
- const baseline=info.reviewedParsers.find(p=>p.version==='2.9'),candidate=info.reviewedParsers.find(p=>p.version==='2.10');
- const request={action:'validate-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,baselineVersion:baseline.version,baselineSha:baseline.sha,candidateVersion:candidate.version,candidateSha:candidate.sha};
  const snapshot=()=>JSON.stringify({replays:d.prepare('SELECT * FROM league_replays').all(),legacy:d.prepare('SELECT * FROM replays').all(),seasons:d.prepare('SELECT * FROM league_seasons').all(),registry:d.prepare('SELECT * FROM replay_parser_active').all(),logs:d.prepare('SELECT * FROM admin_logs').all()});
- const before=snapshot();let calls=0;const get=async(...args)=>{calls++;return fetcher(...args);};
- assert.equal((await manageReplay(db,V,E,A,request,get)).status,404);
- assert.equal((await manageReplay(db,U,E,A,{...request,candidateSha:'bad'},get)).status,409);
- assert.equal((await manageReplay(db,U,E,A,{...request,seasonId:'other'},get)).status,409);
- assert.equal((await manageReplay(db,U,E,A,{...request,replayId:'gen9-test-999'},get)).status,404);assert.equal(calls,0);
- const checked=await manageReplay(db,U,E,A,request,get);assert.equal(checked.status,200,JSON.stringify(checked.body));assert.equal(checked.body.validated,true);assert.equal(checked.body.readOnly,true);assert.equal(checked.body.candidateVersion,'2.10');assert.equal(calls,1);
- assert.equal(checked.body.comparison.candidate.issues.length,0);assert.equal(snapshot(),before);
- assert.equal((await manageReplay(db,U,E,A,request,async()=>new Response(JSON.stringify({id:'gen9-test-123',log:log.replace('|win|Alpha','|win|Beta')})))).status,409);
- assert.equal(snapshot(),before);
+ const before=snapshot();let calls=0;const get=async()=>{calls++;throw Error('must not fetch');};
+ const request={action:'validate-replay',seasonId:'s',replayId:'gen9-test-123'};
+ for(const user of [U,V])assert.equal((await manageReplay(db,user,E,A,request,get)).status,410);
+ assert.equal(calls,0);assert.equal(snapshot(),before);
+ const info=(await loadReplayImport(db,U,E,A,true)).body;assert.equal(info.reviewedParsers,undefined);
 });
