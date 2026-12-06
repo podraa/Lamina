@@ -117,7 +117,7 @@ test('failed or immune delayed attacks cannot claim later damage',()=>{
  assert.equal(mon(r,'Skarmory').kills,0);assert.equal(mon(r,'Garchomp').kills,1);invariant(r);
 });
 test('Destiny Bond uses explicit activation and lethal attacker, without inventing damage',()=>{
- const r=parse(['|move|p1a: Skarmory|Destiny Bond|p1a: Skarmory','|-singlemove|p1a: Skarmory|Destiny Bond','|move|p2a: Pikachu|Thunderbolt|p1a: Skarmory','|-damage|p1a: Skarmory|0 fnt','|-activate|p1a: Skarmory|move: Destiny Bond','|faint|p1a: Skarmory','|faint|p2a: Pikachu']);
+ const r=parse(['|move|p1a: Skarmory|Destiny Bond|p1a: Skarmory','|-singlemove|p1a: Skarmory|Destiny Bond','|move|p2a: Pikachu|Thunderbolt|p1a: Skarmory','|-damage|p1a: Skarmory|0 fnt','|faint|p1a: Skarmory','|-activate|p1a: Skarmory|move: Destiny Bond','|faint|p2a: Pikachu']);
  assert.equal(mon(r,'Skarmory').kills,1);assert.equal(mon(r,'Skarmory').killLog[0].cause,'Destiny Bond');assert.equal(mon(r,'Skarmory').killLog[0].damage,null);assert.equal(mon(r,'Skarmory').damageDealt,0);assert.equal(mon(r,'Pikachu').kills,1);invariant(r);
 });
 test('Perish Song credits opposing singer, not self-faint, without synthetic damage',()=>{
@@ -127,4 +127,9 @@ test('Perish Song credits opposing singer, not self-faint, without synthetic dam
 test('switching clears Perish Song provenance',()=>{
  const r=parse(['|move|p1a: Skarmory|Perish Song|p1a: Skarmory','|-start|p2a: Pikachu|perish3|[silent]','|-fieldactivate|move: Perish Song','|turn|2','|switch|p2a: Raichu|Raichu|100/100','|turn|3','|switch|p2a: Pikachu|Pikachu|100/100','|turn|4','|-start|p2a: Pikachu|perish0','|faint|p2a: Pikachu']);
  assert.equal(mon(r,'Skarmory').kills,0);assert.equal(r.attribution.unattributedFaints,1);invariant(r);
+});
+
+test('Destiny Bond activation after a non-direct faint cannot invent a KO',()=>{
+ const r=parse(['|move|p1a: Skarmory|Destiny Bond|p1a: Skarmory','|move|p2a: Pikachu|Toxic|p1a: Skarmory','|-status|p1a: Skarmory|tox','|-damage|p1a: Skarmory|0 fnt|[from] psn','|faint|p1a: Skarmory','|-activate|p1a: Skarmory|move: Destiny Bond','|faint|p2a: Pikachu']);
+ assert.equal(mon(r,'Skarmory').kills,0);assert.equal(mon(r,'Pikachu').kills,1);invariant(r);
 });
