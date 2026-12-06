@@ -42,3 +42,8 @@ Only an explicitly tagged lethal Life Orb damage event invokes this rule; it nev
 ## v2.17 entry poison and omitted charge targets
 
 Confirmed Toxic Spikes can attribute bare poison status during switch-in, not after a new move/turn or when an explicit unrelated source exists. Toxic Debris ability events can supply the hazard setter. Untagged damage after a recognized charging attack can resolve an omitted or side-only target when exactly one opposing active slot exists and the action has not failed. Explicit delayed-hit evidence takes precedence. Audit includes faint-time HP, last move and last damage evidence; uncredited faint targets included in relevant damage traces. Regieleki remains unverified pending original evidence.
+
+
+## CP4.279 independent Site Admin Parser Testing Hub
+
+Use Site Admin > Parser Testing Hub to compare reviewed parser versions on arbitrary completed Showdown raw logs or public/private replay links. Load historical IDs from available legacy replay tables, or upload original logs/JSON manifests. This test endpoint performs no D1 writes, does not call activation or match import, and does not require a league/season context. Raw logs are not persisted; the queue lives in the current page session. Audit results include the raw log SHA and both parser checksums, but omit raw logs and private replay passwords. Historical availability depends on retained IDs and Showdown accessibility; export original logs separately for reproducibility. Ties/incomplete games are not accepted by the current parser contract. Acceptance still requires manual semantic review, not merely invariant success.

@@ -41,7 +41,7 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
   // Fixed site-admin operations have their own role and origin tests.
   const directPosts=js.match(/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/g)||[];
-  assert.deepEqual(directPosts,["fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST"]);
+  assert.deepEqual([...directPosts].sort(),["fetch('/api/pilot/admin/parser-testing',{method:'POST","fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST"].sort());
   assert.match(js,/x-lamina-confirm':'install-mvp-schema'/);
   assert.match(js,/MVP.*migration|vote submission still being migrated|MVP schema needs setup/i);
   assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);
@@ -81,3 +81,5 @@ test('accessible, responsive and motion-reduced UI safeguards',()=>{
 test('workspace uses a single horizontal navigation and grouped sections',()=>{assert.doesNotMatch(html,/<aside|class="quick-dock"|data-view="ladder"|data-view="mvp"/);assert.match(html,/class="page-navigation"/);assert.match(js,/function renderTeamPage/);assert.match(js,/function renderSeasonPage/);assert.match(js,/Advanced filters: moves, abilities and base stats/);});
 
 test('main navigation is centred and account lives in My Team',()=>{assert.match(css,/\.nav-inner\{[^}]*justify-content:center/);assert.match(js,/Account & preferences/);assert.match(js,/function renderTrades/);assert.match(js,/team-roster-card/);});
+
+ test('site admin navigation separates testing, registry, accounts, infrastructure and MVP setup',()=>{for(const tab of ['parser-testing','parser-registry','accounts','infrastructure','mvp-setup'])assert.ok(js.includes("['"+tab+"',"));assert.match(js,/Previous versions and rollback/);assert.match(css,/\.admin-test-selects/);assert.match(js,/loadingFiles\|\|loadingArchive/);});

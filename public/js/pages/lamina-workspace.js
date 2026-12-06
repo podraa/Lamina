@@ -1501,31 +1501,130 @@ function renderAdminPeople(root,people){
    'Claim approvals are enabled for this staging Worker. Each decision is checked and recorded transactionally. Roster edits remain restricted.':
    'Your manager/commissioner role is confirmed on the server. Claim approvals, roster mutations and account assignments remain disabled until we safely move write authority from Supabase to D1.'));
 }
+function renderParserTestingHub(root,data){
+ const versions=(data.parsers?.versions||[]).filter(v=>!v.conflict);
+ const p=card('Parser Testing Hub','Independent test corpus. No league, season, roster, fixture, MVP, live replay or active parser changes.');
+ p.panel.classList.add('admin-testing-panel');root.append(p.panel);
+ if(!versions.length){p.panel.append(el('p','alert','Reviewed parser versions unavailable.'));return;}
+ const base=el('select'),candidate=el('select');
+ for(const v of versions){base.append(new Option('v'+v.version,v.version));candidate.append(new Option('v'+v.version,v.version));}
+ base.value=versions.find(v=>v.version==='2.9')?.version||versions[0].version;candidate.value=versions.at(-1).version;
+ const label=(name,node)=>{const l=el('label','filter-field',name);node.setAttribute('aria-label',name);l.append(node);return l;};
+ const input=el('textarea');input.rows=5;input.placeholder='One Showdown replay URL or ID per line';input.setAttribute('aria-label','Replay links or IDs');
+ const files=el('input');files.type='file';files.multiple=true;files.accept='.json,.txt,.log';
+ const status=el('p','small muted'),report=el('div','replay-import-report admin-test-results'),queue=el('p','admin-queue-count');
+ status.setAttribute('role','status');
+ const jobs=new Map();let results=[],running=false,cancelled=false,serial=0,loadingFiles=false,loadingArchive=false;
+ const cap=1500,redact=x=>String(x||'').replace(/-[a-z0-9]{31}pw$/i,'');
+ const visible=()=>canSiteAdmin()&&s.view==='site-admin'&&s.subview==='parser-testing'&&p.panel.isConnected;
+ const download=btn('Export audit JSON',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(results,null,2)+'\n'],{type:'application/json'})),a=el('a');a.href=url;a.download='lamina-parser-test-audit.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+ const stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
+ const start=btn('Run queued tests',run,'primary-action');
+ const add=btn('Add links',()=>{if(running)return;for(const x of input.value.split(/\s+/))addLink(x);input.value='';refresh();});
+ const archive=btn('Load historical replay IDs',async()=>{if(running||loadingFiles||loadingArchive)return;loadingArchive=true;refresh();try{const r=await fetch('/api/pilot/admin/parser-testing',{credentials:'same-origin',cache:'no-store'}),x=await r.json();if(!r.ok||!x.testOnly)throw Error(x.error||'Archive unavailable');if(!visible())return;for(const id of x.ids)addLink(id);status.textContent=x.ids.length+' historical IDs found'+(x.limited?' (limited)':'')+'. Raw logs are fetched during testing; unavailable links can be replaced with uploaded logs.';}catch(e){if(visible())status.textContent=safeMsg(e);}finally{loadingArchive=false;refresh();}});
+ const clear=btn('Clear test queue',()=>{if(running)return;jobs.clear();results=[];report.replaceChildren();status.textContent='Test queue cleared. No live records changed.';refresh();});
+ function refresh(){queue.textContent=jobs.size+' test replay(s) queued. Maximum '+cap+'. Queue lives in this page session only.';const busy=running||loadingFiles||loadingArchive;start.disabled=busy||!jobs.size;archive.disabled=add.disabled=clear.disabled=files.disabled=input.disabled=base.disabled=candidate.disabled=busy;stop.hidden=!running;download.hidden=running||!results.length;}
+ function addLink(value){if(jobs.size>=cap||typeof value!=='string')return;let id=value.trim();if(!id)return;if(id.startsWith('https://')){try{const u=new URL(id);if(u.origin!=='https://replay.pokemonshowdown.com'||u.username||u.password||u.search||u.hash)return;id=u.pathname.slice(1);}catch{return;}}if(!/^[a-z0-9][a-z0-9-]{4,179}$/i.test(id))return;const key=redact(id.toLowerCase()),old=jobs.get(key);if(!old||id.length>(old.replay||'').length)jobs.set(key,{replay:id,title:key});}
+ function addRaw(raw){if(jobs.size>=cap||typeof raw?.log!=='string'||new TextEncoder().encode(raw.log).length>512*1024)return;jobs.set('file-'+(++serial),{raw:{log:raw.log,format:typeof raw.format==='string'?raw.format:'',formatid:typeof raw.formatid==='string'?raw.formatid:''},title:'Uploaded log '+serial});}
+ function ingest(x){if(typeof x==='string'){if(x.includes('|win|'))addRaw({log:x});else for(const id of x.split(/\s+/))addLink(id);}else if(Array.isArray(x)){for(const row of x){if(jobs.size>=cap)break;ingest(row);}}else if(x&&typeof x==='object'){if(typeof x.log==='string')addRaw(x);else if(typeof x.replayId==='string')addLink(x.replayId);else if(typeof x.id==='string')addLink(x.id);else if(Array.isArray(x.replays))ingest(x.replays);}}
+ files.addEventListener('change',async()=>{if(running||loadingFiles||loadingArchive)return;loadingFiles=true;refresh();let failed=0;const before=jobs.size;try{for(const file of files.files||[]){if(!visible())break;if(file.size>8*1024*1024){failed++;continue;}try{const text=await file.text();if(/\.json$/i.test(file.name))ingest(JSON.parse(text));else ingest(text);}catch{failed++;}}}finally{files.value='';loadingFiles=false;status.textContent=(jobs.size-before)+' replay(s) added.'+(failed?' '+failed+' file(s) could not be read or exceeded the size limit.':'');refresh();}});
+ async function run(){
+  if(running||loadingFiles||loadingArchive||!visible())return;
+  const a=versions.find(v=>v.version===base.value),b=versions.find(v=>v.version===candidate.value);if(!a||!b)return;
+  running=true;cancelled=false;results=[];report.replaceChildren();stop.disabled=false;refresh();let failed=0,review=0;
+  try{for(const job of jobs.values()){
+   if(cancelled||!visible())break;
+   const {title,...payload}=job;
+   try{const r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha})}),x=await r.json();if(!r.ok||!x.testOnly||!x.validated)throw Error(x.error||'Test not confirmed');
+    if(!visible())break;
+    results.push({title,...x});const c=x.comparison;const bad=c.candidate.issues.length>0;if(bad)failed++;else if(c.reviewRequired)review++;
+    const detail=el('details','diagnostics');detail.append(el('summary','',title+' · '+(bad?'Invariant failure':c.reviewRequired?'Review required':'No differences')));
+    detail.append(el('p','small muted',c.changeCount+' numeric changes · '+c.sectionCount+' evidence changes · raw log SHA '+x.logSha.slice(0,12)));
+    for(const issue of c.candidate.issues)detail.append(el('p','alert',issue));
+    for(const change of c.changes)detail.append(el('p','small',change.pokemon+' · '+change.metric+': '+(change.before??'unknown')+' → '+(change.after??'unknown')));
+    const evidence=el('details','diagnostics');evidence.append(el('summary','','Attribution, warnings and event evidence'),el('pre','small',JSON.stringify({attribution:c.candidate.attribution,warnings:c.candidate.warnings,evidence:c.evidence},null,2)));detail.append(evidence);report.append(detail);
+   }catch(e){failed++;results.push({title,error:safeMsg(e)});if(visible())report.append(el('p','alert',title+': '+safeMsg(e)));}
+   status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed';
+  }}finally{running=false;refresh();status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed. No live records changed.';}
+ }
+ const imports=el('div','admin-test-step'),runStep=el('div','admin-test-step'),resultsStep=el('div','admin-test-step');
+ imports.append(el('h3','','1. Add test replays'),el('p','muted small','Paste links, upload raw logs or load historical IDs. Private replay passwords are excluded from audit exports.'),input,append(el('div','toolbar'),add,archive),label('Upload replay files or JSON manifest',files),append(el('div','admin-queue-bar'),queue,clear));
+ runStep.append(el('h3','','2. Compare parsers'),append(el('div','admin-test-selects'),label('Baseline parser',base),label('Candidate parser',candidate)),append(el('div','toolbar'),start,stop),status);
+ resultsStep.append(el('h3','','3. Review and export'),el('p','muted small','Expand a replay to inspect its numeric changes and attribution evidence.'),download,report);
+ p.panel.append(imports,runStep,resultsStep);refresh();
+}
 function renderSiteAdmin(root,data){
- const t=data.totals||{};
- root.append(heading('Site Admin Hub','Platform administration'));
- const setup=card('MVP activation','Install the required privacy and audit schema on staging D1.');
- const info=data.mvpSetup;
- if(!info)setup.panel.append(el('p','muted','Setup status unavailable.'));
- else{setup.panel.append(smallLine('Audit schema',info.auditInstalled?'Installed':'Required'),smallLine('Publication schema',info.publicationInstalled?'Installed':'Required'),smallLine('MVP voting',info.ready?'Enabled':'Not ready'));
- if(!info.auditInstalled||!info.publicationInstalled)setup.panel.append(btn('Install MVP schema',async e=>{
-   if(!confirm('Install the reviewed MVP schema in staging? Existing votes remain unchanged and private.'))return;
-   const button=e.currentTarget;button.disabled=true;
-   try{const r=await fetch('/api/pilot/admin/mvp-setup',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-confirm':'install-mvp-schema'},body:'{}'});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Setup not confirmed');await refreshView(true);note('MVP schema installed.');}catch(err){note('MVP setup failed: '+safeMsg(err),true);}finally{button.disabled=false;}
- }));}
- root.append(setup.panel);
+ root.classList.add('site-admin-workspace');
+ root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup']];
+ pageTabs(root,tabs,s.subview,(body,tab)=>{
+   body.classList.add('site-admin-pane');
+   if(tab==='parser-testing')renderParserTestingHub(body,data);
+   else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
+   else if(tab==='accounts')renderSiteAccounts(body,data);
+   else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
+   else if(tab==='mvp-setup')renderSiteMvpSetup(body,data);
+   else renderSiteAdminOverview(body,data);
+ });
+}
+function renderSiteAdminOverview(root,data){
+ const t=data.totals||{},active=data.parsers?.active?.version,latest=data.parsers?.versions?.at(-1)?.version;
+ root.append(metrics([
+   ['Leagues',fmt(t.leagues),'Platform-wide'],
+   ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],
+   ['Active members',fmt(t.activeMemberships),'All leagues'],
+   ['Active franchises',fmt(t.activeFranchises),'All leagues']
+ ]));
+ const quick=el('div','admin-tool-grid');
+ for(const [key,title,description,status] of [
+   ['parser-testing','Parser Testing Hub','Test historical and custom replays without changing live data.','Isolated testing'],
+   ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
+   ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
+   ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
+   ['mvp-setup','MVP Setup','Review voting schema and activation status.',data.mvpSetup?.ready?'Enabled':'Setup status']
+ ]){
+   const tile=card(title,description);
+   tile.panel.classList.add('admin-tool-card');
+   tile.panel.append(tag(status),btn('Open '+title,()=>{const nav=root.closest('.site-admin-workspace')?.querySelector('.section-tab[data-section="'+key+'"]');nav?.click();}));
+   quick.append(tile.panel);
+ }
+ root.append(quick);
+ if(latest&&active!==latest)root.append(el('p','small muted','Reviewed parser v'+latest+' is available. Testing and activation are separate actions.'));
+}
+function renderSiteParserRegistry(root,data){
  const registry=card('Replay parser','One authoritative parser for all new imports. Changing versions does not rewrite existing replay records.');
  const state=data.parsers;
  if(!state)registry.panel.append(el('p','muted','Parser registry unavailable.'));
  else{
  registry.panel.append(smallLine('Active parser',state.active?.version||'None'));
- for(const v of state.versions.slice().reverse()){
+ const versions=state.versions.slice().reverse(),latest=versions[0];
+ const summary=el('div','admin-parser-summary');
+ summary.append(smallLine('Latest reviewed',latest?'v'+latest.version:'None'),smallLine('Available versions',String(versions.length)));
+ registry.panel.append(summary);
+ const history=el('details','diagnostics admin-parser-history');history.append(el('summary','','Previous versions and rollback'));
+ for(const v of versions){
    const row=el('div','parser-version-row'),info=el('div');info.append(el('strong','','v'+v.version),el('p','small muted',v.conflict?'Version conflict':state.active?.sha===v.sha?'Active':v.registered?'Registered':'Reviewed build'));
    const b=btn('Activate',async e=>{if(!confirm('Activate parser v'+v.version+' for all future imports? Existing replay data will not change.'))return;const button=e.currentTarget;button.disabled=true;try{const r=await fetch('/api/pilot/admin/parsers',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({version:v.version,sha:v.sha,previousId:state.active?.id??null,confirm:true})});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Activation not confirmed');s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note('Parser v'+v.version+' activated.');}catch(err){note(safeMsg(err),true);}finally{button.disabled=false;}});
-   b.disabled=v.conflict||state.active?.sha===v.sha;row.append(info,b);registry.panel.append(row);
+   b.disabled=v.conflict||state.active?.sha===v.sha;if(state.active?.sha===v.sha)b.textContent='Active';row.append(info,b);(v===latest||state.active?.sha===v.sha?registry.panel:history).append(row);
  }
+ if(history.children.length>1)registry.panel.append(history);
  }
  root.append(registry.panel);
+}
+function renderSiteAccounts(root,data){
+ const recovery=card('Account recovery diagnostics','Check an original account email. Read-only; does not send email, change access or reset a password.');
+ const email=el('input'),out=el('div','small muted');email.type='email';email.autocomplete='off';email.placeholder='Original account email';email.setAttribute('aria-label','Original account email');out.setAttribute('role','status');
+ const check=btn('Check account',async()=>{const value=email.value.trim();if(!value||!email.checkValidity()){out.textContent='Enter a valid email.';return;}check.disabled=true;out.textContent='Checking…';
+ try{const r=await fetch('/api/pilot/admin/recovery-inspection',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email:value})});const x=await r.json();if(!r.ok)throw Error(x.error||'Inspection unavailable');out.replaceChildren(el('strong','',String(x.reason).replaceAll('_',' ')));for(const [k,v] of Object.entries(x)){if(k==='reason')continue;out.append(smallLine(k.replace(/([A-Z])/g,' $1'),v===null?'Unknown':String(v)));}}catch(e){out.textContent=safeMsg(e);}finally{check.disabled=false;}});
+ recovery.panel.append(email,check,out);root.append(recovery.panel);
+ const p=card('Privileged access','Site-wide powers are distinct from league commissioner permissions.');
+ p.panel.append(smallLine('Site admin',data.siteAdmin?.role||'Active'));
+ p.panel.append(smallLine('Private draft queue inspector','Disabled, pending explicit site-admin-only port'));
+ p.panel.append(smallLine('User management','Not yet migrated'));
+ p.panel.append(smallLine('League deletion','Disabled until audited and backed up'));
+ root.append(p.panel);
+}
+function renderSiteInfrastructure(root,data){
  const infra=card('Infrastructure readiness','Read-only live D1 checks. Passing these checks is not final cutover approval.');
  if(!data.infrastructure)infra.panel.append(el('p','muted','Audit unavailable.'));
  else for(const c of data.infrastructure.checks||[]){const row=el('div','parser-version-row');row.append(append(el('div'),el('strong','',c.label),el('p','small muted',c.detail)),tag(c.status));infra.panel.append(row);}
@@ -1542,24 +1641,18 @@ function renderSiteAdmin(root,data){
    try{const r=await fetch('/api/pilot/admin/replay-reconciliation',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});const x=await r.json();if(!r.ok||x.saved!==true)throw Error(x.error||'Reconciliation not confirmed');s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note(x.copied+' legacy replay records copied. Originals retained.');}catch(err){note(safeMsg(err),true);}finally{b.disabled=false;}
  }));
  root.append(infra.panel);
- const recovery=card('Account recovery diagnostics','Check an original account email. Read-only; does not send email, change access or reset a password.');
- const email=el('input'),out=el('div','small muted');email.type='email';email.autocomplete='off';email.placeholder='Original account email';email.setAttribute('aria-label','Original account email');out.setAttribute('role','status');
- const check=btn('Check account',async()=>{const value=email.value.trim();if(!value||!email.checkValidity()){out.textContent='Enter a valid email.';return;}check.disabled=true;out.textContent='Checking…';
- try{const r=await fetch('/api/pilot/admin/recovery-inspection',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({email:value})});const x=await r.json();if(!r.ok)throw Error(x.error||'Inspection unavailable');out.replaceChildren(el('strong','',String(x.reason).replaceAll('_',' ')));for(const [k,v] of Object.entries(x)){if(k==='reason')continue;out.append(smallLine(k.replace(/([A-Z])/g,' $1'),v===null?'Unknown':String(v)));}}catch(e){out.textContent=safeMsg(e);}finally{check.disabled=false;}});
- recovery.panel.append(email,check,out);root.append(recovery.panel);
- root.append(metrics([
-   ['Leagues',fmt(t.leagues),'Imported D1 rows'],
-   ['Legacy accounts',fmt(t.legacyAccounts),'Identity mappings'],
-   ['Active members',fmt(t.activeMemberships),'All leagues'],
-   ['Active franchises',fmt(t.activeFranchises),'All leagues']
- ]));
- const p=card('Privileged access','Site-wide powers are distinct from league commissioner permissions.');
- p.panel.append(smallLine('Site admin',data.siteAdmin?.role||'Active'));
- p.panel.append(smallLine('Private draft queue inspector','Disabled, pending explicit site-admin-only port'));
- p.panel.append(smallLine('User management','Not yet migrated'));
- p.panel.append(smallLine('League deletion','Disabled until audited and backed up'));
- root.append(p.panel);
- root.append(el('div','alert','This is not the old Supabase Admin Hub. Admin mutations, queue inspection, and account management remain intentionally unavailable in Cloudflare staging until their permission boundaries are tested.'));
+}
+function renderSiteMvpSetup(root,data){
+ const setup=card('MVP activation','Install the required privacy and audit schema on staging D1.');
+ const info=data.mvpSetup;
+ if(!info)setup.panel.append(el('p','muted','Setup status unavailable.'));
+ else{setup.panel.append(smallLine('Audit schema',info.auditInstalled?'Installed':'Required'),smallLine('Publication schema',info.publicationInstalled?'Installed':'Required'),smallLine('MVP voting',info.ready?'Enabled':'Not ready'));
+ if(!info.auditInstalled||!info.publicationInstalled)setup.panel.append(btn('Install MVP schema',async e=>{
+   if(!confirm('Install the reviewed MVP schema in staging? Existing votes remain unchanged and private.'))return;
+   const button=e.currentTarget;button.disabled=true;
+   try{const r=await fetch('/api/pilot/admin/mvp-setup',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-confirm':'install-mvp-schema'},body:'{}'});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Setup not confirmed');await refreshView(true);note('MVP schema installed.');}catch(err){note('MVP setup failed: '+safeMsg(err),true);}finally{button.disabled=false;}
+ }));}
+ root.append(setup.panel);
 }
 async function initialise(){
  void fetch('/api/health',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(h=>{if(typeof h?.workspaceRelease==='string'&&/^CP4\.\d+$/.test(h.workspaceRelease))$('workspaceRelease').textContent=h.workspaceRelease+(h.backendCutoverComplete?'':' · Staging');}).catch(()=>{});
