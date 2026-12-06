@@ -1496,7 +1496,7 @@ function renderParserTestingHub(root,data){
    if(cancelled||!visible())throw Object.assign(Error('Test stopped'),{code:'STOPPED'});
    let r,x,err;
    try{
-    r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'acquire-log',replay:job.replay}),signal:AbortSignal.timeout(30000)});
+    r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'acquire-log',replay:job.replay}),signal:AbortSignal.timeout(30000)});
     try{x=await r.json();}catch{throw Object.assign(Error('Replay retrieval HTTP '+r.status+' ('+(r.headers.get('content-type')||'unknown content type')+')'),{retryable:r.status===429||r.status>=500,code:'HTTP_'+r.status});}
     if(!r.ok||!x.testOnly||!x.raw)throw Object.assign(Error(x.error||'Replay retrieval failed'),{retryable:x.retryable===true||r.status===429||r.status>=500,code:x.code||'HTTP_'+r.status});
     const item={raw:x.raw,id:x.replayId,expectedSha:x.logSha},size=new TextEncoder().encode(x.raw.log).length;
@@ -1509,7 +1509,7 @@ function renderParserTestingHub(root,data){
   }
  }
  function localCompare(a,b,raw){
-  if(!localWorker)localWorker=new Worker('/js/services/lamina-parser-lab-worker.js?v=CP4.285');
+  if(!localWorker){try{localWorker=new Worker('/js/services/lamina-parser-lab-worker.js?v=CP4.285',{type:'module'});}catch{throw Object.assign(Error('Local parser worker unavailable'),{code:'LOCAL_WORKER_ERROR'});}}
   return new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>{localWorker?.terminate();localWorker=null;reject(Object.assign(Error('Local parser timed out'),{code:'LOCAL_TIMEOUT'}));},60000);
    localWorker.onmessage=e=>{clearTimeout(timer);if(e.data?.error)reject(Object.assign(Error(e.data.error),{code:e.data.code}));else resolve(e.data);};
@@ -1534,7 +1534,7 @@ function renderParserTestingHub(root,data){
     for(const issue of c.candidate.issues)detail.append(el('p','alert',issue));
     for(const change of c.changes)detail.append(el('p','small',change.pokemon+' · '+change.metric+': '+(change.before??'unknown')+' → '+(change.after??'unknown')));
     const evidence=el('details','diagnostics');evidence.append(el('summary','','Attribution, warnings and event evidence'),el('pre','small',JSON.stringify({attribution:c.candidate.attribution,warnings:c.candidate.warnings,evidence:c.evidence},null,2)));detail.append(evidence);report.append(detail);
-   }catch(e){if(cancelled||!visible())break;failed++;results.push({title,corpora,error:safeMsg(e),code:e.code||'TEST_ERROR',retryable:e.retryable===true});const row=el('p','alert',title+': '+safeMsg(e));row.dataset.testError='true';report.append(row);consecutive=e.retryable?consecutive+1:0;if(consecutive>=3||['LOCAL_WORKER_ERROR','LOCAL_TIMEOUT','LOCAL_PARSER_ERROR'].includes(e.code))break;}
+   }catch(e){if(cancelled||!visible())break;failed++;results.push({title,corpora,error:safeMsg(e),code:e.code||'TEST_ERROR',retryable:e.retryable===true});const row=el('p','alert',title+': '+safeMsg(e));row.dataset.testError='true';report.append(row);consecutive=e.retryable?consecutive+1:0;if(consecutive>=3||['HTTP_401','HTTP_403','LOCAL_WORKER_ERROR','LOCAL_TIMEOUT','LOCAL_PARSER_ERROR'].includes(e.code))break;}
    status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed';
   }}finally{localWorker?.terminate();localWorker=null;running=false;refresh();status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed. '+(results.length<jobs.size?'Batch paused; retry failed / resume continues without repeating successful tests. ':'')+'No live records changed.';}
  }

@@ -33,3 +33,18 @@ test('all new corpus routes retain site-admin authorization',async()=>{
 
 test('raw acquisition is read-only and redacts private link password',async()=>{const id='gen9ou-1234',secret='a'.repeat(31),full=id+'-'+secret+'pw';const x=await acquireTestLog({replay:full},{fetcher:async()=>new Response(JSON.stringify({id,log,password:secret}))});assert.equal(x.status,200);assert.equal(x.body.replayId,id);assert.equal(x.body.raw.log,log);assert.equal(x.body.logSha.length,64);assert.ok(!JSON.stringify(x).includes(secret));});
 test('raw acquisition distinguishes unavailable from transient errors',async()=>{for(const status of [404,429,503]){const x=await acquireTestLog({replay:'gen9ou-1234'},{fetcher:async()=>new Response('unavailable',{status})});assert.equal(x.body.retryable,status!==404);assert.equal(x.status,status===404?422:503);}});
+
+test('local browser comparison uses identical reviewed source bytes and produces server-equivalent audit',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {loadReviewed,compareLocal}=await import('../public/js/services/lamina-parser-lab-worker.js');
+ const a=reviewedParsers.find(x=>x.version==='2.9'),b=reviewedParsers.find(x=>x.version==='2.20');
+ const fetcher=async path=>new Response(await readFile(new URL('../public'+path,import.meta.url)));
+ // Node cannot import blob URLs; use a data URL for the same isolated module wrapper.
+ const importer=source=>import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const loader=v=>loadReviewed(v,fetcher,importer);
+ const result=await compareLocal({a,b,raw:{log},id:'gen9ou-1234'},loader);
+ const server=await compareTest({baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha,replay:'gen9ou-1234'},{fetcher:async()=>new Response(JSON.stringify({id:'gen9ou-1234',log}))});
+ assert.equal(server.status,200);assert.deepEqual(result.comparison,server.body.comparison);assert.equal(result.logSha,server.body.logSha);
+ await assert.rejects(loadReviewed({...a,sha:'0'.repeat(64)},fetcher,()=>{throw Error('unverified code executed')}),/checksum mismatch/);
+ await assert.rejects(compareLocal({a,b,raw:{log},expectedSha:'0'.repeat(64)},loader),/log checksum mismatch/);
+});
