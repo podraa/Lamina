@@ -1,6 +1,6 @@
 Lamina staging deployment check
 Repository: podraa/Lamina
 Branch: cloudflare-staging
-Workspace release: CP4.293
+Workspace release: CP4.294
 Release baseline: CP4.200
 This file contains no credentials or private data.

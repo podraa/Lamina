@@ -31,7 +31,8 @@ test('actual local D1 confirms MVP insert and update with audit triggers, and re
   await expect(castPilotAdminBallot(db,admin,email,league,ballot),200);
   await expect(castPilotAdminBallot(db,admin,email,league,{...ballot,picks:['Mew','Pikachu','Ditto']}),200);
   await expect(castPilotCoachBallot(db,coach,ce,league,ballot),200);
-  await expect(castPilotCoachBallot(db,rival,re,league,ballot),200);
+  await expect(castPilotCoachBallot(db,admin,email,league,{...ballot,franchise:'Beta',reference:'Discord test',confirm:true},{manual:true}),200);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM admin_logs WHERE action_type='mvp_discord_ballot' AND admin_id=?").bind(admin).first()).n,1);
   const result=await loadPilotMvp(db,admin,email,league);
   assert.deepEqual(result.body.matches[0].ballotProgress,{coaches:2,admins:1,complete:true});
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM sbl_mvp_ballots').first()).n,3);

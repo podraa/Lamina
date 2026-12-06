@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {loadPilotMvp,castPilotCoachBallot,castPilotAdminBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks,manageMvpPolicy,mvpWritesEnabled} from '../worker/lamina-mvp.mjs';
+import {loadPilotMvp,loadPrivateMvp,castPilotCoachBallot,castPilotAdminBallot,setPilotMvpWindow,handlePilotMvp,verifyPicks,manageMvpPolicy,mvpWritesEnabled} from '../worker/lamina-mvp.mjs';
 const A='11111111-1111-4111-8111-111111111111';
 const B='22222222-2222-4222-8222-222222222222';
 const COACH='33333333-3333-4333-8333-333333333333';
@@ -263,4 +263,26 @@ test('a second owner of the same franchise cannot submit an extra coach ballot',
  sqlite.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?)').run(A,'f1',duplicate,'active','2026-01-01');
  assert.equal((await castPilotCoachBallot(db,duplicate,EMAIL,A,ballot)).status,409);
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM sbl_mvp_ballots').get().n,1);
+});
+
+test('Discord manual entry is one coach ballot with separate actor audit and explicit replacement',async()=>{
+ const {db,sqlite}=fixture();await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ const p={...ballot,franchise:'Alpha',confirm:true,reference:'Discord message reference'};
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,p,{manual:true})).status,404);
+ assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,p,{manual:true})).status,200);
+ assert.equal(sqlite.prepare('SELECT voter_id FROM sbl_mvp_ballots').get().voter_id,COACH);
+ assert.equal(sqlite.prepare("SELECT admin_id FROM admin_logs WHERE action_type='mvp_discord_ballot'").get().admin_id,ADMIN);
+ const privateView=await loadPrivateMvp(db,ADMIN,EMAIL,A);assert.equal(privateView.status,200);assert.equal(privateView.body.ballotCount,1);assert.equal(privateView.body.totals.reduce((n,x)=>n+x.points,0),6);assert.equal(privateView.body.matches[0].votes[0].source,'discord');
+ assert.equal((await loadPrivateMvp(db,COACH,EMAIL,A)).status,404);assert.equal((await loadPrivateMvp(db,ADMIN,EMAIL,B)).status,404);
+ const normal=await loadPilotMvp(db,RIVAL,EMAIL,A);assert.equal(normal.body.totals.length,0);assert.equal(normal.body.matches[0].ownBallots.length,0);assert.equal(normal.body.matches[0].votes,undefined);
+ assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,p,{manual:true})).status,409);
+ const saved=privateView.body.matches[0].votes[0],replace={...p,replace:true,expectedPicks:saved.picks,expectedSubmittedAt:saved.submittedAt,picks:['Mew','Gengar','Eevee']};
+ assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,replace,{manual:true})).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM sbl_mvp_ballots').get().n,1);
+ assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,replace,{manual:true})).status,409);
+ assert.equal((await castPilotCoachBallot(db,COACH,EMAIL,A,ballot)).status,200);
+ assert.equal((await loadPrivateMvp(db,ADMIN,EMAIL,A)).body.matches[0].votes[0].source,'website_or_imported');
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,{...win,open:false});
+ assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,{...p,replace:true,expectedPicks:ballot.picks,expectedSubmittedAt:sqlite.prepare('SELECT submitted_at FROM sbl_mvp_ballots').get().submitted_at},{manual:true})).status,409);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM admin_logs WHERE action_type='mvp_discord_ballot'").get().n,2);
 });
