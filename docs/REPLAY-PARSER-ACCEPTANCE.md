@@ -57,3 +57,8 @@ The league-level Replay Parser Lab is retired, including the legacy validation a
 ## CP4.282 / v2.19 guaranteed critical hits
 
 Flower Trick and existing guaranteed-crit moves are excluded from team/Pokémon luck, Misc critical-hit counts and critical-hit calculator review cases. Actual damage, KO credit and factual per-move critHits metadata remain unchanged. Explicit Laser Focus, Merciless against poisoned targets and observable modern critical-stage combinations are also excluded. Unknown hidden items/abilities are not guessed. Full historical probability modelling and complex transferred/suppressed states remain future work. Reprocess with v2.19 after activation and audit.
+
+
+## CP4.283 / v2.20 HP accounting
+
+Recognize observed untagged self expenditure, Disguise loss, original Wish and Healing Wish users, confirmed Synchronize reflections, and explicit Regenerator. Unexplained between-entry healing remains unknown. Substitute hit and break counts are separate from actual HP loss; exact absorbed HP is not invented. Pain Split redistribution is reported separately and excluded from conventional damage-healed leaderboard. Conflicting known stored battle lengths are now detected during replay reconciliation; the actual 54-turn replay parses correctly and the origin of the reported 59 remains unverified. No live records are modified by this release.

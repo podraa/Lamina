@@ -46,7 +46,7 @@ const definitions=[
  ['Combat','Most Statuses Inflicted','counter','statusInflicted','Successfully inflicted status conditions.'],
  ['Combat','Most Critical Hits by Pokémon','mon','crits','Critical hits landed by each Pokémon.'],
  ['Combat','Most Flinches by Pokémon','mon','flinches','Flinches caused by each Pokémon.'],
- ['Battle Records','Longest Battle','game','turns','Turn count in each battle.'],
+ ['Battle Records','Longest Battle (Turns)','game','turns','Final logged battle turn.'],
  ['Battle Records','First Blood','single','firstBlood','First KO in a battle.'],
  ['Battle Records','First Blood → Win','ratio','firstBloodWon','Wins after first blood divided by first-blood games.'],
  ['Battle Records','Most Comeback Wins','comeback','','Won after spending more than half the battle behind in remaining Pokémon.'],
@@ -271,6 +271,12 @@ function render(root,data,u){
      for(const x of rows){const key=JSON.stringify([x.category,x.effect,x.source,x.sourceTeam,x.target,x.targetTeam]);const r=breakdown.get(key)||{...x,amount:0,events:0};r.amount+=x.amount;r.events+=x.events;breakdown.set(key,r);}
      const label=(species,team)=>species?append(el('span','mon-name'),icon('taken',species),el('span','',species+(team?' · '+team:''))):'Unknown';
      table(result,['Category','Effect','Responsible Pokémon','Affected Pokémon','HP (%)','Events'],[...breakdown.values()].sort((a,b)=>b.amount-a.amount).map(x=>[x.category,x.effect,label(x.source,x.sourceTeam),label(x.target,x.targetTeam),format(x.amount,1),x.events]));
+     if(direction==='damage'&&(category==='all'||category==='HP expenditure')){
+       const measured=covered.filter(g=>Array.isArray(g.hpFlow.substituteHits)),hits=new Map();
+       for(const g of measured)for(const x of g.hpFlow.substituteHits){const k=JSON.stringify([x.move,x.source,x.sourceTeam,x.target,x.targetTeam]),r=hits.get(k)||{...x,hits:0,breaks:0};r.hits+=x.hits;r.breaks+=x.breaks;hits.set(k,r);}
+       result.append(el('h3','','Substitute hits'),el('p','muted small',measured.length+' of '+selection.length+' replays contain substitute-hit tracking. Counts only; the log does not reliably reveal HP absorbed. Not included in damage totals.'));
+       table(result,['Move','Attacker','Substitute owner','Hits','Breaks'],[...hits.values()].sort((a,b)=>b.hits-a.hits).map(x=>[x.move,label(x.source,x.sourceTeam),label(x.target,x.targetTeam),x.hits,x.breaks]));
+     }
    });
  }
  function franchise(parent){
