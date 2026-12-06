@@ -1,0 +1,31 @@
+# Lamina replay parser acceptance plan
+
+Recovered from the November 20 Replay Parser Lab plan and subsequent parser releases. This is the durable workplan for the single authoritative parser, not a claim of complete validation.
+
+## Contract
+- Read raw Showdown protocol logs, including private replay JSON where the importer is authorized. Keep league, season, fixture, replay ID and parser checksum scoped by the Worker. No raw replay interpretation in client views.
+- Distinguish actual physical identity, roster identity and temporary appearance. Preserve permanent Mega/Primal variants, Illusion/Transform ownership, stable nicknames and historical roster evidence; never guess across ambiguous movements.
+- Brought = team preview slot once per game; sent-in games = at least one entry; sentOut = actual switch/drag events including leads. Non-opening entries include forced replacements; active-turn records are a separate metric.
+- Track direct and indirect credited HP loss, received HP loss and uncredited loss separately; never infer missing HP or overkill. Current stored damage units follow the existing HP-token contract. Different HP denominators/format and max-HP changes still require real-replay validation.
+- Credit KO only from established lethal damage or independently evidenced faint-causing effect. Unknown, self-inflicted or unsupported effects do not inherit stale attackers. Preserve finishing damage (null when unknown), victim, cause and turn.
+- Preserve status source on the physical Pokémon across switches; clear on cure/faint. Toxic/Toxic Spikes, burn, hazards, delayed attacks, weather and lingering effects require confirmed origin, removal and expiry handling.
+- Assists: existing healing-adjusted threshold max(25, 50 * initialHP / availableHP) percent of victim HP pool. Exclude killer, duplicate credit and victim side. Item-removal and explicitly evidenced Healing Wish/Revival Blessing support may qualify. Do not manufacture damage. Support policy remains league-admin reviewable.
+- Items: confirmed/inferred evidence, actual loss vs reveal, removal/consumption/transfer, no speculative item from one heal.
+- Observed moves, hits, misses, targets, damage ranges and critical-hit evidence. Luck scores must distinguish deterministic, known probabilistic and unknown outcomes; never present base accuracy as exact battle probability where modifiers are unknown.
+- Misc records, stats and Match Prep must consume accepted canonical replay facts only. Removed and non-fixture replays excluded. Preserve fixtures and MVP ballots when reprocessing.
+- Site admins select and activate checksum-reviewed parser versions. League admins review individual event correctness; old parser remains available for rollback.
+
+## CP4.269 implementation and tests
+Parser 2.10 retains 2.9 bytes and registry selection. New targeted tests cover repeated send-outs, failed/removed hazards, explicit burn and self burn, stale lethal attribution, unknown HP, two-target sethp and duplicate item/faint handling. New damage/KO reconciliation fields and finishing-hit damage are recorded. The offline audit utility compares candidate and baseline with per-Pokémon diffs, ledger invariants and optional human-authored expectations. See `tools/audit-replay-corpus.mjs`.
+
+## Release acceptance gates (not all passed yet)
+1. CI full regression suite, new version scenarios and Cloudflare dry run pass.
+2. Recover original 121 raw replay corpus and supplement with current league examples. Compare 2.9 and 2.10 on identical immutable logs. Record counts and parser hashes. All failures, unexplained diffs and attribution warnings reviewed against raw logs, not only a successful parse.
+3. Expand expected outcomes for poison/burn after switches, hazards including Court Change/multiple layers, weather changes, delayed and lingering damage, recoil/self KOs, ability/item contact, Destiny Bond/Perish Song, healing and revival, doubles/spread/multi-hit, permanent and temporary forms, Illusion/Transform, nickname ambiguity and missing data. Verify no duplicate assists and correct HP denominator.
+4. Review item classification, luck probability modifiers (accuracy/evasion, abilities/items/weather/terrain, multi-hit), move and secondary evidence, active turns and every misc counter. Unknown probabilities stay unscored; counterfactual damage/set inference remains separate from observed facts. Current parser has approximate/unsupported mechanics; a passing invariant alone is not semantic correctness.
+5. Live read-only comparison with current accepted fixture replays, including the reported Mega Delphox/Excadrill, Air Balloon test game and combined-switch example. Verify current roster/fixture scoping, removed records and historic identity. Review diffs before activation.
+6. Site-admin activation, reprocess accepted season replays, confirm Stats, Match Prep and MVP without affecting historical ballots, fixture results or old parser assets. Only after verified live acceptance label the release stable.
+
+The raw 121-replay archive and live D1 credentials were not accessible during CP4.269 development. Do not mark the corpus or live acceptance gates as complete without evidence.
+
+Protocol reference: https://github.com/smogon/pokemon-showdown/blob/master/sim/SIM-PROTOCOL.md
