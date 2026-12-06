@@ -78,6 +78,9 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
    for(const p of pokemon){
      p.damageHealed=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.targetTeam===p.franchiseName&&formId(x.target)===p.formId).reduce((n,x)=>n+x.amount,0):null;
      p.healingKnown=!!hpFlow&&!hpFlow.unknownEvents&&r.hpFlow.rows.length<=1500;
+     p.healingProvided=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.sourceTeam===p.franchiseName&&formId(x.source)===p.formId).reduce((n,x)=>n+x.amount,0):null;
+     // Provided totals count only attributed recovery. Unknown sources are not assigned to recipients.
+     p.healingProvidedKnown=p.healingKnown;
    }
    const luckTeams=['p1','p2'].flatMap(side=>r.luck?.[side]&&typeof r.luck[side]==='object'?[{team:teams[side],...luck(r.luck[side])}]:[]);
    const luckPokemon=Object.entries(obj(r.luckPokemon)).slice(0,48).flatMap(([k,l])=>{
