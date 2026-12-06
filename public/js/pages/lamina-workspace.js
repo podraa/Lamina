@@ -1471,7 +1471,7 @@ function renderParserTestingHub(root,data){
   try{for(const job of jobs.values()){
    if(cancelled||!visible())break;
    const {title,...payload}=job;
-   try{const r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha})}),x=await r.json();if(!r.ok||!x.testOnly||!x.validated)throw Error(x.error||'Test not confirmed');
+   try{const r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha})});let x;try{x=await r.json();}catch{throw Error('Testing endpoint returned HTTP '+r.status+' ('+(r.headers.get('content-type')||'unknown content type')+'), not JSON.');}if(!r.ok||!x.testOnly||!x.validated)throw Error(x.error||'Test not confirmed');
     if(!visible())break;
     results.push({title,...x});const c=x.comparison;const bad=c.candidate.issues.length>0;if(bad)failed++;else if(c.reviewRequired)review++;
     const detail=el('details','diagnostics');detail.append(el('summary','',title+' · '+(bad?'Invariant failure':c.reviewRequired?'Review required':'No differences')));
