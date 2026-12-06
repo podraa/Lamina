@@ -1539,14 +1539,15 @@
       } else if(cmd === '-weather'){
         const weather = (parts[2] || '').trim();
         const tags = parts.slice(3).join('|');
-        if(weather === 'none'){ weatherSetter = {}; } else if(weather && WEATHER_NAMES.includes(weather)){
+        if(weather === 'none'){ weatherSetter = {}; } else if(weather && WEATHER_NAMES.includes(weather)&&!tags.includes('[upkeep]')){
+          weatherSetter={};
           let setter = null;
           if(tags.includes('[of]')){
             const ofSlot = ofSlotFromTag(tags);
             if(ofSlot && slots[ofSlot]) setter = ensureMon(ofSlot);
           }
+          if(!setter&&lastMove?.turn===currentTurn&&moveKey(lastMove.move)===moveKey(weather))setter=lastMove.sourceStats;
           if(setter) weatherSetter[weather] = setter;
-          else if(weather === 'none') delete weatherSetter[weather];
         }
       } else if(cmd === '-start'){
         const slotFull = parts[2];
@@ -1741,8 +1742,9 @@
         const slot = slotFull.split(':')[0].trim();
         if(!slots[slot]) continue;
         const hpToken=String(parts[3]||'').replace(/\\\//g,'/').trim().split(' ')[0];
-        if(!/^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?%?$/.test(hpToken)){attribution.invalidHpEvents++;delete lastAttacker[slot];parseWarnings.push({turn:currentTurn,code:'invalid-hp',detail:'Damage event HP was unavailable; no damage or KO source inferred.'});continue;}
+        if(!/^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?%?$/.test(hpToken)){attribution.invalidHpEvents++;slots[slot].hpUnknown=true;delete lastAttacker[slot];parseWarnings.push({turn:currentTurn,code:'invalid-hp',detail:'Damage event HP was unavailable; no damage or KO source inferred.'});continue;}
         const newHp = parseHP(parts[3]);
+        if(slots[slot].hpUnknown){slots[slot].hp=newHp;slots[slot].hpUnknown=false;delete lastAttacker[slot];continue;}
         const oldHp = slots[slot].hp;
         const dmg = Math.max(0, oldHp - newHp);
         attribution.observedDamage+=dmg;
@@ -1843,7 +1845,7 @@
         // This is also what gives a Toxic Spikes setter the kill when poison damage
         // is the final damage instance before fainting.
         if(!poisonTick && !attackerStats){
-          const statusHit = STATUS_TAGS.find(s => tags.includes('[from] ' + s));
+          const statusHit = STATUS_TAGS.find(s => tags.split('|').some(t=>t.trim()==='[from] '+s));
           const mk = monKey(slot);
           if(statusHit && mk && statusSourceByMon[mk]){
             attackerStats = statusSourceByMon[mk];
@@ -1869,7 +1871,7 @@
         // Showdown identifies these on the damage line but does not always include [of].
         if(!poisonTick && !attackerStats){
           const mk = monKey(slot);
-          const residualHit = RESIDUAL_MOVES.find(m => tags.includes('[from] ' + m));
+          const residualHit = RESIDUAL_MOVES.find(m => tags.includes('[from] ' + m)||tags.includes('[from] move: ' + m));
           if(residualHit && mk && residualSourceByMon[mk]?.cause === residualHit){
             attackerStats = residualSourceByMon[mk].stats;
             cause = residualHit;
@@ -1969,7 +1971,17 @@
           attribution.unattributedDamage+=dmg;
           lastAttacker[slot] = {stats:null, cause:poisonTick?'Poison (source unknown)':'Other', turn:currentTurn};
         }
-      } else if(cmd === '-heal' || cmd === '-sethp'){
+      } else if(cmd === '-sethp'){
+        // Pain Split and other set-HP effects can update two occupants on one
+        // line. Update both baselines; do not manufacture an attacking move hit.
+        for(let j=2;j+1<parts.length;j+=2){
+          const target=String(parts[j]||'').split(':')[0].trim(),token=String(parts[j+1]||'').trim().split(' ')[0];
+          if(!slots[target]||!/^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?%?$/.test(token))break;
+          const old=slots[target].hp,next=parseHP(parts[j+1]),m=ensureMon(target);
+          if(!slots[target].hpUnknown&&m&&next>old)m.totalHpAvailable=(Number(m.totalHpAvailable)||100)+next-old;
+          slots[target].hp=next;slots[target].hpUnknown=false;delete lastAttacker[target];
+        }
+      } else if(cmd === '-heal'){
         const slotFull = parts[2];
         if(!slotFull) continue;
         const slot = slotFull.split(':')[0].trim();
@@ -1977,7 +1989,9 @@
         const oldHp = Number(slots[slot].hp)||0;
         const newHp = parseHP(parts[3]);
         slots[slot].hp = newHp;
-        const gain = Math.max(0, newHp - oldHp);
+        const gain = slots[slot].hpUnknown?0:Math.max(0, newHp - oldHp);
+        slots[slot].hpUnknown=false;
+        if(gain>0)delete lastAttacker[slot];
         const targetStats = ensureMon(slot);
         if(targetStats && gain > 0) targetStats.totalHpAvailable = (Number(targetStats.totalHpAvailable)||100) + gain;
         const tags = parts.slice(4).join('|');
