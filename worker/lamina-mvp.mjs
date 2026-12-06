@@ -179,7 +179,57 @@ function verifyAvailableCandidates(snapshot,match){
   for(const mon of team.pokemon) if(!names.some(x=>canon(x)===canon(mon.name)))names.push(mon.name);
  return names.sort((a,b)=>a.localeCompare(b));
 }
-export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{automatic=false}={}){
+
+const managerRole=access=>['commissioner','manager'].includes(access?.league?.role);
+async function coachDirectory(db,leagueId,seasonId){
+ const rows=(await db.prepare("SELECT DISTINCT f.name AS franchise,m.user_id AS voterId FROM league_members m JOIN league_season_memberships sm ON sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=? AND sm.status='participating' JOIN franchise_assignments fa ON fa.league_id=m.league_id AND fa.user_id=m.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(seasonId,leagueId).all()).results||[];
+ if(rows.length>400)throw Error('Coach directory limit exceeded');
+ return rows;
+}
+const picksOf=b=>[b.firstPick,b.secondPick,b.thirdPick];
+function tallyBallots(rows){
+ const map=new Map();
+ for(const b of rows)for(const [i,name] of picksOf(b).entries()){const k=canon(name);if(!k)continue;const x=map.get(k)||{name,points:0,firsts:0,votes:0};x.points+=3-i;x.firsts+=i===0?1:0;x.votes++;map.set(k,x);}
+ return [...map.values()].sort((a,b)=>b.points-a.points||b.firsts-a.firsts||a.name.localeCompare(b.name));
+}
+// Explicit admin-only read. Never included in the ordinary coach response.
+export async function loadPrivateMvp(db,userId,email,leagueId,{automatic=false}={}){
+ const ctx=await scoped(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
+ const {access,season,published}=ctx.body;
+ if(!managerRole(access))return result(404,{error:'League management not available'});
+ if(!season)return result(409,{error:'No active season'});
+ if(!await policyReady(db))return result(423,{error:'MVP publication migration required'});
+ const id=season.seasonId;
+ const [directory,policy,progress,ballots,windows,completed]=await Promise.all([
+  coachDirectory(db,leagueId,id),policyState(db,leagueId,id),ballotProgress(db,leagueId,id),
+  db.prepare("SELECT week,home_team AS home,away_team AS away,voter_id AS voterId,voter_role AS role,first_pick AS firstPick,second_pick AS secondPick,third_pick AS thirdPick,submitted_at AS submittedAt FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? LIMIT 6001").bind(leagueId,id).all(),
+  db.prepare("SELECT week,home_team AS home,away_team AS away,voting_open AS isOpen FROM sbl_mvp_matches WHERE league_id=? AND season_id=? LIMIT 2001").bind(leagueId,id).all(),
+  automatic?completedGames(db,userId,email,leagueId,season):null
+ ]);
+ if((ballots.results||[]).length>6000||(windows.results||[]).length>2000)throw Error('MVP viewer limit exceeded');
+ const names=(await db.prepare("SELECT DISTINCT p.id,p.username FROM profiles p JOIN league_members m ON m.user_id=p.id WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(leagueId).all().catch(()=>({results:[]}))).results||[];
+ if(names.length>400)throw Error('MVP name directory limit exceeded');
+ const label=new Map(names.map(x=>[x.id,String(x.username||'').slice(0,80)]));
+ const eventRows=(await db.prepare("SELECT e.week,e.home_team AS home,e.away_team AS away,e.actor_id AS voterId,al.admin_id AS enteredBy,json_extract(al.metadata,'$.reference') AS reference FROM sbl_mvp_event_log e JOIN admin_logs al ON al.league_id=e.league_id AND al.action_type='mvp_discord_ballot' AND json_extract(al.metadata,'$.eventId')=e.id WHERE e.league_id=? AND e.season_id=? AND e.event_type IN ('ballot_added','ballot_updated') AND e.rowid=(SELECT MAX(e2.rowid) FROM sbl_mvp_event_log e2 WHERE e2.league_id=e.league_id AND e2.season_id=e.season_id AND e2.week=e.week AND e2.home_team=e.home_team AND e2.away_team=e.away_team AND e2.actor_id=e.actor_id AND e2.event_type IN ('ballot_added','ballot_updated')) LIMIT 6001").bind(leagueId,id).all()).results||[];
+ if(eventRows.length>6000)throw Error('MVP audit limit exceeded');
+ const provenance=new Map(eventRows.map(x=>[JSON.stringify([key(x),x.voterId]),x]));
+ const assigned=new Map(policy.assignments.map(x=>[key(x),x.adminId])),released=new Map(policy.publications.map(x=>[key(x),x.releasedAt])),open=new Map((windows.results||[]).map(x=>[key(x),x.isOpen===1]));
+ const rows=ballots.results||[],groups=new Map(),publishedKeys=new Set(published.map(key));
+ for(const b of rows){if(!groups.has(key(b)))groups.set(key(b),[]);groups.get(key(b)).push(b);}
+ const matches=published.map(m=>{
+  const k=key(m),saved=groups.get(k)||[],candidates=automatic?(completed.candidates.get(k)||[]):verifyAvailableCandidates(season.seasonData,m),releasedAt=released.get(k)||null;
+  const votingOpen=!releasedAt&&(automatic?!isSeasonClosed(season)&&completed.keys.has(k):open.get(k)===true);
+  const coachSlots=[m.home,m.away].map(franchise=>{const owners=directory.filter(x=>x.franchise===franchise);const unique=owners.length===1&&directory.filter(x=>x.voterId===owners[0].voterId).length===1;const voter=unique?owners[0]:null;
+   return {franchise,label:voter?(label.get(voter.voterId)||franchise):franchise,eligible:!!voter,ballotPresent:!!voter&&saved.some(x=>x.role==='coach'&&x.voterId===voter.voterId)};});
+  const votes=saved.map(b=>{const owner=directory.find(x=>x.voterId===b.voterId&&[m.home,m.away].includes(x.franchise)),manual=b.role==='coach'?provenance.get(JSON.stringify([k,b.voterId])):null;
+   return {role:b.role,franchise:b.role==='coach'?owner?.franchise||null:null,label:label.get(b.voterId)||owner?.franchise||(b.role==='admin'?'Independent admin':'Unresolved coach'),picks:picksOf(b),submittedAt:b.submittedAt,source:manual?'discord':'website_or_imported',...(manual?{enteredBy:label.get(manual.enteredBy)||'League admin',reference:manual.reference||null}:{}),validPicks:!!verifyMatchPicks(candidates,picksOf(b)),eligible:b.role==='coach'?!!owner:assigned.get(k)===b.voterId};});
+  return {...m,votingOpen,releasedAt,completed:automatic?completed.keys.has(k):null,candidates,coachSlots,votes,reviewerLabel:label.get(assigned.get(k))||(assigned.has(k)?'Assigned admin':null),progress:progress.get(k)||{coaches:0,admins:0,complete:false},totals:tallyBallots(saved)};
+ });
+ const included=rows.filter(x=>publishedKeys.has(key(x)));
+ return result(200,{private:true,league:{leagueId,leagueName:access.league.leagueName},season:{id,name:season.seasonName},matches,totals:tallyBallots(included),ballotCount:included.length,orphanBallotCount:rows.length-included.length,automaticVoting:automatic,seasonVotingClosed:automatic&&isSeasonClosed(season)});
+}
+
+export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{automatic=false,manual=false}={}){
  if(!payload||typeof payload!=='object'||Array.isArray(payload)||payload.asAdmin)
   return result(400,{error:'Invalid coach ballot'});
  const ctx=await scoped(db,userId,email,leagueId);
@@ -189,8 +239,18 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
  if(payload.seasonId!==season.seasonId)return result(409,{error:'Active season changed; refresh before voting'});
  const match=findMatch(published,payload);
  if(!match)return result(404,{error:'Published fixture match not found'});
- if(!participating || !access.activeFranchise ||
-   ![match.home,match.away].includes(access.activeFranchise.franchiseName))
+ let voterId=userId,previous=null;
+ if(manual){
+  if(!managerRole(access))return result(404,{error:'League management not available'});
+  if(payload.confirm!==true||!['string'].includes(typeof payload.franchise)||![match.home,match.away].includes(payload.franchise))return result(400,{error:'Confirm the coach and Discord ballot'});
+  if(typeof payload.reference!=='string'||!payload.reference.trim()||payload.reference.length>500)return result(400,{error:'Enter a Discord message reference or confirmation note'});
+  const dir=await coachDirectory(db,leagueId,season.seasonId),owners=dir.filter(x=>x.franchise===payload.franchise);
+  if(owners.length!==1||dir.filter(x=>x.voterId===owners[0].voterId).length!==1)return result(409,{error:'Coach assignment is ambiguous or unavailable'});
+  voterId=owners[0].voterId;
+  previous=await db.prepare("SELECT first_pick AS firstPick,second_pick AS secondPick,third_pick AS thirdPick,submitted_at AS submittedAt FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? AND week=? AND home_team=? AND away_team=? AND voter_id=? AND voter_role='coach'").bind(leagueId,season.seasonId,match.week,match.home,match.away,voterId).first();
+  if(previous){if(payload.replace!==true||JSON.stringify(payload.expectedPicks)!==JSON.stringify(picksOf(previous))||payload.expectedSubmittedAt!==previous.submittedAt)return result(409,{error:'Coach already has a ballot; review the saved vote and explicitly confirm replacement'});}
+  else if(payload.replace===true)return result(409,{error:'Coach ballot changed; refresh'});
+ }else if(!participating || !access.activeFranchise || ![match.home,match.away].includes(access.activeFranchise.franchiseName))
    return result(403,{error:'Only participating match coaches may vote'});
  const completed=automatic?await completedGames(db,userId,email,leagueId,season):null;
  const candidates=completed?.candidates.get(key(match))||[];
@@ -202,7 +262,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
  // A vote rejected by a closed window must not change a saved ballot.
  if(!await policyReady(db))return result(423,{error:'MVP publication migration required'});
  if(automatic){const ready=await autoWindow(db,userId,email,leagueId,season,match,completed);if(ready.status!==200)return ready;}
- const sql=String.raw`
+ let sql=String.raw`
  INSERT INTO sbl_mvp_ballots
  (league_id,season_id,week,home_team,away_team,voter_id,voter_role,first_pick,second_pick,third_pick)
  SELECT w.league_id,w.season_id,w.week,w.home_team,w.away_team,?,'coach',?,?,?
@@ -234,8 +294,21 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
     AND w.home_team=excluded.home_team AND w.away_team=excluded.away_team AND w.voting_open=1)
  RETURNING voter_role
 `;
- const out=await db.prepare(sql).bind(userId,...picks,userId,leagueId,season.seasonId,
-  match.week,match.home,match.away,season.seasonData).all();
+ const args=[voterId,...picks,voterId,leagueId,season.seasonId,match.week,match.home,match.away,season.seasonData];
+ if(manual){
+  const guard=" AND f.name=? AND EXISTS(SELECT 1 FROM league_members mgr WHERE mgr.league_id=w.league_id AND mgr.user_id=? AND mgr.status='active' AND mgr.role IN ('commissioner','manager')) AND (SELECT COUNT(DISTINCT fa2.user_id) FROM franchise_assignments fa2 JOIN league_members m2 ON m2.league_id=fa2.league_id AND m2.user_id=fa2.user_id AND m2.status='active' JOIN league_season_memberships sm2 ON sm2.league_id=fa2.league_id AND sm2.user_id=fa2.user_id AND sm2.season_id=w.season_id AND sm2.status='participating' WHERE fa2.league_id=w.league_id AND fa2.franchise_id=fa.franchise_id AND fa2.status='active')=1";
+  const existing="SELECT 1 FROM sbl_mvp_ballots old WHERE old.league_id=w.league_id AND old.season_id=w.season_id AND old.week=w.week AND old.home_team=w.home_team AND old.away_team=w.away_team AND old.voter_id=lm.user_id AND old.voter_role='coach'";
+  sql=sql.replace(' ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)',guard+(previous?" AND EXISTS("+existing+" AND old.first_pick=? AND old.second_pick=? AND old.third_pick=? AND old.submitted_at=?)":" AND NOT EXISTS("+existing+")")+' ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)');
+  args.push(payload.franchise,userId);if(previous)args.push(...picksOf(previous),previous.submittedAt);
+  // The ballot trigger and the delegated-entry audit are in the same D1 batch.
+  // changes() is the preceding top-level ballot statement's count, not trigger writes.
+  const audit="INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'mvp_discord_ballot','Recorded a coach ballot from Discord',json_set(json(?),'$.eventId',e.id),? FROM sbl_mvp_event_log e WHERE changes()=1 AND e.league_id=? AND e.season_id=? AND e.week=? AND e.home_team=? AND e.away_team=? AND e.actor_id=? AND e.event_type IN ('ballot_added','ballot_updated') ORDER BY e.rowid DESC LIMIT 1";
+  const meta=JSON.stringify({seasonId:season.seasonId,...match,voterId,source:'discord',reference:payload.reference.trim(),replaced:!!previous});
+  const batch=await db.batch([db.prepare(sql).bind(...args),db.prepare(audit).bind(userId,meta,leagueId,leagueId,season.seasonId,match.week,match.home,match.away,voterId)]);
+  if(changed(batch[1])!==1)return result(409,{error:'Voting closed, eligibility or ballot changed; refresh'});
+  return result(200,{saved:true,match:{...match},points:[3,2,1],source:'discord'});
+ }
+ const out=await db.prepare(sql).bind(...args).all();
  return out.results?.length===1?result(200,{saved:true,source:'cloudflare-d1-staging',match:{...match},points:[3,2,1]})
   :result(409,{error:'Voting has closed or eligibility changed'});
 }
@@ -351,7 +424,7 @@ export async function handlePilotMvp(request,env,ctx,getSession){
   const enabled=mvpWritesEnabled(env);
   const [auditInstalled,publicationInstalled]=await Promise.all([auditReady(env.AUTH_DB),policyReady(env.AUTH_DB)]);
   const ready=enabled&&auditInstalled&&publicationInstalled,automatic=env.LAMINA_MVP_SEASON_VOTING_ENABLED==='true';
-  if(request.method==='GET'){r=await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready,automatic});if(r.status===200)r.body.activation={enabled,auditInstalled,publicationInstalled};}
+  if(request.method==='GET'){r=new URL(request.url).searchParams.get('private')==='1'?await loadPrivateMvp(env.AUTH_DB,user.id,user.email,match[1],{automatic}):await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready,automatic});if(r.status===200)r.body.activation={enabled,auditInstalled,publicationInstalled};}
   else {
    if(!ready)return reply(423,{error:'MVP audit and publication migrations must be installed before writes'});
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid request origin'});
@@ -362,6 +435,8 @@ export async function handlePilotMvp(request,env,ctx,getSession){
    try{payload=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
    r=payload?.operation==='coach-ballot'
     ?await castPilotCoachBallot(env.AUTH_DB,user.id,user.email,match[1],payload,{automatic})
+    :payload?.operation==='discord-coach-ballot'
+      ?await castPilotCoachBallot(env.AUTH_DB,user.id,user.email,match[1],payload,{automatic,manual:true})
     :payload?.operation==='admin-ballot'
       ?await castPilotAdminBallot(env.AUTH_DB,user.id,user.email,match[1],payload,{automatic})
     :payload?.operation==='window'
