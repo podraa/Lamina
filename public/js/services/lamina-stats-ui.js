@@ -223,6 +223,7 @@ function render(root,data,u){
      copy.append(el('strong','',m.species),el('small','stat-rank-team',m.teams.join(', ')));identity.append(icon('taken',m.species),copy);
      metric.append(el('strong','stat-rank-value',String(showValue(m))));
      if(max>0){const track=el('span','stat-rank-meter'),fill=el('span','stat-rank-meter-fill');fill.style.width=Math.max(0,Math.min(100,100*numeric(m[key])/max))+'%';track.append(fill);metric.append(track);}
+     copy.append(el('small','stat-phone-rank-meta',m.games+' games · '+m.kills+'/'+m.deaths+'/'+m.assists+' K/D/A'));
      head.append(el('span','stat-rank-index',String(i+1)),identity,el('span','stat-rank-games',String(m.games)),el('span','stat-rank-kda',m.kills+' / '+m.deaths+' / '+m.assists),metric,el('span','stat-rank-chevron','›'));list.append(head);
    });parent.append(list);
  }
@@ -439,7 +440,14 @@ function render(root,data,u){
    const teams=[...new Set(games.flatMap(g=>g.teams))].sort();
    const controls=fields(parent,[['query','Search Pokémon, franchise or replay ID'],['week','Week',weekOptions],['team','Franchise',[['all','All franchises'],...teams.map(t=>[t,t])]],['result','Result',[['all','All results'],['known','Completed'],['unknown','Unknown']]]],'replays');parent.append(result);
    watch(controls,()=>{const q=controls.query.value.toLowerCase(),rows=scoped(controls.week.value).filter(g=>(controls.team.value==='all'||g.teams.includes(controls.team.value))&&(controls.result.value==='all'||(controls.result.value==='known')===!!g.winner)&&[g.id,g.format,...g.teams,...(g.coaches||[]),...g.pokemon.map(m=>m.species)].join(' ').toLowerCase().includes(q)).reverse();result.replaceChildren();
-     table(result,['Week','Matchup','Result','Analysis','Replay'],rows.map(g=>{const match=el('div','stat-match-name');match.append(el('strong','',g.teams.join(' vs ')));if(g.coaches?.some(Boolean))match.append(el('small','muted',g.coaches.map((c,i)=>c||g.teams[i]).join(' vs ')));return [g.week,match,winnerLabel(g),btn('Analyse',()=>summary(g)),replayLink(g)];}));
+     const desktop=el('div','stat-replay-desktop'),mobile=el('div','stat-replay-mobile');
+     table(desktop,['Week','Matchup','Result','Analysis','Replay'],rows.map(g=>{const match=el('div','stat-match-name');match.append(el('strong','',g.teams.join(' vs ')));if(g.coaches?.some(Boolean))match.append(el('small','muted',g.coaches.map((c,i)=>c||g.teams[i]).join(' vs ')));return [g.week,match,winnerLabel(g),btn('Analyse',()=>summary(g)),replayLink(g)];}));
+     for(const g of rows){
+       const item=el('article','stat-phone-match'),top=el('div','stat-phone-match-top'),pair=el('div','stat-phone-match-pair'),actions=el('div','stat-phone-match-actions');
+       top.append(el('small','muted',weekName(g.week)),el('strong','',winnerLabel(g)));
+       for(const team of g.teams){const line=tint(el('div','stat-phone-match-team'),[team]);line.append(el('strong','',team));const coach=coachFor(g,team);if(coach)line.append(el('small','muted',coach));pair.append(line);}
+       actions.append(btn('Analyse battle',()=>summary(g),'small-button stat-phone-analysis'),replayLink(g,'Replay'));item.append(top,pair,actions);mobile.append(item);
+     }if(!rows.length)childrenEmpty(mobile,'No battles for this selection','');result.append(desktop,mobile);
    });
  }
  function teamPanel(team){
