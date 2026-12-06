@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const window={SBL:{}};
+vm.runInNewContext(readFileSync(new URL('../public/parser-v2.19.js',import.meta.url),'utf8'),{window});
+const head=["|gen|9","|player|p1|A","|player|p2|B","|poke|p1|Meowscarada","|poke|p2|Pikachu","|switch|p1a: Meowscarada|Meowscarada|100/100","|switch|p2a: Pikachu|Pikachu|100/100","|turn|1"];
+const parse=lines=>window.SBL.replays.parseLog({formatid:'gen9natdexdraft',log:[...head,...lines,'|win|A'].join('\n')},'gen9-test');
+const hit=(move,hp=70)=>['|move|p1a: Meowscarada|'+move+'|p2a: Pikachu','|-crit|p2a: Pikachu','|-damage|p2a: Pikachu|'+hp+'/100'];
+const count=r=>r.damageCalcCases.filter(x=>x.type==='critical-hit').length;
+function excluded(r){assert.equal(r.luck.p1.crits,0);assert.equal(r.luck.p1.critLuck,0);assert.equal(Object.values(r.misc.crits).reduce((a,b)=>a+b,0),0);assert.equal(Object.values(r.luckPokemon).reduce((a,b)=>a+b.crits,0),0);assert.equal(count(r),0);assert.equal(Object.values(r.mons).reduce((a,b)=>a+b.damageDealt,0),30);}
+for(const move of ['Flower Trick','Wicked Blow','Surging Strikes','Frost Breath','Storm Throw','Zippy Zap'])test(move+' excludes deterministic crit from luck and review, preserves damage',()=>excluded(parse(hit(move))));
+test('Surging Strikes multi-hit excludes all three crits but preserves damage',()=>{const r=parse([...hit('Surging Strikes',90),'|-crit|p2a: Pikachu','|-damage|p2a: Pikachu|80/100','|-crit|p2a: Pikachu','|-damage|p2a: Pikachu|70/100','|-hitcount|p2a: Pikachu|3']);excluded(r);});
+test('ordinary crit remains in luck and review after a guaranteed crit',()=>{const r=parse([...hit('Flower Trick',90),'|turn|2',...hit('Tackle',70)]);assert.equal(r.luck.p1.crits,1);assert.equal(count(r),1);assert.equal(r.damageCalcCases.find(x=>x.type==='critical-hit').move,'Tackle');});
+test('Focus Energy plus high-crit move guarantees crit',()=>excluded(parse(['|-start|p1a: Meowscarada|move: Focus Energy',...hit('Leaf Blade')])));
+test('Focus Energy and Scope Lens guarantee ordinary crit',()=>excluded(parse(['|-item|p1a: Meowscarada|Scope Lens','|-start|p1a: Meowscarada|move: Focus Energy',...hit('Tackle')])));
+test('Focus Energy alone does not guarantee ordinary crit',()=>{const r=parse(['|-start|p1a: Meowscarada|move: Focus Energy',...hit('Tackle')]);assert.equal(r.luck.p1.crits,1);assert.equal(count(r),1);});
+test('Laser Focus guarantees crit within its effect window',()=>excluded(parse(['|-start|p1a: Meowscarada|move: Laser Focus','|turn|2',...hit('Tackle')])));
+test('revealed Merciless against poisoned target is deterministic',()=>excluded(parse(['|-ability|p1a: Meowscarada|Merciless','|-status|p2a: Pikachu|psn',...hit('Tackle')])));
+test('Merciless after cure is random',()=>{const r=parse(['|-ability|p1a: Meowscarada|Merciless','|-status|p2a: Pikachu|tox','|-curestatus|p2a: Pikachu|tox',...hit('Tackle')]);assert.equal(r.luck.p1.crits,1);assert.equal(count(r),1);});
+test('Super Luck plus revealed Scope Lens and high-crit move',()=>excluded(parse(['|-ability|p1a: Meowscarada|Super Luck','|-item|p1a: Meowscarada|Scope Lens',...hit('Night Slash')])));
+test('switch resets Focus Energy',()=>{const r=parse(['|-start|p1a: Meowscarada|move: Focus Energy','|switch|p1a: Other|Skarmory|100/100','|switch|p1a: Meowscarada|Meowscarada|100/100',...hit('Leaf Blade')]);assert.equal(r.luck.p1.crits,1);assert.equal(count(r),1);});
+test('item removal and Magic Room prevent stage guarantee',()=>{for(const end of ['|-enditem|p1a: Meowscarada|Scope Lens','|-fieldstart|move: Magic Room']){const r=parse(['|-item|p1a: Meowscarada|Scope Lens','|-start|p1a: Meowscarada|move: Focus Energy',end,...hit('Tackle')]);assert.equal(r.luck.p1.crits,1);assert.equal(count(r),1);}});

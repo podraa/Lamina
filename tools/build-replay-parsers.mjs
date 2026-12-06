@@ -5,7 +5,7 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const dir=new URL('../worker/generated-parsers/',import.meta.url);
 mkdirSync(dir,{recursive:true});
-const versions=['2.3','2.4','2.5','2.6','2.7','2.8','2.9','2.10','2.11','2.12','2.13','2.14','2.15','2.16','2.17','2.18'];
+const versions=['2.3','2.4','2.5','2.6','2.7','2.8','2.9','2.10','2.11','2.12','2.13','2.14','2.15','2.16','2.17','2.18','2.19'];
 const imports=[],entries=[],manifest=[];
 for(const [i,v] of versions.entries()){
  const bytes=readFileSync(new URL('../public/parser-v'+v+'.js',import.meta.url));
