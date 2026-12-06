@@ -1143,6 +1143,7 @@ function renderPrivateMvp(root,data){
  }
 }
 function renderMvpManagement(root,data){
+ if(!canLeagueAdmin()){childrenEmpty(root,'Administrative access unavailable.','');return;}
  if(!data||!Array.isArray(data.matches)){childrenEmpty(root,'MVP data unavailable','Refresh to retry.');return;}
  const state=uiState('admin'),nav=el('div','mvp-private-tabs'),body=el('div','mvp-admin-content');
  const modes=[['overview','Overview & release'],['review','My assigned votes'],['private','Private ballot viewer']];
