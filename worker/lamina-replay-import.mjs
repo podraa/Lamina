@@ -8,8 +8,7 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {resolveMissingAliases} from './lamina-showdown-mapper.mjs';
-import {parsers,reviewedParsers} from './generated-parsers/index.mjs';
-import {compareParsed} from './lamina-parser-audit.mjs';
+import {parsers} from './generated-parsers/index.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const ID=/^[a-z0-9][a-z0-9-]{4,179}$/i;
 const canon=x=>String(x??'').trim().toLowerCase();
@@ -107,7 +106,7 @@ export async function loadReplayImport(db,userId,email,leagueId,enabled){
  const fixture=season?projectPublishedFixtures(season.seasonData):{rounds:[]};
  const replayIndex=season?await existingSeasonResults(db,leagueId,season.seasonId):null;
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:season?{id:season.seasonId,name:season.seasonName}:null,
-  parser:{status:parser.status,version:parser.version||null,sha:parser.sha||null},reviewedParsers:reviewedParsers.map(({version,sha})=>({version,sha})),writesEnabled:!!enabled,writeAvailable:!!(enabled&&season&&parser.status==='ready'),
+  parser:{status:parser.status,version:parser.version||null,sha:parser.sha||null},writesEnabled:!!enabled,writeAvailable:!!(enabled&&season&&parser.status==='ready'),
   replayAdminAvailable:!!(enabled&&season&&replayIndex),replayWeeks:(replayIndex?.rows||[]).filter(x=>!x.replayId.startsWith('__')).map(x=>({replayId:x.replayId,week:x.week??null,weekOverride:!!x.weekOverride,p1:x.p1,p2:x.p2})),startDate:startDate(season),calendarWriteAvailable:!!(enabled&&season),autoMatch:true,matches:fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})))});
 }
 const aliasSql=String.raw`SELECT a.id AS aliasId,a.showdown_username AS username,f.id AS franchiseId,f.name AS franchiseName
@@ -215,7 +214,8 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  * Preserve parser data and MVP votes; no automatic replay reprocessing. */
 export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetch){
  const id=replayId(payload?.replayId),action=payload?.action;
- if(!id||!['set-replay-week','delete-replay','reprocess-replay','validate-replay'].includes(action))return res(400,{error:'Invalid replay action'});
+ if(action==='validate-replay')return res(410,{error:'Parser testing has moved to Site Admin'});
+ if(!id||!['set-replay-week','delete-replay','reprocess-replay'].includes(action))return res(400,{error:'Invalid replay action'});
  const ctx=await context(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
  const {season}=ctx.body;
  if(!season||season.seasonId!==payload.seasonId)return res(409,{error:'Active season changed; refresh'});
@@ -228,20 +228,6 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
  if(!current)return res(404,{error:'Replay not found in this season'});
  if((current.week??null)!==(payload.previousWeek??null)||!!current.weekOverride!==!!payload.previousOverride)return res(409,{error:'Replay week changed; refresh'});
  const same=(a,b)=>!!userKey(a?.players?.p1)&&!!userKey(a?.players?.p2)&&!!userKey(a?.winner)&&userKey(a.players.p1)===userKey(b?.players?.p1)&&userKey(a.players.p2)===userKey(b?.players?.p2)&&userKey(a.winner)===userKey(b?.winner);
- if(action==='validate-replay'){
-  // Only an existing scoped replay can be fetched. Both reviewed parsers run
-  // against exactly the same raw log. This branch returns before every write.
-  const chosen=reviewedParsers.find(p=>p.version===payload.candidateVersion&&p.sha===payload.candidateSha);
-  const baseline=reviewedParsers.find(p=>p.version===payload.baselineVersion&&p.sha===payload.baselineSha);
-  if(!chosen||!baseline||!Object.hasOwn(parsers,chosen.sha)||!Object.hasOwn(parsers,baseline.sha))return res(409,{error:'Reviewed parser selection changed; refresh'});
-  if(parsed.some((x,i)=>originals[i]!==null&&(!x||!same(current,x)||(x.week??null)!==(current.week??null)||!!x.weekOverride!==!!current.weekOverride)))return res(409,{error:'Replay stores disagree; reconcile before validation'});
-  let before,next;
-  try{const raw=await fetchReplay(id,fetcher);before=parsers[baseline.sha](raw,id);next=parsers[chosen.sha](raw,id,{auditEvidence:true});}catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Reviewed parser could not process the replay. Stored data unchanged.'});}
-  if(!next?.mons||!next?.luck||!same(current,next)||!same(current,before))return res(409,{error:'Replay participants or winner disagree with the stored match'});
-  const bounded=report=>({...report,changeCount:report.changes.length,sectionCount:report.sections.length,changes:report.changes.slice(0,200),sections:report.sections.slice(0,100),baseline:{...report.baseline,warnings:report.baseline.warnings.slice(0,100),issues:report.baseline.issues.slice(0,100)},candidate:{...report.candidate,warnings:report.candidate.warnings.slice(0,100),issues:report.candidate.issues.slice(0,100)}});
-  const comparison=bounded(compareParsed(before,next)),storedComparison=bounded(compareParsed(current,next));
-  return res(200,{validated:true,readOnly:true,baselineVersion:baseline.version,candidateVersion:chosen.version,candidateSha:chosen.sha,storedVersion:current.parserVersionLabel||current.parserRelease||null,week:current.week??null,comparison,storedComparison});
- }
  let target=null,manual=false,aliases=[],previous=null,reprocessed=null,parser=null;
  if(action==='reprocess-replay'){
   if(payload.confirm!==true)return res(400,{error:'Confirm replay reprocessing'});

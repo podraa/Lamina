@@ -83,3 +83,5 @@ test('workspace uses a single horizontal navigation and grouped sections',()=>{a
 test('main navigation is centred and account lives in My Team',()=>{assert.match(css,/\.nav-inner\{[^}]*justify-content:center/);assert.match(js,/Account & preferences/);assert.match(js,/function renderTrades/);assert.match(js,/team-roster-card/);});
 
  test('site admin navigation separates testing, registry, accounts, infrastructure and MVP setup',()=>{for(const tab of ['parser-testing','parser-registry','accounts','infrastructure','mvp-setup'])assert.ok(js.includes("['"+tab+"',"));assert.match(js,/Previous versions and rollback/);assert.match(css,/\.admin-test-selects/);assert.match(js,/loadingFiles\|\|loadingArchive/);});
+
+ test('parser testing is exclusive to Site Admin; league replay reprocessing is retained',()=>{assert.doesNotMatch(js,/renderReplayValidation|Replay Parser Lab|action:'validate-replay'/);assert.match(js,/function renderParserTestingHub/);assert.match(js,/function renderReplayReprocess/);});
