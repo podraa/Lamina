@@ -635,6 +635,9 @@
     let currentTurn = 0;
     let winner = null;
     const parseWarnings=[];
+    // Separate measured HP loss from damage credited to an opponent. The
+    // residual bucket is intentionally not assigned to a random Pokémon.
+    const attribution={observedDamage:0,creditedDirect:0,creditedIndirect:0,unattributedDamage:0,unattributedFaints:0,invalidHpEvents:0};
     // LAB-0010: Store a link to the physical Pokémon behind each recorded
     // name. Illusion can reveal Zoroark only after it has scored a KO: without
     // these links, early KO descriptions keep calling Zoroark its disguise.
@@ -826,8 +829,8 @@
 
     function ofSlotFromTag(tag){
       // tag like "[of] p2a: Ferrothorn" -> "p2a"
-      const m = tag.match(/p[1-4][a-f]/);
-      return m ? m[0] : null;
+      const m = String(tag||'').match(/\[of\]\s*(p[1-4][a-f])\s*:/i);
+      return m ? m[1] : null;
     }
 
     function monKey(slot){
@@ -1124,6 +1127,7 @@
           parseWarnings.push({turn:currentTurn,code:'illusion-preidentified',detail:'True Pokémon identity was recovered from this switch stint’s later Illusion reveal.'});
         }
         const newStats = ensureMon(slot);
+        if(newStats)newStats.sentOut=(Number(newStats.sentOut)||0)+1;
         if(newStats && permanentFormBase(species) && !transformedSlots.has(slot)) newStats.megaSpecies=species;
         if(oldMonKey){
           finishActive(oldMonKey,currentTurn-1);
@@ -1736,9 +1740,12 @@
         if(!slotFull) continue;
         const slot = slotFull.split(':')[0].trim();
         if(!slots[slot]) continue;
+        const hpToken=String(parts[3]||'').replace(/\\\//g,'/').trim().split(' ')[0];
+        if(!/^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?%?$/.test(hpToken)){attribution.invalidHpEvents++;delete lastAttacker[slot];parseWarnings.push({turn:currentTurn,code:'invalid-hp',detail:'Damage event HP was unavailable; no damage or KO source inferred.'});continue;}
         const newHp = parseHP(parts[3]);
         const oldHp = slots[slot].hp;
         const dmg = Math.max(0, oldHp - newHp);
+        attribution.observedDamage+=dmg;
         slots[slot].hp = newHp;
         const targetStats = ensureMon(slot);
         if(targetStats) targetStats.damageTaken += dmg;
@@ -1892,13 +1899,14 @@
         if(attackerStats && attackerStats.side !== slots[slot].side){
           const damageClass = poisonTick?'indirect':classifyDamageCause(cause, tags, lastMove?.move);
           if(damageClass === 'self'){
+            attribution.unattributedDamage+=dmg;
             lastAttacker[slot] = {stats:null, cause:'Self-inflicted', turn:currentTurn};
             continue;
           }
           attackerStats.damageDealt += dmg;
           const ap=miscPokemon(attackerStats); if(ap){ ap.damageDealt=(Number(ap.damageDealt)||0)+dmg; ap.largestHit=Math.max(Number(ap.largestHit)||0,dmg); }
-          if(damageClass === 'indirect') attackerStats.indirectDamage += dmg;
-          else attackerStats.directDamage += dmg;
+          if(damageClass === 'indirect'){attackerStats.indirectDamage += dmg;attribution.creditedIndirect+=dmg;}
+          else {attackerStats.directDamage += dmg;attribution.creditedDirect+=dmg;}
           // Record exact observed move damage only when the source and move can be
           // established from the battle log. Side-effects and weather/status
           // never become a direct move hit. Unknown attribution stays unknown.
@@ -1958,6 +1966,7 @@
           // Clear any earlier attacker on file for this slot — otherwise a mon that
           // survives a real hit and later dies to something untraceable still has
           // the kill wrongly credited to whoever landed that earlier real hit.
+          attribution.unattributedDamage+=dmg;
           lastAttacker[slot] = {stats:null, cause:poisonTick?'Poison (source unknown)':'Other', turn:currentTurn};
         }
       } else if(cmd === '-heal' || cmd === '-sethp'){
@@ -2045,6 +2054,7 @@
         const killerInfo = lastAttacker[slot];
         const killerStats = killerInfo?.lethal===true ? killerInfo.stats : null;
         const credited = !!(killerStats && killerStats.side !== slots[slot].side);
+        if(!credited)attribution.unattributedFaints++;
         const victimSide=String(slots[slot].side||'');
         finishActive(victimMk,currentTurn);
         if(deadStats){
@@ -2204,10 +2214,14 @@
             candidates.set(candidateKey, {stats:source, reason, damage, percent});
           }
         }
-        const wishSource = victimMk ? healingWishSourceByMon[victimMk] : null;
-        if(wishSource && wishSource.side !== slots[slot].side && (!killerStats || wishSource !== killerStats)) candidates.set(wishSource.id, {stats:wishSource, reason:'Healing Wish', damage:0, percent:0});
-        const revivalSource = victimMk ? revivalSourceByMon[victimMk] : null;
-        if(revivalSource && revivalSource.side !== slots[slot].side && (!killerStats || revivalSource !== killerStats)) candidates.set(revivalSource.id, {stats:revivalSource, reason:'Revival Blessing', damage:0, percent:0});
+        // Support assists belong to the ally who enabled the credited killer,
+        // not to an opposing healer of the victim. Merge with existing credit.
+        for(const [source,reason] of [[killerStats&&healingWishSourceByMon[killerStats.id],'Healing Wish'],[killerStats&&revivalSourceByMon[killerStats.id],'Revival Blessing']]){
+          if(!source||source===killerStats||source.side!==killerStats?.side)continue;
+          const k=assistKey(source),existing=candidates.get(k);
+          if(existing){if(!existing.reason.includes(reason))existing.reason+=' + '+reason;}
+          else candidates.set(k,{stats:source,reason,damage:0,percent:0});
+        }
         for(const entry of candidates.values()){
           const assistStats = entry.stats;
           assistStats.assists = (Number(assistStats.assists)||0) + 1;
@@ -2390,7 +2404,7 @@
       const key = stint.side + '|' + normName(species);
       if(!aggregatedMons[key]){
         aggregatedMons[key] = Object.assign({}, stint, {
-          id:key, species, appearances:1, sentOut:Number(stint.appearances||0),
+          id:key, species, appearances:1, sentOut:Number(stint.sentOut||0),
           moves:{...(stint.moves||{})}, moveDamage:JSON.parse(JSON.stringify(stint.moveDamage||{})), items:{...(stint.items||{})}, confirmedItems:{...(stint.confirmedItems||{})}, inferredItems:{...(stint.inferredItems||{})}, heldItem:stint.heldItem||null,
           killLog:[...(stint.killLog||[])], deathLog:[...(stint.deathLog||[])], assistLog:[...(stint.assistLog||[])],
           switches:Number(stint.switches||0), leads:Number(stint.leads||0),
@@ -2399,7 +2413,7 @@
         });
       } else {
         const out = aggregatedMons[key];
-        out.sentOut += Number(stint.appearances||0);
+        out.sentOut += Number(stint.sentOut||0);
         out.damageDealt += Number(stint.damageDealt||0);
         out.damageTaken += Number(stint.damageTaken||0);
         out.kills += Number(stint.kills||0);
@@ -2482,7 +2496,7 @@
     }
     return { parserVersion: 10, parserRelease:'2.10', id: replayId, format: json.formatid || json.format || '', uploadtime: json.uploadtime || null,
       players, mons:aggregatedMons, winner, teamRoster, luck, luckPokemon:aggregatedLuckPokemon, missImpact, damageCalcCases, misc,
-      parseWarnings
+      parseWarnings, attribution
       };
   }
   // Shared replay persistence API. Page UIs should not reach directly into
