@@ -66,7 +66,7 @@ export async function readSeasonReplayInputs(db,leagueId,seasonId){
         AND sm.season_id=? AND sm.status='participating'
      WHERE a.league_id=? LIMIT 501`).bind(seasonId,leagueId).all()
  ]);
- const rows=index.entries.filter(e=>!e.conflict).map(({replayId,replayData})=>({replayId,replayData}));
+ const rows=index.entries.filter(e=>!e.conflict).map(({replayId,replayData,source})=>({replayId,replayData,source}));
  return {rows,aliases:aliases.results||[],conflictCount:index.conflictIds.length,
    partial:index.truncated||index.conflictIds.length>0||(aliases.results||[]).length>500};
 }
@@ -188,13 +188,16 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
    season:null,pokemon:[],source:'cloudflare-d1-staging'}};
  const showDiagnostics=detail&&diagnostics===true&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
  const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId);
- const rows=fixtureStatRows(raw.rows,raw.aliases,row.seasonData);
+ // Current-season stats follow the canonical store. Legacy-only rows must be
+ // reconciled by Site Admin before contributing; they cannot resurrect deletions.
+ const canonical=raw.rows.filter(r=>r.source==='league_replays');
+ const rows=fixtureStatRows(canonical,raw.aliases,row.seasonData);
  const movements=(await db.prepare('SELECT operations FROM admin_roster_transactions WHERE league_id=? AND season_id=? LIMIT 1001').bind(leagueId,row.seasonId).all()).results||[];
  const rosterHints=movements.length>1000?new Map():rosterFormHints(row.seasonData,movements);
  const project=(r,a,o={})=>projectReplayFacts(r,a,{...o,rosterHints});
  const facts=project(rows,raw.aliases,{scouting});
  return {status:200,body:{league,readOnly:true,season:{id:row.seasonId,name:row.seasonName},
-   ...facts,...(detail?{detail:publicStatsDetail(buildStatsDetail(rows,raw.aliases,project,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),excludedNonFixtureReplays:raw.rows.length-rows.length,partialImport:raw.partial,source:'cloudflare-d1-staging'}};
+   ...facts,...(detail?{detail:publicStatsDetail(buildStatsDetail(rows,raw.aliases,project,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),excludedNonFixtureReplays:canonical.length-rows.length,excludedLegacyOnlyReplays:raw.rows.length-canonical.length,partialImport:raw.partial||raw.rows.length!==canonical.length,source:'cloudflare-d1-staging'}};
 }
 export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(request.method!=='GET')return resp(405,{error:'Method not allowed'});
