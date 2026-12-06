@@ -33,7 +33,7 @@ function replayIdentity(id){
  return m?{base:m[1],password:m[2]}:{base:id,password:null};
 }
 class ReplayFetchError extends Error{
- constructor(code,message){super(message);this.code=code;}
+ constructor(code,message,retryable=false){super(message);this.code=code;this.retryable=retryable;}
 }
 async function boundedText(response,limit){
  const length=Number(response.headers.get('content-length'));
@@ -52,10 +52,10 @@ export async function fetchReplay(id,fetcher=fetch){
  if(!ID.test(id))throw Error('Invalid replay ID');
  let response;
  try{response=await fetcher('https://replay.pokemonshowdown.com/'+id+'.json',{redirect:'manual',signal:AbortSignal.timeout(20000),headers:{accept:'application/json'}});}
- catch(e){throw new ReplayFetchError('FETCH_FAILED',e?.name==='TimeoutError'||e?.name==='AbortError'?'Showdown request timed out. Retry the same link.':'Could not connect to Showdown. Retry the same link.');}
+ catch(e){throw new ReplayFetchError('FETCH_FAILED',e?.name==='TimeoutError'||e?.name==='AbortError'?'Showdown request timed out. Retry the same link.':'Could not connect to Showdown. Retry the same link.',true);}
  // Manual mode works on older Workers compatibility dates. Never follow redirects.
  if(response.status>=300&&response.status<400)throw new ReplayFetchError('REDIRECT_BLOCKED','Showdown returned a redirect instead of replay JSON.');
- if(!response.ok)throw new ReplayFetchError('HTTP_ERROR',response.status===404?'Showdown could not find this replay or its private link is incorrect (404).':'Showdown returned HTTP '+response.status+'. Retry when available.');
+ if(!response.ok)throw new ReplayFetchError('HTTP_ERROR',response.status===404?'Showdown could not find this replay or its private link is incorrect (404).':'Showdown returned HTTP '+response.status+'. Retry when available.',response.status===429||response.status>=500);
  let raw;
  try{raw=JSON.parse(await boundedText(response,MAX_BYTES));}catch(e){throw new ReplayFetchError('INVALID_RESPONSE',e?.message==='Replay exceeds size limit'?'Replay exceeds the import size limit.':'Showdown did not return valid replay JSON.');}
  if(!raw||typeof raw.log!=='string'||raw.log.length<20||raw.log.split('\n').length>10000||!raw.log.includes('|win|'))throw new ReplayFetchError('INCOMPLETE_LOG','Showdown did not return a completed battle log.');
