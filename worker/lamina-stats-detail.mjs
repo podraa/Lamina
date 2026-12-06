@@ -63,10 +63,11 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
    if(!projected.replaysAttributed){excluded++;continue;}
    const winnerSide=['p1','p2'].find(side=>norm(r.winner)&&norm(r.winner)===norm(r.players?.[side]));
    const pokemon=projected.pokemon.map(({franchiseId,...p})=>p);
+   const identity=(side,species)=>{const id=formId(species),base=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');const candidates=pokemon.filter(p=>p.franchiseName===teams[side]&&base(p.formId)===base(id));return candidates.find(p=>p.formId===id)|| (candidates.length===1?candidates[0]:null);};
    const luckTeams=['p1','p2'].flatMap(side=>r.luck?.[side]&&typeof r.luck[side]==='object'?[{team:teams[side],...luck(r.luck[side])}]:[]);
    const luckPokemon=Object.entries(obj(r.luckPokemon)).slice(0,48).flatMap(([k,l])=>{
      const side=k.split('|')[0],species=str(l?.species||k.split('|')[1]);
-     return teams[side]&&species?[{species,formId:formId(species),team:teams[side],...luck(l)}]:[];
+     const resolved=identity(side,species);return teams[side]&&species?[{species:resolved?.species||species,formId:resolved?.formId||formId(species),team:teams[side],...luck(l)}]:[];
    });
    const events=[];let eventsLimited=false;
    for(const m of Object.values(obj(r.mons))){
@@ -74,12 +75,12 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
      for(const [kind,log] of [['kill',m.killLog],['death',m.deathLog],['assist',m.assistLog]]){
        for(const e of arr(log)){
          if(events.length>=100){eventsLimited=true;break;}
-         events.push(projectAuditEvent(kind,m,e,teams[m.side],formId));
+         const event=projectAuditEvent(kind,m,e,teams[m.side],formId),resolved=identity(m.side,m.species);if(resolved){event.species=resolved.species;event.formId=resolved.formId;if(kind==='kill')event.killer=resolved.species;if(kind==='death')event.victim=resolved.species;}events.push(event);
        }
      }
    }
    games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],winner:winnerSide?teams[winnerSide]:null,
-     pokemon,luckTeams,luckPokemon,misc:misc(r,teams),events,eventsLimited,partialSideRosters:projected.partialSideRosters});
+     pokemon,luckTeams,luckPokemon,misc:(()=>{const m=misc(r,teams);if(m)for(const p of m.pokemon){const side=teams.p1===p.team?'p1':'p2',resolved=identity(side,p.species);if(resolved)p.species=resolved.species;}return m;})(),events,eventsLimited,partialSideRosters:projected.partialSideRosters});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
  return {games,excluded,limited,limit:300};
