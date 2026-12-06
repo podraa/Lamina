@@ -57,7 +57,7 @@ export function compareParsed(b,c,expected=null){
  const changedSources=new Set(changes.filter(x=>['damageDealt','directDamage','indirectDamage'].includes(x.metric)).map(x=>x.pokemon));
  const damageRows=Array.isArray(c.auditEvidence?.damage)?c.auditEvidence.damage:[];
  const relevant=damageRows.filter(x=>x.kind==='uncredited'||changedSources.has(x.sourceSide+'|'+x.source));
- const evidence={eventChanges,eventChangeCount,uncreditedFaints,uncreditedFaintCount,damageTraceAvailable:!!c.auditEvidence,damageTraceCount:c.auditEvidence?.damageCount??null,damageTraceCaptured:damageRows.length,relevantDamageCount:relevant.length,damageTrace:relevant.slice(0,300),provenanceCount:c.auditEvidence?.provenanceCount??null,provenance:c.auditEvidence?.provenance?.slice(0,300)||[]};
+ const evidence={lifeOrbAssists:c.auditEvidence?.lifeOrbAssists||[],lifeOrbAssistCount:c.auditEvidence?.lifeOrbAssistCount??0,eventChanges,eventChangeCount,uncreditedFaints,uncreditedFaintCount,damageTraceAvailable:!!c.auditEvidence,damageTraceCount:c.auditEvidence?.damageCount??null,damageTraceCaptured:damageRows.length,relevantDamageCount:relevant.length,damageTrace:relevant.slice(0,300),provenanceCount:c.auditEvidence?.provenanceCount??null,provenance:c.auditEvidence?.provenance?.slice(0,300)||[]};
  const candidate=inspectParsed(c);
  return {baseline:inspectParsed(b),candidate,changes,sections,checks,evidence,reviewRequired:changes.length>0||sections.length>0||candidate.issues.length>0||!!c.attribution?.invalidHpEvents||!!c.attribution?.unattributedFaints};
 }

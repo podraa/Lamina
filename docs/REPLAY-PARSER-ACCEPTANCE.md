@@ -32,3 +32,8 @@ Protocol reference: https://github.com/smogon/pokemon-showdown/blob/master/sim/S
 
 ## CP4.270 read-only live validation
 League Admin > Replays > Replay Parser Lab runs selected reviewed baseline and candidate against identical existing raw replay logs. Compare with saved results; expand numeric differences, changed evidence sections, parser warnings and attribution invariants, and export a bounded JSON audit. This never activates the parser or writes results. A no-difference report is not proof of semantic correctness. Review against raw replays before activation; historical corpus and live acceptance remain outstanding until actually run.
+
+
+## v2.16 Life Orb self-KO assists
+
+Only an explicitly tagged lethal Life Orb damage event invokes this rule; it never credits a kill. An opponent receives one assist per faint for >=25% max-HP lifetime damage, >=10% remaining damage, or strictly enough remaining damage to have survived nominal recoil. Healing scales remaining contributions proportionally across the entire deficit, including self/unknown damage. Full healing clears only remaining contributions. Known lifetime damage persists across revival; remaining contributions reset at faint. Public 100/48-unit health bars estimate recoil at 10%; exact denominators use floored recoil. Invalid HP clears uncertain remaining damage, not known lifetime damage. Independent ordinary KO/item-removal rules are unchanged for non-Life-Orb faints. Audit exports include awarded and rejected candidates and threshold evidence.
