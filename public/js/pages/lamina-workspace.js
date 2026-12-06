@@ -1066,7 +1066,8 @@ function renderMvp(root,data,{review=false}={}){
   detail.append(el('p','small muted',mvpWeek(m.week)+' · '+(review?'Independent review':'Coach ballot')));
   if(!resultOnly){
    const picks=['firstPick','secondPick','thirdPick'].map(k=>saved?.[k]||'');
-   const editable=write&&m.votingOpen&&!m.releasedAt&&(review?m.canAdminVote:m.canCoachVote)&&Array.isArray(candidates)&&candidates.length>=3;
+   const allowed=review?m.canAdminVote:m.canCoachVote;
+   const editable=write&&allowed&&m.votingOpen&&!m.releasedAt&&Array.isArray(candidates)&&candidates.length>=3;
    if(m.candidateSource==='awaiting_verified_participants'&&!m.releasedAt)detail.append(el('p','small muted','Verified match participants unavailable. Ask a league admin to review the replay.'));
    const form=el('form','lamina-ballot-form'),slots=el('div','ballot-slots'),footer=el('div','ballot-footer'),hint=el('span','small muted'),submit=el('button','primary-action',saved?'Update ballot':'Save ballot');submit.type='submit';
    function paintSlots(){slots.replaceChildren();for(let i=0;i<3;i++){const slot=el('div','ballot-slot'),pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';paintSlots();}}),'ballot-pick-button');pick.disabled=!editable;pick.setAttribute('aria-label','Choose '+(3-i)+' point Pokémon');pick.append(selectedSprite(picks[i]));slot.append(el('span','ballot-rank',String(3-i)+' points'),pick);slots.append(slot);}
