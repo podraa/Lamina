@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#102a38"><title>Lamina | League workspace</title>
 <link rel="icon" href="/assets/lamina-mark.svg?v=CP4.241-placeholder" type="image/svg+xml">
 <link rel="stylesheet" href="/css/pages/lamina-workspace.css?v=CP4.290">
 <link rel="stylesheet" href="/css/pages/lamina-presentation.css?v=CP4.241">
 <link rel="stylesheet" href="/css/pages/lamina-prep-pilot.css?v=CP4.262">
+<link rel="stylesheet" href="/css/pages/lamina-mobile.css?v=CP4.291">
 <script src="/js/sbl-themes.js?v=CP4.241" data-palette-only="true" defer></script>
 <script src="/js/pokemon-dex-ids.js?v=CP4.241" defer></script>
 <script src="/js/services/pokemon.js?v=CP4.259" defer></script>
@@ -16,7 +17,7 @@
 <script src="/js/services/fixture-manual.js?v=CP4.241" defer></script>
 <script src="/js/services/lamina-fa-filters.js?v=CP4.242" defer></script>
 <script src="/js/services/lamina-navigation-cache.js?v=CP4.241" defer></script>
-<script src="/js/services/lamina-stats-ui.js?v=CP4.290" defer></script>
+<script src="/js/services/lamina-stats-ui.js?v=CP4.291" defer></script>
 <script src="/js/services/lamina-transitions.js?v=CP4.241" defer></script>
 <script src="/js/services/lamina-season-hub.js?v=CP4.241" defer></script>
 <script src="/js/services/matchups.js?v=CP4.241" defer></script>
@@ -26,7 +27,7 @@
 <script src="/js/services/lamina-prep-pilot.js?v=CP4.261" defer></script>
 <script src="/js/pages/lamina-prep.js?v=CP4.262" defer></script>
 <script src="/js/services/lamina-preferences.js?v=CP4.243" defer></script>
-<script src="/js/pages/lamina-workspace.js?v=CP4.285" defer></script>
+<script src="/js/pages/lamina-workspace.js?v=CP4.291" defer></script>
 </head>
 <body data-theme="trainer">
 <div class="app-shell">
@@ -72,6 +73,17 @@
     </main>
   </div>
 </div>
+<nav class="mobile-dock" aria-label="Phone workspace navigation">
+<button type="button" data-mobile-view="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z"/></svg><span>Leagues</span></button>
+<button type="button" data-mobile-view="my-team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0116 0v2"/></svg><span>My Team</span></button>
+<button type="button" data-mobile-view="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V11h4v9M10 20V4h4v16M16 20v-6h4v6"/></svg><span>Stats</span></button>
+<button type="button" data-mobile-view="season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Season</span></button>
+<button type="button" id="mobileMore" aria-haspopup="dialog" aria-controls="mobileWorkspaceMenu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>More</span></button>
+</nav>
+<dialog id="mobileWorkspaceMenu" class="mobile-workspace-menu" aria-label="Workspace menu">
+<div class="mobile-menu-head"><div><small>WORKSPACE</small><h2>Explore Lamina</h2></div><button type="button" id="mobileMenuClose" class="small-button">Close</button></div>
+<div id="mobileMenuBody" class="mobile-menu-body"></div>
+</dialog>
 <dialog id="themePickerDialog" class="theme-picker-dialog" aria-label="Colour themes"><div class="theme-dialog-head"><strong>Appearance</strong><button type="button" id="themePickerClose" class="small-button">Close</button></div><div id="themePickerBody"></div></dialog>
 </body>
 </html>

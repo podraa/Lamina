@@ -196,6 +196,53 @@ function renderShell(){
    if(b.dataset.view===s.view||(b.dataset.view==='settings'&&s.view==='my-team'&&s.subview==='account'))b.setAttribute('aria-current','page');
    else b.removeAttribute('aria-current');
  });
+ syncMobileNavigation();
+}
+function syncMobileNavigation(){
+ const buttons=[...document.querySelectorAll('[data-mobile-view]')];
+ for(const b of buttons){if(b.dataset.mobileView===s.view&&s.subview!=='account')b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+ const more=$('mobileMore');if(more){if(buttons.some(b=>b.hasAttribute('aria-current')))more.removeAttribute('aria-current');else more.setAttribute('aria-current','page');}
+}
+function installMobileNavigation(){
+ const dialog=$('mobileWorkspaceMenu'),more=$('mobileMore'),body=$('mobileMenuBody');
+ if(!dialog||!more||!body)return;
+ const close=() => {if(dialog.open)dialog.close();};
+ for(const b of document.querySelectorAll('[data-mobile-view]'))b.addEventListener('click',()=>setView(b.dataset.mobileView));
+ const section=(title,items)=>{
+   const section=el('section','mobile-menu-section'),grid=el('div','mobile-menu-grid');section.append(el('h3','',title),grid);
+   for(const [label,original,description] of items){
+     if(!original||original.hidden||original.disabled)continue;
+     const item=btn('',()=>{close();original.click();},'mobile-menu-item');
+     item.append(el('strong','',label),el('small','muted',description),el('span','mobile-menu-chevron','›'));
+     if(original.getAttribute('aria-current')==='page')item.setAttribute('aria-current','page');grid.append(item);
+   }if(grid.childElementCount)body.append(section);
+ };
+ const nav=view=>document.querySelector('.nav-inner button[data-view="'+view+'"]');
+ more.addEventListener('click',()=>{
+   if(dialog.open)return;body.replaceChildren();
+   section('League',[
+     ['Rosters',nav('rosters'),'Browse every team'],
+     ['Match Prep',nav('prep'),'Plan your next battle'],
+     ['Free Agency',nav('free-agency'),'Find available Pokémon'],
+     ['Trades',nav('trades'),'Confirmed roster moves']
+   ]);
+   section('Account',[
+     ['Appearance',$('themePickerButton'),'Change colour theme'],
+     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Preferences and voting'],
+     ['Refresh league',$('quickRefresh'),'Reload current data']
+   ]);
+   section('Administration',[
+     ['League Admin',nav('admin'),'Manage this league'],
+     ['Admin Hub',nav('site-admin'),'Platform tools'],
+     [$('userPreviewToggle').textContent,$('userPreviewToggle'),'Switch preview mode']
+   ]);
+   dialog.showModal();more.setAttribute('aria-expanded','true');
+ });
+ $('mobileMenuClose').addEventListener('click',close);
+ dialog.addEventListener('close',()=>more.setAttribute('aria-expanded','false'));
+ dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();});
+ const media=window.matchMedia('(max-width: 780px)');media.addEventListener('change',e=>{if(!e.matches)close();});
+ syncMobileNavigation();
 }
 function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
@@ -1651,6 +1698,7 @@ async function initialise(){
  for(const p of themeList())themeSelect.append(new Option(p.name,p.id));
  setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);
  document.querySelectorAll('button[data-view]').forEach(button=>{button.addEventListener('click',()=>setView(button.dataset.view));let intent;button.addEventListener('pointerenter',()=>{intent=setTimeout(()=>prefetch(button.dataset.view),100);});button.addEventListener('pointerleave',()=>clearTimeout(intent));button.addEventListener('focus',()=>prefetch(button.dataset.view));});
+ installMobileNavigation();
  $('themePickerButton').addEventListener('click',()=>{const d=$('themePickerDialog'),body=$('themePickerBody');body.replaceChildren();renderPaletteLibrary(body);d.showModal();});
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
