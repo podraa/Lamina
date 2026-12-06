@@ -29,3 +29,6 @@ Parser 2.10 retains 2.9 bytes and registry selection. New targeted tests cover r
 The raw 121-replay archive and live D1 credentials were not accessible during CP4.269 development. Do not mark the corpus or live acceptance gates as complete without evidence.
 
 Protocol reference: https://github.com/smogon/pokemon-showdown/blob/master/sim/SIM-PROTOCOL.md
+
+## CP4.270 read-only live validation
+League Admin > Replays > Replay Parser Lab runs selected reviewed baseline and candidate against identical existing raw replay logs. Compare with saved results; expand numeric differences, changed evidence sections, parser warnings and attribution invariants, and export a bounded JSON audit. This never activates the parser or writes results. A no-difference report is not proof of semantic correctness. Review against raw replays before activation; historical corpus and live acceptance remain outstanding until actually run.

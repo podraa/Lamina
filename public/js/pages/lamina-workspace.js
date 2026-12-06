@@ -751,6 +751,55 @@ function renderLadder(root,data){
 function renderStats(root,data){
  window.LaminaStatsUI.render(root,data,{el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin});
 }
+function renderReplayValidation(root,info){
+ const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id,items=[...new Map((info.replayWeeks||[]).map(x=>[x.replayId,x])).values()];
+ const versions=info.reviewedParsers||[];if(!versions.length)return;
+ const p=card('Replay Parser Lab','Read-only validation. Run two reviewed parsers against the same raw replay and compare both with stored results. No activation, roster, fixture, MVP or statistic writes.');
+ const controls=el('div','toolbar'),base=el('select'),candidate=el('select');
+ for(const v of versions){base.append(new Option('v'+v.version,v.version));candidate.append(new Option('v'+v.version,v.version));}
+ base.value=versions.some(v=>v.version===info.parser?.version)?info.parser.version:versions.find(v=>v.version==='2.9')?.version||versions[0].version;
+ candidate.value=versions.at(-1).version;
+ if(base.value===candidate.value&&versions.length>1)base.value=versions.at(-2).version;
+ const label=(name,control)=>{const l=el('label','filter-field',name);control.setAttribute('aria-label',name);l.append(control);return l;};
+ const start=btn('Validate all season replays',run,'primary-action'),stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
+ const status=el('p','small muted',items.length+' stored replay(s) ready'),report=el('div','replay-import-report');status.setAttribute('role','status');
+ const download=btn('Export audit JSON',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(results,null,2)+'\n'],{type:'application/json'})),a=el('a');a.href=url;a.download='lamina-parser-audit.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+ let running=false,cancelled=false,results=[];start.disabled=!items.length;stop.hidden=true;download.hidden=true;
+ const valid=()=>scope===currentScope()&&s.view==='admin'&&s.subview==='replays'&&p.panel.isConnected;
+ function renderReport(result,labelText){
+  const d=el('details','diagnostics'),c=result.comparison,stored=result.storedComparison,a=c.candidate.attribution;
+  const summary=el('summary','',labelText+' · '+(c.candidate.issues.length?'Invariant failure':c.reviewRequired||stored.reviewRequired?'Review required':'No differences'));
+  d.append(summary,el('p','small muted','Same-log baseline: '+c.changeCount+' numeric changes · '+c.sectionCount+' changed evidence sections. Stored comparison: '+stored.changeCount+' numeric changes · '+stored.sectionCount+' changed evidence sections.'));
+  if(a)d.append(el('p','small muted','Observed damage '+a.observedDamage.toFixed(1)+' · direct '+a.creditedDirect.toFixed(1)+' · indirect '+a.creditedIndirect.toFixed(1)+' · uncredited '+a.unattributedDamage.toFixed(1)+' · uncredited faints '+a.unattributedFaints+' · invalid HP '+a.invalidHpEvents));
+  for(const issue of c.candidate.issues)d.append(el('p','alert',issue));
+  for(const [name,comparison] of [['Same raw log',c],['Stored results',stored]]){
+   const section=el('details','diagnostics');section.append(el('summary','',name+' · '+comparison.changeCount+' numeric changes'));
+   for(const change of comparison.changes)section.append(el('p','small',(change.pokemon||'')+' · '+change.metric+': '+(change.before??'unknown')+' → '+(change.after??'unknown')));
+   if(comparison.sections.length)section.append(el('p','small muted','Changed evidence: '+comparison.sections.map(x=>(x.pokemon?x.pokemon+' ':'')+x.section).join(', ')));
+   if(comparison.changeCount>comparison.changes.length||comparison.sectionCount>comparison.sections.length)section.append(el('p','small muted','Report detail truncated to the server safety limit.'));
+   d.append(section);
+  }
+  if(c.candidate.warnings.length){const w=el('details','diagnostics');w.append(el('summary','',c.candidate.warnings.length+' parser warnings'));for(const x of c.candidate.warnings)w.append(el('p','small muted','Turn '+(x.turn??'?')+' · '+x.code));d.append(w);}
+  report.append(d);
+ }
+ async function run(){
+  if(running||!valid())return;
+  const b=versions.find(v=>v.version===base.value),c=versions.find(v=>v.version===candidate.value);if(!b||!c)return;
+  running=true;cancelled=false;results=[];report.replaceChildren();base.disabled=candidate.disabled=start.disabled=true;stop.hidden=false;stop.disabled=false;download.hidden=true;
+  let done=0,failed=0,review=0;
+  try{for(const m of items){if(cancelled||!valid())break;
+   const title=(m.week?'Week '+m.week+' · ':'')+(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player');
+   try{const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'validate-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,baselineVersion:b.version,baselineSha:b.sha,candidateVersion:c.version,candidateSha:c.sha})});const x=await response.json();if(!response.ok||!x.validated||x.readOnly!==true)throw Error(x.error||'Validation not confirmed');if(!valid())break;
+    results.push({replayId:m.replayId.replace(/-[a-z0-9]{31}pw$/i,''),title,...x});
+    if(x.comparison.candidate.issues.length)failed++;else if(x.comparison.reviewRequired||x.storedComparison.reviewRequired)review++;
+    renderReport(x,title);
+   }catch(e){failed++;results.push({replayId:m.replayId.replace(/-[a-z0-9]{31}pw$/i,''),title,error:safeMsg(e)});if(valid())report.append(el('p','alert',title+': '+safeMsg(e)));}
+   done++;status.textContent=done+' / '+items.length+' checked · '+review+' need review · '+failed+' failed';
+  }}finally{running=false;base.disabled=candidate.disabled=false;start.disabled=!items.length;stop.hidden=true;download.hidden=!results.length;if(valid())status.textContent=done+' / '+items.length+' checked · '+review+' need review · '+failed+' failed. No live results changed.';}
+ }
+ controls.append(label('Baseline parser',base),label('Candidate parser',candidate),start,stop,download);
+ p.panel.append(controls,status,report);root.append(p.panel);
+}
 function renderReplayReprocess(root,info){
  const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
  const items=[...new Map(info.replayWeeks.map(x=>[x.replayId,x])).values()];
@@ -828,6 +877,7 @@ function renderReplays(root,data){
      });
    }
    root.append(p.panel);
+   if(info?.replayAdminAvailable)renderReplayValidation(root,info);
    if(info?.writeAvailable&&info.replayAdminAvailable)renderReplayReprocess(root,info);
  }
  if(data.partial)root.append(el('div','alert','Only part of the replay index is shown. Full historical paging remains to be implemented.'));
