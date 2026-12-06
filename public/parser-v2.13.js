@@ -726,6 +726,7 @@
     const poisonSourceByMon = {};
     const delayedSetter = {}; // target slot -> confirmed source, move and setup turn
     const perishSource = {}; // physical Pokémon -> confirmed singer
+    const recentFaint = {}; // same-action lethal evidence for post-faint effects
     let pendingDelayedHit = {}; // targetSlot -> {stats, cause}; Showdown emits the delayed hit as -end, then an untagged -damage
     let residualSourceByMon = {}; // monKey -> source stats for lingering move damage (Curse, Salt Cure, trapping, etc.)
     let weatherSetter = {}; // weather name -> setter's stats object for weather chip kill credit
@@ -1073,6 +1074,7 @@
         if(!isNaN(t)){
           accountComebackDeficitThrough(t);
           currentTurn = t;
+          for(const slot of Object.keys(recentFaint))delete recentFaint[slot];
           for(const slot of Object.keys(pendingDelayedHit))delete pendingDelayedHit[slot];
           for(const slot of Object.keys(delayedSetter))if(t-delayedSetter[slot].turn>2)delete delayedSetter[slot];
           // Status duration is based on lost action events (|cant|), not on the
@@ -1138,7 +1140,7 @@
         // individual mon rather than the slot, because poison/burn persist
         // through a switch and must keep crediting the original inflictor
         // when the same mon returns and the status keeps ticking.
-        delete lastAttacker[slot];
+        delete lastAttacker[slot];delete recentFaint[slot];
         delete pendingDelayedHit[slot];
         if(oldMonKey){delete residualSourceByMon[oldMonKey];delete perishSource[oldMonKey];}
         // ensureMon already ran above.
@@ -1218,6 +1220,7 @@
           } else migrateSlotSpecies(slot, species);
         }
       } else if(cmd === 'move'){
+        for(const slot of Object.keys(recentFaint))delete recentFaint[slot];
         for(const slot of Object.keys(pendingDelayedHit))delete pendingDelayedHit[slot];
         finalizePendingStatusChecks();
         const source = parts[2] ? parts[2].split(':')[0].trim() : null;
@@ -1486,7 +1489,7 @@
         // Destiny Bond produces a faint without a damage event. Credit only
         // the explicitly activated bond and the evidenced lethal direct attacker.
         if(slot&&/^move:\s*Destiny Bond(?:\||$)/i.test(effect)){
-          const lethal=lastAttacker[slot],target=lastMove?.source;
+          const lethal=lastAttacker[slot]||(recentFaint[slot]?.victim===activateStats?recentFaint[slot].lethal:null),target=lastMove?.source;
           if(activateStats&&lethal?.lethal&&lethal.damageClass==='direct'&&lastMove?.turn===currentTurn&&lastMove.targets.includes(slot)&&target&&slots[target]&&!slots[target].fainted&&lethal.stats===lastMove.sourceStats&&lethal.stats===ensureMon(target)&&lethal.stats.side!==activateStats.side&&!DELAYED_MOVES.includes(lethal.cause)){
             lastAttacker[target]={stats:activateStats,cause:'Destiny Bond',turn:currentTurn,damage:null,lethal:true,damageClass:'effect'};
           }
@@ -2079,6 +2082,7 @@
         const killerInfo = lastAttacker[slot];
         const killerStats = killerInfo?.lethal===true && killerInfo.turn===currentTurn ? killerInfo.stats : null;
         const credited = !!(killerStats && killerStats.side !== slots[slot].side);
+        if(credited)recentFaint[slot]={victim:deadStats,lethal:killerInfo};else delete recentFaint[slot];
         if(!credited)attribution.unattributedFaints++;
         const victimSide=String(slots[slot].side||'');
         finishActive(victimMk,currentTurn);
