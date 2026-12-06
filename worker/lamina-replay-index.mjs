@@ -6,7 +6,7 @@ export function decodeReplay(raw){try{const v=typeof raw==='string'?JSON.parse(r
 const processed=v=>!!(v?.players?.p1&&v?.players?.p2&&v?.mons&&typeof v.mons==='object');
 const stable=v=>v===undefined?'undefined':v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';
 const fields=['players','winner','week','weekOverride','uploadtime','mons','teamRoster','luck','parserSourceSha256','parserVersionLabel'];
-function disagree(a,b){return fields.some(k=>a[k]!=null&&b[k]!=null&&stable(a[k])!==stable(b[k]));}
+function disagree(a,b){return fields.some(k=>a[k]!=null&&b[k]!=null&&stable(a[k])!==stable(b[k]))||(a.misc?.longestBattle!=null&&b.misc?.longestBattle!=null&&a.misc.longestBattle!==b.misc.longestBattle);}
 export function reconcileReplayRows(primary,legacy){
  const index=new Map(),conflicts=new Set();
  for(const [source,rows] of [[stores[0],primary],[stores[1],legacy]]){

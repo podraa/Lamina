@@ -71,8 +71,12 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
      const target=identity(x.targetSide,str(x.target)),source=teams[x.sourceSide]?identity(x.sourceSide,str(x.source)):null;
      return [{direction:x.direction,category:str(x.category,80),effect:str(x.effect,100),amount:num(x.amount),events:num(x.events),source:source?.species||str(x.source)||null,sourceTeam:teams[x.sourceSide]||null,target:target?.species||str(x.target),targetTeam:teams[x.targetSide]}];
    })}:null;
+   if(hpFlow&&Array.isArray(r.hpFlow.substituteHits))hpFlow.substituteHits=r.hpFlow.substituteHits.slice(0,1500).flatMap(x=>{
+     if(!teams[x.sourceSide]||!teams[x.targetSide]||!str(x.move)||!str(x.target)||!str(x.source)||!(num(x.hits)>0))return [];
+     return [{move:str(x.move),source:identity(x.sourceSide,str(x.source))?.species||str(x.source),sourceTeam:teams[x.sourceSide],target:identity(x.targetSide,str(x.target))?.species||str(x.target),targetTeam:teams[x.targetSide],hits:num(x.hits),breaks:num(x.breaks)}];
+   });
    for(const p of pokemon){
-     p.damageHealed=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.targetTeam===p.franchiseName&&formId(x.target)===p.formId).reduce((n,x)=>n+x.amount,0):null;
+     p.damageHealed=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.targetTeam===p.franchiseName&&formId(x.target)===p.formId).reduce((n,x)=>n+x.amount,0):null;
      p.healingKnown=!!hpFlow&&!hpFlow.unknownEvents&&r.hpFlow.rows.length<=1500;
    }
    const luckTeams=['p1','p2'].flatMap(side=>r.luck?.[side]&&typeof r.luck[side]==='object'?[{team:teams[side],...luck(r.luck[side])}]:[]);
