@@ -705,7 +705,7 @@
     const pendingSecondaryChecks = {};
     const pendingConfusionSource = {};
     const currentMajorStatus = {};
-    const turnActivity = {}; // slot -> move/switch/cant for the current turn
+    const paralysisActions = new Set(); // physical identity + turn
     // NOTE: these three all store direct references to a mon's *stats object*
     // (captured at the moment of the event via ensureMon), never a slot label.
     // A slot label like "p1a" gets reused by a different mon later in the game,
@@ -807,7 +807,7 @@
       const c = String(cause || '').trim().toLowerCase();
       const t = String(tags || '').toLowerCase();
       // Showdown's explicit move source is authoritative: this is direct damage.
-      if(RESIDUAL_MOVES.some(m=>moveKey(c.replace(/^move:\s*/,''))===moveKey(m)))return 'indirect';
+      if([...RESIDUAL_MOVES,'Leech Seed'].some(m=>moveKey(c.replace(/^move:\s*/,''))===moveKey(m)))return 'indirect';
       if(c.startsWith('move:')) return 'direct';
       if(/\[from\]\s*move:/i.test(t)) return 'direct';
       // Self-inflicted/recoil/environmental damage is never credited to an opposing mon.
@@ -1044,6 +1044,19 @@
       delete store[mk];
     }
 
+    function recordParalysis(slot,blocked){
+      const mk=monKey(slot),side=sideOf(slot),key=mk+'|'+currentTurn;
+      if(!mk||!luck[side]||paralysisActions.has(key))return;
+      paralysisActions.add(key);
+      const field=blocked?'fullParalysis':'paralysisDodges',score=blocked?-rarityLuck(.25):paralysisDodgeLuck(),kind=blocked?'full-paralysis':'paralysis',description=blocked?'lost turn to full paralysis':'acted through paralysis';
+      for(const l of [luck[side],pokemonLuckForSlot(slot)])if(l){l[field]++;l.paralysisDodgeLuck+=score;addLuckEvent(l,kind,score,description);}
+    }
+    function clearMajorStatus(mk){
+      if(!mk)return;
+      if(sleeping[mk])finalizeStatusDuration(mk,'slp');
+      if(frozen[mk])finalizeStatusDuration(mk,'frz');
+      delete currentMajorStatus[mk];delete statusSourceByMon[mk];delete poisonSourceByMon[mk];
+    }
     for(let lineIndex=0; lineIndex<lines.length; lineIndex++){
       const raw=lines[lineIndex];
       if(!raw.startsWith('|')) continue;
@@ -1060,33 +1073,6 @@
       } else if(cmd === 'turn'){
         const t = parseInt(parts[2], 10);
         if(!isNaN(t)){
-          // Resolve the previous turn's paralysis outcome. A paralyzed Pokémon
-          // that successfully used a move that turn gets a lucky +1; one that
-          // lost the turn to full paralysis gets -1. Switching does not count as
-          // either outcome.
-          if(currentTurn > 0){
-            for(const slot of Object.keys(turnActivity)){
-              const mk = monKey(slot);
-              if(!mk || currentMajorStatus[mk] !== 'par') continue;
-              const side = sideOf(slot);
-              if(turnActivity[slot] === 'move'){
-                luck[side].paralysisDodges += 1;
-                const paraScore = paralysisDodgeLuck();
-                luck[side].paralysisDodgeLuck += paraScore;
-                addLuckEvent(luck[side], 'paralysis', paraScore, 'acted through paralysis');
-                const monLuck = pokemonLuckForSlot(slot);
-                if(monLuck){ monLuck.paralysisDodges += 1; monLuck.paralysisDodgeLuck += paraScore; addLuckEvent(monLuck, 'paralysis', paraScore, 'acted through paralysis'); }
-              } else if(turnActivity[slot] === 'cant'){
-                luck[side].fullParalysis += 1;
-                const paraBad = rarityLuck(0.25);
-                luck[side].paralysisDodgeLuck -= paraBad;
-                addLuckEvent(luck[side], 'full-paralysis', -paraBad, 'lost turn to full paralysis');
-                const monLuck = pokemonLuckForSlot(slot);
-                if(monLuck){ monLuck.fullParalysis += 1; monLuck.paralysisDodgeLuck -= paraBad; addLuckEvent(monLuck, 'full-paralysis', -paraBad, 'lost turn to full paralysis'); }
-              }
-            }
-          }
-          for(const k of Object.keys(turnActivity)) delete turnActivity[k];
           accountComebackDeficitThrough(t);
           currentTurn = t;
           // Status duration is based on lost action events (|cant|), not on the
@@ -1097,7 +1083,7 @@
         winner = (parts[2] || '').trim() || null;
       } else if(cmd === 'switch' || cmd === 'drag'){
         const slotFull = parts[2];
-        if(slotFull) turnActivity[slotFull.split(':')[0].trim()] = 'switch'; // "p1a: Nickname"
+        
         const slot = slotFull.split(':')[0].trim();
         const side = sideOf(slot);
         const species = parts[3].split(',')[0].trim();
@@ -1235,10 +1221,12 @@
         const target = parts[4] ? parts[4].split(':')[0].trim() : null;
         const moveName = parts[3] ? parts[3].trim() : '';
         if(source) {
-          turnActivity[source] = 'move';
+          if(currentMajorStatus[monKey(source)]==='par')recordParalysis(source,false);
           const normalizedMove = moveKey(moveName);
           if(normalizedMove !== 'protect' && normalizedMove !== 'detect' && normalizedMove !== 'banefulbunker' && normalizedMove !== 'kingsshield' && normalizedMove !== 'spikyshield' && normalizedMove !== 'silktrap' && normalizedMove !== 'obstruct' && normalizedMove !== 'burningbulwark' && normalizedMove !== 'maxguard') protectStreak[source] = 0;
-          lastMove = {source, sourceStats:ensureMon(source), target, targets: target ? [target] : [], move: moveName, accuracy:getMoveAccuracy(moveName), hitCounted:false, turn:currentTurn};
+          const spread=parts.slice(5).find(x=>x.startsWith('[spread]'));
+          const targets=spread?[...new Set([...(target?[target]:[]),...(spread.match(/p[1-4][a-f]/g)||[])])]:target?[target]:[];
+          lastMove = {source, sourceStats:ensureMon(source), target, targets, move: moveName, accuracy:getMoveAccuracy(moveName), hitCounted:false, turn:currentTurn};
           if(source && target && sideOf(source) !== sideOf(target)){
             const targetMk = monKey(target);
             if(targetMk && !currentMajorStatus[targetMk]){
@@ -1654,7 +1642,7 @@
         const reason = parts[3] ? parts[3].trim() : '';
         if(slotFull){
           const slot = slotFull.split(':')[0].trim();
-          if(reason === 'par') turnActivity[slot] = 'cant';
+          if(reason === 'par')recordParalysis(slot,true);
           // Showdown records actual flinches as |cant|target|flinch, not
           // |-flinch|target. The old scorer never saw these 16 real events.
           if(reason === 'flinch' && lastMove && lastMove.target === slot && lastMove.source && sideOf(lastMove.source) !== sideOf(slot)){
@@ -1715,6 +1703,9 @@
           const mk = monKey(slot);
           if(mk && pendingStatusChecks[mk]) delete pendingStatusChecks[mk];
         }
+      } else if(cmd === '-cureteam'){
+        const side=String(parts[2]||'').slice(0,2);
+        for(const [mk,m] of Object.entries(mons))if(m.side===side)clearMajorStatus(mk);
       } else if(cmd === '-curestatus'){
         const slotFull = parts[2];
         if(!slotFull) continue;
@@ -1724,7 +1715,9 @@
         // slot letter). Resolve the bench Pokémon by its persistent nickname.
         if(!mk && /^p[12]$/.test(slot) && slotFull.includes(':')){
           const nickname=slotFull.split(':').slice(1).join(':').trim();
-          mk=persistentMonIds[slot+'|nick:'+normName(nickname)] || null;
+          const prefix=slot+'|nick:'+normName(nickname)+'|species:';
+          const ids=[...new Set(Object.entries(persistentMonIds).filter(([key])=>key.startsWith(prefix)).map(([,id])=>id))];
+          mk=ids.length===1?ids[0]:null;
         }
         // status is gone — clear credit so it can't be reused if this individual
         // is somehow attributed residual status damage again later
@@ -1861,7 +1854,7 @@
         // 3b) delayed hits (Future Sight / Doom Desire).
         // Showdown puts the move name on a preceding -end event, NOT on the
         // subsequent -damage line, so use the pending source captured there.
-        if(!poisonTick && !attackerStats && pendingDelayedHit[slot]){
+        if(!poisonTick && !attackerStats && tags==='' && pendingDelayedHit[slot]){
           attackerStats = pendingDelayedHit[slot].stats;
           cause = pendingDelayedHit[slot].cause;
           delete pendingDelayedHit[slot];
@@ -1893,7 +1886,7 @@
         //    carry a tag (just not one of the specific ones matched above). So this
         //    fallback must only fire on a completely untagged line, or it ends up
         //    crediting stale "last real attacker" info to indirect damage it never dealt.
-        if(!poisonTick && !attackerStats && tags === '' && lastMove && lastMove.source && lastMove.turn === currentTurn && sideOf(lastMove.source) !== sideOf(slot)){
+        if(!poisonTick && !attackerStats && tags === '' && lastMove && lastMove.source && lastMove.turn === currentTurn && lastMove.targets.includes(slot) && sideOf(lastMove.source) !== sideOf(slot)){
           attackerStats = lastMove.sourceStats || null;
           cause = lastMove.move || 'direct hit';
         }
@@ -1918,7 +1911,7 @@
             const sameMove = lastMove && lastMove.source &&
               attackerStats === ensureMon(lastMove.source) && lastMove.turn === currentTurn &&
               sideOf(lastMove.source) !== sideOf(slot) &&
-              (!lastMove.target || lastMove.target === slot);
+              lastMove.targets.includes(slot);
             // Explicit delayed attacks are allowed even though their original
             // move command happened on an earlier turn. Never use a stale
             // lastMove for ordinary residual or item effects.
@@ -2012,6 +2005,9 @@
         }
         const parsedMaxHp = parseMaxHP(parts[3]);
         if(parsedMaxHp) slots[slot].hpMax = Math.max(slots[slot].hpMax || 0, parsedMaxHp);
+      } else if(cmd === '-swapsideconditions'){
+        [hazardSetter.p1,hazardSetter.p2]=[hazardSetter.p2,hazardSetter.p1];
+        [toxicSpikesSetter.p1,toxicSpikesSetter.p2]=[toxicSpikesSetter.p2,toxicSpikesSetter.p1];
       } else if(cmd === '-sidestart' || cmd === '-sideend'){
         const sideRaw = parts[2] || '';
         const side = sideRaw.split(':')[0].trim();
@@ -2254,18 +2250,6 @@
       }
     }
 
-    // Resolve the final turn's paralysis outcome as well. A paralyzed Pokémon
-    // that successfully acted gets +1 luck; one that lost its action to full
-    // paralysis gets -1. Switching is neither lucky nor unlucky here.
-    if(currentTurn > 0){
-      for(const slot of Object.keys(turnActivity)){
-        const mk = monKey(slot);
-        if(!mk || currentMajorStatus[mk] !== 'par') continue;
-        const side = sideOf(slot);
-        if(turnActivity[slot] === 'move') luck[side].paralysisDodges += 1;
-        else if(turnActivity[slot] === 'cant') luck[side].fullParalysis += 1;
-      }
-    }
     // If the battle ended while a Pokémon was still asleep/frozen, finalize the
     // duration so the stored luck summary still records how many turns the status lasted.
     for(const mk of Object.keys(sleeping)) finalizeStatusDuration(mk, 'slp');
