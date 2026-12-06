@@ -27,9 +27,9 @@
 <script src="/js/services/lamina-prep-pilot.js?v=CP4.261" defer></script>
 <script src="/js/pages/lamina-prep.js?v=CP4.262" defer></script>
 <script src="/js/services/lamina-preferences.js?v=CP4.243" defer></script>
-<script src="/js/services/lamina-roster-tools.js?v=CP4.292" defer></script>
-<link rel="stylesheet" href="/css/pages/lamina-roster-tools.css?v=CP4.292">
-<script src="/js/pages/lamina-workspace.js?v=CP4.292" defer></script>
+<script src="/js/services/lamina-roster-tools.js?v=CP4.293" defer></script>
+<link rel="stylesheet" href="/css/pages/lamina-roster-tools.css?v=CP4.293">
+<script src="/js/pages/lamina-workspace.js?v=CP4.293" defer></script>
 </head>
 <body data-theme="trainer">
 <div class="app-shell">
@@ -37,6 +37,7 @@
     <div class="header-inner">
       <a class="brand" href="/lamina-workspace.html" aria-label="Lamina home"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="8" width="48" height="48" rx="8" fill="#8b929a"/></svg><span>LAMINA</span></a>
       <div class="league-switch"><label class="sr-only" for="leagueSelect">Select league</label><select id="leagueSelect" aria-label="Active league"><option>Loading leagues</option></select><span id="sideSeason" class="small-muted"></span></div>
+      <button type="button" id="workspaceSearch" class="workspace-search-trigger" aria-label="Search Lamina" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
       <div class="top-actions">
         <label for="themeSelect" class="sr-only">Choose visual theme</label>
         <select id="themeSelect" hidden title="Choose colour theme"><option value="snowfall">Snowfall</option></select>
@@ -86,6 +87,7 @@
 <div class="mobile-menu-head"><div><small>WORKSPACE</small><h2>Explore Lamina</h2></div><button type="button" id="mobileMenuClose" class="small-button">Close</button></div>
 <div id="mobileMenuBody" class="mobile-menu-body"></div>
 </dialog>
+<dialog id="workspaceSearchDialog" class="stat-dialog workspace-search-dialog" aria-label="Search Lamina"><div class="stat-dialog-head"><h2>Search Lamina</h2><button type="button" id="workspaceSearchClose" class="small-button">Close</button></div><div class="stat-dialog-body"><input type="search" id="workspaceSearchInput" placeholder="Search pages, franchises or Pokémon" aria-label="Search pages, franchises or Pokémon"><p id="workspaceSearchStatus" class="small muted" role="status"></p><div id="workspaceSearchResults" class="workspace-search-results"></div></div></dialog>
 <dialog id="themePickerDialog" class="theme-picker-dialog" aria-label="Colour themes"><div class="theme-dialog-head"><strong>Appearance</strong><button type="button" id="themePickerClose" class="small-button">Close</button></div><div id="themePickerBody"></div></dialog>
 </body>
 </html>

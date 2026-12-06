@@ -69,11 +69,53 @@ function compareRosters(teams,available,pending,parsed){
  for(const t of unknown)review.push(t.name+': not found in published ownership or priced Free Agency ('+t.team+')');
  return {suggestions,review,missing,warnings,transfers,pickups,drops,unknown,complete:!blocked};
 }
+// Detect repeated coach / Points pairs separated by totals, not just row 1.
+function rosterBlocks(rows){
+ const blocks=[],warnings=[];let active=new Map();
+ for(let i=0;i<rows.length;i++){const row=rows[i]||[],headers=[];
+  for(let c=0;c+1<row.length;c++)if(cell(row[c])&&['points','pts','cost'].includes(norm(row[c+1])))headers.push(c);
+  if(headers.length){if(active.size){warnings.push('Roster section above row '+(i+1)+' has no closing Total row.');active.clear();}
+   for(const c of headers){const b={id:i+':'+c,label:cell(row[c]),row:i+1,column:c+1,mons:[]};blocks.push(b);active.set(c,b);}continue;}
+  for(const [c,b] of active){const name=cell(row[c]);if(['total','subtotal'].includes(norm(name))){active.delete(c);continue;}if(!name){if(cell(row[c+1]))warnings.push('Points without Pokémon at row '+(i+1)+', column '+(c+1));continue;}b.mons.push(name);}
+ }
+ if(active.size)warnings.push('Final roster section has no closing Total row.');
+ return {blocks,warnings};
+}
+function blockMatches(block,teams){
+ const mons=new Set(block.mons.map(key));
+ return teams.map(t=>({name:t.name,overlap:t.pokemon.filter(m=>mons.has(key(monName(m)))).length})).sort((a,b)=>b.overlap-a.overlap||a.name.localeCompare(b.name));
+}
+function mappedBlocks(parsed,mapping,aliases,teams){
+ const out=new Map(),warnings=[...parsed.warnings],valid=new Set(teams.map(t=>t.name));
+ for(const b of parsed.blocks){const team=mapping[b.id];if(!valid.has(team))throw Error('Select a franchise for '+b.label);if(out.has(team))throw Error('Franchise mapped more than once: '+team);if(!b.mons.length)warnings.push('Empty roster for '+team);out.set(team,b.mons.map(n=>aliases[n]||n));}
+ return {rosters:out,warnings};
+}
+function distance(a,b){let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let k=1;k<=b.length;k++)next[k]=Math.min(prev[k]+1,next[k-1]+1,prev[k-1]+(a[i-1]===b[k-1]?0:1));prev=next;}return prev[b.length];}
 function compareDialog({teams,available,pending,onReview}){
- const {d,body}=dialog('Compare spreadsheet & rosters'),hint=el('p','small muted','Upload the full current roster snapshot. Use Franchise and Pokémon columns (one Pokémon per row), or one column per franchise with Pokémon underneath. Names must match the published roster. Nothing is applied automatically.'),file=el('input'),sheet=select('Worksheet',[]),result=el('div','roster-compare-result'),status=el('p','small muted'),run=button('Compare rosters',()=>compare(),'primary-action');
- file.type='file';file.accept='.xlsx,.xls,.csv,.tsv';file.setAttribute('aria-label','Upload roster spreadsheet');sheet.wrap.hidden=true;run.disabled=true;body.append(hint,file,sheet.wrap,run,status,result);let workbook=null,version=0;
- file.addEventListener('change',async()=>{const id=++version;run.disabled=true;workbook=null;result.replaceChildren();sheet.wrap.hidden=true;const f=file.files?.[0];if(!f)return;try{if(f.size>5000000)throw Error('File exceeds 5 MB.');if(!window.XLSX)throw Error('Spreadsheet reader unavailable. Refresh the page.');const bytes=await f.arrayBuffer();if(id!==version||!d.open)return;workbook=window.XLSX.read(bytes,{type:'array',sheetRows:5002});sheet.input.replaceChildren();for(const n of workbook.SheetNames)sheet.input.append(new Option(n,n));sheet.wrap.hidden=false;run.disabled=false;status.textContent='Select the sheet containing current rosters.';}catch(e){status.textContent=e.message;}});
- function compare(){result.replaceChildren();try{const rows=window.XLSX.utils.sheet_to_json(workbook.Sheets[sheet.input.value],{header:1,defval:'',raw:false,blankrows:false}),parsed=parseRosterRows(rows,teams),report=compareRosters(teams,available,pending,parsed);
+ const {d,body}=dialog('Compare spreadsheet & rosters'),hint=el('p','small muted','Upload the full current roster snapshot. Use Franchise and Pokémon columns (one Pokémon per row), or coach/franchise columns with adjacent Points columns and Total rows. Coach labels can be mapped to franchises. Nothing is applied automatically.'),file=el('input'),sheet=select('Worksheet',[]),result=el('div','roster-compare-result'),status=el('p','small muted'),run=button('Compare rosters',()=>compare(),'primary-action');
+ file.type='file';file.accept='.xlsx,.xls,.csv,.tsv';file.setAttribute('aria-label','Upload roster spreadsheet');sheet.wrap.hidden=true;run.disabled=true;body.append(hint,file,sheet.wrap,run,status,result);let workbook=null,version=0;const mappingPanel=el('div','roster-compare-result');body.insertBefore(mappingPanel,run);let mappings=null,aliases=null,detected=null;const reset=()=>{mappingPanel.replaceChildren();mappings=null;aliases=null;detected=null;run.textContent='Compare rosters';};
+ file.addEventListener('change',async()=>{const id=++version;run.disabled=true;workbook=null;result.replaceChildren();reset();sheet.wrap.hidden=true;const f=file.files?.[0];if(!f)return;try{if(f.size>5000000)throw Error('File exceeds 5 MB.');if(!window.XLSX)throw Error('Spreadsheet reader unavailable. Refresh the page.');const bytes=await f.arrayBuffer();if(id!==version||!d.open)return;workbook=window.XLSX.read(bytes,{type:'array',sheetRows:5002});sheet.input.replaceChildren();for(const n of workbook.SheetNames)sheet.input.append(new Option(n,n));sheet.wrap.hidden=false;run.disabled=false;status.textContent='Select the sheet containing current rosters.';}catch(e){status.textContent=e.message;}});
+ function prepareBlocks(found){
+  detected=found;mappings=new Map();aliases=new Map();mappingPanel.replaceChildren();
+  mappingPanel.append(el('h3','','Match coach labels to franchises'),el('p','small muted','Suggested matches use shared Pokémon, not coach identity. Check every selection. Points and Total rows are ignored.'));
+  for(const b of found.blocks){const ranked=blockMatches(b,teams),top=ranked[0],second=ranked[1],field=select(b.label+' ('+b.mons.length+' Pokémon)',[['','Choose franchise'],...teams.map(t=>[t.name,t.name])]);if(top&&norm(top.name)===norm(b.label))field.input.value=top.name;else if(top?.overlap>=3&&top.overlap>(second?.overlap||0)+1)field.input.value=top.name;field.wrap.append(el('small','muted',top?.overlap?top.name+' · '+top.overlap+' shared Pokémon':'No reliable suggestion'));mappingPanel.append(field.wrap);mappings.set(b.id,field.input);}
+  const known=[...new Map([...teams.flatMap(t=>t.pokemon.map(monName)),...(available||[]).map(x=>x.name)].map(n=>[key(n),n])).values()],byKey=new Map(known.map(n=>[key(n),n]));
+  const unknown=[...new Set(found.blocks.flatMap(b=>b.mons))].filter(n=>!byKey.has(key(n)));
+  if(unknown.length){mappingPanel.append(el('h3','','Check unmatched Pokémon'),el('p','small muted','Choose an exact published name for spelling or form differences. Nothing is corrected automatically.'));
+   const list=el('datalist');list.id='roster-compare-canonical';for(const n of known){const o=el('option');o.value=n;list.append(o);}mappingPanel.append(list);
+   for(const n of unknown){const field=el('label','filter-field',n),input=el('input');input.setAttribute('list',list.id);input.placeholder='Choose published Pokémon';const candidates=known.map(v=>({v,d:distance(key(n),key(v))})).sort((a,b)=>a.d-b.d).slice(0,3);field.append(input,el('small','muted','Possible matches: '+candidates.map(x=>x.v).join(', ')));mappingPanel.append(field);aliases.set(n,input);}
+  }
+  for(const w of found.warnings)mappingPanel.append(el('p','alert',w));
+  run.textContent='Confirm mapping & compare';status.textContent=found.blocks.length+' roster blocks detected. Verify mappings and spelling corrections.';
+ }
+ function compare(){result.replaceChildren();try{const rows=window.XLSX.utils.sheet_to_json(workbook.Sheets[sheet.input.value],{header:1,defval:'',raw:false,blankrows:false});let parsed;
+ const found=rosterBlocks(rows);
+ if(found.blocks.length){if(!detected){prepareBlocks(found);return;}
+  const map=Object.fromEntries([...mappings].map(([id,input])=>[id,input.value])),known=new Map([...teams.flatMap(t=>t.pokemon.map(monName)),...(available||[]).map(x=>x.name)].map(n=>[key(n),n])),fixed=Object.create(null);
+  for(const [n,input] of aliases){if(input.value.trim()){const exact=known.get(key(input.value));if(!exact)throw Error('Choose a published Pokémon for '+n);fixed[n]=exact;}}
+  parsed=mappedBlocks(detected,map,fixed,teams);
+ }else parsed=parseRosterRows(rows,teams);
+ const report=compareRosters(teams,available,pending,parsed);
  status.textContent=report.transfers.length+' transfers · '+report.pickups.length+' pickups · '+report.drops.length+' drops · '+report.unknown.length+' unknown.';
  if(report.missing.length)result.append(el('p','alert','Missing franchises: '+report.missing.join(', ')+'. Upload a complete snapshot before preparing moves.'));
  for(const w of report.warnings)result.append(el('p','small muted',w));
@@ -82,7 +124,7 @@ function compareDialog({teams,available,pending,onReview}){
  if(!report.suggestions.length&&!report.review.length&&!report.missing.length)result.append(el('p','muted','No differences found.'));
  result.append(el('p','small muted','These are inferred candidates from two snapshots, not proof of an agreed trade. Confirm each movement and refresh the comparison after applying it.'));
  }catch(e){status.textContent=e.message;}}
- sheet.input.addEventListener('change',()=>result.replaceChildren());d.showModal();
+ sheet.input.addEventListener('change',()=>{result.replaceChildren();reset();run.textContent='Compare rosters';});d.showModal();
 }
-window.LaminaRosterTools={fixtureRows,drawFixture,fixtureDialog,parseRosterRows,compareRosters,compareDialog};
+window.LaminaRosterTools={fixtureRows,drawFixture,fixtureDialog,parseRosterRows,compareRosters,compareDialog,rosterBlocks,blockMatches,mappedBlocks};
 })();

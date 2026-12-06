@@ -203,6 +203,28 @@ function syncMobileNavigation(){
  for(const b of buttons){if(b.dataset.mobileView===s.view&&s.subview!=='account')b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
  const more=$('mobileMore');if(more){if(buttons.some(b=>b.hasAttribute('aria-current')))more.removeAttribute('aria-current');else more.setAttribute('aria-current','page');}
 }
+function installWorkspaceSearch(){
+ const trigger=$('workspaceSearch'),dialog=$('workspaceSearchDialog'),input=$('workspaceSearchInput'),results=$('workspaceSearchResults'),status=$('workspaceSearchStatus');
+ if(!trigger||!dialog)return;let index=[],generation=0;
+ const normal=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+ const pages=()=>[...document.querySelectorAll('.nav-inner button[data-view],.top-actions button[data-view]')].filter(b=>!b.hidden&&!b.disabled).map(b=>({label:b.textContent.trim(),detail:'Page',go:()=>b.click()}));
+ function goRoster(team){const state=uiState('rosters');state.selected=team;state.query='';renderedViews.clear();if(s.view==='rosters'){s.selected=team;void refreshView();}else setView('rosters');}
+ function goAgency(name){const state=uiState('free-agency');state.filters={query:name,availability:'available',mega:'all',type:'',min:'',max:'',move:'',ability:'',stat:'',statMin:'',statMax:'',sort:'points'};renderedViews.clear();if(s.view==='free-agency')void refreshView();else setView('free-agency');}
+ function paint(){const q=normal(input.value),items=[...pages(),...index],rows=(q?items.filter(x=>normal(x.label+' '+x.detail).includes(q)).sort((a,b)=>Number(normal(b.label)===q)-Number(normal(a.label)===q)||Number(normal(b.label).startsWith(q))-Number(normal(a.label).startsWith(q))||a.label.localeCompare(b.label)):items.filter(x=>x.detail==='Page')).slice(0,30);
+ results.replaceChildren();for(const item of rows){const b=btn('',()=>{dialog.close();item.go();},'workspace-search-result');b.append(el('strong','',item.label),el('small','muted',item.detail),el('span','workspace-search-arrow','›'));results.append(b);}if(!rows.length)results.append(el('p','small muted','No matching results.'));}
+ async function open(){
+  if(dialog.open||!s.profile||!s.leagueId)return;const id=++generation,scope=currentScope(),league=s.leagueId;index=[];input.value='';status.textContent='Searching '+s.leagueName+' · loading roster and Free Agency index';dialog.showModal();input.focus();paint();
+  const [r,f]=await Promise.allSettled([readSection('rosters'),readSection('free-agency')]);if(id!==generation||!dialog.open||scope!==currentScope()||league!==s.leagueId)return;
+  if(r.status==='fulfilled')for(const team of window.LaminaSeasonHub.visibleRosters(r.value.teams||[])){index.push({label:team.franchiseName,detail:'Franchise',go:()=>goRoster(team.franchiseName)});for(const mon of team.pokemon||[])index.push({label:mon.name,detail:'Roster · '+team.franchiseName,go:()=>goRoster(team.franchiseName)});}
+  if(f.status==='fulfilled')for(const mon of f.value.pokemon||[])if(mon.availability==='available')index.push({label:mon.name,detail:'Free Agency · '+(mon.points??'?')+' pts',go:()=>goAgency(mon.name)});
+  status.textContent='Search '+s.leagueName+' · pages, franchises and Pokémon'+(r.status==='rejected'||f.status==='rejected'?' · some records unavailable':'');paint();
+ }
+ trigger.addEventListener('click',()=>void open());input.addEventListener('input',paint);
+ $('workspaceSearchClose').addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>{generation++;index=[];results.replaceChildren();});
+ input.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();results.querySelector('button')?.focus();}else if(e.key==='Enter'){e.preventDefault();results.querySelector('button')?.click();}});
+ results.addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const buttons=[...results.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);if(e.key==='ArrowUp'&&i===0)input.focus();else buttons[Math.max(0,Math.min(buttons.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus();});
+ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){e.preventDefault();void open();}});
+}
 function installMobileNavigation(){
  const dialog=$('mobileWorkspaceMenu'),more=$('mobileMore'),body=$('mobileMenuBody');
  if(!dialog||!more||!body)return;
@@ -1712,7 +1734,7 @@ async function initialise(){
  for(const p of themeList())themeSelect.append(new Option(p.name,p.id));
  setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);
  document.querySelectorAll('button[data-view]').forEach(button=>{button.addEventListener('click',()=>setView(button.dataset.view));let intent;button.addEventListener('pointerenter',()=>{intent=setTimeout(()=>prefetch(button.dataset.view),100);});button.addEventListener('pointerleave',()=>clearTimeout(intent));button.addEventListener('focus',()=>prefetch(button.dataset.view));});
- installMobileNavigation();
+ installMobileNavigation();installWorkspaceSearch();
  $('themePickerButton').addEventListener('click',()=>{const d=$('themePickerDialog'),body=$('themePickerBody');body.replaceChildren();renderPaletteLibrary(body);d.showModal();});
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
