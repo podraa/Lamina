@@ -15,6 +15,13 @@ export function testLog(raw){
  if(typeof log!=='string'||log.length<20||bytes(log).length>MAX_BYTES||log.split('\n').length>10000||!log.includes('|win|'))return null;
  return {log,format:typeof raw.format==='string'?raw.format.slice(0,100):'',formatid:typeof raw.formatid==='string'?raw.formatid.slice(0,100):''};
 }
+export async function acquireTestLog(payload,{fetcher=fetch}={}){
+ const full=replayId(payload?.replay);
+ if(!full)return {status:400,body:{error:'Invalid Showdown replay link or ID',code:'INVALID_ID',retryable:false}};
+ let raw;try{raw=testLog(await fetchReplay(full,fetcher));}catch(e){const retryable=e?.retryable===true;return {status:retryable?503:422,body:{error:e?.code?e.message:'Showdown replay unavailable',code:e?.code||'FETCH_ERROR',retryable}};}
+ if(!raw)return {status:422,body:{error:'Completed replay log required',code:'INCOMPLETE_LOG',retryable:false}};
+ return {status:200,body:{testOnly:true,readOnly:true,replayId:redactId(full),raw,logSha:await sha(raw.log)}};
+}
 export async function compareTest(payload,{fetcher=fetch,versions=reviewedParsers,implementations=parsers}={}){
  const a=versions.find(x=>x.version===payload?.baselineVersion&&x.sha===payload?.baselineSha),b=versions.find(x=>x.version===payload?.candidateVersion&&x.sha===payload?.candidateSha);
  if(!a||!b||!Object.hasOwn(implementations,a.sha)||!Object.hasOwn(implementations,b.sha))return {status:400,body:{error:'Select two reviewed parser versions and checksums'}};
@@ -92,6 +99,6 @@ export async function handleParserTesting(req,env,ctx,getSession){
    return response(400,{error:'Invalid test corpus selection'});
   }
   let p;try{p=await body(req);}catch{return response(400,{error:'Invalid or oversized JSON request'});}
-  const r=await compareTest(p);return response(r.status,r.body);
+  const r=p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
  }catch{return response(503,{error:'Parser Testing Hub unavailable'});}
 }
