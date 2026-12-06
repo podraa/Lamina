@@ -179,7 +179,10 @@ function createPilotAuth(env, ctx, nativeRegistration=false) {
         }
       },
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
-      database:{generateId:'uuid'},
+      // The deployed schema is installed explicitly and validated in CI.
+      // Creating an auth instance per request must not introspect every D1 table.
+      // This disables schema diagnostics only, not session or access validation.
+      database:{generateId:'uuid',validateSchema:false},
       useSecureCookies: true
     }
   });
