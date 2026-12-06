@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {buildStatsDetail,publicStatsDetail} from '../worker/lamina-stats-detail.mjs';
+import {projectReplayFacts,formId} from '../worker/lamina-replay-facts.mjs';
+const source=readFileSync(new URL('../public/js/services/lamina-stats-ui.js',import.meta.url),'utf8');
+const window={};vm.runInNewContext(source,{window});
+const {observedMoves,relatedFlow,rankedPerformance}=window.LaminaStatsUI;
+const a={formId:'scizor',species:'Scizor',franchiseName:'A',games:1,sentInGames:1,damageDealt:60,healingProvidedKnown:true,healingKnown:true,healingProvided:0,damageSplitKnown:true,observedMoves:[{name:'Bullet Punch',uses:2},{name:'Swords Dance',uses:1}]};
+const b={...a,franchiseName:'B',observedMoves:[{name:'Roost',uses:1}],damageDealt:5};
+const g={pokemon:[a,b],hpFlow:{unknownEvents:0,rows:[{direction:'damage',category:'Direct attack',effect:'Bullet Punch',amount:60,events:2,source:'Scizor',sourceTeam:'A',target:'Scizor',targetTeam:'B'}]}};
+const query={formId:'scizor',teams:['A']};
+test('observed move summaries are team-scoped, include utility, and count distinct battles',()=>{const r=observedMoves([g,g],query);assert.equal(r.eligible,2);assert.equal(r.rows.length,2);assert.equal(r.rows[0].name,'Bullet Punch');assert.equal(r.rows[0].uses,4);assert.equal(r.rows[1].name,'Swords Dance');assert.equal(r.rows[1].games,2);});
+test('flow source and recipient are distinct; identical opposing species do not leak into profiles',()=>{assert.equal(relatedFlow([g],query).rows[0].amount,60);assert.equal(relatedFlow([g],{...query,teams:['B']}).rows.length,0);assert.equal(relatedFlow([g],{...query,teams:['B']},'damage','target').rows[0].amount,60);});
+test('unknown recovery omitted from ranking, not treated as measured zero',()=>{assert.equal(rankedPerformance([{pokemon:[{...a,healingProvidedKnown:false}]}],'healingProvided').length,0);assert.equal(rankedPerformance([g],'damageDealt')[0].damageDealt,65);});
+test('projection includes observed moves and strips hidden raw fields',()=>{const aliases=[{showdownUsername:'Alice',franchiseId:'a',franchiseName:'A'},{showdownUsername:'Bob',franchiseId:'b',franchiseName:'B'}];const resolve=rows=>new Map(rows.map(x=>[x.showdownUsername.toLowerCase(),x]));const raw={replayId:'gen9-test-1',replayData:JSON.stringify({players:{p1:'Alice',p2:'Bob'},winner:'Alice',teamRoster:{p1:['Scizor'],p2:['Mew']},mons:{a:{species:'Scizor',side:'p1',sentOut:1,moves:{'Swords Dance':1,'Bullet Punch':2},confirmedItems:{Leftovers:1},private:'SECRET'},b:{species:'Mew',side:'p2',sentOut:1}},abilityEvidence:{events:[{side:'p1',pokemon:'Scizor',kind:'revealed',ability:'technician',private:'SECRET'}]}})};const view=publicStatsDetail(buildStatsDetail([raw],aliases,projectReplayFacts,resolve,formId));const m=view.games[0].pokemon.find(x=>x.species==='Scizor');assert.equal(m.observedMoves.length,2);assert.deepEqual(m.observedItems,['Leftovers']);assert.deepEqual(m.observedAbilities,['technician']);assert.ok(!JSON.stringify(view).includes('SECRET'));assert.ok(!JSON.stringify(view).includes('Alice'));});
+test('all original leaderboards remain reachable; battle history routes to shared analysis',()=>{assert.match(source,/\['hub','Highlights'\],\['leaderboards','Leaderboards'\],\['replays','Battle history'\]/);assert.match(source,/btn\('Analyse',\(\)=>summary\(g\)\)/);assert.match(source,/stat-analysis-drawer/);assert.doesNotMatch(source,/innerHTML|supabase/i);});
