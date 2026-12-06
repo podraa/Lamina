@@ -54,15 +54,15 @@ function resolvedAliases(rows){
  return map;
 }
 /** D1-scoped aliases are the only replay-to-franchise authority. */
-export async function readSeasonReplayInputs(db,leagueId,seasonId){
+export async function readSeasonReplayInputs(db,leagueId,seasonId,{coachNames=false}={}){
  const [index,aliases]=await Promise.all([
    readReplayIndex(db,leagueId,seasonId),
-   db.prepare(`SELECT a.showdown_username AS showdownUsername,f.id AS franchiseId,f.name AS franchiseName,p.username AS coachName
+   db.prepare(`SELECT a.showdown_username AS showdownUsername,f.id AS franchiseId,f.name AS franchiseName${coachNames?',p.username AS coachName':''}
      FROM showdown_account_aliases a
      JOIN franchise_assignments fa ON fa.user_id=a.user_id AND fa.league_id=a.league_id AND fa.status='active'
      JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active'
      JOIN league_members lm ON lm.user_id=a.user_id AND lm.league_id=a.league_id AND lm.status='active'
-     LEFT JOIN profiles p ON p.id=a.user_id
+     ${coachNames?'LEFT JOIN profiles p ON p.id=a.user_id':''}
      JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id
         AND sm.season_id=? AND sm.status='participating'
      WHERE a.league_id=? LIMIT 501`).bind(seasonId,leagueId).all()
@@ -188,7 +188,7 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  if(!row)return {status:200,body:{league,readOnly:true,status:'no_active_season',
    season:null,pokemon:[],source:'cloudflare-d1-staging'}};
  const showDiagnostics=detail&&diagnostics===true&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
- const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId);
+ const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId,{coachNames:detail});
  // Current-season stats follow the canonical store. Legacy-only rows must be
  // reconciled by Site Admin before contributing; they cannot resurrect deletions.
  const canonical=raw.rows.filter(r=>r.source==='league_replays');
