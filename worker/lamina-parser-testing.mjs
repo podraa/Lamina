@@ -51,6 +51,25 @@ export async function archiveIds(db){
  }
  return {readOnly:true,testOnly:true,ids:[...ids.values()].slice(0,MAX_ARCHIVE),sources,limited:ids.size>MAX_ARCHIVE||sources.some(s=>s.limited)};
 }
+// Active-season corpus only. Keep full private IDs for fetching, but never
+// return parsed records, raw logs or account data. All queries are read-only.
+export async function activeTestSeasons(db){
+ const rows=(await db.prepare("SELECT l.id AS leagueId,l.name AS leagueName,s.id AS seasonId,s.name AS seasonName FROM league_seasons s JOIN leagues l ON l.id=s.league_id WHERE s.status='active' AND l.status='active' ORDER BY l.name,s.name,s.id LIMIT 501").all()).results||[];
+ return {readOnly:true,testOnly:true,seasons:rows.slice(0,500),limited:rows.length>500};
+}
+export async function currentSeasonIds(db,leagueId=null){
+ const ids=new Map(),sources=[];
+ for(const table of ['league_replays','replays']){
+  const query="SELECT r.replay_id AS replayId FROM "+table+" r JOIN league_seasons s ON s.id=r.season_id AND s.league_id=r.league_id JOIN leagues l ON l.id=s.league_id WHERE s.status='active' AND l.status='active'"+(leagueId?" AND l.id=?":"")+" ORDER BY r.replay_id LIMIT "+(MAX_ARCHIVE+1);
+  const stmt=db.prepare(query),rows=(await (leagueId?stmt.bind(leagueId):stmt).all()).results||[];
+  sources.push({table,count:Math.min(rows.length,MAX_ARCHIVE),limited:rows.length>MAX_ARCHIVE});
+  for(const row of rows.slice(0,MAX_ARCHIVE)){
+   const full=replayId(row.replayId);if(!full)continue;
+   const key=redactId(full),old=ids.get(key);if(!old||full.length>old.length)ids.set(key,full);
+  }
+ }
+ return {readOnly:true,testOnly:true,ids:[...ids.values()].slice(0,MAX_ARCHIVE),sources,limited:ids.size>MAX_ARCHIVE||sources.some(s=>s.limited)};
+}
 async function body(req){
  const size=Number(req.headers.get('content-length'));if(size>MAX_BYTES*2)throw Error('too large');
  const reader=req.body?.getReader();if(!reader)throw Error('missing body');
@@ -65,7 +84,13 @@ export async function handleParserTesting(req,env,ctx,getSession){
   const session=await getSession(req,env,ctx),u=session?.user;
   if(!session?.session?.id||!u?.id||!u?.email)return response(401,{error:'Sign in first'});
   if(!await authorizedPilotAccount(env,u)||!(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin)return response(403,{error:'Site administrator required'});
-  if(req.method==='GET')return response(200,await archiveIds(env.AUTH_DB));
+  if(req.method==='GET'){
+   const q=new URL(req.url).searchParams,scope=q.get('scope')||'historical',league=q.get('league');
+   if(scope==='seasons'&&!league)return response(200,await activeTestSeasons(env.AUTH_DB));
+   if(scope==='current'&&(!league||/^[a-zA-Z0-9_-]{1,128}$/.test(league)))return response(200,await currentSeasonIds(env.AUTH_DB,league||null));
+   if(scope==='historical'&&!league)return response(200,await archiveIds(env.AUTH_DB));
+   return response(400,{error:'Invalid test corpus selection'});
+  }
   let p;try{p=await body(req);}catch{return response(400,{error:'Invalid or oversized JSON request'});}
   const r=await compareTest(p);return response(r.status,r.body);
  }catch{return response(503,{error:'Parser Testing Hub unavailable'});}
