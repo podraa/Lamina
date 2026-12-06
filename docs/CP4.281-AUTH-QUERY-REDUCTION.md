@@ -1,0 +1,7 @@
+# CP4.281: remove request-time authentication schema introspection
+
+D1 Insights for the last 24 hours identified 141,612 pragma_table_info executions reading 1,220,446 rows and 2,321 sqlite_master schema enumerations reading 524,546 rows. The sum is 1,744,992 rows. This is consistent with Better Auth 1.7.29 runtime schema validation on newly constructed instances.
+
+Use the documented advanced.database.validateSchema=false option in the existing pinned auth configuration. Existing D1 schema is installed explicitly; this is not an auth/session cache or permission bypass. Keep the request-scoped Better Auth instance, cookie validation, account access checks, email verification, rate limiting, password recovery and registration unchanged. Do not modify production tables. The existing full native registration/login/session integration test now tracks actual prepared SQL and fails on schema discovery. Before future auth dependency or schema changes, run schema compatibility checks separately from live requests against the reviewed D1 schema.
+
+After deployment compare D1 Insights in a fresh comparable time window. Older query counts remain in the rolling 24-hour window. Verify authenticated requests and account eligibility revocation still work. If schema inspection persists, inspect the specific pinned library adapter and other query sources. No predicted savings are claimed as measured production results.
