@@ -46,7 +46,7 @@ function resolvedAliases(rows){
   const id=String(a.franchiseId||'').trim();
   const team=String(a.franchiseName||'').trim();
   if(!key||!id||!team)continue;
-  const obj={franchiseId:id,franchiseName:team};
+  const obj={franchiseId:id,franchiseName:team,coachName:typeof a.coachName==='string'?a.coachName.trim().slice(0,80):null};
   if(map.has(key)&&map.get(key).franchiseId!==id)bad.add(key);
   else map.set(key,obj);
  }
@@ -57,11 +57,12 @@ function resolvedAliases(rows){
 export async function readSeasonReplayInputs(db,leagueId,seasonId){
  const [index,aliases]=await Promise.all([
    readReplayIndex(db,leagueId,seasonId),
-   db.prepare(`SELECT a.showdown_username AS showdownUsername,f.id AS franchiseId,f.name AS franchiseName
+   db.prepare(`SELECT a.showdown_username AS showdownUsername,f.id AS franchiseId,f.name AS franchiseName,p.username AS coachName
      FROM showdown_account_aliases a
      JOIN franchise_assignments fa ON fa.user_id=a.user_id AND fa.league_id=a.league_id AND fa.status='active'
      JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active'
      JOIN league_members lm ON lm.user_id=a.user_id AND lm.league_id=a.league_id AND lm.status='active'
+     LEFT JOIN profiles p ON p.id=a.user_id
      JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id
         AND sm.season_id=? AND sm.status='participating'
      WHERE a.league_id=? LIMIT 501`).bind(seasonId,leagueId).all()
