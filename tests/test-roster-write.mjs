@@ -98,6 +98,22 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  const cancelFA=await applyRosterTransaction(db,user,email,league,{action:'cancel',transactionId:f.body.transactionId,expectedRevision:JSON.parse(faAudit().metadata).revision,confirm:true,seasonId:'s'},now);
  assert.equal(cancelFA.status,200,JSON.stringify(cancelFA.body));assert.equal(current().settings.rosters.Alpha[0].custom,'keep');
  assert.equal(JSON.parse(faAudit().metadata).status,'cancelled');
+ // Early application uses the same atomic batch and revision guards.
+ const early=await applyRosterTransaction(db,user,email,league,payload,now);assert.equal(early.status,200,JSON.stringify(early.body));
+ const earlyRow=()=>d.prepare('SELECT * FROM admin_roster_transactions WHERE id=?').get(early.body.transactionId);
+ const earlyAction={action:'apply-now',transactionId:early.body.transactionId,expectedRevision:JSON.parse(earlyRow().metadata).revision,confirm:true,seasonId:'s'};
+ assert.equal((await applyRosterTransaction(db,'v',email,league,earlyAction,now)).status,404);
+ assert.equal((await applyRosterTransaction(db,user,email,league,{...earlyAction,expectedRevision:'stale'},now)).status,400);
+ const beforeEarly=JSON.stringify(current());d.exec("CREATE TRIGGER fail_early BEFORE UPDATE ON admin_roster_transactions BEGIN SELECT RAISE(ABORT,'audit failed'); END;");
+ await assert.rejects(applyRosterTransaction(db,user,email,league,earlyAction,now),/audit failed/);assert.equal(JSON.stringify(current()),beforeEarly);d.exec("DROP TRIGGER fail_early;");
+ assert.equal((await applyRosterTransaction(db,user,email,league,earlyAction,now)).status,200);
+ const earlyMeta=JSON.parse(earlyRow().metadata);assert.equal(earlyMeta.appliedManually,true);assert.equal(earlyMeta.scheduledEffectiveWeek,2);assert.equal(earlyMeta.appliedBy,user);assert.equal(earlyMeta.appliedAt,new Date(now).toISOString());assert.equal(current().settings.rosters.Beta[0].custom,'keep');
+ assert.equal((await applyRosterTransaction(db,user,email,league,earlyAction,now)).status,400);
+ assert.equal((await activateDueMovements(db,later)).applied,0);
+ assert.equal((await applyRosterTransaction(db,user,email,league,{...earlyAction,action:'cancel',expectedRevision:earlyMeta.revision},now)).status,200);
+ const immediate=await applyRosterTransaction(db,user,email,league,{...fa,applyNow:true,confirm:true},now);assert.equal(immediate.status,200,JSON.stringify(immediate.body));
+ const immMeta=JSON.parse(d.prepare('SELECT metadata FROM admin_roster_transactions WHERE id=?').get(immediate.body.transactionId).metadata);assert.equal(immMeta.appliedManually,true);assert.equal(immMeta.droppedEntries[0].custom,'keep');
+ assert.equal((await applyRosterTransaction(db,user,email,league,{action:'cancel',transactionId:immediate.body.transactionId,expectedRevision:immMeta.revision,confirm:true,seasonId:'s'},now)).status,200);
  // Simulate a pre-scheduler FA transaction that lost its dropped roster-only entry.
  const legacySnapshot=planRosterTransaction(current(),directory,rules,fa).data;
  legacySnapshot.settings.freeAgency.mons=legacySnapshot.settings.freeAgency.mons.filter(m=>m.name!=='Mew');
