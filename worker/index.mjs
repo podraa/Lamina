@@ -1,6 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.295';
+export const WORKSPACE_RELEASE='CP4.296';
 export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
@@ -147,7 +147,7 @@ export default {
     if (url.pathname.startsWith('/api/pilot/mvp/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handlePilotMvp } = await import('./lamina-mvp.mjs');
-      return handlePilotMvp(request, env, ctx, getPilotSession);
+      try{return await handlePilotMvp(request, env, ctx, getPilotSession);}catch(e){console.warn('[Lamina MVP route]',e?.message||'unknown');return new Response(JSON.stringify({error:'MVP service temporarily unavailable'}),{status:503,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});}
     }
     if (url.pathname.startsWith('/api/pilot/admin/showdown-mapper/')) {
       const {getPilotSession}=await import('./lamina-auth.mjs');

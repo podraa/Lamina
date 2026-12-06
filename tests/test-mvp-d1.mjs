@@ -286,3 +286,15 @@ test('Discord manual entry is one coach ballot with separate actor audit and exp
  assert.equal((await castPilotCoachBallot(db,ADMIN,EMAIL,A,{...p,replace:true,expectedPicks:ballot.picks,expectedSubmittedAt:sqlite.prepare('SELECT submitted_at FROM sbl_mvp_ballots').get().submitted_at},{manual:true})).status,409);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM admin_logs WHERE action_type='mvp_discord_ballot'").get().n,2);
 });
+
+test('dedicated private MVP endpoint enforces admin role and returns JSON, legacy query remains supported',async()=>{
+ const {db}=fixture(),env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:EMAIL,AUTH_DB:db,LAMINA_MVP_WRITE_ENABLED:'true'};
+ await setPilotMvpWindow(db,ADMIN,EMAIL,A,win);
+ await castPilotCoachBallot(db,ADMIN,EMAIL,A,{...ballot,franchise:'Alpha',confirm:true,reference:'Discord test'},{manual:true});
+ const call=(id,path,method='GET')=>handlePilotMvp(new Request('https://example.test/api/pilot/mvp/'+A+path,{method}),env,{},id?auth(id):async()=>null);
+ for(const suffix of ['/private','?private=1']){
+  const r=await call(ADMIN,suffix);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/application\/json/);assert.match(r.headers.get('cache-control'),/no-store/);const body=await r.json();assert.equal(body.private,true);assert.equal(body.matches[0].votes[0].source,'discord');
+  assert.equal((await call(COACH,suffix)).status,404);assert.equal((await call(null,suffix)).status,401);assert.equal((await call(ADMIN,suffix,'POST')).status,405);
+ }
+ const ordinary=await call(COACH,'');assert.equal((await ordinary.json()).private,undefined);
+});
