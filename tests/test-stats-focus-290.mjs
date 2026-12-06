@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../public/js/services/lamina-stats-ui.js',import.meta.url),'utf8');
+test('ranking rows open Pokémon analysis directly with franchise colour',()=>{const rank=src.slice(src.indexOf(' function rankRows('),src.indexOf(' function profile('));assert.match(rank,/tint\(btn\('',\(\)=>profile\(m,selection\)/);assert.doesNotMatch(rank,/el\('details'|miniAnalysis/);assert.match(rank,/stat-rank-meter/);});
+test('profile and battle analysis select one focused view at a time',()=>{assert.match(src,/function analysisTabs/);assert.match(src,/content.replaceChildren\(\);item\[2\]\(content\)/);for(const title of ['Moves & set','Recovery','Battles','Timeline','Damage & recovery'])assert.ok(src.includes(title));assert.doesNotMatch(src,/matching replays have HP-flow data/);assert.match(src,/one full health bar/i);});
+test('season highlights use linked award selector',()=>{assert.match(src,/stat-award-select/);assert.match(src,/stat-award-feature/);assert.match(src,/Full leaderboard/);assert.match(src,/weekName\(g.week\)/);});
