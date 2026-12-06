@@ -53,3 +53,26 @@ test('item reveals and repeated faint lines cannot inflate totals',()=>{
  const r=parse(['|-item|p2a: Pikachu|Air Balloon','|-item|p2a: Pikachu|Air Balloon','|-enditem|p2a: Pikachu|Air Balloon','|move|p1a: Skarmory|Brave Bird|p2a: Pikachu','|-damage|p2a: Pikachu|0 fnt','|faint|p2a: Pikachu','|faint|p2a: Pikachu']);
  assert.equal(r.misc.itemConsumed['Air Balloon'],1);assert.equal(mon(r,'Skarmory').kills,1);assert.equal(mon(r,'Pikachu').deaths,1);invariant(r);
 });
+
+test('Toxic source survives both Pokémon switching and is not the current attacker',()=>{
+ const r=parse(['|move|p1a: Skarmory|Toxic|p2a: Pikachu','|-status|p2a: Pikachu|tox','|turn|2','|switch|p1a: Garchomp|Garchomp|100/100','|switch|p2a: Raichu|Raichu|100/100','|turn|3','|switch|p2a: Pikachu|Pikachu|100/100 tox','|-damage|p2a: Pikachu|0 fnt|[from] psn','|faint|p2a: Pikachu']);
+ assert.equal(mon(r,'Skarmory').kills,1);assert.equal(mon(r,'Garchomp').kills,0);invariant(r);
+});
+test('bench cures clear the original status source',()=>{
+ const r=parse(['|move|p1a: Skarmory|Toxic|p2a: Pikachu','|-status|p2a: Pikachu|tox','|turn|2','|switch|p2a: Raichu|Raichu|100/100','|-curestatus|p2: Pikachu|tox','|turn|3','|switch|p2a: Pikachu|Pikachu|100/100','|-damage|p2a: Pikachu|0 fnt|[from] psn','|faint|p2a: Pikachu']);
+ assert.equal(mon(r,'Skarmory').kills,0);assert.equal(r.attribution.unattributedFaints,1);invariant(r);
+});
+test('side-condition swap does not credit hazard damage to the wrong side',()=>{
+ const r=parse(['|move|p1a: Skarmory|Stealth Rock|p2a: Pikachu','|-sidestart|p2: Beta|move: Stealth Rock','|turn|2','|move|p2a: Pikachu|Court Change|p2a: Pikachu','|-swapsideconditions','|turn|3','|switch|p2a: Raichu|Raichu|10/100','|-damage|p2a: Raichu|0 fnt|[from] Stealth Rock','|faint|p2a: Raichu']);
+ assert.equal(mon(r,'Skarmory').kills,0);invariant(r);
+});
+test('explicit spread damage is credited to both targets',()=>{
+ const r=parse(['|switch|p2b: Raichu|Raichu|100/100','|move|p1a: Skarmory|Rock Slide|p2a: Pikachu|[spread] p2a,p2b','|-damage|p2a: Pikachu|50/100','|-damage|p2b: Raichu|0 fnt','|faint|p2b: Raichu']);
+ assert.equal(mon(r,'Skarmory').kills,1);assert.equal(mon(r,'Skarmory').directDamage,150);invariant(r);
+});
+test('final turn paralysis is scored once for the acting Pokémon',()=>{
+ const r=parse(['|move|p2a: Pikachu|Thunder Wave|p1a: Skarmory','|-status|p1a: Skarmory|par','|turn|2','|cant|p1a: Skarmory|par','|cant|p1a: Skarmory|par']);
+ assert.equal(r.luck.p1.fullParalysis,1);assert.ok(r.luck.p1.paralysisDodgeLuck<0);
+ const l=Object.values(r.luckPokemon).find(x=>x.species==='Skarmory');
+ assert.equal(l.fullParalysis,1);assert.equal(l.paralysisDodgeLuck,r.luck.p1.paralysisDodgeLuck);invariant(r);
+});
