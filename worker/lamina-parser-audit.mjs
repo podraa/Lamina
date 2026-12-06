@@ -18,7 +18,7 @@ export function inspectParsed(r){
   if(sum('kills')+a.unattributedFaints!==sum('deaths'))issues.push('Faint attribution does not reconcile');
  }
  if(sum('kills')>sum('deaths'))issues.push('More credited KOs than actual faints');
- return {issues,totals:Object.fromEntries(metrics.map(k=>[k,sum(k)])),attribution:a??null,warnings:(r.parseWarnings||[]).map(w=>({turn:w.turn,code:w.code}))};
+ return {issues,totals:Object.fromEntries(metrics.map(k=>[k,sum(k)])),attribution:a??null,warnings:(r.parseWarnings||[]).map(w=>({turn:w.turn,code:w.code,...(w.code==='invalid-hp'&&typeof w.hpToken==='string'?{event:['switch','drag','-damage','-heal','-sethp'].includes(w.event)?w.event:null,slot:/^p[1-4][a-f]$/.test(w.slot)?w.slot:null,hpToken:w.hpToken.slice(0,64)}:{})}))};
 }
 const labels=r=>Object.fromEntries(Object.values(r.mons||{}).map(m=>[m.side+'|'+m.species,Object.fromEntries(metrics.map(k=>[k,m[k]??null]))]));
 export function compareParsed(b,c,expected=null){

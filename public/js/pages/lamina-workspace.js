@@ -779,7 +779,7 @@ function renderReplayValidation(root,info){
    if(comparison.changeCount>comparison.changes.length||comparison.sectionCount>comparison.sections.length)section.append(el('p','small muted','Report detail truncated to the server safety limit.'));
    d.append(section);
   }
-  if(c.candidate.warnings.length){const w=el('details','diagnostics');w.append(el('summary','',c.candidate.warnings.length+' parser warnings'));for(const x of c.candidate.warnings)w.append(el('p','small muted','Turn '+(x.turn??'?')+' · '+x.code));d.append(w);}
+  if(c.candidate.warnings.length){const w=el('details','diagnostics');w.append(el('summary','',c.candidate.warnings.length+' parser warnings'));for(const x of c.candidate.warnings)w.append(el('p','small muted','Turn '+(x.turn??'?')+' · '+x.code+(x.hpToken?' · '+(x.event||'HP')+' '+(x.slot||'')+' · token: '+x.hpToken:'')));d.append(w);}
   report.append(d);
  }
  async function run(){
@@ -788,7 +788,7 @@ function renderReplayValidation(root,info){
   running=true;cancelled=false;results=[];report.replaceChildren();base.disabled=candidate.disabled=start.disabled=true;stop.hidden=false;stop.disabled=false;download.hidden=true;
   let done=0,failed=0,review=0;
   try{for(const m of items){if(cancelled||!valid())break;
-   const title=(m.week?'Week '+m.week+' · ':'')+(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player');
+   const title=(m.week?(/^week\s/i.test(m.week)?m.week:'Week '+m.week)+' · ':'')+(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player');
    try{const response=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'validate-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,baselineVersion:b.version,baselineSha:b.sha,candidateVersion:c.version,candidateSha:c.sha})});const x=await response.json();if(!response.ok||!x.validated||x.readOnly!==true)throw Error(x.error||'Validation not confirmed');if(!valid())break;
     results.push({replayId:m.replayId.replace(/-[a-z0-9]{31}pw$/i,''),title,...x});
     if(x.comparison.candidate.issues.length)failed++;else if(x.comparison.reviewRequired||x.storedComparison.reviewRequired)review++;
