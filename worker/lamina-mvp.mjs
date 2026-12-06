@@ -210,9 +210,17 @@ export async function loadPrivateMvp(db,userId,email,leagueId,{automatic=false}=
  const names=(await db.prepare("SELECT DISTINCT p.id,p.username FROM profiles p JOIN league_members m ON m.user_id=p.id WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(leagueId).all().catch(()=>({results:[]}))).results||[];
  if(names.length>400)throw Error('MVP name directory limit exceeded');
  const label=new Map(names.map(x=>[x.id,String(x.username||'').slice(0,80)]));
- const eventRows=(await db.prepare("SELECT e.week,e.home_team AS home,e.away_team AS away,e.actor_id AS voterId,al.admin_id AS enteredBy,json_extract(al.metadata,'$.reference') AS reference FROM sbl_mvp_event_log e JOIN admin_logs al ON al.league_id=e.league_id AND al.action_type='mvp_discord_ballot' AND json_extract(al.metadata,'$.eventId')=e.id WHERE e.league_id=? AND e.season_id=? AND e.event_type IN ('ballot_added','ballot_updated') AND e.rowid=(SELECT MAX(e2.rowid) FROM sbl_mvp_event_log e2 WHERE e2.league_id=e.league_id AND e2.season_id=e.season_id AND e2.week=e.week AND e2.home_team=e.home_team AND e2.away_team=e.away_team AND e2.actor_id=e.actor_id AND e2.event_type IN ('ballot_added','ballot_updated')) LIMIT 6001").bind(leagueId,id).all()).results||[];
- if(eventRows.length>6000)throw Error('MVP audit limit exceeded');
- const provenance=new Map(eventRows.map(x=>[JSON.stringify([key(x),x.voterId]),x]));
+ // Read the latest event for each ballot once, rather than a correlated scan
+ // for each administrative log entry. Never return an old manual reference
+ // when the coach has subsequently submitted their own vote.
+ const manualLogs=await db.prepare("SELECT admin_id AS enteredBy,json_extract(metadata,'$.eventId') AS eventId,json_extract(metadata,'$.reference') AS reference FROM admin_logs WHERE league_id=? AND action_type='mvp_discord_ballot' AND json_extract(metadata,'$.seasonId')=? LIMIT 12001").bind(leagueId,id).all();
+ if((manualLogs.results||[]).length>12000)throw Error('MVP audit limit exceeded');
+ const provenance=new Map(),manualById=new Map((manualLogs.results||[]).map(x=>[x.eventId,x]));
+ if(manualById.size){
+  const latest=(await db.prepare("SELECT e.id,e.week,e.home_team AS home,e.away_team AS away,e.actor_id AS voterId FROM sbl_mvp_event_log e JOIN (SELECT MAX(rowid) AS latest FROM sbl_mvp_event_log WHERE league_id=? AND season_id=? AND event_type IN ('ballot_added','ballot_updated') GROUP BY week,home_team,away_team,actor_id) x ON e.rowid=x.latest LIMIT 6001").bind(leagueId,id).all()).results||[];
+  if(latest.length>6000)throw Error('MVP audit limit exceeded');
+  for(const e of latest){const manual=manualById.get(e.id);if(manual)provenance.set(JSON.stringify([key(e),e.voterId]),manual);}
+ }
  const assigned=new Map(policy.assignments.map(x=>[key(x),x.adminId])),released=new Map(policy.publications.map(x=>[key(x),x.releasedAt])),open=new Map((windows.results||[]).map(x=>[key(x),x.isOpen===1]));
  const rows=ballots.results||[],groups=new Map(),publishedKeys=new Set(published.map(key));
  for(const b of rows){if(!groups.has(key(b)))groups.set(key(b),[]);groups.get(key(b)).push(b);}
@@ -408,8 +416,10 @@ export function mvpWritesEnabled(env){
 export async function handlePilotMvp(request,env,ctx,getSession){
  if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
- const match=new URL(request.url).pathname.match(/^\/api\/pilot\/mvp\/([^/]+)$/);
+ const url=new URL(request.url),match=url.pathname.match(/^\/api\/pilot\/mvp\/([^/]+)(\/private)?$/);
  if(!match||!UUID.test(match[1]))return reply(400,{error:'Invalid league identifier'});
+ const privateView=!!match[2]||url.searchParams.get('private')==='1';
+ if(privateView&&request.method!=='GET')return reply(405,{error:'Private ballot viewer is read-only'});
  if(request.method==='POST'&&!mvpWritesEnabled(env))
   return reply(423,{error:'D1 MVP writes are disabled until migration cutover'});
  if(!env.AUTH_DB?.prepare||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
@@ -424,7 +434,7 @@ export async function handlePilotMvp(request,env,ctx,getSession){
   const enabled=mvpWritesEnabled(env);
   const [auditInstalled,publicationInstalled]=await Promise.all([auditReady(env.AUTH_DB),policyReady(env.AUTH_DB)]);
   const ready=enabled&&auditInstalled&&publicationInstalled,automatic=env.LAMINA_MVP_SEASON_VOTING_ENABLED==='true';
-  if(request.method==='GET'){r=new URL(request.url).searchParams.get('private')==='1'?await loadPrivateMvp(env.AUTH_DB,user.id,user.email,match[1],{automatic}):await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready,automatic});if(r.status===200)r.body.activation={enabled,auditInstalled,publicationInstalled};}
+  if(request.method==='GET'){r=privateView?await loadPrivateMvp(env.AUTH_DB,user.id,user.email,match[1],{automatic}):await loadPilotMvp(env.AUTH_DB,user.id,user.email,match[1],{writeAvailable:ready,automatic});if(r.status===200)r.body.activation={enabled,auditInstalled,publicationInstalled};}
   else {
    if(!ready)return reply(423,{error:'MVP audit and publication migrations must be installed before writes'});
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid request origin'});
