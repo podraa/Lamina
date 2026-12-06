@@ -5,17 +5,18 @@
 const numeric=x=>typeof x==='number'&&Number.isFinite(x)?x:0;
 const ident=x=>String(x||'').toLowerCase().replace(/[’']/g,'').replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/[.:_ ]/g,'-').replace(/-+/g,'-').replace(/^mega-(.+?)(?:-([xyz]))?$/,'$1-mega-$2').replace(/-$/,'').replace(/-mega([xyz])$/,'-mega-$1').replace(/^primal-(kyogre|groudon)$/,'$1-primal');
 const base=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');
-const columns=['games','sentInGames','sentOut','kills','deaths','assists','damageDealt','damageTaken','directDamage','indirectDamage','damageHealed'];
+const columns=['games','sentInGames','sentOut','kills','deaths','assists','damageDealt','damageTaken','directDamage','indirectDamage','damageHealed','healingProvided'];
 function aggregate(games,byTeam=false){
  const out=new Map();
  for(const g of games)for(const m of g.pokemon||[]){
    const id=m.formId||ident(m.species),key=JSON.stringify([byTeam?m.franchiseName:null,id]);
-   if(!out.has(key))out.set(key,{formId:id,species:m.species,teams:[],games:0,sentInGames:0,sentOut:0,kills:0,deaths:0,assists:0,damageDealt:0,damageTaken:0,directDamage:0,indirectDamage:0,damageHealed:0,healingKnown:true,damageSplitKnown:true});
+   if(!out.has(key))out.set(key,{formId:id,species:m.species,teams:[],games:0,sentInGames:0,sentOut:0,kills:0,deaths:0,assists:0,damageDealt:0,damageTaken:0,directDamage:0,indirectDamage:0,damageHealed:0,healingProvided:0,healingKnown:true,healingProvidedKnown:true,damageSplitKnown:true});
    const row=out.get(key);
    if(!row.teams.includes(m.franchiseName))row.teams.push(m.franchiseName);
    for(const c of columns)row[c]+=numeric(m[c]);
    if(m.damageSplitKnown===false)row.damageSplitKnown=false;
    if(m.healingKnown!==true)row.healingKnown=false;
+   if(m.healingProvidedKnown!==true)row.healingProvidedKnown=false;
  }
  return [...out.values()].map(r=>({...r,diff:r.kills-r.deaths,kpg:r.games?r.kills/r.games:0,dpg:r.games?r.damageDealt/r.games:0}));
 }
@@ -206,9 +207,9 @@ function render(root,data,u){
  if(!list.length)childrenEmpty(parent,'No franchise data available','');
  }
  function performance(parent,mode){
-   const labels={search:['Pokémon Search','Search league Pokémon and open their individual profiles.'],damage:['Damage Leaderboard','Total, direct and indirect damage, plus actual HP restored (% of maximum HP).'],assists:['Assist Leaderboard','Ranked by credited assists.'],golden:['Golden Fist','Kills minus deaths, with total kills as the tiebreaker.']};
+   const labels={search:['Pokémon Search','Search league Pokémon and open their individual profiles.'],damage:['Damage Leaderboard','Total, direct and indirect damage, healing received, and attributed healing provided. Healing uses each recipient’s maximum HP and includes both teams; unknown sources are excluded from provided totals.'],assists:['Assist Leaderboard','Ranked by credited assists.'],golden:['Golden Fist','Kills minus deaths, with total kills as the tiebreaker.']};
    const result=section(parent,...labels[mode]);
-   const controls=fields(parent,[...(mode==='search'?[['query','Search Pokémon or franchise'],['type','Type',[['all','All types'],...['Normal','Fire','Water','Electric','Grass','Ice','Fighting','Poison','Ground','Flying','Psychic','Bug','Rock','Ghost','Dragon','Dark','Steel','Fairy'].map(t=>[t,t])]]]:[]),...(mode==='damage'?[['damage','Damage type',[['damageDealt','Total damage'],['directDamage','Direct damage'],['indirectDamage','Indirect damage'],['damageHealed','Damage healed']]]]:[])],mode);
+   const controls=fields(parent,[...(mode==='search'?[['query','Search Pokémon or franchise'],['type','Type',[['all','All types'],...['Normal','Fire','Water','Electric','Grass','Ice','Fighting','Poison','Ground','Flying','Psychic','Bug','Rock','Ghost','Dragon','Dark','Steel','Fairy'].map(t=>[t,t])]]]:[]),...(mode==='damage'?[['damage','Damage type',[['damageDealt','Total damage'],['directDamage','Direct damage'],['indirectDamage','Indirect damage'],['damageHealed','Healing received'],['healingProvided','Healing provided']]]]:[])],mode);
    parent.append(result);let dex=null,loading=false;
    watch(controls,()=>{
      const selection=games,all=aggregate(selection);
@@ -219,15 +220,15 @@ function render(root,data,u){
        filtered=filtered.filter(m=>window.SBL?.laminaFaFilters?.matches({name:m.species},{type,move:'',ability:'',stat:''},dex)===true);
      }
      const sortKey=mode==='damage'?controls.damage.value:mode==='assists'?'assists':mode==='golden'?'diff':null;
-     filtered.sort((a,b)=>(sortKey?(sortKey==='damageHealed'?Number(b.healingKnown)-Number(a.healingKnown):sortKey!=='damageDealt'&&sortKey.endsWith('Damage')?Number(b.damageSplitKnown)-Number(a.damageSplitKnown):0)||numeric(b[sortKey])-numeric(a[sortKey])||b.kills-a.kills:0)||a.species.localeCompare(b.species));
+     filtered.sort((a,b)=>(sortKey?(sortKey==='healingProvided'?Number(b.healingProvidedKnown)-Number(a.healingProvidedKnown):sortKey==='damageHealed'?Number(b.healingKnown)-Number(a.healingKnown):sortKey!=='damageDealt'&&sortKey.endsWith('Damage')?Number(b.damageSplitKnown)-Number(a.damageSplitKnown):0)||numeric(b[sortKey])-numeric(a[sortKey])||b.kills-a.kills:0)||a.species.localeCompare(b.species));
      result.replaceChildren();
      if(type!=='all'&&!dex){childrenEmpty(result,'Loading type reference data','');return;}
      const luckRanks=new Map(aggregateLuck(selection,'pokemon').map((m,i)=>[ident(m.species),i+1]));
      const name=m=>monLabel(m,()=>profile(m,selection));
      const baseHeaders=['Pokémon','Franchise'];
      let headers,values;
-     const dmg=(m,key)=>key==='damageHealed'?m.healingKnown?format(m[key],1):'N/A':key!=='damageDealt'&&!m.damageSplitKnown?'N/A':format(m[key],1);
-     if(mode==='damage'){headers=['#',...baseHeaders,'Selected damage','Total','Direct','Indirect','Damage healed (% HP)','Kills','Kills/game','Assists','Fallen','Games'];values=(m,i)=>[i+1,name(m),m.teams.join(', '),dmg(m,sortKey),dmg(m,'damageDealt'),dmg(m,'directDamage'),dmg(m,'indirectDamage'),dmg(m,'damageHealed'),m.kills,format(m.kpg,2),m.assists,m.deaths,m.games];}
+     const dmg=(m,key)=>key==='healingProvided'?m.healingProvidedKnown?format(m[key],1):'N/A':key==='damageHealed'?m.healingKnown?format(m[key],1):'N/A':key!=='damageDealt'&&!m.damageSplitKnown?'N/A':format(m[key],1);
+     if(mode==='damage'){headers=['#',...baseHeaders,'Selected damage','Total','Direct','Indirect','Healing received (% HP)','Healing provided (% HP)','Kills','Kills/game','Assists','Fallen','Games'];values=(m,i)=>[i+1,name(m),m.teams.join(', '),dmg(m,sortKey),dmg(m,'damageDealt'),dmg(m,'directDamage'),dmg(m,'indirectDamage'),dmg(m,'damageHealed'),dmg(m,'healingProvided'),m.kills,format(m.kpg,2),m.assists,m.deaths,m.games];}
      else if(mode==='assists'){headers=['#',...baseHeaders,'Assists','Kills','Damage dealt','Damage taken','Games'];values=(m,i)=>[i+1,name(m),m.teams.join(', '),m.assists,m.kills,format(m.damageDealt,1),format(m.damageTaken,1),m.games];}
      else if(mode==='golden'){headers=['#',...baseHeaders,'K − D','Kills','Assists','Fallen','Games'];values=(m,i)=>[i+1,name(m),m.teams.join(', '),(m.diff>0?'+':'')+m.diff,m.kills,m.assists,m.deaths,m.games];}
      else{headers=[...baseHeaders,'Luck rank','Damage dealt','Damage taken','Kills','Kills/game','Assists','Fallen','Apps','Sent in','Entries','Avg dmg/game'];values=m=>[name(m),m.teams.join(', '),luckRanks.get(m.formId)??'N/A',format(m.damageDealt,1),format(m.damageTaken,1),m.kills,format(m.kpg,2),m.assists,m.deaths,m.games,m.sentInGames,m.sentOut,format(m.dpg,1)];}
