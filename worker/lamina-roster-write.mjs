@@ -161,7 +161,7 @@ async function movementRecords(db,leagueId,seasonId){
 }
 function decodeMovement(row){
  const meta=JSON.parse(row.metadata||'{}'),operations=JSON.parse(row.operations);
- return {id:row.id,kind:row.transactionType==='manual_trade'?'manual_trade':meta.kind,reason:row.reason,operations,status:meta.status||'effective',revision:meta.revision||null,effectiveAt:meta.effectiveAt||null,week:meta.effectiveWeek||null,createdAt:row.createdAt,appliedAt:meta.appliedAt||null,rawMetadata:row.metadata,rawOperations:row.operations};
+ return {id:row.id,kind:row.transactionType==='manual_trade'?'manual_trade':meta.kind,reason:row.reason,operations,status:meta.status||'effective',revision:meta.revision||null,effectiveAt:meta.effectiveAt||null,week:meta.effectiveWeek||null,createdAt:row.createdAt,appliedAt:meta.appliedAt||null,appliedManually:meta.appliedManually===true,scheduledEffectiveAt:meta.scheduledEffectiveAt||null,scheduledEffectiveWeek:meta.scheduledEffectiveWeek??null,rawMetadata:row.metadata,rawOperations:row.operations};
 }
 function isEffectiveMovement(row){try{const x=decodeMovement(row);return ['manual_trade','free_agency'].includes(x.kind)&&x.status==='effective';}catch{return false;}}
 const touched=ops=>new Set(ops.flatMap(o=>[...o.remove,...o.add]).map(ownershipKey));
@@ -251,7 +251,19 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
  const {season,directory,rules}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
  let plan;try{
-  if(payload.action==='cancel'||payload.action==='requeue'){
+  if(payload.action==='apply-now'){
+   if(payload.confirm!==true)throw Error('Confirm immediate application');
+   const data=readSeasonSnapshot(season.seasonData),queue=pendingMovements(data),item=queue.find(q=>q.id===payload.transactionId);
+   if(!item||item.revision!==payload.expectedRevision)throw Error('Queued movement changed or no longer exists; refresh');
+   const row=(await movementRecords(db,leagueId,season.seasonId)).find(r=>r.id===item.id);
+   if(!row)throw Error('Queued movement history missing');
+   const prior=decodeMovement(row);
+   if(prior.status!=='queued'||prior.revision!==item.revision||prior.kind!==item.kind||prior.reason!==item.reason||prior.effectiveAt!==item.effectiveAt||prior.week!==item.week||JSON.stringify(prior.operations)!==JSON.stringify(item.operations))throw Error('Queue and history disagree; refresh');
+   const next=planRosterTransaction(data,directory,rules,item);
+   next.data.settings.laminaPendingMovements=queue.filter(q=>q.id!==item.id);
+   validatePending(next.data,directory,rules,next.data.settings.laminaPendingMovements);
+   plan={...next,id:item.id,status:'effective',revision:crypto.randomUUID(),previous:prior,manualApply:true,scheduledEffectiveAt:item.effectiveAt,scheduledEffectiveWeek:item.week,effectiveAt:new Date(now).toISOString(),week:tradeTiming(data,now)?.currentWeek??null};
+  }else if(payload.action==='cancel'||payload.action==='requeue'){
    if(payload.confirm!==true)throw Error('Confirm the reversal or cancellation');
    const records=await movementRecords(db,leagueId,season.seasonId),row=records.find(r=>r.id===payload.transactionId);
    if(!row)throw Error('Transaction not found in active season');
@@ -285,6 +297,13 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
    }
    if(restoreWarnings.length)plan.restoreWarnings=restoreWarnings;
    if(priceRecoveries.length)plan.priceRecoveries=priceRecoveries;
+  }else if(payload.applyNow===true){
+   if(payload.confirm!==true||payload.editTradeId||!['manual_trade','free_agency'].includes(payload.kind))throw Error('Confirm a new immediate trade or Free Agency acquisition');
+   const data=readSeasonSnapshot(season.seasonData),queue=pendingMovements(data);
+   const next=planRosterTransaction(data,directory,rules,payload),reserved=new Set(queue.flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(ownershipKey));
+   if(next.operations.some(o=>[...o.remove,...o.add].some(n=>reserved.has(ownershipKey(n)))))throw Error('Edit or apply the existing queued movement first');
+   validatePending(next.data,directory,rules,queue);
+   plan={...next,id:crypto.randomUUID(),revision:crypto.randomUUID(),status:'effective',previous:null,manualApply:true,effectiveAt:new Date(now).toISOString(),week:tradeTiming(data,now)?.currentWeek??null};
   }else plan=prepareRosterMutation(season.seasonData,directory,rules,payload,now);
  }catch(e){return res(400,{error:e.message});}
  return commitMovement(db,c.body,userId,leagueId,plan);
@@ -307,12 +326,14 @@ async function commitMovement(db,context,userId,leagueId,plan){
   WHERE a.league_id=league_seasons.league_id AND a.status='active' AND f.id=json_extract(expected.value,'$[0]') AND f.name=json_extract(expected.value,'$[1]') AND sm.status IS json_extract(expected.value,'$[2]')))`;
  const args=[JSON.stringify(plan.data),leagueId,season.seasonId,season.seasonData,userId,ruleRow.salary_cap,ruleRow.team_salary_caps,ruleRow.min_roster_size,ruleRow.max_roster_size,ruleRow.team_trade_limit,ruleRow.free_agency_trade_limit,ruleRow.updated_at,directory.length,JSON.stringify(directory.map(x=>[x.franchiseId,x.franchiseName,x.participation??null]))];
  const meta={kind:plan.kind,source:'lamina-d1',tradeCreditsApplied:false,status:plan.status,...(plan.revision?{revision:plan.revision}:{}),...(plan.effectiveAt?{effectiveAt:plan.effectiveAt,effectiveWeek:plan.week}:{}),...(plan.status==='effective'&&plan.effectiveAt?{appliedAt:new Date().toISOString()}: {})};
+ if(plan.manualApply){meta.appliedManually=true;meta.appliedBy=userId;meta.appliedAt=plan.effectiveAt;if(plan.scheduledEffectiveAt){meta.scheduledEffectiveAt=plan.scheduledEffectiveAt;meta.scheduledEffectiveWeek=plan.scheduledEffectiveWeek;}}
+ if(plan.status==='queued'||plan.status==='cancelled'){meta.appliedManually=null;meta.appliedBy=null;meta.scheduledEffectiveAt=null;meta.scheduledEffectiveWeek=null;meta.appliedAt=null;}
  if(plan.kind==='free_agency'&&plan.status==='effective'&&Array.isArray(plan.droppedEntries))meta.droppedEntries=plan.droppedEntries;
  if(plan.kind==='free_agency'&&plan.historyMutation)meta.droppedEntries=null;
  let audit, auditArgs;
  if(plan.previous){
   const prior=plan.previous;
-  if(plan.historyMutation){
+  if(plan.historyMutation||plan.manualApply){
    sql+=" AND EXISTS(SELECT 1 FROM admin_roster_transactions t WHERE t.id=? AND t.league_id=league_seasons.league_id AND t.season_id=league_seasons.id AND t.metadata IS ? AND t.operations IS ?)";
    args.push(id,prior.rawMetadata,prior.rawOperations);
   }else{
@@ -324,9 +345,9 @@ async function commitMovement(db,context,userId,leagueId,plan){
   const previousRow=await db.prepare("SELECT metadata FROM admin_roster_transactions WHERE id=? AND league_id=? AND season_id=?").bind(id,leagueId,season.seasonId).first();
   if(!previousRow)return res(409,{error:'Queued movement history missing'});
   const old=JSON.parse(previousRow.metadata||'{}');
-  if(plan.status==='queued'||plan.historyMutation){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week,status:prior.status||'queued',appliedAt:prior.appliedAt||null,...(Array.isArray(old.droppedEntries)?{droppedEntries:old.droppedEntries}:{})}];}
+  if(plan.status==='queued'||plan.historyMutation||plan.manualApply){const revisions=Array.isArray(old.edits)?old.edits:[];if(revisions.length>=50)return res(409,{error:'Trade edit limit reached'});meta.edits=[...revisions,{at:new Date().toISOString(),actorId:userId,operations:prior.operations,reason:prior.reason,effectiveAt:prior.effectiveAt,effectiveWeek:prior.week,status:prior.status||'queued',appliedAt:prior.appliedAt||null,...(old.appliedManually?{appliedManually:true,appliedBy:old.appliedBy,scheduledEffectiveAt:old.scheduledEffectiveAt,scheduledEffectiveWeek:old.scheduledEffectiveWeek}:{}),...(Array.isArray(old.droppedEntries)?{droppedEntries:old.droppedEntries}:{})}];}
   if(plan.historyMutation){if(plan.restoreWarnings?.length)meta.historicalRestorations=[...(Array.isArray(old.historicalRestorations)?old.historicalRestorations:[]),{at:new Date().toISOString(),actorId:userId,action:plan.status,capWarnings:plan.restoreWarnings}];if(plan.priceRecoveries?.length)meta.priceRecoveries=[...(Array.isArray(old.priceRecoveries)?old.priceRecoveries:[]),...plan.priceRecoveries.map(x=>({...x,recoveredAt:new Date().toISOString(),actorId:userId}))];meta.appliedAt=null;if(plan.status==='cancelled'){meta.cancelledAt=new Date().toISOString();meta.cancelledBy=userId;}else{meta.requeuedAt=new Date().toISOString();meta.requeuedBy=userId;}}
-  if(plan.historyMutation){
+  if(plan.historyMutation||plan.manualApply){
    audit="UPDATE admin_roster_transactions SET operations=?,reason=?,metadata=json_patch(COALESCE(metadata,'{}'),json(?)) WHERE id=? AND league_id=? AND season_id=? AND metadata IS ? AND operations IS ? AND EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.rosterMutationId')=?)";
    auditArgs=[JSON.stringify(plan.operations),plan.reason,JSON.stringify(meta),id,leagueId,season.seasonId,prior.rawMetadata,prior.rawOperations,leagueId,season.seasonId,mutation];
   }else auditArgs=[JSON.stringify(plan.operations),plan.reason,JSON.stringify(meta),id,leagueId,season.seasonId,prior.revision,leagueId,season.seasonId,mutation];
