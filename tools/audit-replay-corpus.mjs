@@ -20,7 +20,7 @@ function readRaw(path){
  if(extname(path)==='.txt')return {log:source};
  const raw=JSON.parse(source);if(typeof raw?.log!=='string')throw Error('Raw Showdown JSON log required');return raw;
 }
-export function auditDirectory(directory,expected={},base=parserFor('2.9'),candidate=parserFor('2.11')){
+export function auditDirectory(directory,expected={},base=parserFor('2.9'),candidate=parserFor('2.12')){
  const files=readdirSync(directory).filter(p=>/\.(json|txt)$/.test(p)&&statSync(resolve(directory,p)).isFile()).sort();
  const rows=[];
  for(const name of files){const path=resolve(directory,name),id=basename(name,extname(name));try{rows.push(compareReplay(readRaw(path),id,base,candidate,expected[id]??null));}catch(e){rows.push({id,error:String(e.message||e)});}}
