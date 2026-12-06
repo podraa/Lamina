@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compareTest,testLog,redactId,archiveIds,handleParserTesting} from '../worker/lamina-parser-testing.mjs';
+import {compareTest,testLog,redactId,archiveIds,activeTestSeasons,currentSeasonIds,handleParserTesting} from '../worker/lamina-parser-testing.mjs';
 import {reviewedParsers} from '../worker/generated-parsers/index.mjs';
 const log=['|player|p1|A','|player|p2|B','|poke|p1|Pikachu','|poke|p2|Raichu','|switch|p1a: Pikachu|Pikachu|100/100','|switch|p2a: Raichu|Raichu|100/100','|turn|1','|move|p1a: Pikachu|Tackle|p2a: Raichu','|-damage|p2a: Raichu|0 fnt','|faint|p2a: Raichu','|win|A'].join('\n');
 const a=reviewedParsers.find(x=>x.version==='2.17'),b=reviewedParsers.find(x=>x.version==='2.18'),selection={baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha};
@@ -11,3 +11,22 @@ test('historical archive uses SELECT only and prefers the usable private link',a
 test('unauthenticated and cross-origin requests cannot reach corpus or parser execution',async()=>{const env={AUTH_PILOT_ENABLED:'true',AUTH_DB:{prepare(){throw Error('unexpected db')}}};const getSession=async()=>null;const url='https://lamina.example/api/pilot/admin/parser-testing';assert.equal((await handleParserTesting(new Request(url),env,{},getSession)).status,401);assert.equal((await handleParserTesting(new Request(url,{method:'POST',headers:{origin:'https://evil.example','content-type':'application/json'},body:'{}'}),env,{},getSession)).status,403);});
 
 test('authenticated non-site-admin cannot run tests or load archive IDs',async()=>{const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:'test@example.test',AUTH_DB:{prepare(sql){assert.match(sql,/SELECT role, status FROM site_admins/);return {bind(){return {first:async()=>null}}};}}};const getSession=async()=>({session:{id:'session'},user:{id:'ordinary-user',email:'test@example.test'}});const url='https://lamina.example/api/pilot/admin/parser-testing';assert.equal((await handleParserTesting(new Request(url),env,{},getSession)).status,403);assert.equal((await handleParserTesting(new Request(url,{method:'POST',headers:{origin:'https://lamina.example','content-type':'application/json'},body:JSON.stringify({...selection,raw:{log}})}),env,{},getSession)).status,403);});
+
+test('current-season loader reads both stores with active season and league scoping, deduplicating private IDs',async()=>{
+ const id='gen9ou-1234',full=id+'-'+'a'.repeat(31)+'pw',seen=[];
+ const db={prepare(sql){assert.match(sql,/^SELECT /);assert.match(sql,/s.id=r.season_id AND s.league_id=r.league_id/);assert.match(sql,/s.status='active' AND l.status='active'/);assert.match(sql,/AND l.id=\?/);seen.push(sql);return {bind(league){assert.equal(league,'league-a');return {all:async()=>({results:sql.includes('FROM league_replays')?[{replayId:full}]:[{replayId:id},{replayId:'gen9ou-5678'}]})}}}}};
+ const r=await currentSeasonIds(db,'league-a');assert.deepEqual(r.ids,[full,'gen9ou-5678']);assert.equal(seen.length,2);assert.equal(r.readOnly,true);assert.equal(r.testOnly,true);
+});
+test('all-active-leagues loader needs no league binding and is bounded',async()=>{
+ const db={prepare(sql){assert.match(sql,/^SELECT /);assert.doesNotMatch(sql,/AND l.id=\?/);assert.match(sql,/LIMIT 1501$/);return {all:async()=>({results:[]})}}};
+ assert.deepEqual((await currentSeasonIds(db)).ids,[]);
+});
+test('league selector only reads active league and season names',async()=>{
+ const db={prepare(sql){assert.match(sql,/^SELECT l.id AS leagueId/);assert.match(sql,/s.status='active' AND l.status='active'/);return {all:async()=>({results:[{leagueId:'a',leagueName:'League A',seasonId:'b',seasonName:'Season B'}]})}}};
+ assert.equal((await activeTestSeasons(db)).seasons[0].leagueId,'a');
+});
+test('all new corpus routes retain site-admin authorization',async()=>{
+ const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:'test@example.test',AUTH_DB:{prepare(sql){assert.match(sql,/SELECT role, status FROM site_admins/);return {bind(){return {first:async()=>null}}};}}};
+ const session=async()=>({session:{id:'session'},user:{id:'ordinary',email:'test@example.test'}});
+ for(const scope of ['current','seasons'])assert.equal((await handleParserTesting(new Request('https://lamina.example/api/pilot/admin/parser-testing?scope='+scope),env,{},session)).status,403);
+});

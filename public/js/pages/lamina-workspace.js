@@ -1457,11 +1457,33 @@ function renderParserTestingHub(root,data){
  const stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
  const start=btn('Run queued tests',run,'primary-action');
  const add=btn('Add links',()=>{if(running)return;for(const x of input.value.split(/\s+/))addLink(x);input.value='';refresh();});
- const archive=btn('Load historical replay IDs',async()=>{if(running||loadingFiles||loadingArchive)return;loadingArchive=true;refresh();try{const r=await fetch('/api/pilot/admin/parser-testing',{credentials:'same-origin',cache:'no-store'}),x=await r.json();if(!r.ok||!x.testOnly)throw Error(x.error||'Archive unavailable');if(!visible())return;for(const id of x.ids)addLink(id);status.textContent=x.ids.length+' historical IDs found'+(x.limited?' (limited)':'')+'. Raw logs are fetched during testing; unavailable links can be replaced with uploaded logs.';}catch(e){if(visible())status.textContent=safeMsg(e);}finally{loadingArchive=false;refresh();}});
+ const league=el('select');league.append(new Option('All active leagues',''));
+ const endpoint='/api/pilot/admin/parser-testing';
+ async function loadCorpus(scope){
+  if(running||loadingFiles||loadingArchive)return;loadingArchive=true;refresh();
+  try{
+   const q=new URLSearchParams({scope});if(scope==='current'&&league.value)q.set('league',league.value);
+   const r=await fetch(endpoint+'?'+q,{credentials:'same-origin',cache:'no-store'}),x=await r.json();
+   if(!r.ok||!x.testOnly||!Array.isArray(x.ids))throw Error(x.error||'Test corpus unavailable');
+   if(!visible())return;
+   const before=jobs.size;for(const id of x.ids)addLink(id,scope);
+   status.textContent=x.ids.length+' '+(scope==='current'?'current-season':'historical')+' IDs found; '+(jobs.size-before)+' new replay(s) added'+(x.limited?' (source limited)':'')+'. Duplicate links share one test; raw logs are fetched during testing.';
+  }catch(e){if(visible())status.textContent=safeMsg(e);}finally{loadingArchive=false;refresh();}
+ }
+ const archive=btn('Load historical replay IDs',()=>loadCorpus('historical'));
+ const current=btn('Load current season replays',()=>loadCorpus('current'));
+ async function loadSeasons(){
+  try{
+   const r=await fetch(endpoint+'?scope=seasons',{credentials:'same-origin',cache:'no-store'}),x=await r.json();
+   if(!r.ok||!x.testOnly||!Array.isArray(x.seasons)||!visible())return;
+   const names=new Map();for(const row of x.seasons){if(!names.has(row.leagueId))names.set(row.leagueId,row.leagueName);}
+   for(const [id,name] of names)league.append(new Option(name,id));
+  }catch{/* All active leagues remains usable if the optional list fails. */}
+ }
  const clear=btn('Clear test queue',()=>{if(running)return;jobs.clear();results=[];report.replaceChildren();status.textContent='Test queue cleared. No live records changed.';refresh();});
- function refresh(){queue.textContent=jobs.size+' test replay(s) queued. Maximum '+cap+'. Queue lives in this page session only.';const busy=running||loadingFiles||loadingArchive;start.disabled=busy||!jobs.size;archive.disabled=add.disabled=clear.disabled=files.disabled=input.disabled=base.disabled=candidate.disabled=busy;stop.hidden=!running;download.hidden=running||!results.length;}
- function addLink(value){if(jobs.size>=cap||typeof value!=='string')return;let id=value.trim();if(!id)return;if(id.startsWith('https://')){try{const u=new URL(id);if(u.origin!=='https://replay.pokemonshowdown.com'||u.username||u.password||u.search||u.hash)return;id=u.pathname.slice(1);}catch{return;}}if(!/^[a-z0-9][a-z0-9-]{4,179}$/i.test(id))return;const key=redact(id.toLowerCase()),old=jobs.get(key);if(!old||id.length>(old.replay||'').length)jobs.set(key,{replay:id,title:key});}
- function addRaw(raw){if(jobs.size>=cap||typeof raw?.log!=='string'||new TextEncoder().encode(raw.log).length>512*1024)return;jobs.set('file-'+(++serial),{raw:{log:raw.log,format:typeof raw.format==='string'?raw.format:'',formatid:typeof raw.formatid==='string'?raw.formatid:''},title:'Uploaded log '+serial});}
+ function refresh(){const counts={current:0,historical:0,custom:0};for(const job of jobs.values())for(const source of job.corpora||[])counts[source]++;queue.textContent=jobs.size+' unique replay(s) queued · '+counts.current+' current · '+counts.historical+' historical · '+counts.custom+' custom (overlap counted once in queue). Maximum '+cap+'. Page session only.';const busy=running||loadingFiles||loadingArchive;start.disabled=busy||!jobs.size;current.disabled=league.disabled=archive.disabled=add.disabled=clear.disabled=files.disabled=input.disabled=base.disabled=candidate.disabled=busy;stop.hidden=!running;download.hidden=running||!results.length;}
+ function addLink(value,corpus='custom'){if(typeof value!=='string')return;let id=value.trim();if(!id)return;if(id.startsWith('https://')){try{const u=new URL(id);if(u.origin!=='https://replay.pokemonshowdown.com'||u.username||u.password||u.search||u.hash)return;id=u.pathname.slice(1);}catch{return;}}if(!/^[a-z0-9][a-z0-9-]{4,179}$/i.test(id))return;const key=redact(id.toLowerCase()),old=jobs.get(key);if(!old&&jobs.size>=cap)return;const corpora=[...new Set([...(old?.corpora||[]),corpus])];jobs.set(key,{replay:!old||id.length>(old.replay||'').length?id:old.replay,title:key,corpora});}
+ function addRaw(raw){if(jobs.size>=cap||typeof raw?.log!=='string'||new TextEncoder().encode(raw.log).length>512*1024)return;jobs.set('file-'+(++serial),{raw:{log:raw.log,format:typeof raw.format==='string'?raw.format:'',formatid:typeof raw.formatid==='string'?raw.formatid:''},title:'Uploaded log '+serial,corpora:['custom']});}
  function ingest(x){if(typeof x==='string'){if(x.includes('|win|'))addRaw({log:x});else for(const id of x.split(/\s+/))addLink(id);}else if(Array.isArray(x)){for(const row of x){if(jobs.size>=cap)break;ingest(row);}}else if(x&&typeof x==='object'){if(typeof x.log==='string')addRaw(x);else if(typeof x.replayId==='string')addLink(x.replayId);else if(typeof x.id==='string')addLink(x.id);else if(Array.isArray(x.replays))ingest(x.replays);}}
  files.addEventListener('change',async()=>{if(running||loadingFiles||loadingArchive)return;loadingFiles=true;refresh();let failed=0;const before=jobs.size;try{for(const file of files.files||[]){if(!visible())break;if(file.size>8*1024*1024){failed++;continue;}try{const text=await file.text();if(/\.json$/i.test(file.name))ingest(JSON.parse(text));else ingest(text);}catch{failed++;}}}finally{files.value='';loadingFiles=false;status.textContent=(jobs.size-before)+' replay(s) added.'+(failed?' '+failed+' file(s) could not be read or exceeded the size limit.':'');refresh();}});
  async function run(){
@@ -1470,24 +1492,24 @@ function renderParserTestingHub(root,data){
   running=true;cancelled=false;results=[];report.replaceChildren();stop.disabled=false;refresh();let failed=0,review=0;
   try{for(const job of jobs.values()){
    if(cancelled||!visible())break;
-   const {title,...payload}=job;
+   const {title,corpora,...payload}=job;
    try{const r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha})});let x;try{x=await r.json();}catch{throw Error('Testing endpoint returned HTTP '+r.status+' ('+(r.headers.get('content-type')||'unknown content type')+'), not JSON.');}if(!r.ok||!x.testOnly||!x.validated)throw Error(x.error||'Test not confirmed');
     if(!visible())break;
-    results.push({title,...x});const c=x.comparison;const bad=c.candidate.issues.length>0;if(bad)failed++;else if(c.reviewRequired)review++;
-    const detail=el('details','diagnostics');detail.append(el('summary','',title+' · '+(bad?'Invariant failure':c.reviewRequired?'Review required':'No differences')));
+    results.push({title,corpora,...x});const c=x.comparison;const bad=c.candidate.issues.length>0;if(bad)failed++;else if(c.reviewRequired)review++;
+    const detail=el('details','diagnostics');detail.append(el('summary','',title+' · '+corpora.join(' + ')+' · '+(bad?'Invariant failure':c.reviewRequired?'Review required':'No differences')));
     detail.append(el('p','small muted',c.changeCount+' numeric changes · '+c.sectionCount+' evidence changes · raw log SHA '+x.logSha.slice(0,12)));
     for(const issue of c.candidate.issues)detail.append(el('p','alert',issue));
     for(const change of c.changes)detail.append(el('p','small',change.pokemon+' · '+change.metric+': '+(change.before??'unknown')+' → '+(change.after??'unknown')));
     const evidence=el('details','diagnostics');evidence.append(el('summary','','Attribution, warnings and event evidence'),el('pre','small',JSON.stringify({attribution:c.candidate.attribution,warnings:c.candidate.warnings,evidence:c.evidence},null,2)));detail.append(evidence);report.append(detail);
-   }catch(e){failed++;results.push({title,error:safeMsg(e)});if(visible())report.append(el('p','alert',title+': '+safeMsg(e)));}
+   }catch(e){failed++;results.push({title,corpora,error:safeMsg(e)});if(visible())report.append(el('p','alert',title+': '+safeMsg(e)));}
    status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed';
   }}finally{running=false;refresh();status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed. No live records changed.';}
  }
  const imports=el('div','admin-test-step'),runStep=el('div','admin-test-step'),resultsStep=el('div','admin-test-step');
- imports.append(el('h3','','1. Add test replays'),el('p','muted small','Paste links, upload raw logs or load historical IDs. Private replay passwords are excluded from audit exports.'),input,append(el('div','toolbar'),add,archive),label('Upload replay files or JSON manifest',files),append(el('div','admin-queue-bar'),queue,clear));
+ imports.append(el('h3','','1. Add test replays'),el('p','muted small','Paste links, upload raw logs or combine current-season and historical replay IDs. Private replay passwords are excluded from audit exports.'),input,append(el('div','toolbar'),add,archive),label('Current season league',league),current,label('Upload replay files or JSON manifest',files),append(el('div','admin-queue-bar'),queue,clear));
  runStep.append(el('h3','','2. Compare parsers'),append(el('div','admin-test-selects'),label('Baseline parser',base),label('Candidate parser',candidate)),append(el('div','toolbar'),start,stop),status);
  resultsStep.append(el('h3','','3. Review and export'),el('p','muted small','Expand a replay to inspect its numeric changes and attribution evidence.'),download,report);
- p.panel.append(imports,runStep,resultsStep);refresh();
+ p.panel.append(imports,runStep,resultsStep);refresh();void loadSeasons();
 }
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
@@ -1513,7 +1535,7 @@ function renderSiteAdminOverview(root,data){
  ]));
  const quick=el('div','admin-tool-grid');
  for(const [key,title,description,status] of [
-   ['parser-testing','Parser Testing Hub','Test historical and custom replays without changing live data.','Isolated testing'],
+   ['parser-testing','Parser Testing Hub','Test current-season, historical and custom replays without changing live data.','Isolated testing'],
    ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
    ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
    ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
