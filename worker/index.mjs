@@ -137,6 +137,7 @@ export default {
     if(url.pathname==='/api/pilot/admin/recovery-inspection'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleRecoveryInspection}=await import('./lamina-recovery-inspection.mjs');return handleRecoveryInspection(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/replay-reconciliation'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleReplayReconciliation}=await import('./lamina-replay-reconciliation.mjs');return handleReplayReconciliation(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/infrastructure'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleInfrastructure}=await import('./lamina-infrastructure.mjs');return handleInfrastructure(request,env,ctx,getPilotSession);}
+    if(url.pathname==='/api/pilot/admin/parser-testing'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserTesting}=await import('./lamina-parser-testing.mjs');return handleParserTesting(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/parsers'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserAdmin}=await import('./lamina-parser-admin.mjs');return handleParserAdmin(request,env,ctx,getPilotSession);}
     if (url.pathname === '/api/pilot/admin/mvp-setup') {
       const { getPilotSession } = await import('./lamina-auth.mjs');
