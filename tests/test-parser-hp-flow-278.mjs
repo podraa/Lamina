@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const window={SBL:{}};
+vm.runInNewContext(readFileSync(new URL('../public/parser-v2.18.js',import.meta.url),'utf8'),{window});
+const head=["|player|p1|A","|player|p2|B","|poke|p1|Skarmory","|poke|p2|Pikachu","|switch|p1a: Skarmory|Skarmory|200/200","|switch|p2a: Pikachu|Pikachu|100/100","|turn|1"];
+const parse=lines=>window.SBL.replays.parseLog({log:[...head,...lines,'|win|A'].join('\n')},'flow');
+const sum=(r,direction,effect)=>r.hpFlow.rows.filter(x=>x.direction===direction&&x.effect===effect).reduce((n,x)=>n+x.amount,0);
+test('actual recovery is normalized to max HP and capped by actual gain',()=>{const r=parse(['|move|p2a: Pikachu|Tackle|p1a: Skarmory','|-damage|p1a: Skarmory|180/200','|move|p1a: Skarmory|Roost|p1a: Skarmory','|-heal|p1a: Skarmory|200/200']);assert.equal(sum(r,'healing','Roost'),10);assert.equal(sum(r,'damage','Tackle'),10);});
+test('HP spending and Life Orb are included without crediting opposing damage',()=>{const r=parse(['|-damage|p1a: Skarmory|150/200|[from] move: Substitute','|-damage|p2a: Pikachu|90/100|[from] item: Life Orb']);assert.equal(sum(r,'damage','Substitute'),25);assert.equal(sum(r,'damage','Life Orb'),10);assert.equal(Object.values(r.mons).reduce((n,m)=>n+m.damageDealt,0),0);});
+test('held item recovery and source/recipient identity',()=>{const r=parse(['|-damage|p1a: Skarmory|160/200|[from] Sandstorm','|-heal|p1a: Skarmory|172/200|[from] item: Leftovers']);const row=r.hpFlow.rows.find(x=>x.effect==='Leftovers');assert.equal(row.amount,6);assert.equal(row.target,'Skarmory');assert.equal(row.source,'Skarmory');});
+test('off-field recovery is observed once and not assumed to be Regenerator',()=>{const r=parse(['|-damage|p1a: Skarmory|100/200|[from] Sandstorm','|switch|p1a: Garchomp|Garchomp|100/100','|switch|p1a: Skarmory|Skarmory|150/200','|switch|p1a: Garchomp|Garchomp|100/100','|switch|p1a: Skarmory|Skarmory|150/200']);assert.equal(sum(r,'healing','Between entries (source unknown)'),25);});
+test('Pain Split recovery and loss independent of kill scoring',()=>{const r=parse(['|-damage|p1a: Skarmory|50/200|[from] Sandstorm','|move|p1a: Skarmory|Pain Split|p2a: Pikachu','|-sethp|p1a: Skarmory|75/200|p2a: Pikachu|75/100']);assert.equal(sum(r,'healing','Pain Split'),12.5);assert.equal(sum(r,'damage','Pain Split'),25);});
