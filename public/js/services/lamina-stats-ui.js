@@ -169,32 +169,10 @@ function fixtureGame(games,week,home,away){
 // roster-strength assumptions. Use verified previous fixture rounds only.
 // Updates within a round use frozen ratings so fixture ordering is irrelevant.
 function fixtureOdds(ladder,week,home,away){
- const number=x=>{const m=String(x??'').trim().match(/^(?:week\s*)?(\d+)$/i);return m&&Number.isSafeInteger(Number(m[1]))&&Number(m[1])>0?Number(m[1]):null;};
- const target=number(week),groups=ladder?.groups;
- if(target===null||home===away||ladder?.status!=='verified_fixture_based'||ladder.partialReplayIndex||!Array.isArray(groups)||!Array.isArray(ladder.matchResults))return null;
- const teams=new Set(groups.flatMap(g=>(g.standings||[]).map(t=>t.team)));
- if(!teams.has(home)||!teams.has(away))return null;
- const rating=new Map([...teams].map(t=>[t,1500])),played=new Map([...teams].map(t=>[t,0])),rounds=new Map(),seen=new Set();
- const chance=(a,b)=>1/(1+10**((b-a)/400));
- let count=0;
- for(const r of ladder.matchResults){
-  const w=number(r?.week);
-  if(w===null||w>=target)continue;
-  if(!teams.has(r.home)||!teams.has(r.away)||r.home===r.away||![r.home,r.away].includes(r.winner))return null;
-  const key=JSON.stringify([w,...[r.home,r.away].sort()]);if(seen.has(key))return null;seen.add(key);
-  if(!rounds.has(w))rounds.set(w,[]);rounds.get(w).push(r);
- }
- for(const [,rows] of [...rounds].sort(([a],[b])=>a-b)){
-  const delta=new Map();for(const r of rows){
-   const d=32*((r.winner===r.home?1:0)-chance(rating.get(r.home),rating.get(r.away)));
-   delta.set(r.home,(delta.get(r.home)||0)+d);delta.set(r.away,(delta.get(r.away)||0)-d);
-   for(const t of [r.home,r.away])played.set(t,played.get(t)+1);count++;
-  }
-  for(const [t,d] of delta)rating.set(t,rating.get(t)+d);
- }
- const raw=chance(rating.get(home),rating.get(away));
- const homePercent=Math.max(1,Math.min(99,Math.round(raw*100))),awayPercent=100-homePercent;
- return {homePercent,awayPercent,homeOdds:100/homePercent,awayOdds:100/awayPercent,homeGames:played.get(home),awayGames:played.get(away),matches:count,early:Math.min(played.get(home),played.get(away))<5,partial:!!(ladder.unverifiedMatches||ladder.unreadableReplayCount),model:'elo-season-v1'};
+ const wk=x=>String(x??'').trim().replace(/^week\s*/i,'');
+ if(ladder?.partialReplayIndex||!Array.isArray(ladder?.fixtureOdds))return null;
+ const rows=ladder.fixtureOdds.filter(r=>wk(r.week)===wk(week)&&r.home===home&&r.away===away&&r.model==='elo-season-v1');
+ return rows.length===1?rows[0]:null;
 }
 function crestNames(team){
  const names=(team?.pokemon||[]).filter(m=>typeof m?.name==='string'&&m.name.trim()).slice().sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name)).map(m=>m.name);

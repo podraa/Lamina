@@ -1,5 +1,7 @@
 import {readConfig,qualify} from './lamina-finals-rules.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {siteAdminFor} from './lamina-admin.mjs';
+import {buildSeasonElo,publicEloProjection} from './lamina-elo.mjs';
 /**
  * Lamina ladder: verified, fixture-driven read model.
  * A replay must be explicitly mapped to both fixture franchises and have
@@ -210,7 +212,8 @@ async function participants(db,leagueId,seasonId){
  ORDER BY f.name LIMIT 200`).bind(seasonId,leagueId).all();
  return out.results||[];
 }
-export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=false}={}){
+export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=false,includeElo=false}={}){
+ if(includeElo&&!(await siteAdminFor(db,userId)).isSiteAdmin)return {status:403,body:{error:'Site admin access required'}};
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const season=await db.prepare(`SELECT id AS seasonId,name AS seasonName,data AS seasonData
@@ -222,8 +225,9 @@ export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=
  const people=await participants(db,leagueId,season.seasonId);
  const replay=await readSeasonReplayInputs(db,leagueId,season.seasonId);
  const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases,{includeMvpCandidates});
+ const model=buildSeasonElo({...projected,partialReplayIndex:replay.partial},fixture);
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
-    ...projected,partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
+    ...projected,...publicEloProjection(model,includeElo),partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }
 export async function handlePilotLadder(request,env,ctx,getSession){
  if(request.method!=='GET')return reply(405,{error:'Method not allowed'});
@@ -236,7 +240,7 @@ export async function handlePilotLadder(request,env,ctx,getSession){
  if(!session?.session?.id||!session.user?.id||!session.user?.email)return reply(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,session.user)))return reply(403,{error:'Outside pilot'});
  try{
-  const result=await loadLadder(env.AUTH_DB,session.user.id,session.user.email,match[1]);
+  const result=await loadLadder(env.AUTH_DB,session.user.id,session.user.email,match[1],{includeElo:new URL(request.url).searchParams.get('elo')==='1'});
   return reply(result.status,result.body);
  }catch(e){
   console.warn('[Lamina ladder] projection failed:',e?.message||'unknown');

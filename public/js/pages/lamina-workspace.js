@@ -386,7 +386,7 @@ async function refreshView(force=false){
    else if(view==='site-admin'){
      data=await request('/api/pilot/admin/site');
      if(data.readOnly!==true||data.siteAdmin?.isSiteAdmin!==true)throw Error('Site admin scope check failed');
-     [data.mvpSetup,data.parsers,data.infrastructure]=await Promise.all([request('/api/pilot/admin/mvp-setup').catch(()=>null),request('/api/pilot/admin/parsers').catch(()=>null),request('/api/pilot/admin/infrastructure').catch(()=>null)]);
+     [data.mvpSetup,data.parsers,data.infrastructure,data.elo]=await Promise.all([request('/api/pilot/admin/mvp-setup').catch(()=>null),request('/api/pilot/admin/parsers').catch(()=>null),request('/api/pilot/admin/infrastructure').catch(()=>null),league?request('/api/pilot/ladder/'+encodeURIComponent(league)+'?elo=1').catch(()=>null):null]);if(data.elo?.league?.leagueId!==league)data.elo=null;
    }
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view||league!==s.leagueId||owner!==s.data)return;
@@ -1730,7 +1730,7 @@ function renderParserTestingHub(root,data){
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
@@ -1738,8 +1738,22 @@ function renderSiteAdmin(root,data){
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
    else if(tab==='mvp-setup')renderSiteMvpSetup(body,data);
+   else if(tab==='elo')renderSiteElo(body,data);
    else renderSiteAdminOverview(body,data);
  });
+}
+function renderSiteElo(root,data){
+ if(!canSiteAdmin())return;
+ const model=data.elo?.elo;
+ root.append(heading('Private Elo ratings',s.leagueName+' · '+(data.elo?.season?.name||'Active season')));
+ if(!model||data.elo?.league?.leagueId!==s.leagueId){childrenEmpty(root,'No Elo ratings available','Select a league with an active season and verified fixtures.');return;}
+ root.append(metrics([['Starting rating',fmt(model.startRating),'Every franchise'],['K-factor',fmt(model.kFactor),'Rating adjustment'],['Verified matches',fmt(model.matches),'Current season']]));
+ const p=card('Franchise ratings','Site admin only. Recomputed from verified results; independent of official standings, MVP and parser luck.');
+ const wrap=el('div','stats-scroll'),table=el('table','stats-table lamina-stat-table'),head=el('thead'),h=el('tr'),body=el('tbody');
+ for(const label of ['#','Franchise','Elo','Played','W–L','Last change','Last week'])h.append(el('th','',label));head.append(h);
+ for(const [i,r] of model.ratings.entries()){const row=el('tr');for(const v of [i+1,r.team,r.rating.toFixed(1),r.games,r.wins+'–'+r.losses,r.lastChange===null?'N/A':(r.lastChange>0?'+':'')+r.lastChange.toFixed(1),r.lastWeek??'N/A'])row.append(el('td','',v));body.append(row);}
+ table.append(head,body);wrap.append(table);p.panel.append(wrap,el('p','small muted','Season reset: 1500. Results in the same fixture week update simultaneously. Unverified matches do not affect ratings. Public fixture popups expose estimates only, not this table.'));
+ root.append(p.panel);
 }
 function renderSiteAdminOverview(root,data){
  const t=data.totals||{},active=data.parsers?.active?.version,latest=data.parsers?.versions?.at(-1)?.version;
@@ -1755,7 +1769,8 @@ function renderSiteAdminOverview(root,data){
    ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
    ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
    ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
-   ['mvp-setup','MVP Setup','Review voting schema and activation status.',data.mvpSetup?.ready?'Enabled':'Setup status']
+   ['mvp-setup','MVP Setup','Review voting schema and activation status.',data.mvpSetup?.ready?'Enabled':'Setup status'],
+   ['elo','Elo ratings','Private ratings for the selected league and season. Used for entertainment-only fixture odds.',data.elo?.elo?'Available':'No rating data']
  ]){
    const tile=card(title,description);
    tile.panel.classList.add('admin-tool-card');
