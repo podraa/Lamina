@@ -59,7 +59,7 @@ test('stats detail has an explicit bounded coverage limit',()=>{
  assert.equal(p.games.length,300);assert.equal(p.limited,true);
 });
 test('all original Stats destinations are present without raw Supabase access',()=>{
- for(const label of ['League Overview','Pokémon Search','Damage Leaderboard','Assist Leaderboard','Golden Fist','Luckiest','Misc','Franchise Stats','Replay Browser'])assert.ok(source.includes(label));
+ for(const label of ['League Overview','Pokémon Search','Damage Leaderboard','Assist Leaderboard','Golden Fist','Luckiest','Misc','Franchise Stats','Battle history'])assert.ok(source.includes(label));
  assert.doesNotMatch(source,/innerHTML|supabase/i);
 });
 
