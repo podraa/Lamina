@@ -94,8 +94,9 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId,{battleObse
    const hpFlow=flowKnown?{unknownEvents:num(r.hpFlow.unknownEvents),limited:r.hpFlow.rows.length>1500,rows:r.hpFlow.rows.slice(0,1500).flatMap(x=>{
      if(!['damage','healing'].includes(x.direction)||!teams[x.targetSide]||optionalNum(x.amount)===null||x.amount<=0)return [];
      const target=identity(x.targetSide,str(x.target)),source=teams[x.sourceSide]?identity(x.sourceSide,str(x.source)):null;
-     if(projected.identityMap?.[x.targetSide]&&!target)return [];
-     return [{direction:x.direction,category:str(x.category,80),effect:str(x.effect,100),amount:num(x.amount),events:num(x.events),source:source?.species||(!projected.identityMap?.[x.sourceSide]?str(x.source):null)||null,sourceTeam:source||!projected.identityMap?.[x.sourceSide]?teams[x.sourceSide]||null:null,target:target?.species||str(x.target),targetTeam:teams[x.targetSide]}];
+     // Observed HP change survives even if one endpoint cannot be matched.
+     // Explicit form IDs alone authorize season profile/leaderboard credit.
+     return [{direction:x.direction,category:str(x.category,80),effect:str(x.effect,100),amount:num(x.amount),events:num(x.events),source:source?.species||str(x.source)||null,sourceTeam:teams[x.sourceSide]||null,sourceFormId:source?.formId||null,target:target?.species||str(x.target)||null,targetTeam:teams[x.targetSide],targetFormId:target?.formId||null}];
    })}:null;
    if(hpFlow&&Array.isArray(r.hpFlow.substituteHits))hpFlow.substituteHits=r.hpFlow.substituteHits.slice(0,1500).flatMap(x=>{
      if(!teams[x.sourceSide]||!teams[x.targetSide]||!str(x.move)||!str(x.target)||!str(x.source)||!(num(x.hits)>0))return [];
@@ -105,20 +106,20 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId,{battleObse
    const healingRows=flowKnown?r.hpFlow.rows.filter(x=>x?.direction==='healing'&&x.category!=='HP redistribution'): [];
    const incompleteHealing=healingRows.some(x=>optionalNum(x.amount)===null||!teams[x.targetSide]||!str(x.target));
    const completeFlow=!!hpFlow&&Number.isSafeInteger(r.hpFlow.unknownEvents)&&r.hpFlow.unknownEvents===0&&!hpFlow.limited&&!incompleteHealing;
-   // A source is uncertain when its row is dropped because a recipient
-   // is unresolved, or when the source itself cannot be matched. Unrelated
-   // roster mismatches with no healing evidence do not invalidate the total.
+   // Source and target are independently attributable. A known healer
+   // retains credit for a measured heal even when its recipient is unresolved.
+   // Unknown source/target identities cannot be guessed from observed labels.
    const lostHealing=healingRows.filter(x=>optionalNum(x.amount)>0).map(x=>({x,target:identity(x.targetSide,str(x.target)),source:teams[x.sourceSide]?identity(x.sourceSide,str(x.source)):null}));
    for(const p of pokemon){
      p.observedMoves=Array.isArray(p.observedMoves)?p.observedMoves.slice(0,80).map(x=>({name:str(x.name,100),uses:num(x.uses)})).filter(x=>x.name&&x.uses>0):null;
      const side=p.franchiseName===teams.p1?'p1':'p2',matching=Object.values(obj(r.mons)).filter(m=>m?.side===side&&identity(side,m.species)?.formId===p.formId);
      p.observedItems=[...new Set(matching.flatMap(m=>Object.keys(obj(m.confirmedItems))).map(x=>str(x,100)).filter(Boolean))].slice(0,30);
      p.observedAbilities=Array.isArray(r.abilityEvidence?.events)?[...new Set(r.abilityEvidence.events.filter(e=>e?.side===side&&identity(side,e.pokemon)?.formId===p.formId&&['revealed','activated','effect','changed'].includes(e.kind)).map(e=>str(e.ability,80)).filter(Boolean))].slice(0,30):null;
-     p.damageHealed=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.targetTeam===p.franchiseName&&formId(x.target)===p.formId).reduce((n,x)=>n+x.amount,0):null;
+     p.damageHealed=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.targetTeam===p.franchiseName&&x.targetFormId===p.formId).reduce((n,x)=>n+x.amount,0):null;
      p.healingKnown=completeFlow&&!lostHealing.some(({x,target})=>!target&&potential(p,x.targetSide,str(x.target)));
-     p.healingProvided=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.sourceTeam===p.franchiseName&&formId(x.source)===p.formId).reduce((n,x)=>n+x.amount,0):null;
+     p.healingProvided=hpFlow?hpFlow.rows.filter(x=>x.direction==='healing'&&x.category!=='HP redistribution'&&x.sourceTeam===p.franchiseName&&x.sourceFormId===p.formId).reduce((n,x)=>n+x.amount,0):null;
      // Provided totals count only attributed recovery. Unknown sources are not assigned to recipients.
-     p.healingProvidedKnown=completeFlow&&!lostHealing.some(({x,target,source})=>source?(!target&&projected.identityMap?.[x.targetSide]&&source===p):potential(p,x.sourceSide,str(x.source)));
+     p.healingProvidedKnown=completeFlow&&!lostHealing.some(({x,source})=>!source&&potential(p,x.sourceSide,str(x.source)));
    }
    const luckTeams=['p1','p2'].flatMap(side=>r.luck?.[side]&&typeof r.luck[side]==='object'?[{team:teams[side],...luck(r.luck[side])}]:[]);
    const luckPokemon=Object.entries(obj(r.luckPokemon)).slice(0,48).flatMap(([k,l])=>{

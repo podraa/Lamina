@@ -36,13 +36,17 @@ function observedMoves(games,query){
  }
  return {eligible,covered,rows:[...out.values()].sort((a,b)=>b.games-a.games||b.uses-a.uses||a.name.localeCompare(b.name))};
 }
+// Older cached projections lacked explicit endpoint form IDs; newer
+// projections distinguish observed labels from verified season identities.
+function flowForm(row,role){const field=role+'FormId';return Object.prototype.hasOwnProperty.call(row,field)?row[field]:ident(row[role]);}
+function flowName(row,role){const name=row[role];return name?(name+(Object.prototype.hasOwnProperty.call(row,role+'FormId')&&!row[role+'FormId']?' (roster unverified)':'')):'Unknown '+role;}
 function relatedFlow(games,query,direction='damage',role='source'){
  const out=new Map();let covered=0,unknown=false;
  for(const g of games){
    const relevant=(g.pokemon||[]).some(m=>matchMon(m,query));if(!relevant)continue;
    if(!g.hpFlow)continue;covered++;if(g.hpFlow.unknownEvents||g.hpFlow.limited||(direction==='healing'?(g.pokemon||[]).some(m=>matchMon(m,query)&&(role==='source'?m.healingProvidedKnown!==true:m.healingKnown!==true)):g.unresolvedRosterForms))unknown=true;
    for(const x of g.hpFlow.rows||[]){
-     if(x.direction!==direction||x.category==='HP redistribution'||ident(x[role])!==query.formId||query.teams?.length&&!query.teams.includes(x[role+'Team']))continue;
+     if(x.direction!==direction||x.category==='HP redistribution'||flowForm(x,role)!==query.formId||query.teams?.length&&!query.teams.includes(x[role+'Team']))continue;
      const key=JSON.stringify([x.category,x.effect]),r=out.get(key)||{category:x.category,effect:x.effect,amount:0,events:0};
      r.amount+=numeric(x.amount);r.events+=numeric(x.events);out.set(key,r);
    }
@@ -53,7 +57,7 @@ function relatedFlow(games,query,direction='damage',role='source'){
 function healingBreakdown(games,query){
  const caused={self:0,teammates:0,opponents:0,unknown:0},regained={self:0,teammates:0,opponents:0,unknown:0};
  let battles=0,covered=0,partial=false;
- const matches=(x,role)=>ident(x[role])===query.formId&&(!query.teams?.length||query.teams.includes(x[role+'Team']));
+ const matches=(x,role)=>flowForm(x,role)===query.formId&&(!query.teams?.length||query.teams.includes(x[role+'Team']));
  const relation=x=>!x.source||!x.target||!x.sourceTeam||!x.targetTeam?'unknown':x.sourceTeam!==x.targetTeam?'opponents':ident(x.source)===ident(x.target)?'self':'teammates';
  for(const g of games){
    const mons=(g.pokemon||[]).filter(m=>matchMon(m,query));if(!mons.length)continue;battles++;
@@ -84,7 +88,7 @@ function battleHealthGroups(flow,direction,team){
  const groups=new Map();
  for(const row of flow?.rows||[]){
   if(row.direction!==direction||row.targetTeam!==team||row.category==='HP redistribution')continue;
-  const key=ident(row.target),group=groups.get(key)||{target:row.target,team,amount:0,rows:[]};
+  const key=JSON.stringify([flowForm(row,'target'),ident(row.target)]),group=groups.get(key)||{target:row.target||'Unknown target',targetLabel:flowName(row,'target'),team,amount:0,rows:[]};
   group.amount+=numeric(row.amount);group.rows.push(row);groups.set(key,group);
  }
  return [...groups.values()].sort((a,b)=>b.amount-a.amount||a.target.localeCompare(b.target)).map(x=>({...x,rows:x.rows.slice().sort((a,b)=>b.amount-a.amount)}));
@@ -439,10 +443,10 @@ function render(root,data,u,{analysisOnly=false}={}){
   content.replaceChildren();for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.direction===direction));const title=direction==='damage'?'HP lost':'HP restored',comparison=el('div','stat-health-summary');
   for(const team of g.teams){const total=battleHealthGroups(g.hpFlow,direction,team).reduce((n,x)=>n+x.amount,0),card=tint(el('div','stat-health-total'),[team]);card.append(el('small','muted',team),el('strong','',format(total,1)+'%'),el('span','muted',title+' recorded'));comparison.append(card);}content.append(comparison);
   for(const team of g.teams){const groups=battleHealthGroups(g.hpFlow,direction,team),section=tint(el('section','stat-health-team'),[team]);section.append(el('h4','',team));if(!groups.length)section.append(el('p','muted','No recorded entries.'));
-   for(const group of groups){const box=el('details','stat-health-mon'),head=el('summary'),copy=el('span','stat-health-mon-copy'),val=el('span','stat-health-mon-value');copy.append(el('strong','',group.target),el('small','muted',group.rows.length+' source groups · '+group.rows.reduce((n,r)=>n+numeric(r.events),0)+' recorded events'));val.append(el('strong','',format(group.amount,1)+'%'),el('small','muted',title));head.append(icon('taken',group.target),copy,val);box.append(head);
-    const lines=el('div','stat-health-source-list');for(const r of group.rows){const line=el('div','stat-health-source'),words=el('div','stat-health-source-copy');words.append(el('strong','',r.effect||'Unspecified effect'),el('small','muted','From '+(r.source||'Unknown source')+(r.sourceTeam&&r.sourceTeam!==team?' · '+r.sourceTeam:'')+(r.events>0?' · '+r.events+(r.events===1?' occurrence':' occurrences'):'')+' · total'));line.append(words,el('strong','',format(r.amount,1)+'%'));lines.append(line);}box.append(lines);section.append(box);}content.append(section);}
+   for(const group of groups){const box=el('details','stat-health-mon'),head=el('summary'),copy=el('span','stat-health-mon-copy'),val=el('span','stat-health-mon-value');copy.append(el('strong','',group.targetLabel||group.target),el('small','muted',group.rows.length+' source groups · '+group.rows.reduce((n,r)=>n+numeric(r.events),0)+' recorded events'));val.append(el('strong','',format(group.amount,1)+'%'),el('small','muted',title));head.append(icon('taken',group.target),copy,val);box.append(head);
+    const lines=el('div','stat-health-source-list');for(const r of group.rows){const line=el('div','stat-health-source'),words=el('div','stat-health-source-copy');words.append(el('strong','',r.effect||'Unspecified effect'),el('small','muted','From '+flowName(r,'source')+(r.sourceTeam&&r.sourceTeam!==team?' · '+r.sourceTeam:'')+(r.events>0?' · '+r.events+(r.events===1?' occurrence':' occurrences'):'')+' · total'));line.append(words,el('strong','',format(r.amount,1)+'%'));lines.append(line);}box.append(lines);section.append(box);}content.append(section);}
   const redistribution=(g.hpFlow.rows||[]).filter(x=>x.category==='HP redistribution');if(redistribution.length)reveal(content,'HP redistribution (separate from damage and recovery)',b=>table(b,['Change','Effect','Pokémon','HP (%)'],redistribution.map(x=>[x.direction,x.effect,x.target,format(x.amount,1)])));
-  reveal(content,'Full '+(direction==='damage'?'damage':'recovery')+' records',b=>table(b,['Effect','Source','Recipient','HP (%)','Times'],g.hpFlow.rows.filter(x=>x.direction===direction&&x.category!=='HP redistribution').map(x=>[x.effect,(x.source||'Unknown')+(x.sourceTeam?' · '+x.sourceTeam:''),x.target+' · '+x.targetTeam,format(x.amount,1),x.events])));
+  reveal(content,'Full '+(direction==='damage'?'damage':'recovery')+' records',b=>table(b,['Effect','Source','Recipient','HP (%)','Times'],g.hpFlow.rows.filter(x=>x.direction===direction&&x.category!=='HP redistribution').map(x=>[x.effect,flowName(x,'source')+(x.sourceTeam?' · '+x.sourceTeam:''),flowName(x,'target')+' · '+x.targetTeam,format(x.amount,1),x.events])));
  }
  for(const [key,label] of [['damage','Damage taken'],['healing','Recovery received']]){const b=btn(label,()=>{direction=key;paint();},'stat-story-filter');b.dataset.direction=key;buttons.push(b);nav.append(b);}parent.append(nav,content);paint();
  readingNote(parent,'Why these totals differ from damage inflicted','These totals count actual recorded health changes to each franchise, including self-inflicted damage. They are not KO credit or damage credited to the attacking franchise. Entries are grouped totals, not a chronological timeline.');
@@ -573,16 +577,16 @@ function render(root,data,u,{analysisOnly=false}={}){
      if(covered.some(g=>g.hpFlow.unknownEvents>0||g.hpFlow.limited||g.unresolvedRosterForms))result.append(el('p','muted small','Some HP changes could not be measured. Totals may be incomplete.'));
      const totals=new Map();
      for(const x of rows){
-       const source=x.source||'Unknown source',target=x.target||'Unknown target';
+       const source=flowName(x,'source'),target=flowName(x,'target');
        const label=group==='source'?source+(x.sourceTeam?' · '+x.sourceTeam:''):group==='target'?target+' · '+x.targetTeam:group==='pair'?x.effect+' · '+source+(x.sourceTeam?' · '+x.sourceTeam:'')+' → '+target+' · '+x.targetTeam:x.category+' · '+x.effect;
        const row=totals.get(label)||{label,amount:0,events:0};row.amount+=x.amount;row.events+=x.events;totals.set(label,row);
      }
      table(result,['#','Record',category==='HP redistribution'?'HP redistributed (%)':'HP '+(direction==='damage'?'lost':'restored')+' (%)','Events'],[...totals.values()].sort((a,b)=>b.amount-a.amount||a.label.localeCompare(b.label)).map((x,i)=>[i+1,x.label,format(x.amount,1),x.events]));
      result.append(el('h3','','Pokémon breakdown'));
      const breakdown=new Map();
-     for(const x of rows){const key=JSON.stringify([x.category,x.effect,x.source,x.sourceTeam,x.target,x.targetTeam]);const r=breakdown.get(key)||{...x,amount:0,events:0};r.amount+=x.amount;r.events+=x.events;breakdown.set(key,r);}
+     for(const x of rows){const key=JSON.stringify([x.category,x.effect,x.source,x.sourceTeam,flowForm(x,'source'),x.target,x.targetTeam,flowForm(x,'target')]);const r=breakdown.get(key)||{...x,amount:0,events:0};r.amount+=x.amount;r.events+=x.events;breakdown.set(key,r);}
      const label=(species,team)=>species?append(el('span','mon-name'),icon('taken',species),el('span','',species+(team?' · '+team:''))):'Unknown';
-     table(result,['Category','Effect','Who caused it','Whose HP changed','HP (%)','Events'],[...breakdown.values()].sort((a,b)=>b.amount-a.amount).map(x=>[x.category,x.effect,label(x.source,x.sourceTeam),label(x.target,x.targetTeam),format(x.amount,1),x.events]));
+     table(result,['Category','Effect','Who caused it','Whose HP changed','HP (%)','Events'],[...breakdown.values()].sort((a,b)=>b.amount-a.amount).map(x=>[x.category,x.effect,flowName(x,'source')+(x.sourceTeam?' · '+x.sourceTeam:''),flowName(x,'target')+(x.targetTeam?' · '+x.targetTeam:''),format(x.amount,1),x.events]));
      if(direction==='damage'&&(category==='all'||category==='HP expenditure')){
        const measured=covered.filter(g=>Array.isArray(g.hpFlow.substituteHits)),hits=new Map();
        for(const g of measured)for(const x of g.hpFlow.substituteHits){const k=JSON.stringify([x.move,x.source,x.sourceTeam,x.target,x.targetTeam]),r=hits.get(k)||{...x,hits:0,breaks:0};r.hits+=x.hits;r.breaks+=x.breaks;hits.set(k,r);}
