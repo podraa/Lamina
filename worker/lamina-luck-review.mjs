@@ -1,6 +1,7 @@
 // Candidate-only probability review. No format is approved by default.
 // Approval is an explicit offline reviewer decision, never inferred from a tier label.
 import {scoreVerifiedRolls} from './lamina-luck-score.mjs';
+import {resolveStandardProbability} from './lamina-luck-mechanics.mjs';
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const validProbability=x=>finite(x)&&x>=0&&x<=1;
 const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string'&&x.pokemon.trim();
@@ -8,9 +9,19 @@ const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const rulesetId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const kinds=new Set(['accuracy','critical','secondary','paralysis']);
 const clamp=x=>Math.max(0,Math.min(1,x));
-export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5}={}){
+export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5,approvedMechanicsRulesets=[],reviewedEvents=[],replaySha=null}={}){
  if(!Array.isArray(approvedRulesets)||approvedRulesets.some(x=>!rulesetId(x)))throw Error('Expected approved SHA-256 ruleset fingerprints');
  const approved=rulesetId(rulesetFingerprint)&&approvedRulesets.includes(rulesetFingerprint);
+ if(!Array.isArray(approvedMechanicsRulesets)||approvedMechanicsRulesets.some(x=>!rulesetId(x))||!Array.isArray(reviewedEvents))throw Error('Invalid mechanic review configuration');
+ const mechanicsApproved=rulesetId(rulesetFingerprint)&&approvedMechanicsRulesets.includes(rulesetFingerprint)&&rulesetId(replaySha);
+ // Proofs are tied to the exact log SHA, row index, category and outcome.
+ // They must originate from independent review, not the parser's candidate label.
+ const proofs=new Map();
+ for(const p of reviewedEvents){
+  if(p?.replaySha!==replaySha||!Number.isInteger(p.index)||p.index<0||!kinds.has(p.kind)||p.eligibilityReviewed!==true||p.contextComplete!==true)continue;
+  if(proofs.has(p.index))throw Error('duplicate reviewed event index');
+  proofs.set(p.index,p);
+ }
  if(!ledger||ledger.version!==3||ledger.enabled!==true||!Array.isArray(ledger.rows))return {version:1,available:false,reason:'unsupported or missing candidate ledger',score:null};
  const counts=Object.create(null),rows=[],rolls=[],seenPar=new Set();
  for(const [i,x] of ledger.rows.entries()){
@@ -42,11 +53,27 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
     }
    }
   }
+  if(opposite&&['accuracy','critical','secondary'].includes(x.kind)&&row.classification!=='not-reached'){
+   const resolved=resolveStandardProbability(x);
+   if(resolved.probability!==null){
+    const success=['hit','crit','deterministic-crit','proc-observed'].includes(x.outcome);
+    const contradiction=(resolved.probability===0&&success)||(resolved.probability===1&&!success);
+    if(contradiction){row.classification='unresolved';row.probability=null;row.probabilityKind='unknown';row.reason='observed outcome contradicts conditional mechanics; review context';}
+    else {
+     row.classification='conditional';row.probability=resolved.probability;row.probabilityKind='mechanics-conditional';row.reason=resolved.reason+'; independent eligibility and complete-context review required';
+     const proof=proofs.get(i);
+     if(mechanicsApproved&&!ledger.limited&&proof?.kind===x.kind&&proof.outcome===x.outcome&&proof.turn===x.turn&&proof.move===x.move){
+      row.classification='verified';row.probabilityKind='effective-verified';row.reason=resolved.reason+'; exact event independently reviewed';
+      rolls.push({id:row.id,kind:x.kind,actor:x.actor,target:x.target,eligibility:'verified',probabilityKind:'effective-verified',probability:resolved.probability,success});
+     }
+    }
+   }
+  }
   const bucket=counts[row.kind]??={verified:0,conditional:0,unresolved:0,'not-reached':0,'deterministic-observed':0};bucket[row.classification]++;
   rows.push(row);
  }
  // Coverage is of recorded candidates only, not of all simulator RNG calls.
  const total=Object.values(ledger.counts||{}).reduce((n,x)=>n+(Number.isInteger(x)&&x>=0?x:0),0);
  const scored=scoreVerifiedRolls(rolls,{minimumVariance});
- return {version:1,available:true,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,recordedCoverage:total?rolls.length/total:null,counts,rows,score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
+ return {version:1,available:true,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,verifiedRandomCandidates:scored.accepted,verifiedDeterministicCandidates:scored.deterministic,recordedCoverage:total?rolls.length/total:null,counts,rows,score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
 }
