@@ -44,9 +44,20 @@ function misc(r,teams){
  return {counters,events,singles,pokemon,turns:m.longestBattle==null?null:num(m.longestBattle),switches:m.mostSwitchesInBattle?.count==null?null:num(m.mostSwitchesInBattle.count),
    comebacks:arr(m.comebackSides).map(x=>teams[x?.side]).filter(Boolean)};
 }
+// Opaque response-local comparison groups preserve parser-release privacy.
 export function publicStatsDetail(detail,diagnostics=false){
- if(diagnostics===true)return detail;
- return {...detail,games:detail.games.map(({parserRelease,parserVersion,events,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event)}))};
+ const releases=[...new Set(detail.games.filter(g=>g.luckTeams?.length&&g.parserRelease).map(g=>g.parserRelease))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+ const groups=new Map(releases.map((r,i)=>[r,'method-'+(i+1)]));
+ const games=detail.games.map(g=>({...g,luckModel:g.parserRelease&&g.luckTeams?.length?groups.get(g.parserRelease)||null:null}));
+ if(diagnostics===true)return {...detail,games};
+ return {...detail,games:games.map(({parserRelease,parserVersion,events,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event)}))};
+}
+export function luckEvidenceSummary(ledger){
+ if(![1,2,3].includes(ledger?.version)||ledger.enabled!==true||!Array.isArray(ledger.rows))return null;
+ const counts={};for(const k of ['accuracy','critical','secondary','paralysis']){
+  const value=ledger.counts?.[k];if(Number.isSafeInteger(value)&&value>=0&&value<=100000)counts[k]=value;
+ }
+ return {counts,limited:ledger.limited===true,recorded:Object.values(counts).reduce((a,b)=>a+b,0)};
 }
 export function buildStatsDetail(rows,aliases,project,resolve,formId){
  const map=resolve(aliases),games=[],seen=new Set();let excluded=0,limited=false;
@@ -104,7 +115,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
      }
    }
    games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],coaches:[str(a.coachName,80)||null,str(b.coachName,80)||null],winner:winnerSide?teams[winnerSide]:null,winnerCoach:winnerSide?str((winnerSide==='p1'?a:b).coachName,80)||null:null,
-     pokemon,hpFlow,luckTeams,luckPokemon,misc:(()=>{const m=misc(r,teams);if(m)for(const p of m.pokemon){const side=teams.p1===p.team?'p1':'p2',resolved=identity(side,p.species);if(resolved)p.species=resolved.species;}return m;})(),events,eventsLimited,partialSideRosters:projected.partialSideRosters});
+     pokemon,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:(()=>{const m=misc(r,teams);if(m)for(const p of m.pokemon){const side=teams.p1===p.team?'p1':'p2',resolved=identity(side,p.species);if(resolved)p.species=resolved.species;}return m;})(),events,eventsLimited,partialSideRosters:projected.partialSideRosters});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
  return {games,excluded,limited,limit:300};

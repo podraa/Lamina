@@ -83,6 +83,25 @@ function aggregateLuck(games,mode){
  }
  return [...out.values()].sort((a,b)=>numeric(b.score)-numeric(a.score)||a.label.localeCompare(b.label));
 }
+// A scoring method is opaque and only comparable inside one response.
+function luckGroups(games){
+ const by=new Map();let unknown=0;
+ for(const g of games){
+  if(!g.luckTeams?.length&&!g.luckPokemon?.length)continue;
+  if(!/^method-[1-9][0-9]*$/.test(g.luckModel||'')){unknown++;continue;}
+  const group=by.get(g.luckModel)||[];group.push(g);by.set(g.luckModel,group);
+ }
+ return {groups:[...by].sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})).map(([id,games])=>({id,games,label:'Scoring method '+id.split('-')[1]})),unknown};
+}
+function comparableSeasonLuck(games,mode){
+ const {groups,unknown}=luckGroups(games);
+ return groups.length===1&&!unknown&&groups[0].games.length===games.length?aggregateLuck(groups[0].games,mode):[];
+}
+function luckBattleSides(games){
+ const rows=[];
+ for(const g of games)for(const m of g.luckTeams||[])rows.push({...m,label:m.team+' · '+g.teams.join(' vs '),id:g.id,team:m.team,teams:[m.team],games:1});
+ return rows.sort((a,b)=>numeric(b.score)-numeric(a.score)||a.label.localeCompare(b.label));
+}
 const definitions=[
  ['Move Usage','Most Used Move','counter','moveUses','Number of times a move was used.'],
  ['Move Usage','Most Missed Move','counter','misses','Raw number of misses, not miss rate.'],
@@ -316,7 +335,12 @@ function render(root,data,u){
 
          b.append(audit);
        }],
-       ['luck','Luck',b=>{headingFor(b,'Recorded luck');const rows=group.flatMap(g=>(g.luckPokemon||[]).filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.team))).map(x=>({g,x})));if(!rows.length){childrenEmpty(b,'No luck records','');return;}metrics(b,[['Current luck score',format(rows.reduce((n,r)=>n+numeric(r.x.score),0),2)],['Critical hits',rows.reduce((n,r)=>n+numeric(r.x.crits),0)],['Dodges',rows.reduce((n,r)=>n+numeric(r.x.dodges),0)]]);b.append(el('p','small muted','Current parser scores are not yet adjusted for battle length or all missed opportunities.'));table(b,['Week','Matchup','Luck','Crits','Dodges','Full paralysis'],rows.map(({g,x})=>[weekName(g.week),g.teams.join(' vs '),format(x.score,2),x.crits,x.dodges,x.fullParalysis]));}]
+       ['luck','Luck',b=>{headingFor(b,'Recorded luck');const rows=group.flatMap(g=>(g.luckPokemon||[]).filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.team))).map(x=>({g,x})));if(!rows.length){childrenEmpty(b,'No luck records','');return;}
+         metrics(b,[['Critical hits landed',rows.reduce((n,r)=>n+numeric(r.x.crits),0)],['Attacks dodged',rows.reduce((n,r)=>n+numeric(r.x.dodges),0)],['Turns lost to paralysis',rows.reduce((n,r)=>n+numeric(r.x.fullParalysis),0)]]);
+         b.append(el('p','small muted','Recorded counts are not measures of luck by themselves. Scores from different methods cannot be added together. Adjusted luck is not yet available.'));
+         const methods=luckGroups(group);
+         for(const model of methods.groups){const subset=rows.filter(r=>r.g.luckModel===model.id);if(!subset.length)continue;headingFor(b,model.label+' · '+subset.length+' battle records');metrics(b,[['Recorded luck points',format(subset.reduce((n,r)=>n+numeric(r.x.score),0),2)]]);}
+         table(b,['Week','Matchup','Scoring method','Recorded points','Crits','Dodges','Full paralysis'],rows.map(({g,x})=>[weekName(g.week),g.teams.join(' vs '),g.luckModel?'Method '+g.luckModel.split('-')[1]:'Unknown',format(x.score,2),x.crits,x.dodges,x.fullParalysis]));}]
      ],'overview');
    });
  }
@@ -337,7 +361,7 @@ function render(root,data,u){
      if(stand.childNodes.length){b.append(el('h3','','Standout performances'),stand);}
      }],['timeline','Timeline',b=>{const rows=(g.events||[]).filter(e=>e.kind!=='death'||!e.killer).sort((a,b)=>(a.turn??Infinity)-(b.turn??Infinity));table(b,['Turn','Pokémon','Event','Target','Cause','HP / contribution'],rows.map(e=>[e.turn,e.species,e.kind==='kill'?'KO':e.kind==='assist'?'Assist':'Fainted',e.kind==='death'?e.species:e.victim,e.cause,format(e.damage,1)]));if(g.eventsLimited)b.append(el('p','small muted','Event list is limited.'));}],
 ['damage','Damage & recovery',b=>{if(!g.hpFlow){b.append(el('p','muted','Detailed health records are unavailable for this battle.'));return;}healthNote(b);table(b,['Change','Cause','Who caused it','Whose HP changed','HP (%)','Times'],g.hpFlow.rows.map(x=>[x.direction==='healing'?'Restored':'Lost',x.effect,(x.source||'Unknown')+(x.sourceTeam?' · '+x.sourceTeam:''),x.target+' · '+x.targetTeam,format(x.amount,1),x.events]));}],
-['luck','Luck',b=>{b.append(el('p','small muted','Current parser luck scores; opportunity-adjusted scoring is not implemented yet.'));table(b,['Franchise','Luck score','Crits','Dodges','Low-accuracy hits','Full paralysis'],(g.luckTeams||[]).map(x=>[x.team,format(x.score,2),x.crits,x.dodges,x.lowAccuracyHits,x.fullParalysis]));table(b,['Pokémon','Franchise','Luck score'],(g.luckPokemon||[]).map(x=>[monLabel(x,()=>profile({...x,teams:[x.team]},[g])),x.team,format(x.score,2)]));}],
+['luck','Luck',b=>{b.append(el('p','small muted','Recorded luck points use '+(g.luckModel?'scoring method '+g.luckModel.split('-')[1]:'an unknown scoring method')+'. They are not opportunity-adjusted. Do not compare them with points from a different method.'));for(const x of g.luckTeams||[]){const card=el('section','stat-insight-card');card.append(el('h3','',x.team));metrics(card,[['Recorded luck points',format(x.score,2)],['Critical hits landed',x.crits],['Attacks dodged',x.dodges],['Turns lost to paralysis',x.fullParalysis]]);b.append(card);}table(b,['Pokémon','Franchise','Recorded points'],(g.luckPokemon||[]).map(x=>[monLabel(x,()=>profile({...x,teams:[x.team]},[g])),x.team,format(x.score,2)]));if(g.luckEvidence){b.append(el('h3','','Random-event observations'),el('p','small muted','These are candidate events, not verified probabilities or a luck score.'+(g.luckEvidence.limited?' Detailed evidence was capped.':'')));metrics(b,[['Accuracy attempts',g.luckEvidence.counts.accuracy??'N/A'],['Critical-hit observations',g.luckEvidence.counts.critical??'N/A'],['Secondary observations',g.luckEvidence.counts.secondary??'N/A'],['Paralysis observations',g.luckEvidence.counts.paralysis??'N/A']]);}}],
 ['sets','Moves & sets',b=>{for(const m of g.pokemon.filter(x=>x.sentInGames>0)){b.append(el('h4','',m.species+' · '+m.franchiseName));moveView(b,{...m,teams:[m.franchiseName]},[g]);if(m.observedItems?.length)b.append(el('p','small muted','Items: '+m.observedItems.join(', ')));if(m.observedAbilities?.length)b.append(el('p','small muted','Ability IDs: '+m.observedAbilities.join(', ')));}}],
 ['records','Records',b=>{if(!g.misc){b.append(el('p','muted','No detailed record data.'));return;}metrics(b,[['Turns',g.misc.turns],['Switches',g.misc.switches]]);for(const [name,counters] of Object.entries(g.misc.counters||{}))if(counters.length)reveal(b,name.replace(/([A-Z])/g,' $1'),x=>table(x,['Record','Count'],counters.map(([label,n])=>[label,n])));}]],'overview');
      if(diagnostics())reveal(body,'Parser diagnostics',b=>b.append(el('p','small muted',g.parserRelease?'Parser '+g.parserRelease:'Parser version unavailable')));
@@ -379,7 +403,7 @@ function render(root,data,u){
      result.replaceChildren();
      if(mode==='damage'){const meanings={damageDealt:'Damage credited to the Pokémon, from attacks and other effects.',dpg:'Average damage inflicted per battle brought.',directDamage:'Damage credited to attacks.',indirectDamage:'Damage credited to effects such as hazards or poison.',damageHealed:'Health regained by the Pokémon, no matter who or what healed it.',healingProvided:'Health this Pokémon restored to itself, teammates or opponents. This overlaps with own HP restored when it heals itself.'};result.append(el('p','small muted',meanings[sortKey]+' 100% = one full health bar.'));}
      if(type!=='all'&&!dex){childrenEmpty(result,'Loading type reference data','');return;}
-     const luckRanks=new Map(aggregateLuck(selection,'pokemon').map((m,i)=>[ident(m.species),i+1]));
+     const luckRanks=new Map(comparableSeasonLuck(selection,'pokemon').map((m,i)=>[ident(m.species),i+1]));
      const name=m=>monLabel(m,()=>profile(m,selection));
      const baseHeaders=['Pokémon','Franchise'];
      let headers,values;
@@ -393,10 +417,18 @@ function render(root,data,u){
    });
  }
  function luckBoard(parent){
-   const result=section(parent,'Luckiest','Original probability-weighted parser luck scores. Deterministic events do not earn luck.');
-   const controls=fields(parent,[['mode','View',[['team','Franchise'],['pokemon','Pokémon'],['game','Battle']]]],'luck');parent.append(result);
-   watch(controls,()=>{const rows=aggregateLuck(games,controls.mode.value);result.replaceChildren();
-     table(result,['#','Name','Luck','Crits','Dodges','Low-acc hits','Status / secondary','Flinches','Confusion','Protect','Full paras','Sleep','Freeze'],rows.map((m,i)=>[i+1,m.species?monLabel(m,()=>profile({species:m.species,formId:ident(m.species),teams:m.teams},games)):m.id?btn(m.label,()=>{const g=games.find(x=>x.id===m.id);if(g)summary(g);}):btn(m.label,()=>teamPanel(m.label)),format(m.score,2),numeric(m.crits),numeric(m.dodges),numeric(m.lowAccuracyHits),format(numeric(m.statusDodgeLuck)+numeric(m.secondaryLuck)+numeric(m.secondaryDodgeLuck),2),numeric(m.flinches),numeric(m.confusionSelfHits),numeric(m.protectSuccesses),numeric(m.fullParalysis),format(m.sleepDurationLuck,2),format(m.freezeDurationLuck,2)]));
+   const result=section(parent,'Luckiest','Recorded luck points are not yet adjusted for opportunities. Different scoring methods are kept separate.');
+   const models=luckGroups(games);
+   const controls=fields(parent,[['mode','View',[['team','Franchise'],['pokemon','Pokémon'],['game','Battle side']]],['model','Comparable scoring method',models.groups.length?models.groups.map(x=>[x.id,x.label+' ('+x.games.length+' battles)']):[['none','No comparable records']]],['order','Order',[['desc','Most favourable'],['asc','Least favourable']]]],'luck');parent.append(result);
+   watch(controls,()=>{result.replaceChildren();const model=models.groups.find(x=>x.id===controls.model.value);
+     if(models.unknown)result.append(el('p','small muted',models.unknown+' battles have an unknown scoring method and are excluded from rankings. Their individual battle records remain available.'));
+     if(!model){childrenEmpty(result,'No comparable luck records','A consistent recorded scoring method is required for a ranking.');return;}
+     const mode=controls.mode.value,rows=mode==='game'?luckBattleSides(model.games):aggregateLuck(model.games,mode);
+     if(controls.order.value==='asc')rows.reverse();
+     result.append(el('p','small muted',model.label+' · '+model.games.length+' of '+games.length+' battles. Recorded points only; no opportunity adjustment. Battle sides are ranked individually, not added together.'));
+     const name=m=>m.species?monLabel(m,()=>profile({species:m.species,formId:ident(m.species),teams:m.teams},model.games)):m.id?btn(m.label,()=>{const g=model.games.find(x=>x.id===m.id);if(g)summary(g);}):btn(m.label,()=>teamPanel(m.label));
+     table(result,['#','Name','Recorded points','Crits landed','Attacks dodged','Battles'],rows.map((m,i)=>[i+1,name(m),format(m.score,2),numeric(m.crits),numeric(m.dodges),m.games]));
+     reveal(result,'More recorded event counts',b=>table(b,['Name','Low-accuracy hits','Flinches caused','Confusion self-hits','Consecutive Protect','Full paralysis','Sleep turns','Freeze turns'],rows.map(m=>[name(m),numeric(m.lowAccuracyHits),numeric(m.flinches),numeric(m.confusionSelfHits),numeric(m.protectSuccesses),numeric(m.fullParalysis),numeric(m.sleepTurns),numeric(m.freezeTurns)])));
    });
  }
  function miscBoard(parent){
@@ -503,7 +535,7 @@ function render(root,data,u){
      {title:'Golden Fist',description:'Kill differential',rows:rankedPerformance(games,'diff'),key:'golden',value:m=>(m.diff>0?'+':'')+m.diff},
      {title:'Most destructive',description:'Damage inflicted',rows:rankedPerformance(games,'damageDealt'),key:'damage',metric:'damageDealt',value:m=>format(m.damageDealt,1)+'%'},
      {title:'Life support',description:'Healing caused (self + others)',rows:rankedPerformance(games,'healingProvided'),key:'damage',metric:'healingProvided',value:m=>format(m.healingProvided,1)+'%'},
-     {title:'Fortune’s favourite',description:'Current luck score',rows:aggregateLuck(games,'pokemon'),key:'luck',value:m=>format(m.score,2)}
+     {title:'Fortune’s favourite',description:'Comparable recorded luck only',rows:comparableSeasonLuck(games,'pokemon'),key:'luck',value:m=>format(m.score,2)}
    ];
    const header=el('div','stat-season-heading'),title=el('div');title.append(el('small','muted','SEASON PULSE'),el('h2','','The league in numbers'));header.append(title,el('span','small muted',games.length+' recorded battles · '+aggregate(games).length+' Pokémon'));parent.append(header);
    const deck=el('div','stat-award-deck'),feature=el('section','stat-award-feature'),rail=el('div','stat-award-rail'),content=el('div','stat-award-content');
@@ -531,5 +563,5 @@ function render(root,data,u){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='leaderboards')leaderboardHub(body);else replays(body);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,healingBreakdown};
+window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides};
 })();
