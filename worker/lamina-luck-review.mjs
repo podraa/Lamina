@@ -8,17 +8,17 @@ const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string
 const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const rulesetId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const kinds=new Set(['accuracy','critical','secondary','paralysis']);
-const clamp=x=>Math.max(0,Math.min(1,x));
-export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5,approvedMechanicsRulesets=[],reviewedEvents=[],replaySha=null}={}){
+const canonical=x=>x===null||typeof x!=='object'?JSON.stringify(x):Array.isArray(x)?'['+x.map(canonical).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}';
+export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5,approvedMechanicsRulesets=[],reviewedEvents=[],replaySha=null,candidateSha=null}={}){
  if(!Array.isArray(approvedRulesets)||approvedRulesets.some(x=>!rulesetId(x)))throw Error('Expected approved SHA-256 ruleset fingerprints');
  const approved=rulesetId(rulesetFingerprint)&&approvedRulesets.includes(rulesetFingerprint);
  if(!Array.isArray(approvedMechanicsRulesets)||approvedMechanicsRulesets.some(x=>!rulesetId(x))||!Array.isArray(reviewedEvents))throw Error('Invalid mechanic review configuration');
- const mechanicsApproved=rulesetId(rulesetFingerprint)&&approvedMechanicsRulesets.includes(rulesetFingerprint)&&rulesetId(replaySha);
+ const mechanicsApproved=rulesetId(rulesetFingerprint)&&approvedMechanicsRulesets.includes(rulesetFingerprint)&&rulesetId(replaySha)&&rulesetId(candidateSha);
  // Proofs are tied to the exact log SHA, row index, category and outcome.
  // They must originate from independent review, not the parser's candidate label.
  const proofs=new Map();
  for(const p of reviewedEvents){
-  if(p?.replaySha!==replaySha||!Number.isInteger(p.index)||p.index<0||!kinds.has(p.kind)||p.eligibilityReviewed!==true||p.contextComplete!==true)continue;
+  if(p?.replaySha!==replaySha||p.candidateSha!==candidateSha||!p.row||!Number.isInteger(p.index)||p.index<0||!kinds.has(p.kind)||p.eligibilityReviewed!==true||p.contextComplete!==true)continue;
   if(proofs.has(p.index))throw Error('duplicate reviewed event index');
   proofs.set(p.index,p);
  }
@@ -62,7 +62,7 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
     else {
      row.classification='conditional';row.probability=resolved.probability;row.probabilityKind='mechanics-conditional';row.reason=resolved.reason+'; independent eligibility and complete-context review required';
      const proof=proofs.get(i);
-     if(mechanicsApproved&&!ledger.limited&&proof?.kind===x.kind&&proof.outcome===x.outcome&&proof.turn===x.turn&&proof.move===x.move){
+     if(mechanicsApproved&&!ledger.limited&&proof?.kind===x.kind&&proof.outcome===x.outcome&&proof.turn===x.turn&&proof.move===x.move&&canonical(proof.row)===canonical(x)){
       row.classification='verified';row.probabilityKind='effective-verified';row.reason=resolved.reason+'; exact event independently reviewed';
       rolls.push({id:row.id,kind:x.kind,actor:x.actor,target:x.target,eligibility:'verified',probabilityKind:'effective-verified',probability:resolved.probability,success});
      }

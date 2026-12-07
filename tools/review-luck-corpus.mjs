@@ -8,17 +8,29 @@ const data=JSON.parse(readFileSync(input,'utf8')),records=Array.isArray(data)?da
 if(!Array.isArray(records))throw Error('Expected audit array or records array');
 const approvals=approvalPath?JSON.parse(readFileSync(approvalPath,'utf8')):{};
 if(!approvals||typeof approvals!=='object'||Array.isArray(approvals))throw Error('Expected approval object');
-const seen=new Set(),counts={replays:0,unavailable:0,duplicates:0,limited:0,recorded:0,verified:0},categories={};
+const sha=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const qualified=records.filter(r=>r?.validated===true&&r?.readOnly===true&&r?.testOnly===true);
+const pairs=new Set(qualified.filter(r=>sha(r.baselineSha)&&sha(r.candidateSha)).map(r=>r.baselineSha+'|'+r.candidateSha));
+if(pairs.size>1)throw Error('Mixed parser comparisons: export one exact baseline and candidate checksum pair');
+const byId=new Map(),byHash=new Map(),conflicts=new Set(),counts={replays:0,unavailable:0,duplicates:0,conflicts:0,limited:0,recorded:0,verified:0},categories={};
+const seen=new Set();
+for(const r of qualified){
+ const id=r.replayId,hash=r.logSha;if(typeof id!=='string'||!sha(hash))continue;
+ if(byId.has(id)&&byId.get(id)!==hash){conflicts.add(id);conflicts.add(byHash.get(byId.get(id)));} 
+ if(byHash.has(hash)&&byHash.get(hash)!==id){conflicts.add(id);conflicts.add(byHash.get(hash));}
+ byId.set(id,hash);byHash.set(hash,id);
+}
 for(const r of records){
  const id=typeof r?.replayId==='string'?r.replayId:typeof r?.id==='string'?r.id:null;
  const hash=typeof r?.logSha==='string'?r.logSha:null;
- if(!id||!hash||r.validated!==true){counts.unavailable++;continue;}
+ if(!id||!sha(hash)||r.validated!==true||r.readOnly!==true||r.testOnly!==true||!sha(r.baselineSha)||!sha(r.candidateSha)){counts.unavailable++;continue;}
+ if(conflicts.has(id)){counts.conflicts++;continue;}
  if(seen.has(id)||seen.has(hash)){counts.duplicates++;continue;}seen.add(id);seen.add(hash);counts.replays++;
- const review=reviewLuckOpportunities(r.comparison?.evidence?.luckOpportunities,{rulesetFingerprint:approvals.replayFingerprints?.[id]??null,approvedRulesets:approvals.approvedStandardParalysis??[],approvedMechanicsRulesets:approvals.approvedStandardMechanics??[],replaySha:hash,reviewedEvents:approvals.reviewedEventsByLogSha?.[hash]??[]});
+ const review=reviewLuckOpportunities(r.comparison?.evidence?.luckOpportunities,{rulesetFingerprint:approvals.replayFingerprints?.[id]??null,approvedRulesets:approvals.approvedStandardParalysis??[],approvedMechanicsRulesets:approvals.approvedStandardMechanics??[],replaySha:hash,candidateSha:r.candidateSha,reviewedEvents:approvals.reviewedEventsByLogSha?.[hash]??[]});
  if(!review.available){counts.unavailable++;continue;}
  if(review.limited)counts.limited++;
  counts.recorded+=review.recordedCandidates;counts.verified+=review.verifiedCandidates;
  for(const [k,b] of Object.entries(review.counts)){const t=categories[k]??={};for(const [status,n] of Object.entries(b))t[status]=(t[status]||0)+n;}
 }
-const report={version:1,scope:'offline recorded candidates only; no rankings',counts,categories,recordedCoverage:counts.recorded?counts.verified/counts.recorded:null};
+const report={version:2,parserComparison:pairs.size===1?[...pairs][0].split('|'):null,scope:'offline recorded candidates only; no rankings',counts,categories,recordedCoverage:counts.recorded?counts.verified/counts.recorded:null};
 writeFileSync(output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});console.log(JSON.stringify(report));
