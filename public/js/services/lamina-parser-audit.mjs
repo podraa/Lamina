@@ -38,7 +38,7 @@ export function compareParsed(b,c,expected=null){
  for(const k of new Set([...left.keys(),...right.keys()])){
   for(const field of ['killLog','deathLog','assistLog','moves','moveDamage','items','confirmedItems','inferredItems','itemEvidence'])if(stable(left.get(k)?.[field])!==stable(right.get(k)?.[field]))sections.push({pokemon:k,section:field});
  }
- for(const field of ['teamRoster','luck','luckPokemon','misc','missImpact','damageCalcCases','hpFlow','abilityEvidence'])if(stable(b[field])!==stable(c[field]))sections.push({section:field});
+ for(const field of ['teamRoster','luck','luckPokemon','misc','missImpact','damageCalcCases','hpFlow','abilityEvidence','luckOpportunities'])if(stable(b[field])!==stable(c[field]))sections.push({section:field});
  // Compare the semantic contents of KO/assist events rather than simply
  // saying the array changed when the new parser adds finishing damage.
  const safe=x=>typeof x==='string'?x.slice(0,100):null;
@@ -58,7 +58,7 @@ export function compareParsed(b,c,expected=null){
  const damageRows=Array.isArray(c.auditEvidence?.damage)?c.auditEvidence.damage:[];
  const faintTargets=new Set(uncreditedFaints.map(x=>x.pokemon+'|'+x.turn));
  const relevant=damageRows.filter(x=>x.kind==='uncredited'||changedSources.has(x.sourceSide+'|'+x.source)||faintTargets.has(x.targetSide+'|'+x.target+'|'+x.turn));
- const evidence={abilityEvidence:c.abilityEvidence||null,hpFlow:c.hpFlow||null,faintTrace:c.auditEvidence?.faintTrace||[],faintTraceCount:c.auditEvidence?.faintTraceCount??0,lifeOrbAssists:c.auditEvidence?.lifeOrbAssists||[],lifeOrbAssistCount:c.auditEvidence?.lifeOrbAssistCount??0,eventChanges,eventChangeCount,uncreditedFaints,uncreditedFaintCount,damageTraceAvailable:!!c.auditEvidence,damageTraceCount:c.auditEvidence?.damageCount??null,damageTraceCaptured:damageRows.length,relevantDamageCount:relevant.length,damageTrace:relevant.slice(0,300),provenanceCount:c.auditEvidence?.provenanceCount??null,provenance:c.auditEvidence?.provenance?.slice(0,300)||[]};
+ const evidence={luckOpportunities:c.luckOpportunities||null,abilityEvidence:c.abilityEvidence||null,hpFlow:c.hpFlow||null,faintTrace:c.auditEvidence?.faintTrace||[],faintTraceCount:c.auditEvidence?.faintTraceCount??0,lifeOrbAssists:c.auditEvidence?.lifeOrbAssists||[],lifeOrbAssistCount:c.auditEvidence?.lifeOrbAssistCount??0,eventChanges,eventChangeCount,uncreditedFaints,uncreditedFaintCount,damageTraceAvailable:!!c.auditEvidence,damageTraceCount:c.auditEvidence?.damageCount??null,damageTraceCaptured:damageRows.length,relevantDamageCount:relevant.length,damageTrace:relevant.slice(0,300),provenanceCount:c.auditEvidence?.provenanceCount??null,provenance:c.auditEvidence?.provenance?.slice(0,300)||[]};
  const candidate=inspectParsed(c);
  return {baseline:inspectParsed(b),candidate,changes,sections,checks,evidence,reviewRequired:changes.length>0||sections.length>0||candidate.issues.length>0||!!c.attribution?.invalidHpEvents||!!c.attribution?.unattributedFaints};
 }
