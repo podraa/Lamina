@@ -521,3 +521,5 @@ body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surfa
 
 /* CP4.320: round close control, separate from personal picks. */
 .pickem-lock-controls{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}.pickem-lock-controls .pickem-lock-button{min-height:40px;padding:9px 14px;font-weight:650;border:1px solid var(--line);border-radius:8px}.pickem-lock-button:not(:disabled):hover{border-color:var(--accent)}
+
+.pickem-revealed{margin-top:10px;border-top:1px solid var(--line);padding:10px 0 0}.pickem-revealed>summary{cursor:pointer;font-weight:650;font-size:.875rem}.pickem-reveal-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;font-size:.875rem}.pickem-reveal-row:last-child{border-bottom:0}@media(max-width:500px){.pickem-reveal-row{grid-template-columns:1fr 1fr}.pickem-reveal-row .chip{grid-column:1/-1;justify-self:start}}

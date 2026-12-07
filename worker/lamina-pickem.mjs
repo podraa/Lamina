@@ -44,7 +44,7 @@ async function ensureRoundLocks(db,league,season){
 const WEEK=604800000;
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});
 const key=(w,h,a)=>JSON.stringify([w,h,a]);
-export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Date.now(),roundLocks=[]){
+export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Date.now(),roundLocks=[],{admin=false}={}){
  const raw=snapshot?.settings?.seasonStartDate;
  const start=typeof raw==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw)?Date.parse(raw+'T00:00:00Z'):NaN;
  const calendar=Number.isFinite(start)&&new Date(start).toISOString().slice(0,10)===raw;
@@ -55,12 +55,15 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
  if(verified)for(const r of ladder.matchResults){const week=eloWeek(r.week);if(week===null)continue;closedWeeks.add(week);const k=key(week,r.home,r.away);if(results.has(k))duplicates.add(k);else if([r.home,r.away].includes(r.winner))results.set(k,r.winner);}
  for(const r of rows){if(Number.isSafeInteger(r.locksAt))deadlines.set(r.week,Math.min(deadlines.get(r.week)??Infinity,r.locksAt));}
  const recordedLocks=new Map(roundLocks.map(r=>[r.week,r.locksAt])),lockReasons=new Map(roundLocks.map(r=>[r.week,r.reason==='manual'?'manual':'first-result']));for(const week of recordedLocks.keys())closedWeeks.add(week);
- const mine=new Map(),board=new Map();
+ const mine=new Map(),mineCounted=new Map(),board=new Map(),predictions=new Map();
  for(const r of rows){const k=key(r.week,r.home,r.away),m=fixtures.get(k);if(!m||duplicates.has(k)||![m.home,m.away].includes(r.winner)||!directory.has(r.userId))continue;
   const winner=results.get(k)||null;
-  if(r.userId===userId)mine.set(k,r.winner);
-  if(winner&&r.updatedAt<Math.min(r.locksAt,recordedLocks.get(r.week)??Infinity)){const t=board.get(r.userId)||{franchise:directory.get(r.userId),points:0,settled:0};t.settled++;t.points+=Number(winner===r.winner);board.set(r.userId,t);}
+  const timely=Number.isFinite(r.updatedAt)&&r.updatedAt<Math.min(r.locksAt,recordedLocks.get(r.week)??Infinity);
+  if(r.userId===userId){mine.set(k,r.winner);mineCounted.set(k,timely);}
+  const list=predictions.get(k)||[];list.push({participant:directory.get(r.userId),pick:r.winner,status:!timely?'late':winner?(winner===r.winner?'correct':'incorrect'):'pending'});predictions.set(k,list);
+  if(winner&&timely){const t=board.get(r.userId)||{franchise:directory.get(r.userId),points:0,settled:0};t.settled++;t.points+=Number(winner===r.winner);board.set(r.userId,t);}
  }
+ const settledWeeks=new Set();for(const week of new Set([...fixtures.values()].map(m=>m.week))){const keys=[...fixtures].filter(([,m])=>m.week===week).map(([k])=>k);if(verified&&keys.length&&keys.every(k=>!duplicates.has(k)&&results.has(k)))settledWeeks.add(week);}
  const rounds=[...fixtures.entries()].filter(([k])=>!duplicates.has(k)).map(([k,m])=>{
   const begins=calendar?start+(m.week-1)*WEEK:null;
   // Old v1 picks stored the round start as their deadline. Explicit policy
@@ -68,7 +71,8 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
   const stored=deadlines.get(m.week)??Infinity,legacy=stored===begins;
   const deadline=calendar?Math.min(begins+WEEK,legacy?Infinity:stored,recordedLocks.get(m.week)??Infinity):null;
   const started=closedWeeks.has(m.week);
-  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,winner:results.get(k)||null};
+  const locked=started||deadline!==null&&now>=deadline;const showAll=admin&&locked,showCorrect=settledWeeks.has(m.week);const visible=(predictions.get(k)||[]).filter(x=>showAll||showCorrect&&x.status==='correct').sort((a,b)=>a.participant.localeCompare(b.participant));
+  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'admin-locked':'settled-correct',roundSettled:showCorrect}:{})};
  });
  return {calendar,verified,eligible:directory.has(userId),matches:rounds,leaderboard:[...board.values()].sort((a,b)=>b.points-a.points||b.settled-a.settled||a.franchise.localeCompare(b.franchise))};
 }
@@ -91,7 +95,7 @@ async function context(db,user,league){
  const roundLocks=await ensureRoundLocks(db,league,season.id);
  const rows=(await db.prepare("SELECT user_id AS userId,week,home_team AS home,away_team AS away,winner,locks_at AS locksAt,updated_at AS updatedAt FROM lamina_pickem WHERE league_id=? AND season_id=? LIMIT 50001").bind(league,season.id).all()).results||[];
  if(rows.length>50000)return {status:503,body:{error:'Pick’em data limit exceeded'}};
- return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks)},season};
+ return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks,{admin:administrators.some(a=>a.userId===user.id)})},season};
 }
 export async function handlePickem(request,env,ctx,getSession){
  const url=new URL(request.url),league=url.pathname.match(/^\/api\/pilot\/pickem\/([a-f0-9-]{36})$/i)?.[1];

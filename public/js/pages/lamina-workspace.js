@@ -502,7 +502,7 @@ function renderPickem(root,data){
   const weeks=[...new Set(x.matches.map(m=>m.week))].sort((a,b)=>a-b);
   if(!weeks.includes(selected))selected=x.matches.find(m=>m.open)?.week??weeks.at(-1);
   const nav=el('div','pickem-weeks');for(const week of weeks){const b=btn('Week '+week,()=>{selected=week;void load();},'fixture-week-button');b.setAttribute('aria-pressed',String(week===selected));nav.append(b);}root.append(nav);
-  const games=x.matches.filter(m=>m.week===selected),open=games.some(m=>m.open),picked=games.filter(m=>m.pick).length,settled=games.filter(m=>m.winner).length,correct=games.filter(m=>m.winner&&m.pick===m.winner).length,deadline=games[0]?.locksAt,first=games.some(m=>m.lockReason==='first-result'),manual=games.some(m=>m.lockReason==='manual');
+  const games=x.matches.filter(m=>m.week===selected),open=games.some(m=>m.open),picked=games.filter(m=>m.pick).length,settled=games.filter(m=>m.winner).length,correct=games.filter(m=>m.winner&&m.pick===m.winner&&m.pickCounted!==false).length,deadline=games[0]?.locksAt,first=games.some(m=>m.lockReason==='first-result'),manual=games.some(m=>m.lockReason==='manual');
   const layout=el('div','pickem-layout'),main=el('section','pickem-main'),side=el('aside','pickem-sidebar');
   const banner=el('section','pickem-round-summary');const copy=el('div');copy.append(el('small','muted','ROUND '+(selected??'')),el('h3','','Your predictions'),el('p','muted',manual?'Round locked by an administrator.':first?'Round locked: first result recorded.':open?'Open until the first game result or week end.':'Round closed or unavailable.'));banner.append(copy,tag(open?'Open':first||manual?'Locked':'Closed',open?'available':''));
   const totals=el('div','pickem-round-totals');for(const [name,value] of [['Picks',picked+' / '+games.length],['Correct',correct+' / '+settled]])totals.append(metric(name,value));banner.append(totals);if(open&&deadline)banner.append(el('small','muted','Latest possible close: '+new Date(deadline).toLocaleString()));
@@ -516,7 +516,7 @@ function renderPickem(root,data){
   const list=el('div','pickem-list');
   for(const [i,m] of games.entries()){
    const row=el('article','pickem-row'),head=el('div','pickem-match-head'),pair=el('div','pickem-pair');
-   const status=m.winner?(m.pick===m.winner?'Correct · +1':m.pick?'Incorrect':'No pick'):m.open?(m.pick?'Saved':'Choose winner'):'Locked';
+   const status=m.pickCounted===false?'Late · not scored':m.winner?(m.pick===m.winner?'Correct · +1':m.pick?'Incorrect':'No pick'):m.open?(m.pick?'Saved':'Choose winner'):'Locked';
    head.append(el('small','muted','Match '+(i+1)),tag(status,m.winner&&m.pick===m.winner?'available':''));
    const odds=m.winner?null:window.LaminaStatsUI.fixtureOdds(data.ladder,m.week,m.home,m.away);
    for(const [j,team] of [m.home,m.away].entries()){
@@ -525,11 +525,13 @@ function renderPickem(root,data){
     const name=el('span','pickem-team-copy');name.append(el('strong','',team));if(odds)name.append(el('small','muted',(j?odds.awayPercent:odds.homePercent)+'% estimated win chance'));
     b.append(franchiseCrest(t,team),name,el('span','pickem-choice-mark',m.winner===team?'✓':m.pick===team?'●':'○'));pair.append(b);
    }
-   row.append(head,pair);if(m.winner)row.append(el('small','muted','Winner: '+m.winner));list.append(row);
+   row.append(head,pair);if(m.winner)row.append(el('small','muted','Winner: '+m.winner));
+   const canInspect=m.revealMode==='admin-locked'&&!s.userPreview,publicResults=m.roundSettled===true;
+   if(canInspect||publicResults){const box=el('details','pickem-revealed'),entries=(m.revealedPicks||[]).filter(p=>canInspect||p.status==='correct');box.append(el('summary','',canInspect?'Submitted predictions ('+entries.length+')':'Correct predictions ('+entries.length+')'));for(const p of entries){const line=el('div','pickem-reveal-row');line.append(el('strong','',p.participant),el('span','',p.pick),tag(p.status==='late'?'Late · not scored':p.status==='pending'?'Awaiting result':p.status==='correct'?'Correct':'Incorrect'));box.append(line);}if(!entries.length)box.append(el('p','muted','No '+(canInspect?'submitted':'correct')+' predictions.'));row.append(box);}list.append(row);
   }main.append(list);
   const panel=card('Season leaderboard','One point per correct winner prediction.');panel.panel.classList.add('pickem-board');
   if(!x.leaderboard.length)panel.panel.append(el('p','muted','No settled picks yet.'));else for(const [i,r] of x.leaderboard.entries()){const line=el('div','pickem-board-row');line.append(el('span','pickem-board-rank',i+1),el('strong','',r.franchise),el('span','pickem-board-score',r.points+' pts'),el('small','muted',r.settled+' settled'));panel.panel.append(line);}
-  side.append(panel.panel,el('p','small muted','Picks are private. Only settled scores are public. Estimates are simple season Elo, not betting recommendations. No stakes or payouts.'));layout.append(main,side);root.append(layout);
+  side.append(panel.panel,el('p','small muted','Picks are private while a round is open. Administrators can inspect locked predictions; correct predictions become public after all results for the week are verified. Estimates are simple season Elo, not betting recommendations. No stakes or payouts.'));layout.append(main,side);root.append(layout);
  }catch(e){if(valid())root.replaceChildren(el('p','muted',safeMsg(e)));}finally{busy=false;}}
  queueMicrotask(()=>{if(valid())void load();});
 }

@@ -25,6 +25,8 @@ const resp=(status,value)=>new Response(JSON.stringify(value),{status,headers:{
 export function formId(name){
  let id=norm(name).replace(/[’']/g,'').replace(/♀/g,'-f').replace(/♂/g,'-m')
    .replace(/[.:_]/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
+ const regional=id.match(/^(alolan|galarian|hisuian)-(.+)$/);
+ if(regional){const suffix={alolan:'alola',galarian:'galar',hisuian:'hisui'}[regional[1]];if(!regional[2].endsWith('-'+suffix))id=regional[2]+'-'+suffix;}
  const pre=id.match(/^mega-(.+?)(?:-([xyz]))?$/);
  if(pre)id=pre[1]+'-mega'+(pre[2]?'-'+pre[2]:'');
  const primal=id.match(/^primal-(kyogre|groudon)$/);
@@ -159,9 +161,9 @@ export function resolveRosterForms(roster,team,mons,brought){
  return mapping;
 }
 
-export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false}={}){
+export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
- let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0;const history=[],observations=new Map(),identityMap={};
+ let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0;const history=[],observations=new Map(),identityMap={},unresolvedDetails=[];
  for(const raw of replayRows||[]){
   const id=String(raw.replayId||raw.replay_id||'');
   if(!id||id.startsWith('__')||seen.has(id))continue;
@@ -181,11 +183,11 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    for(const [base,hint] of rosterHints.get(norm(franchise.franchiseName))||[]){if(!specials.has(base)&&!ambiguous.has(base)){specials.set(base,hint.id);labels.set(hint.id,hint.label);}}
    for(const base of ambiguous)specials.delete(base);
    const brought=r?.teamRoster?.[side];
-   const roster=rosterForWeek?.(r.week),strict=!!roster;
+   const roster=battleObserved?null:rosterForWeek?.(r.week),strict=!!roster;
    const mapped=strict?resolveRosterForms(roster,franchise.franchiseName,mons,brought):null;
    const actual=key=>strict?mapped.get(key)?.id||null:specials.get(key)||key;
    const labelFor=(key,fallback)=>strict?roster.teams.get(norm(franchise.franchiseName))?.get(key)||fallback:labels.get(key)||fallback;
-   if(strict&&includeIdentityMap)identityMap[side]=Object.fromEntries(mapped);
+   if(strict&&includeIdentityMap){identityMap[side]=Object.fromEntries(mapped);for(const [observed,match] of mapped)if(!match){const owned=roster.teams.get(norm(franchise.franchiseName));unresolvedDetails.push({team:franchise.franchiseName,observed,candidates:[...(owned?.keys()||[])].filter(x=>family(x)===family(observed)),reason:!roster.available?'Roster unavailable':roster.unknownAll?'Incomplete roster history':!owned?'Franchise roster missing':roster.blocked.has(rosterFamily(franchise.franchiseName,observed))?'Uncertain roster transaction or duplicate ownership':'No unambiguous matching roster form'});}}
    const hasBrought=Array.isArray(brought)&&brought.length>0&&brought.length<=6;
    const seenBrought=new Set(),seenSent=new Set(),seenFallback=new Set();
    const add=(key,label,stats={},games=0)=>{
@@ -242,7 +244,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    kdRatio:row.deaths===0?null:Math.round(row.kills/row.deaths*100)/100
  })).sort((a,b)=>b.games-a.games||b.kills-a.kills||a.franchiseName.localeCompare(b.franchiseName)||a.formId.localeCompare(b.formId));
  return {status:seen.size===0?'no_replays':skipped||partialRows||unresolvedRosterForms?'partial':'projected',
-   replaysInspected:seen.size,replaysAttributed:attributed,unattributedReplays:skipped,partialSideRosters:partialRows,unresolvedRosterForms,...(includeIdentityMap?{identityMap}:{}),
+   replaysInspected:seen.size,replaysAttributed:attributed,unattributedReplays:skipped,partialSideRosters:partialRows,unresolvedRosterForms,...(includeIdentityMap?{identityMap,unresolvedDetails}:{}),
    pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500)}:{}),
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
