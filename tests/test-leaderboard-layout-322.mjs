@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const patch=readFileSync(new URL('../public/css/pages/lamina-stats-readable.css',import.meta.url),'utf8').split('/* CP4.322:')[1];
+test('bounded desktop leaderboard and larger rows',()=>{assert.ok(patch);assert.ok(patch.includes('max-width:84rem'));assert.ok(patch.includes('grid-template-columns:2.5rem minmax(0,1fr) 5rem 8rem 15rem 1.5rem'));assert.ok(patch.includes('min-height:88px'));assert.ok(patch.includes('width:58px;height:54px'));});
+test('mobile ranks retain inline games and KDA',()=>{const mobile=patch.split('@media(max-width:780px)')[1];assert.ok(mobile.includes('grid-template-columns:1.5rem minmax(0,1fr) minmax(4.5rem,25%) .75rem'));assert.ok(mobile.includes('.stat-rank-kda{display:none}'));assert.ok(mobile.includes('.stat-phone-rank-meta{display:block'));});
