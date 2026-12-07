@@ -260,8 +260,13 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   target=result.match.week;
   if(others.some(x=>weekKey(x.week)===weekKey(target)&&pair(resolve(x.p1),resolve(x.p2))===pair(p1,p2)))return res(409,{error:'Target fixture already has a replay'});
  }
- const token=crypto.randomUUID(),args=[token,leagueId,season.seasonId,season.seasonData,userId];
- let sql="UPDATE league_seasons SET data=json_set(data,'$.settings.replayAdminRevision',?),updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
+ // Explicitly construct the revision in the validated JSON object; never
+ // depend on json_set creating a nested path through a non-object value.
+ let seasonData;try{seasonData=JSON.parse(season.seasonData);}catch{return res(409,{code:'SEASON_SETTINGS_INVALID',error:'Season data is not valid JSON; repair season settings before retrying'});}
+ if(!seasonData||typeof seasonData!=='object'||Array.isArray(seasonData)||!seasonData.settings||typeof seasonData.settings!=='object'||Array.isArray(seasonData.settings))return res(409,{code:'SEASON_SETTINGS_INVALID',error:'Season settings are not an object; repair season settings before retrying'});
+ const token=crypto.randomUUID();seasonData.settings.replayAdminRevision=token;
+ const args=[JSON.stringify(seasonData),leagueId,season.seasonId,season.seasonData,userId];
+ let sql="UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
  for(let i=0;i<stores.length;i++){
   const t=stores[i];
   if(originals[i]===null){sql+=" AND NOT EXISTS(SELECT 1 FROM "+t+" r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id AND r.replay_id=?)";args.push(id);}
@@ -272,7 +277,9 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   sql+=" AND (SELECT COUNT(*) FROM league_replays r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id)=? AND (SELECT COUNT(*) FROM replays r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id)=? AND (SELECT COUNT(*) FROM ("+aliasSql+") x)=? AND NOT EXISTS(SELECT json_array(x.aliasId,x.username,x.franchiseId,x.franchiseName) FROM ("+aliasSql+") x EXCEPT SELECT value FROM json_each(?))";
   args.push(previous.primaryCount,previous.legacyCount,season.seasonId,leagueId,aliases.length,season.seasonId,leagueId,JSON.stringify(aliases.map(a=>[a.aliasId,a.username,a.franchiseId,a.franchiseName])));
  }
- const commands=[db.prepare(sql).bind(...args)];
+ // Check the same compare-and-swap predicate inside the atomic batch.
+ const predicate=sql.slice(sql.indexOf(' WHERE ')+7);
+ const commands=[db.prepare('SELECT COUNT(*) AS matched FROM league_seasons WHERE '+predicate).bind(...args.slice(1)),db.prepare(sql).bind(...args)];
  const gate=" AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.id=? AND s.league_id=? AND json_extract(s.data,'$.settings.replayAdminRevision')=?)";
  for(let i=0;i<stores.length;i++)if(originals[i]!==null){
   const t=stores[i],where=" WHERE league_id=? AND season_id=? AND replay_id=?"+gate,bind=[leagueId,season.seasonId,id,season.seasonId,leagueId,token];
@@ -280,9 +287,24 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   else if(reprocessed)commands.push(db.prepare('UPDATE '+t+' SET replay_data=?'+where).bind(reprocessed[i],...bind));
   else commands.push(db.prepare("UPDATE "+t+" SET replay_data=json_set(replay_data,'$.week',?,'$.weekOverride',json(?))"+where).bind(target,JSON.stringify(manual),...bind));
  }
- commands.push(db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,?,?,?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.replayAdminRevision')=?").bind(userId,action==='delete-replay'?'delete_replay':reprocessed?'reprocess_replay':'set_replay_week',action==='delete-replay'?'Replay removed':reprocessed?'Replay reprocessed':'Replay week updated',JSON.stringify({seasonId:season.seasonId,replayId:id,previousWeek:current.week??null,week:reprocessed?current.week??null:target,weekOverride:reprocessed?!!current.weekOverride:manual,...(parser?{previousParser:current.parserVersionLabel??null,parserVersion:parser.version,parserSha:parser.sha}:{})}),leagueId,season.seasonId,token));
+ commands.push(db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,?,?,?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.replayAdminRevision')=?").bind(userId,action==='delete-replay'?'delete_replay':reprocessed?'reprocess_replay':'set_replay_week',action==='delete-replay'?'Replay removed':reprocessed?'Replay reprocessed':'Replay week updated',JSON.stringify({revision:token,seasonId:season.seasonId,replayId:id,previousWeek:current.week??null,week:reprocessed?current.week??null:target,weekOverride:reprocessed?!!current.weekOverride:manual,...(parser?{previousParser:current.parserVersionLabel??null,parserVersion:parser.version,parserSha:parser.sha}:{})}),leagueId,season.seasonId,token));
+ // Verify committed intent using rows, not D1's approximate change metadata.
+ // The read is in the same transaction, so another request cannot race it.
+ const checks=[ "EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.replayAdminRevision')=?)" ];
+ const verifyArgs=[leagueId,season.seasonId,token];
+ for(let i=0;i<stores.length;i++){
+  const scope=' FROM '+stores[i]+' WHERE league_id=? AND season_id=? AND replay_id=?';
+  if(action==='delete-replay'||originals[i]===null){checks.push('NOT EXISTS(SELECT 1'+scope+')');verifyArgs.push(leagueId,season.seasonId,id);}
+  else if(reprocessed){checks.push('(SELECT COUNT(*)'+scope+' AND replay_data=?)=1');verifyArgs.push(leagueId,season.seasonId,id,reprocessed[i]);}
+  else{checks.push("(SELECT COUNT(*)"+scope+" AND replay_data=json_set(?,'$.week',?,'$.weekOverride',json(?)))=1");verifyArgs.push(leagueId,season.seasonId,id,originals[i],target,JSON.stringify(manual));}
+ }
+ checks.push("EXISTS(SELECT 1 FROM admin_logs WHERE league_id=? AND admin_id=? AND json_extract(metadata,'$.revision')=?)");verifyArgs.push(leagueId,userId,token);
+ commands.push(db.prepare('SELECT CASE WHEN '+checks.join(' AND ')+' THEN 1 ELSE 0 END AS verified').bind(...verifyArgs));
  const out=await db.batch(commands);
- return out.every(x=>changed(x)===1)?res(200,{saved:true,deleted:action==='delete-replay',reprocessed:!!reprocessed,parserVersion:parser?.version??null,week:reprocessed?current.week??null:target,weekOverride:reprocessed?!!current.weekOverride:manual}):res(409,{error:'Replay or season changed; refresh'});
+ const matched=Number(out[0]?.results?.[0]?.matched),verified=Number(out.at(-1)?.results?.[0]?.verified);
+ if(verified===1)return res(200,{saved:true,deleted:action==='delete-replay',reprocessed:!!reprocessed,parserVersion:parser?.version??null,week:reprocessed?current.week??null:target,weekOverride:reprocessed?!!current.weekOverride:manual});
+ if(matched===0)return res(409,{code:'REPLAY_WRITE_CONFLICT',error:'Replay save guard rejected: season, replay contents, permissions or active parser changed before save. Refresh and retry one replay.'});
+ return res(409,{code:'REPLAY_WRITE_UNVERIFIED',error:'Replay write could not be verified. Refresh and inspect the saved parser version before retrying.'});
 }
 
 // Independent staging replay gate. Explicit false is an emergency stop even
