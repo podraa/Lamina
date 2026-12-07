@@ -15,7 +15,7 @@ const qualified=records.filter(r=>r?.validated===true&&r?.readOnly===true&&r?.te
 const pairs=new Set(qualified.filter(r=>sha(r.baselineSha)&&sha(r.candidateSha)).map(r=>r.baselineSha+'|'+r.candidateSha));
 if(pairs.size>1)throw Error('Mixed parser comparisons: export one exact baseline and candidate checksum pair');
 const byId=new Map(),byHash=new Map(),conflicts=new Set(),counts={replays:0,unavailable:0,duplicates:0,conflicts:0,limited:0,recorded:0,verified:0},categories={};
-const seen=new Set(),reviews=[],sensitivity={},ordinal={};
+const seen=new Set(),reviews=[],sensitivity={},ordinal={},explicitChecks={};
 for(const r of qualified){
  const id=r.replayId,hash=r.logSha;if(typeof id!=='string'||!sha(hash))continue;
  if(byId.has(id)&&byId.get(id)!==hash){conflicts.add(id);conflicts.add(byHash.get(byId.get(id)));} 
@@ -33,6 +33,7 @@ for(const r of records){
  if(!review.available){counts.unavailable++;continue;}
  if(review.limited)counts.limited++;
  counts.recorded+=review.recordedCandidates;counts.verified+=review.verifiedCandidates;
+ for(const [k,b] of Object.entries(review.explicitChecks||{})){const t=explicitChecks[k]??={};for(const [field,n] of Object.entries(b))t[field]=(t[field]||0)+n;}
  for(const [k,b] of Object.entries(review.ordinal||{})){const t=ordinal[k]??={};for(const [field,n] of Object.entries(b))t[field]=(t[field]||0)+n;}
  for(const [k,b] of Object.entries(review.sensitivity||{})){const t=sensitivity[k]??={};for(const [field,n] of Object.entries(b))t[field]=(t[field]||0)+n;}
  for(const [k,b] of Object.entries(review.counts)){const t=categories[k]??={};for(const [status,n] of Object.entries(b))t[status]=(t[status]||0)+n;}
@@ -40,5 +41,5 @@ for(const r of records){
 const manifest=manifestPath?JSON.parse(readFileSync(manifestPath,'utf8')):null;
 const acceptance=auditLuckBatch(records,{expectedCount:Number.isSafeInteger(data?.expectedCount)?data.expectedCount:null});
 const season=manifest?auditSeasonScores(reviews,manifest):null;
-const report={version:5,acceptance,season,sensitivity,ordinal,parserComparison:pairs.size===1?[...pairs][0].split('|'):null,scope:'offline recorded candidates only; no rankings',counts,categories,recordedCoverage:counts.recorded?counts.verified/counts.recorded:null};
+const report={version:6,acceptance,season,sensitivity,ordinal,explicitChecks,parserComparison:pairs.size===1?[...pairs][0].split('|'):null,scope:'offline recorded candidates only; no rankings',counts,categories,recordedCoverage:counts.recorded?counts.verified/counts.recorded:null};
 writeFileSync(output,JSON.stringify(report,null,2)+'\n',{flag:'wx',mode:0o600});console.log(JSON.stringify(report));
