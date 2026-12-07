@@ -264,7 +264,7 @@ function render(root,data,u,{analysisOnly=false}={}){
    const name=el('h2'),actions=el('div','stat-drawer-actions'),stack=[{title,paint}];
    const back=btn('Back',()=>{if(stack.length>1){stack.pop();drawer.show();}});
    actions.append(back,btn('Close',()=>d.close()));header.append(name,actions);body.tabIndex=0;body.setAttribute('aria-label','Statistics detail');d.append(header,body);document.body.append(d);
-   const show=()=>{const entry=stack[stack.length-1];name.textContent=entry.title;d.setAttribute('aria-label',entry.title);back.hidden=stack.length===1;body.replaceChildren();entry.paint(body);body.scrollTop=0;};
+   const show=()=>{const entry=stack[stack.length-1];name.textContent=entry.title;d.setAttribute('aria-label',entry.title);back.hidden=stack.length===1;body.replaceChildren();body.classList.remove('stat-player-body');entry.paint(body);body.scrollTop=0;};
    drawer={d,stack,show};d.addEventListener('close',()=>{d.remove();if(drawer?.d===d)drawer=null;},{once:true});d.addEventListener('click',e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();});show();d.showModal();actions.querySelector('button:last-child')?.focus({preventScroll:true});body.scrollTop=0;
  }
  function reveal(parent,title,paint,open=false){
@@ -319,11 +319,11 @@ function render(root,data,u,{analysisOnly=false}={}){
    });parent.append(list);
  }
  function profile(m,selectedGames=games){
-   dialog(m.species,body=>{
+   dialog(m.species,body=>{body.classList.add('stat-player-body');
      const group=selectedGames.filter(g=>g.pokemon.some(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName))));
      const row=aggregate(group.map(g=>({...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))})))[0];
      const hero=tint(el('div','stat-mon-hero'),m.teams),copy=el('div','stat-mon-hero-copy');
-     copy.append(el('small','muted',group.length===1?'Battle profile':'Season profile'),el('h3','',m.species),el('span','stat-rank-team',m.teams?.join(', ')||'Pokémon'));if(m.points!=null)copy.append(el('small','muted',m.points+' draft points'));
+     copy.append(el('small','muted',selectedGames===games?'Season profile':'Battle / selected games'),el('h3','',m.species),el('span','stat-rank-team',m.teams?.join(', ')||'Pokémon'));if(m.points!=null)copy.append(el('small','muted',m.points+' draft points'));
      hero.append(icon('taken',m.species),copy);
      if(row){const record=el('div','stat-mon-hero-record');record.append(el('strong','',row.kills+' / '+row.deaths+' / '+row.assists),el('small','muted','Kills / deaths / assists'));hero.append(record);}body.append(hero);
      const trend=group.map(g=>({label:weekName(g.week)+' · '+g.teams.join(' vs '),damage:aggregate([{...g,pokemon:g.pokemon.filter(x=>matchMon(x,m))}])[0]?.damageDealt||0}));
@@ -335,16 +335,16 @@ function render(root,data,u,{analysisOnly=false}={}){
      const jump=(text,key)=>btn(text,()=>choose(key),'stat-text-action');
      choose=analysisTabs(body,[
        ['overview','Overview',b=>{
-         if(!row){childrenEmpty(b,'No recorded performance',detail?'No verified battle statistics for this exact roster form and franchise.':'Detailed statistics unavailable.');return;}
-         metrics(b,[['Battles brought',row.games],['Battles entered',row.sentInGames],['Damage inflicted',hp(row.damageDealt)],['Own HP lost',hp(row.damageTaken)]]);
+         if(!row){childrenEmpty(b,'No recorded performance',detail?'No verified battle statistics for this Pokémon and franchise.':'Detailed statistics unavailable.');return;}
+         const strip=el('div','stat-player-strip');for(const [label,value] of [['Brought',row.games],['Entered',row.sentInGames],['Damage inflicted',hp(row.damageDealt)],['HP lost',hp(row.damageTaken)],['HP regained',recoveryValue(row.damageHealed,row.healingKnown,recoveryData.own)]]){const cell=el('div');cell.append(el('strong','',String(value)),el('small','muted',label));strip.append(cell);}b.append(strip);
          const grid=el('div','stat-profile-overview-grid'),moves=el('section','stat-insight-card'),recovery=el('section','stat-insight-card');
-         headingFor(moves,'Most seen moves');if(moveData.rows.length)bars(moves,moveData.rows.slice(0,3),x=>x.name,x=>x.games,x=>x.games+' / '+moveData.eligible+' battles');else moves.append(el('p','small muted','No moves recorded.'));
+         headingFor(moves,'Most seen moves');if(moveData.rows.length){for(const x of moveData.rows.slice(0,4)){const r=el('div','stat-move-row');r.append(el('strong','',x.name),el('small','muted',x.uses+' uses · '+x.games+' battles'));moves.append(r);}}else moves.append(el('p','small muted','No moves recorded.'));
          moves.append(jump('All observed moves →','moves'));
-         headingFor(recovery,'Healing');metrics(recovery,[['HP regained',recoveryValue(row.damageHealed,row.healingKnown,recoveryData.own)],['Healing given',recoveryValue(row.healingProvided,row.healingProvidedKnown,recoveryData.causedTotal)]]);if(recoveryData.partial)recovery.append(el('p','stat-status-note','Recorded healing only; some health changes are missing.'));readingNote(recovery,'What is the difference?','Own HP restored is health regained by this Pokémon. Healing caused is health it restored to anyone, including itself. These can overlap.');recovery.append(jump('Healing breakdown →','recovery'));grid.append(moves,recovery);b.append(grid);
+         headingFor(recovery,'Recovery');const rlist=el('div','stat-recovery-list');for(const [label,value] of [['HP regained',recoveryValue(row.damageHealed,row.healingKnown,recoveryData.own)],['Healing given',recoveryValue(row.healingProvided,row.healingProvidedKnown,recoveryData.causedTotal)]]){const line=el('div','stat-recovery-row');line.append(el('span','',label),el('strong','',value));rlist.append(line);}recovery.append(rlist);if(recoveryData.partial)recovery.append(el('p','stat-status-note','Recorded healing only; some health changes are missing.'));readingNote(recovery,'What is the difference?','Own HP restored is health regained by this Pokémon. Healing caused is health it restored to anyone, including itself. These can overlap.');recovery.append(jump('Healing breakdown →','recovery'));grid.append(moves,recovery);b.append(grid);
          const last=[...group].reverse()[0];if(last){const card=el('section','stat-insight-card stat-latest-battle');headingFor(card,'Latest recorded battle');const r=aggregate([{...last,pokemon:last.pokemon.filter(x=>matchMon(x,m))}])[0];card.append(el('small','muted',weekName(last.week)+' · '+winnerLabel(last)),el('strong','',last.teams.join(' vs ')),el('p','small muted',r.kills+' KOs · '+r.assists+' assists · '+hp(r.damageDealt)+' damage'),btn('Analyse battle →',()=>summary(last),'small-button stat-analysis-action'));b.append(card);}
        }],
        ['moves','Moves & set',b=>{headingFor(b,'Observed moves');moveView(b,m,group);const items=[...new Set(records.flatMap(x=>x.observedItems||[]))],abilities=[...new Set(records.flatMap(x=>x.observedAbilities||[]))];headingFor(b,'Items & abilities');const set=el('dl','stat-definition-list');for(const [label,values] of [['Items',items],['Abilities observed',abilities]]){const entry=el('div');entry.append(el('dt','',label),el('dd','',values.join(', ')||'None recorded'));set.append(entry);}b.append(set,el('p','stat-reading-copy','Ability changes during a battle are included. These are observations, not a confirmed four-move set.'));}],
-       ['damage','Damage',b=>{if(row)metrics(b,[['Total dealt',hp(row.damageDealt)],['Direct',hp(row.directDamage,row.damageSplitKnown)],['Indirect',hp(row.indirectDamage,row.damageSplitKnown)],['Per game',hp(row.dpg)]]);healthNote(b);readingNote(b,'What counts as damage?','Damage inflicted is damage credited to this Pokémon.',['Direct damage comes from attacks. Indirect damage includes effects such as hazards and poison.','Own HP lost includes damage from any recorded source, including self-inflicted losses.']);headingFor(b,'Damage caused by this Pokémon');flowView(b,m,group,'damage','source');headingFor(b,'Health lost by this Pokémon');flowView(b,m,group,'damage','target');headingFor(b,'Damage by battle');bars(b,trend,x=>x.label,x=>x.damage,x=>hp(x.damage));}],
+       ['damage','Damage',b=>{if(row)metrics(b,[['Total dealt',hp(row.damageDealt)],['Direct',hp(row.directDamage,row.damageSplitKnown)],['Indirect',hp(row.indirectDamage,row.damageSplitKnown)],['Per game',hp(row.dpg)]]);healthNote(b);readingNote(b,'What counts as damage?','Damage inflicted is damage credited to this Pokémon.',['Direct damage comes from attacks. Indirect damage includes effects such as hazards and poison.','Own HP lost includes damage from any recorded source, including self-inflicted losses.']);const grid=el('div','stat-player-detail-grid'),a=el('section','stat-insight-card'),c=el('section','stat-insight-card');headingFor(a,'Damage inflicted');flowView(a,m,group,'damage','source');headingFor(c,'HP lost');flowView(c,m,group,'damage','target');grid.append(a,c);b.append(grid);if(trend.length>1)reveal(b,'Damage by battle',p=>bars(p,trend,x=>x.label,x=>x.damage,x=>hp(x.damage)));}],
        ['recovery','Recovery',b=>{
          healthNote(b);const split=recoveryData;
          if(row)metrics(b,[['HP regained',recoveryValue(row.damageHealed,row.healingKnown,split.own)],['Healing given (self + others)',recoveryValue(row.healingProvided,row.healingProvidedKnown,split.causedTotal)]]);
@@ -354,8 +354,7 @@ function render(root,data,u,{analysisOnly=false}={}){
            headingFor(c,'Health it regained');recoveryList(c,split.regained,'Unknown source');grid.append(a,c);b.append(grid);
            if(split.partial)b.append(el('p','small muted','Recorded healing only. Some battles or health changes are missing; these amounts may be incomplete.'));
          }
-         reveal(b,'What caused the healing it gave?',x=>flowView(x,m,group,'healing','source'));
-         reveal(b,'What restored its own health?',x=>flowView(x,m,group,'healing','target'));
+         const causes=el('div','stat-player-detail-grid'),given=el('section','stat-insight-card'),regained=el('section','stat-insight-card');headingFor(given,'Healing effects');flowView(given,m,group,'healing','source');headingFor(regained,'Recovery sources');flowView(regained,m,group,'healing','target');causes.append(given,regained);b.append(causes);
        }],
        ['battles','Battles',b=>{headingFor(b,'Match history');table(b,['Week','Matchup','Kills','Assists','Fallen','Damage','Analysis','Replay'],group.map(g=>{const r=aggregate([{...g,pokemon:g.pokemon.filter(x=>matchMon(x,m))}])[0];return [weekName(g.week),g.teams.join(' vs '),r.kills,r.assists,r.deaths,hp(r.damageDealt),btn('Analyse',()=>summary(g)),replayLink(g,'Replay')];}));if(row)metrics(b,[['Total entries',row.sentOut],['Battles brought',row.games],['Battles entered',row.sentInGames]]);}],
        ['events','Events',b=>{
@@ -418,7 +417,7 @@ function render(root,data,u,{analysisOnly=false}={}){
   if(!list.children.length)childrenEmpty(list,'No recorded events for this filter','');
  }
  for(const [key,label] of [['all','All events'],['ko','KOs & faints'],['assists','Assists']]){const b=btn(label,()=>{filter=key;paint();},'stat-story-filter');b.dataset.filter=key;buttons.push(b);nav.append(b);}parent.append(nav,list);paint();
- if(g.eventsLimited||g.unresolvedRosterForms)parent.append(el('p','stat-status-note','Some events are missing or could not be attributed to a verified roster form.'));
+ if(g.eventsLimited||g.unresolvedRosterForms)parent.append(el('p','stat-status-note','Some events are missing or could not be matched to a Pokémon.'));
  readingNote(parent,'How assists are shown','Assist damage is credited contribution, not necessarily damage on the listed turn. Assists are grouped under a KO only when turn, target and credited killer agree.');
  reveal(parent,'Raw event table',b=>table(b,['Turn','Pokémon','Franchise','Event','Target','Cause','HP / contribution'],(g.events||[]).slice().sort((a,b)=>(a.turn??Infinity)-(b.turn??Infinity)).map(e=>[e.turn,e.species,e.team,e.kind,e.victim,e.cause,format(e.damage,1)])));
  }
@@ -450,20 +449,32 @@ function render(root,data,u,{analysisOnly=false}={}){
  reveal(parent,'Legacy luck points',b=>{b.append(el('p','muted','Scoring method '+(g.luckModel?.split('-')[1]||'unknown')+'. Not opportunity-adjusted. Do not compare across scoring methods.'));metrics(b,teams.map(team=>[team,byTeam.has(team)?format(byTeam.get(team).score,2):'N/A']));table(b,['Pokémon','Franchise','Recorded points'],(g.luckPokemon||[]).map(x=>[monLabel(x,()=>profile({...x,teams:[x.team]},[g])),x.team,format(x.score,2)]));});
  }
  function summary(g){
+   const original=g,unverified=!!g.battleView;
+   if(unverified)g={...g.battleView,luckModel:g.luckModel,parserRelease:g.parserRelease,parserVersion:g.parserVersion};
    dialog(g.teams.join(' vs '),body=>{
      const matchHeader=el('div','stat-match-meta stat-match-hero'),info=el('div');info.append(el('strong','',winnerLabel(g)),el('small','muted',g.week+' · '+(g.misc?.turns==null?'Turns unknown':g.misc.turns+' turns')));matchHeader.append(info,replayLink(g));body.append(matchHeader);
-     analysisTabs(body,[['overview','Overview',b=>{
+     if(unverified){body.append(el('p','stat-coverage-inline','Showing the full recorded battle lineup. Some Pokémon could not be matched to the historical roster and are excluded from season leaderboards.'));if(diagnostics()&&original.rosterDiagnostics?.length)reveal(body,'Roster matching details',b=>table(b,['Franchise','Observed Pokémon','Roster candidates','Reason'],original.rosterDiagnostics.map(x=>[x.team,x.observed,x.candidates.join(', ')||'None',x.reason])));}
+     let choose;const jump=(label,key)=>btn(label,()=>choose(key),'stat-text-action');
+     choose=analysisTabs(body,[['overview','Overview',b=>{
+     const stand=el('div','stat-featured-grid');
+     for(const [label,key,suffix] of [['Most KOs','kills',' KOs'],['Most damage','damageDealt','%'],['Most assists','assists',' assists']]){const ranked=g.pokemon.filter(m=>numeric(m[key])>0).sort((a,b)=>numeric(b[key])-numeric(a[key])),m=ranked[0];if(!m)continue;const ties=ranked.filter(x=>numeric(x[key])===numeric(m[key]));const item=tint(el('article','stat-featured-player'),[m.franchiseName]);item.append(el('small','muted',label));const head=el('div','stat-featured-player-head');head.append(monLabel(m,()=>profile({...m,teams:[m.franchiseName]},[g])),el('strong','stat-featured-value',format(m[key],key==='damageDealt'?1:0)+suffix));item.append(head,el('small','muted',ties.length>1?'Tied with '+ties.slice(1).map(x=>x.species).join(', '):m.franchiseName));stand.append(item);}
+     if(stand.children.length)b.append(el('h3','stat-summary-heading','Standout performances'),stand);
+     const comparison=el('section','stat-match-comparison');comparison.append(el('h3','stat-summary-heading','Match at a glance'));
+     const h=el('div','stat-match-compare-head');for(const team of g.teams){const box=tint(el('div','stat-match-compare-team'),[team]);box.append(el('strong','',team),el('small','muted',g.winner===team?'Winner':g.winner?'Defeated':'Result unknown'));h.append(box);}comparison.append(h);
+     const total=(team,key)=>g.pokemon.filter(m=>m.franchiseName===team).reduce((n,m)=>n+numeric(m[key]),0);
+     for(const [label,key,suffix] of [['KOs','kills',''],['Faints','deaths',''],['Damage inflicted','damageDealt','%'],['Assists','assists','']]){const row=el('div','stat-match-compare-row');row.append(el('strong','',format(total(g.teams[0],key),suffix?1:0)+suffix),el('span','muted',label),el('strong','',format(total(g.teams[1],key),suffix?1:0)+suffix));comparison.append(row);}
+     if(g.hpFlow){const row=el('div','stat-match-compare-row');const v=team=>format(battleHealthGroups(g.hpFlow,'healing',team).reduce((n,x)=>n+x.amount,0),1)+'%';row.append(el('strong','',v(g.teams[0])),el('span','muted','HP regained (recorded)'),el('strong','',v(g.teams[1])));comparison.append(row);}
+     const links=el('div','stat-summary-links');links.append(jump('Damage & recovery','damage'),jump('Random events','luck'));comparison.append(links);b.append(comparison);
+     const kos=timelineTurns(g.events).flatMap(t=>t.entries.map(x=>x.event)).filter(e=>(e.kind==='kill'||e.kind==='death')&&e.turn!=null);
+     if(kos.length){const keyEvents=[kos[0],...(kos.length>1?[kos[kos.length-1]]:[])],panel=el('section','stat-key-events');panel.append(el('h3','stat-summary-heading','First and last recorded faint'));for(const e of keyEvents){const item=el('div','stat-key-event');item.append(el('small','muted','Turn '+e.turn),el('strong','',e.kind==='kill'?e.species+' KOed '+(e.victim||'unknown target'):e.species+' fainted'+(e.killer?' to '+e.killer:'')),el('span','muted',e.cause||''));panel.append(item);}panel.append(jump('Full battle timeline','timeline'));b.append(panel);}
+     b.append(el('h3','stat-summary-heading','Battle lineups'));
      const teams=el('div','stat-battle-teams stat-battle-lineups');
      for(const team of g.teams){
        const mons=g.pokemon.filter(m=>m.franchiseName===team),tot=k=>mons.reduce((n,m)=>n+numeric(m[k]),0),node=el('section','stat-battle-team');tint(node,[team]);
        const coach=coachFor(g,team);node.append(el('h3','',team),el('small','muted',[coach,g.winner===team?'Winner':g.winner?'Defeated':'Result unknown'].filter(Boolean).join(' · ')));
-       metrics(node,[['Kills',tot('kills')],['Fallen',tot('deaths')],['Damage',format(tot('damageDealt'),1)+'%'],['Own HP restored',mons.length&&mons.every(m=>m.healingKnown)?format(tot('damageHealed'),1)+'%':'N/A']]);
+       node.append(el('p','stat-lineup-caption',mons.length+' recorded Pokémon · '+tot('kills')+' KOs · '+format(tot('damageDealt'),1)+'% damage'));
        for(const m of mons){const row=el('div','stat-battle-mon stat-lineup-row'),numbers=el('div','stat-lineup-numbers');numbers.append(el('small','muted',m.kills+' K · '+m.deaths+' D · '+m.assists+' A'),el('strong','',format(m.damageDealt,1)+'% damage'));row.append(monLabel(m,()=>profile({...m,teams:[team]},[g])),numbers);node.append(row);}teams.append(node);
      }b.append(teams);
-     const best=key=>g.pokemon.filter(m=>key!=='healingProvided'||m.healingProvidedKnown).sort((a,b)=>numeric(b[key])-numeric(a[key]))[0];
-     const stand=el('div','stat-standouts');
-     for(const [label,key] of [['Most KOs','kills'],['Most damage','damageDealt'],['Most healing caused','healingProvided']]){const m=best(key);if(!m||!numeric(m[key]))continue;const item=el('div','stat-standout');item.append(el('small','muted',label),monLabel(m,()=>profile({...m,teams:[m.franchiseName]},[g])),el('strong','',format(m[key],key==='kills'?0:1)+(key==='kills'?'':'%')));stand.append(item);}
-     if(stand.childNodes.length){b.append(el('h3','','Standout performances'),stand);}
      }],['timeline','Timeline',b=>battleTimeline(b,g)],['damage','Damage & recovery',b=>battleHealth(b,g)],['luck','Luck',b=>battleLuck(b,g)],
 ['sets','Moves & sets',b=>{for(const m of g.pokemon.filter(x=>x.sentInGames>0)){const set=el('section','stat-set-section');set.append(el('h4','',m.species),el('p','stat-set-team',m.franchiseName));moveView(set,{...m,teams:[m.franchiseName]},[g]);const list=el('dl','stat-definition-list');for(const [label,values] of [['Items',m.observedItems],['Abilities observed',m.observedAbilities]])if(values?.length){const entry=el('div');entry.append(el('dt','',label),el('dd','',values.join(', ')));list.append(entry);}if(list.children.length)set.append(list);b.append(set);}}],
 ['records','Records',b=>{if(!g.misc){b.append(el('p','muted','No detailed record data.'));return;}metrics(b,[['Turns',g.misc.turns],['Switches',g.misc.switches]]);for(const [name,counters] of Object.entries(g.misc.counters||{}))if(counters.length)reveal(b,name.replace(/([A-Z])/g,' $1'),x=>table(x,['Record','Count'],counters.map(([label,n])=>[label,n])));}]],'overview');
@@ -598,12 +609,12 @@ function render(root,data,u,{analysisOnly=false}={}){
    });
  }
  function replays(parent){
-   const result=section(parent,'Replay Browser','Search processed battles and open their summaries.');
+   const result=section(parent,'Battle history','Browse completed games and open the match summary.');
    const teams=[...new Set(games.flatMap(g=>g.teams))].sort();
-   const controls=fields(parent,[['query','Search Pokémon, franchise or replay ID'],['week','Week',weekOptions],['team','Franchise',[['all','All franchises'],...teams.map(t=>[t,t])]],['result','Result',[['all','All results'],['known','Completed'],['unknown','Unknown']]]],'replays');parent.append(result);
-   watch(controls,()=>{const q=controls.query.value.toLowerCase(),rows=scoped(controls.week.value).filter(g=>(controls.team.value==='all'||g.teams.includes(controls.team.value))&&(controls.result.value==='all'||(controls.result.value==='known')===!!g.winner)&&[g.id,g.format,...g.teams,...(g.coaches||[]),...g.pokemon.map(m=>m.species)].join(' ').toLowerCase().includes(q)).reverse();result.replaceChildren();
+   const controls=fields(parent,[['query','Search battles'],['week','Week',weekOptions],['team','Franchise',[['all','All franchises'],...teams.map(t=>[t,t])]],['result','Result',[['all','All results'],['known','Completed'],['unknown','Unknown']]]],'replays');parent.append(result);
+   watch(controls,()=>{const q=controls.query.value.toLowerCase(),rows=scoped(controls.week.value).filter(g=>(controls.team.value==='all'||g.teams.includes(controls.team.value))&&(controls.result.value==='all'||(controls.result.value==='known')===!!g.winner)&&[g.id,g.format,...g.teams,...(g.coaches||[]),...(g.battleView?.pokemon||g.pokemon).map(m=>m.species)].join(' ').toLowerCase().includes(q)).reverse();result.replaceChildren();
      const desktop=el('div','stat-replay-desktop'),mobile=el('div','stat-replay-mobile');
-     table(desktop,['Week','Matchup','Result','Analysis','Replay'],rows.map(g=>{const match=el('div','stat-match-name');match.append(el('strong','',g.teams.join(' vs ')));if(g.coaches?.some(Boolean))match.append(el('small','muted',g.coaches.map((c,i)=>c||g.teams[i]).join(' vs ')));return [g.week,match,winnerLabel(g),btn('Analyse',()=>summary(g)),replayLink(g)];}));
+     table(desktop,['Week','Matchup','Result','Analysis','Replay'],rows.map(g=>{const match=el('div','stat-match-name');match.append(el('strong','',g.teams.join(' vs ')));if(g.coaches?.some(Boolean))match.append(el('small','muted',g.coaches.map((c,i)=>c||g.teams[i]).join(' vs ')));return [weekName(g.week),match,winnerLabel(g),btn('Analyse',()=>summary(g)),replayLink(g)];}));
      for(const g of rows){
        const item=el('article','stat-phone-match'),top=el('div','stat-phone-match-top'),pair=el('div','stat-phone-match-pair'),actions=el('div','stat-phone-match-actions');
        top.append(el('small','muted',weekName(g.week)),el('strong','',winnerLabel(g)));
@@ -706,7 +717,7 @@ function render(root,data,u,{analysisOnly=false}={}){
  if(analysisOnly)return {profile:(mon,team)=>profile({species:mon.name,formId:ident(mon.name),teams:[team],points:mon.points}),fixture,summary};
  root.append(heading('Stats',p?.season?.name||data.rosters?.season?.name||''));
  if(p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays)root.append(el('p','small muted',(p.excludedNonFixtureReplays||0)+' non-fixture or ambiguous replay(s) excluded; '+(p.excludedLegacyOnlyReplays||0)+' legacy-only replay(s) await reconciliation.'));
- if(unresolvedForms)root.append(el('p','small muted',unresolvedForms+' roster-form observations could not be verified for their fixture week and are excluded.'));
+ if(unresolvedForms)root.append(el('p','stat-coverage-inline','Some Pokémon statistics could not be matched to the team’s roster at the time of the battle. Full recorded lineups remain available in battle analysis.'));
  if(sourceIncomplete){const info=el('details','stat-coverage');info.append(el('summary','','Partial statistics · '+games.length+' attributed games shown'),el('p','small muted',!detail?'Detailed replay data could not be loaded.':games.length+' attributed games shown; '+detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views are limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));root.append(info);}
  const tabs=[['hub','Highlights'],['leaderboards','Leaderboards'],['replays','Battle history']];
  const previous=state.tab;let initial=previous;

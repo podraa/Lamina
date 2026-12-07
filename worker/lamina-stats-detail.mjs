@@ -58,7 +58,8 @@ export function publicStatsDetail(detail,diagnostics=false){
  const groups=new Map(releases.map((r,i)=>[r,'method-'+(i+1)]));
  const games=detail.games.map(g=>({...g,luckModel:g.parserRelease&&g.luckTeams?.length?groups.get(g.parserRelease)||null:null}));
  if(diagnostics===true)return {...detail,games};
- return {...detail,games:games.map(({parserRelease,parserVersion,events,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event)}))};
+ const sanitize=({parserRelease,parserVersion,rosterDiagnostics,events,battleView,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event),...(battleView?{battleView:sanitize({...battleView,luckModel:game.luckModel})}:{})});
+ return {...detail,games:games.map(sanitize)};
 }
 export function luckEvidenceSummary(ledger){
  if(![1,2,3,4].includes(ledger?.version)||ledger.enabled!==true||!Array.isArray(ledger.rows))return null;
@@ -67,7 +68,7 @@ export function luckEvidenceSummary(ledger){
  }
  return {counts,limited:ledger.limited===true,recorded:Object.values(counts).reduce((a,b)=>a+b,0)};
 }
-export function buildStatsDetail(rows,aliases,project,resolve,formId){
+export function buildStatsDetail(rows,aliases,project,resolve,formId,{battleObserved=false}={}){
  const map=resolve(aliases),games=[],seen=new Set();let excluded=0,limited=false;
  // A bounded detailed view protects Worker response size. The existing
  // lightweight season totals are independent and retain their own limits.
@@ -78,7 +79,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
    const a=map.get(norm(r?.players?.p1)),b=map.get(norm(r?.players?.p2));
    if(!a||!b||a.franchiseId===b.franchiseId||!r?.mons){excluded++;continue;}
    if(games.length>=300){limited=true;continue;}
-   const projected=project([raw],aliases,{scouting:true,includeIdentityMap:true}),teams={p1:a.franchiseName,p2:b.franchiseName};
+   const projected=project([raw],aliases,{scouting:true,includeIdentityMap:true,battleObserved}),teams={p1:a.franchiseName,p2:b.franchiseName};
    if(!projected.replaysAttributed){excluded++;continue;}
    const winnerSide=['p1','p2'].find(side=>norm(r.winner)&&norm(r.winner)===norm(r.players?.[side]));
    const pokemon=projected.pokemon.map(({franchiseId,...p})=>p);
@@ -124,8 +125,9 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
        }
      }
    }
+   const battleView=!battleObserved&&projected.unresolvedRosterForms?buildStatsDetail([raw],aliases,project,resolve,formId,{battleObserved:true}).games[0]:null;
    games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],coaches:[str(a.coachName,80)||null,str(b.coachName,80)||null],winner:winnerSide?teams[winnerSide]:null,winnerCoach:winnerSide?str((winnerSide==='p1'?a:b).coachName,80)||null:null,
-     pokemon,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,partialSideRosters:projected.partialSideRosters});
+     pokemon,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,partialSideRosters:projected.partialSideRosters,...(projected.unresolvedDetails?.length?{rosterDiagnostics:projected.unresolvedDetails}:{}),...(battleView?{battleView}: {})});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
  return {games,excluded,limited,limit:300};
