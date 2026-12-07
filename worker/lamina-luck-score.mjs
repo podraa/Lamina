@@ -12,7 +12,7 @@ export function scoreVerifiedRolls(rows,{minimumVariance=5}={}){
  let accepted=0,excluded=0,deterministic=0;
  for(const x of rows){
   const actor=keyOf(x?.actor),target=keyOf(x?.target),a=x?.actor?.side;
-  const unilateral=x?.kind==='paralysis'&&x?.target===null&&x?.counterpart==='team-only';
+  const unilateral=['paralysis','confusion','protect','freeze'].includes(x?.kind)&&x?.target===null&&x?.counterpart==='team-only';
   const b=unilateral?(a==='p1'?'p2':'p1'):x?.target?.side;
   const valid=actor&&(target||unilateral)&&a!==b&&typeof x.id==='string'&&x.id.length>0&&typeof x.kind==='string'&&x.kind.length>0;
   if(typeof x?.id==='string'&&seen.has(x.id))throw Error('duplicate roll ID');

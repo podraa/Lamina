@@ -3,6 +3,7 @@
 import {scoreVerifiedRolls} from './lamina-luck-score.mjs';
 import {resolveStandardProbability} from './lamina-luck-mechanics.mjs';
 import {analyzeLuckSensitivity,summarizeSensitivity} from './lamina-luck-sensitivity.mjs';
+import {resolveStatusRoll} from './lamina-luck-status.mjs';
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const validProbability=x=>finite(x)&&x>=0&&x<=1;
 const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string'&&x.pokemon.trim();
@@ -67,6 +68,21 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
       row.classification='verified';row.probabilityKind='effective-verified';row.reason=resolved.reason+'; exact event independently reviewed';
       rolls.push({id:row.id,kind:x.kind,actor:x.actor,target:x.target,eligibility:'verified',probabilityKind:'effective-verified',probability:resolved.probability,success});
      }
+    }
+   }
+  }
+  if(x.target===null&&['confusion','protect','freeze','sleep','multihit'].includes(x.kind)){
+   const resolved=resolveStatusRoll(x);
+   row.reason=resolved.reason;
+   if(resolved.probability!==null){
+    row.classification='conditional';row.probability=resolved.probability;row.probabilityKind='status-check-conditional';
+    const proof=proofs.get(i);
+    // A specific eligibility proof is required for these checks, even if
+    // standard mechanics are approved. Missing/duplicate checks remain out.
+    const k=x.kind+'|'+x.actor.side+'|'+norm(x.actor.pokemon)+'|'+x.turn;
+    if(mechanicsApproved&&!ledger.limited&&Number.isInteger(x.turn)&&x.turn>=1&&proof?.kind===x.kind&&proof.outcome===x.outcome&&proof.turn===x.turn&&proof.move===x.move&&canonical(proof.row)===canonical(x)&&proof.check===resolved.check&&proof.actualCheckReviewed===true&&!seenPar.has(k)){
+     seenPar.add(k);row.classification='verified';row.probabilityKind='effective-verified';row.reason=resolved.reason+'; exact check independently reviewed';
+     rolls.push({id:row.id,kind:x.kind,actor:x.actor,target:null,counterpart:'team-only',eligibility:'verified',probabilityKind:'effective-verified',probability:resolved.probability,success:resolved.success});
     }
    }
   }
