@@ -87,7 +87,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
    const identity=(side,species)=>{const id=formId(species);if(projected.identityMap?.[side]){const exact=projected.identityMap[side][id];return exact?pokemon.find(p=>p.franchiseName===teams[side]&&p.formId===exact.id)||null:null;}const base=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');const candidates=pokemon.filter(p=>p.franchiseName===teams[side]&&base(p.formId)===base(id));return candidates.find(p=>p.formId===id)|| (candidates.length===1?candidates[0]:null);};
    // Do not represent legacy unmeasured healing as zero.
    const flowKnown=r.hpFlow?.version===1&&r.hpFlow.unit==='max-hp-percent'&&Array.isArray(r.hpFlow.rows);
-   const hpFlow=flowKnown?{unknownEvents:num(r.hpFlow.unknownEvents),rows:r.hpFlow.rows.slice(0,1500).flatMap(x=>{
+   const hpFlow=flowKnown?{unknownEvents:num(r.hpFlow.unknownEvents),limited:r.hpFlow.rows.length>1500,rows:r.hpFlow.rows.slice(0,1500).flatMap(x=>{
      if(!['damage','healing'].includes(x.direction)||!teams[x.targetSide]||optionalNum(x.amount)===null||x.amount<=0)return [];
      const target=identity(x.targetSide,str(x.target)),source=teams[x.sourceSide]?identity(x.sourceSide,str(x.source)):null;
      if(projected.identityMap?.[x.targetSide]&&!target)return [];
