@@ -780,9 +780,9 @@ function renderSeason(root,data){
 }
 
 function renderLadder(root,data){
- root.append(heading('Conference standings'));
+ root.append(heading('Conference standings','Play-in places are the lowest overall seeds among the qualifiers, not fixed conference positions.'));
  const groups=data.groups||[];
- const signatures=new Map((data.signatureTeams||[]).filter(t=>t.signaturePokemon).map(t=>[t.franchiseName,t.signaturePokemon]));
+ const signatures=new Map((data.signatureTeams||[]).map(t=>[t.franchiseName,t.signaturePokemon||t.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name))[0]?.name]));
  const rows=groups.flatMap(g=>g.standings||[]);
  
  if(data.status==='no_active_season'||!groups.length){
@@ -805,8 +805,8 @@ function renderLadder(root,data){
    for(const item of g.standings){
      const tr=el('tr',item.finalsPlace?'ladder-finals':'');
      const rank=el('td','ladder-rank',item.rank);
-     const team=el('td','ladder-team');const signature=signatures.get(item.team);if(signature){const sprite=icon('taken',signature);sprite.classList.add('ladder-signature-sprite');sprite.title='Signature: '+signature;team.append(sprite);}team.append(document.createTextNode(item.team));
-     if(item.finalsPlace)team.append(tag(item.playIn?'Play-in':'Finals'));
+     const team=el('td','ladder-team');const signature=signatures.get(item.team);if(signature){const sprite=icon('taken',signature);sprite.classList.add('ladder-signature-sprite');sprite.title=signature;team.append(sprite);}else team.append(el('span','ladder-initial',item.team.slice(0,1).toUpperCase()));const label=el('span','ladder-team-label',item.team);team.append(label);
+     if(item.finalsPlace)team.append(tag(item.playIn?'Play-in':'Finals'));if(item.finalsSeed)team.append(el('small','ladder-seed','Seed '+item.finalsSeed));
      tr.append(rank,team,
        el('td','',fmt(item.games)),el('td','',fmt(item.wins)),
        el('td','',fmt(item.losses)),
@@ -1154,12 +1154,12 @@ function renderPrivateMvp(root,data){
  }
  function voteStrip(vote){const box=el('div','mvp-vote-strip');for(const [i,n] of vote.picks.entries()){const item=el('div','mvp-vote-pick');item.append(el('small','muted',String(3-i)+' pts'),icon('taken',n),el('strong','',n));box.append(item);}if(!vote.validPicks||!vote.eligible)box.append(el('p','alert','Check eligibility or replay participants before release.'));const audit=el('details','mvp-vote-audit');audit.append(el('summary','small muted','Submission details'),el('small','muted',vote.submittedAt||''));if(vote.reference)audit.append(el('p','small muted','Reference: '+vote.reference));box.append(audit);return box;}
  function manualForm(m,slot,existing){
-  if(!valid())return;const d=el('dialog','stat-dialog roster-tools-dialog'),head=el('div','stat-dialog-head'),form=el('form','stat-dialog-body lamina-ballot-form'),slots=el('div','ballot-slots'),ref=el('textarea'),hint=el('p','small muted'),save=el('button','primary-action',existing?'Replace recorded ballot':'Save coach ballot');
-  head.append(el('h2','','Discord vote · '+slot.franchise),btn('Close',()=>d.close()));ref.required=true;ref.maxLength=500;ref.rows=2;ref.placeholder='Discord message link or confirmation note';ref.setAttribute('aria-label','Discord reference');save.type='submit';
+  if(!valid())return;const d=el('dialog','stat-dialog roster-tools-dialog'),head=el('div','stat-dialog-head'),form=el('form','stat-dialog-body lamina-ballot-form'),slots=el('div','ballot-slots'),hint=el('p','small muted'),save=el('button','primary-action',existing?'Replace recorded ballot':'Save coach ballot');
+  head.append(el('h2','','Discord vote · '+slot.franchise),btn('Close',()=>d.close()));save.type='submit';
   const picks=existing?[...existing.picks]:['','',''];const check=el('label','filter-field'),confirmBox=el('input');confirmBox.type='checkbox';check.append(confirmBox,document.createTextNode(existing?'I confirm this correction replaces the saved coach vote.':'I confirm these are the coach’s submitted votes.'));
-  function render(){slots.replaceChildren();for(let i=0;i<3;i++){const pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates:m.candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';render();}}),'ballot-pick-button'),wrap=el('div','ballot-slot');pick.append(selectedSprite(picks[i]));wrap.append(el('span','ballot-rank',String(3-i)+' points'),pick);slots.append(wrap);}save.disabled=!confirmBox.checked||!ref.value.trim()||new Set(picks).size!==3||!picks.every(n=>m.candidates.includes(n));}
-  ref.addEventListener('input',render);confirmBox.addEventListener('change',render);form.append(el('p','small muted',m.week+' · '+m.home+' vs '+m.away+' · recorded as the coach, not an extra admin ballot.'),slots,ref,check,hint,save);d.append(head,form);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
-  form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||save.disabled)return;save.disabled=true;try{const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:scope.seasonId,week:m.week,home:m.home,away:m.away,franchise:slot.franchise,picks,reference:ref.value.trim(),confirm:true,...(existing?{replace:true,expectedPicks:existing.picks,expectedSubmittedAt:existing.submittedAt}:{})})});const x=await readMvpJson(response);if(!response.ok||x.saved!==true)throw Error(x.error||'Vote not saved');d.close();if(valid()){const scroll=window.scrollY;reopen={week:m.week,home:m.home,away:m.away};body.replaceChildren();currentView=null;note('Discord coach ballot recorded.');await Promise.allSettled([readUpdatedMvp(scope,data),fetchView(load)]);if(valid())window.scrollTo({top:scroll,behavior:'instant'});}}catch(err){hint.textContent=safeMsg(err);render();}});
+  function render(){slots.replaceChildren();for(let i=0;i<3;i++){const pick=btn('',()=>openMonPicker({title:'Choose '+(3-i)+' point Pokémon',candidates:m.candidates,selected:picks[i]?[picks[i]]:[],blocked:picks.filter((n,j)=>n&&j!==i),onApply:v=>{picks[i]=v[0]||'';render();}}),'ballot-pick-button'),wrap=el('div','ballot-slot');pick.append(selectedSprite(picks[i]));wrap.append(el('span','ballot-rank',String(3-i)+' points'),pick);slots.append(wrap);}save.disabled=!confirmBox.checked||new Set(picks).size!==3||!picks.every(n=>m.candidates.includes(n));}
+  confirmBox.addEventListener('change',render);form.append(el('p','small muted',m.week+' · '+m.home+' vs '+m.away+' · recorded as the coach, not an extra admin ballot.'),slots,check,hint,save);d.append(head,form);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
+  form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||save.disabled)return;save.disabled=true;try{const response=await fetch('/api/pilot/mvp/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:scope.seasonId,week:m.week,home:m.home,away:m.away,franchise:slot.franchise,picks,confirm:true,...(existing?{replace:true,expectedPicks:existing.picks,expectedSubmittedAt:existing.submittedAt}:{})})});const x=await readMvpJson(response);if(!response.ok||x.saved!==true)throw Error(x.error||'Vote not saved');d.close();if(valid()){const scroll=window.scrollY;reopen={week:m.week,home:m.home,away:m.away};body.replaceChildren();currentView=null;note('Discord coach ballot recorded.');await Promise.allSettled([readUpdatedMvp(scope,data),fetchView(load)]);if(valid())window.scrollTo({top:scroll,behavior:'instant'});}}catch(err){hint.textContent=safeMsg(err);render();}});
   render();d.showModal();
  }
 }

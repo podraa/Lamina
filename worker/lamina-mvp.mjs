@@ -251,7 +251,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
  if(manual){
   if(!managerRole(access))return result(404,{error:'League management not available'});
   if(payload.confirm!==true||!['string'].includes(typeof payload.franchise)||![match.home,match.away].includes(payload.franchise))return result(400,{error:'Confirm the coach and Discord ballot'});
-  if(typeof payload.reference!=='string'||!payload.reference.trim()||payload.reference.length>500)return result(400,{error:'Enter a Discord message reference or confirmation note'});
+  if(payload.reference!=null&&(typeof payload.reference!=='string'||payload.reference.length>500))return result(400,{error:'Invalid optional Discord reference'});
   const dir=await coachDirectory(db,leagueId,season.seasonId),owners=dir.filter(x=>x.franchise===payload.franchise);
   if(owners.length!==1||dir.filter(x=>x.voterId===owners[0].voterId).length!==1)return result(409,{error:'Coach assignment is ambiguous or unavailable'});
   voterId=owners[0].voterId;
@@ -311,7 +311,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
   // The ballot trigger and the delegated-entry audit are in the same D1 batch.
   // changes() is the preceding top-level ballot statement's count, not trigger writes.
   const audit="INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'mvp_discord_ballot','Recorded a coach ballot from Discord',json_set(json(?),'$.eventId',e.id),? FROM sbl_mvp_event_log e WHERE changes()=1 AND e.league_id=? AND e.season_id=? AND e.week=? AND e.home_team=? AND e.away_team=? AND e.actor_id=? AND e.event_type IN ('ballot_added','ballot_updated') ORDER BY e.rowid DESC LIMIT 1";
-  const meta=JSON.stringify({seasonId:season.seasonId,...match,voterId,source:'discord',reference:payload.reference.trim(),replaced:!!previous});
+  const meta=JSON.stringify({seasonId:season.seasonId,...match,voterId,source:'discord',reference:typeof payload.reference==='string'&&payload.reference.trim()?payload.reference.trim():null,replaced:!!previous});
   const batch=await db.batch([db.prepare(sql).bind(...args),db.prepare(audit).bind(userId,meta,leagueId,leagueId,season.seasonId,match.week,match.home,match.away,voterId)]);
   if(changed(batch[1])!==1)return result(409,{error:'Voting closed, eligibility or ballot changed; refresh'});
   return result(200,{saved:true,match:{...match},points:[3,2,1],source:'discord'});
