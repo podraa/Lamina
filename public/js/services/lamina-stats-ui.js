@@ -165,6 +165,37 @@ function fixtureGame(games,week,home,away){
  const rows=(games||[]).filter(g=>wk(g.week)===wk(week)&&Array.isArray(g.teams)&&g.teams.length===2&&g.teams.includes(home)&&g.teams.includes(away)&&home!==away);
  return rows.length===1?rows[0]:null;
 }
+// Entertainment-only, season-scoped Elo baseline. No wagers, payouts or
+// roster-strength assumptions. Use verified previous fixture rounds only.
+// Updates within a round use frozen ratings so fixture ordering is irrelevant.
+function fixtureOdds(ladder,week,home,away){
+ const number=x=>{const m=String(x??'').trim().match(/^(?:week\s*)?(\d+)$/i);return m&&Number.isSafeInteger(Number(m[1]))&&Number(m[1])>0?Number(m[1]):null;};
+ const target=number(week),groups=ladder?.groups;
+ if(target===null||home===away||ladder?.status!=='verified_fixture_based'||ladder.partialReplayIndex||!Array.isArray(groups)||!Array.isArray(ladder.matchResults))return null;
+ const teams=new Set(groups.flatMap(g=>(g.standings||[]).map(t=>t.team)));
+ if(!teams.has(home)||!teams.has(away))return null;
+ const rating=new Map([...teams].map(t=>[t,1500])),played=new Map([...teams].map(t=>[t,0])),rounds=new Map(),seen=new Set();
+ const chance=(a,b)=>1/(1+10**((b-a)/400));
+ let count=0;
+ for(const r of ladder.matchResults){
+  const w=number(r?.week);
+  if(w===null||w>=target)continue;
+  if(!teams.has(r.home)||!teams.has(r.away)||r.home===r.away||![r.home,r.away].includes(r.winner))return null;
+  const key=JSON.stringify([w,...[r.home,r.away].sort()]);if(seen.has(key))return null;seen.add(key);
+  if(!rounds.has(w))rounds.set(w,[]);rounds.get(w).push(r);
+ }
+ for(const [,rows] of [...rounds].sort(([a],[b])=>a-b)){
+  const delta=new Map();for(const r of rows){
+   const d=32*((r.winner===r.home?1:0)-chance(rating.get(r.home),rating.get(r.away)));
+   delta.set(r.home,(delta.get(r.home)||0)+d);delta.set(r.away,(delta.get(r.away)||0)-d);
+   for(const t of [r.home,r.away])played.set(t,played.get(t)+1);count++;
+  }
+  for(const [t,d] of delta)rating.set(t,rating.get(t)+d);
+ }
+ const raw=chance(rating.get(home),rating.get(away));
+ const homePercent=Math.max(1,Math.min(99,Math.round(raw*100))),awayPercent=100-homePercent;
+ return {homePercent,awayPercent,homeOdds:100/homePercent,awayOdds:100/awayPercent,homeGames:played.get(home),awayGames:played.get(away),matches:count,early:Math.min(played.get(home),played.get(away))<5,partial:!!(ladder.unverifiedMatches||ladder.unreadableReplayCount),model:'elo-season-v1'};
+}
 function crestNames(team){
  const names=(team?.pokemon||[]).filter(m=>typeof m?.name==='string'&&m.name.trim()).slice().sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name)).map(m=>m.name);
  const signature=names.find(n=>ident(n)===ident(team?.signaturePokemon));
@@ -578,6 +609,21 @@ function render(root,data,u,{analysisOnly=false}={}){
      top.append(left,center,right);body.append(top);
      if(inter)body.append(el('p','small muted','Interconference matchup'));
      if(result?.winner)body.append(el('p','fixture-detail-winner',result.winner+' won'));
+     // Never present a retroactive estimate as previously published odds.
+     if(!result&&resultsKnown){
+       const odds=fixtureOdds(data.ladder,week,home,away),panel=el('section','fixture-odds');
+       panel.append(el('h3','','Match odds'));
+       if(odds){
+         const pair=el('div','fixture-odds-pair');
+         for(const [team,percent,decimal] of [[home,odds.homePercent,odds.homeOdds],[away,odds.awayPercent,odds.awayOdds]]){
+           const tile=tint(el('div','fixture-odds-side'),[team]);tile.append(el('small','muted',team),el('strong','fixture-odds-price',decimal.toFixed(2)),el('span','fixture-odds-probability',percent+'% estimated win chance'));pair.append(tile);
+         }
+         const track=el('div','fixture-odds-track');for(const [team,percent] of [[home,odds.homePercent],[away,odds.awayPercent]]){const fill=tint(el('span','fixture-odds-fill'),[team]);fill.style.width=percent+'%';track.append(fill);}
+         panel.append(pair,track,el('p','small muted',(odds.early?'Early-season estimate · ':'')+odds.homeGames+' vs '+odds.awayGames+' prior games per franchise'+(odds.partial?' · Some results are unverified':'')+'.'));
+         const about=el('details','fixture-odds-about');about.append(el('summary','small muted','How are these calculated?'),el('p','small muted','A simple Elo model starts every franchise equally and adjusts for verified wins, losses and opponent strength in earlier fixture weeks. Decimal odds are the inverse of the displayed estimated win chance, with no bookmaker margin. Not calibrated, not a roster matchup prediction, and no real betting.'));panel.append(about);
+       }else panel.append(el('p','small muted','Insufficient verified fixture information for an estimate.'));
+       body.append(panel);
+     }
      if(battle){const actions=el('div','fixture-detail-actions');actions.append(btn('Full battle analysis',()=>summary(battle),'primary-action'),replayLink(battle));body.append(actions);}
      else if(result)body.append(el('p','small muted','The fixture result is verified, but matching detailed replay statistics are unavailable.'));
      const standings=(data.ladder?.groups||[]).flatMap(g=>g.standings||[]);
@@ -608,5 +654,5 @@ function render(root,data,u,{analysisOnly=false}={}){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='leaderboards')leaderboardHub(body);else replays(body);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
+window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
