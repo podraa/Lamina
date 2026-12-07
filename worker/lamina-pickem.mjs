@@ -38,7 +38,7 @@ async function ensureRoundLocks(db,league,season){
  // Backfill existing imports before evaluating eligibility. The triggers
  // persist new locks atomically, even if a replay is subsequently deleted.
  await db.batch(ROUND_LOCK_BACKFILL.map(sql=>db.prepare(sql).bind(league,season)));
- return (await db.prepare('SELECT r.week,r.locks_at AS locksAt,CASE WHEN m.locks_at=r.locks_at THEN 'manual' ELSE 'first-result' END AS reason FROM lamina_pickem_round_locks r LEFT JOIN lamina_pickem_manual_locks m ON m.league_id=r.league_id AND m.season_id=r.season_id AND m.week=r.week WHERE r.league_id=? AND r.season_id=?').bind(league,season).all()).results||[];
+ return (await db.prepare("SELECT r.week,r.locks_at AS locksAt,CASE WHEN m.locks_at=r.locks_at THEN 'manual' ELSE 'first-result' END AS reason FROM lamina_pickem_round_locks r LEFT JOIN lamina_pickem_manual_locks m ON m.league_id=r.league_id AND m.season_id=r.season_id AND m.week=r.week WHERE r.league_id=? AND r.season_id=?").bind(league,season).all()).results||[];
 }
 
 const WEEK=604800000;
