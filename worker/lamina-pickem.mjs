@@ -8,7 +8,8 @@ export const PICKEM_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_pickem (\n league_
 
 // One eligibility policy for directory and atomic writes. Site admins must
 // still be active members of this league; a role is not a franchise.
-export const PICKEM_ELIGIBLE_SQL=`(m.role IN ('commissioner','manager') OR EXISTS(SELECT 1 FROM site_admins sa WHERE sa.user_id=m.user_id AND lower(trim(sa.status))='active' AND lower(trim(sa.role)) IN ('admin','super_admin','superadmin')) OR EXISTS(SELECT 1 FROM league_season_memberships sm JOIN franchise_assignments fa ON fa.league_id=sm.league_id AND fa.user_id=sm.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=SEASON_REF AND sm.status='participating'))`;
+export const PICKEM_ADMIN_SQL="(m.role IN ('commissioner','manager') OR EXISTS(SELECT 1 FROM site_admins sa WHERE sa.user_id=m.user_id AND lower(trim(sa.status))='active' AND lower(trim(sa.role)) IN ('admin','super_admin','superadmin')))";
+export const PICKEM_ELIGIBLE_SQL=`(${PICKEM_ADMIN_SQL} OR EXISTS(SELECT 1 FROM league_season_memberships sm JOIN franchise_assignments fa ON fa.league_id=sm.league_id AND fa.user_id=sm.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=SEASON_REF AND sm.status='participating'))`;
 const roundWeek=(r)=>`CAST(trim(replace(lower(CAST(json_extract(${r}.replay_data,'$.week') AS TEXT)),'week','')) AS INTEGER)`;
 const completed=(r)=>`${r}.league_id IS NOT NULL AND ${r}.season_id IS NOT NULL AND ${roundWeek(r)}>0 AND length(trim(COALESCE(json_extract(${r}.replay_data,'$.winner'),'')))>0 AND lower(json_extract(${r}.replay_data,'$.winner')) IN (lower(json_extract(${r}.replay_data,'$.players.p1')),lower(json_extract(${r}.replay_data,'$.players.p2')))`;
 const cutoff=r=>`MIN(CAST(unixepoch('now') AS INTEGER)*1000,COALESCE(CAST(unixepoch(${r}.created_at) AS INTEGER)*1000,CAST(unixepoch('now') AS INTEGER)*1000),CASE WHEN CAST(json_extract(${r}.replay_data,'$.uploadtime') AS INTEGER)>0 THEN CASE WHEN CAST(json_extract(${r}.replay_data,'$.uploadtime') AS INTEGER)>100000000000 THEN CAST(json_extract(${r}.replay_data,'$.uploadtime') AS INTEGER) ELSE CAST(json_extract(${r}.replay_data,'$.uploadtime') AS INTEGER)*1000 END ELSE CAST(unixepoch('now') AS INTEGER)*1000 END)`;
@@ -16,13 +17,28 @@ export const ROUND_LOCK_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_pickem_round_l
 const stores=['league_replays','replays'];
 export const ROUND_LOCK_TRIGGERS=stores.flatMap(table=>['INSERT','UPDATE OF replay_data,season_id,league_id'].map((event,i)=>`CREATE TRIGGER IF NOT EXISTS lamina_pickem_lock_${table}_${i} AFTER ${event} ON ${table} WHEN ${completed('NEW')} BEGIN INSERT INTO lamina_pickem_round_locks(league_id,season_id,week,locks_at) VALUES(NEW.league_id,NEW.season_id,${roundWeek('NEW')},${cutoff('NEW')}) ON CONFLICT(league_id,season_id,week) DO UPDATE SET locks_at=MIN(locks_at,excluded.locks_at); END`));
 export const ROUND_LOCK_BACKFILL=stores.map(table=>`INSERT INTO lamina_pickem_round_locks(league_id,season_id,week,locks_at) SELECT r.league_id,r.season_id,${roundWeek('r')},MIN(${cutoff('r')}) FROM ${table} r WHERE r.league_id=? AND r.season_id=? AND ${completed('r')} GROUP BY r.league_id,r.season_id,${roundWeek('r')} ON CONFLICT(league_id,season_id,week) DO UPDATE SET locks_at=MIN(locks_at,excluded.locks_at)`);
+
+// Store the authenticated administrator and actual lock time privately.
+// A trigger writes the same durable round lock used by automatic replay
+// locks, so a stale pick request cannot win a race after this commits.
+export const MANUAL_LOCK_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_pickem_manual_locks(league_id TEXT NOT NULL,season_id TEXT NOT NULL,week INTEGER NOT NULL CHECK(week>0),locks_at INTEGER NOT NULL,actor_id TEXT NOT NULL,PRIMARY KEY(league_id,season_id,week),FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE,FOREIGN KEY(season_id) REFERENCES league_seasons(id) ON DELETE CASCADE)";
+export const MANUAL_LOCK_TRIGGER="CREATE TRIGGER IF NOT EXISTS lamina_pickem_lock_manual AFTER INSERT ON lamina_pickem_manual_locks BEGIN INSERT INTO lamina_pickem_round_locks(league_id,season_id,week,locks_at) VALUES(NEW.league_id,NEW.season_id,NEW.week,NEW.locks_at) ON CONFLICT(league_id,season_id,week) DO UPDATE SET locks_at=MIN(locks_at,excluded.locks_at); END";
+export const MANUAL_LOCK_SQL=`INSERT INTO lamina_pickem_manual_locks(league_id,season_id,week,locks_at,actor_id)
+ SELECT s.league_id,s.id,?,MAX(CAST((julianday('now')-2440587.5)*86400000 AS INTEGER),CAST(unixepoch('now') AS INTEGER)*1000+1),?
+ FROM league_seasons s
+ WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=?
+ AND CAST(unixepoch('now') AS INTEGER)*1000<?
+ AND NOT EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=s.league_id AND q.season_id=s.id AND q.week=?)
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND ${PICKEM_ADMIN_SQL})
+ ON CONFLICT(league_id,season_id,week) DO NOTHING`;
+
 async function ensureRoundLocks(db,league,season){
- const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('lamina_pickem_round_locks','lamina_pickem_lock_league_replays_0','lamina_pickem_lock_league_replays_1','lamina_pickem_lock_replays_0','lamina_pickem_lock_replays_1')").first();
- if(Number(found?.n)!==5)await db.batch([db.prepare(ROUND_LOCK_SCHEMA),...ROUND_LOCK_TRIGGERS.map(sql=>db.prepare(sql))]);
+ const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('lamina_pickem_round_locks','lamina_pickem_lock_league_replays_0','lamina_pickem_lock_league_replays_1','lamina_pickem_lock_replays_0','lamina_pickem_lock_replays_1','lamina_pickem_manual_locks','lamina_pickem_lock_manual')").first();
+ if(Number(found?.n)!==7)await db.batch([db.prepare(ROUND_LOCK_SCHEMA),...ROUND_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_LOCK_SCHEMA),db.prepare(MANUAL_LOCK_TRIGGER)]);
  // Backfill existing imports before evaluating eligibility. The triggers
  // persist new locks atomically, even if a replay is subsequently deleted.
  await db.batch(ROUND_LOCK_BACKFILL.map(sql=>db.prepare(sql).bind(league,season)));
- return (await db.prepare('SELECT week,locks_at AS locksAt FROM lamina_pickem_round_locks WHERE league_id=? AND season_id=?').bind(league,season).all()).results||[];
+ return (await db.prepare('SELECT r.week,r.locks_at AS locksAt,CASE WHEN m.locks_at=r.locks_at THEN 'manual' ELSE 'first-result' END AS reason FROM lamina_pickem_round_locks r LEFT JOIN lamina_pickem_manual_locks m ON m.league_id=r.league_id AND m.season_id=r.season_id AND m.week=r.week WHERE r.league_id=? AND r.season_id=?').bind(league,season).all()).results||[];
 }
 
 const WEEK=604800000;
@@ -38,7 +54,7 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
  for(const round of fixture.rounds||[]){const week=eloWeek(round.week);if(week===null)continue;for(const m of round.matches){const k=key(week,m.home,m.away);if(fixtures.has(k))duplicates.add(k);fixtures.set(k,{week,home:m.home,away:m.away});}}
  if(verified)for(const r of ladder.matchResults){const week=eloWeek(r.week);if(week===null)continue;closedWeeks.add(week);const k=key(week,r.home,r.away);if(results.has(k))duplicates.add(k);else if([r.home,r.away].includes(r.winner))results.set(k,r.winner);}
  for(const r of rows){if(Number.isSafeInteger(r.locksAt))deadlines.set(r.week,Math.min(deadlines.get(r.week)??Infinity,r.locksAt));}
- const recordedLocks=new Map(roundLocks.map(r=>[r.week,r.locksAt]));for(const week of recordedLocks.keys())closedWeeks.add(week);
+ const recordedLocks=new Map(roundLocks.map(r=>[r.week,r.locksAt])),lockReasons=new Map(roundLocks.map(r=>[r.week,r.reason==='manual'?'manual':'first-result']));for(const week of recordedLocks.keys())closedWeeks.add(week);
  const mine=new Map(),board=new Map();
  for(const r of rows){const k=key(r.week,r.home,r.away),m=fixtures.get(k);if(!m||duplicates.has(k)||![m.home,m.away].includes(r.winner)||!directory.has(r.userId))continue;
   const winner=results.get(k)||null;
@@ -52,7 +68,7 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
   const stored=deadlines.get(m.week)??Infinity,legacy=stored===begins;
   const deadline=calendar?Math.min(begins+WEEK,legacy?Infinity:stored,recordedLocks.get(m.week)??Infinity):null;
   const started=closedWeeks.has(m.week);
-  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?'first-result':deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,winner:results.get(k)||null};
+  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,winner:results.get(k)||null};
  });
  return {calendar,verified,eligible:directory.has(userId),matches:rounds,leaderboard:[...board.values()].sort((a,b)=>b.points-a.points||b.settled-a.settled||a.franchise.localeCompare(b.franchise))};
 }
@@ -68,14 +84,14 @@ async function context(db,user,league){
  if(ladder.status!==200||ladder.body.season?.id!==season.id)return {status:409,body:{error:'Season changed or results unavailable'}};
  const coaches=(await db.prepare("SELECT DISTINCT m.user_id AS userId,f.name AS franchise FROM league_members m JOIN league_season_memberships sm ON sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=? AND sm.status='participating' JOIN franchise_assignments fa ON fa.league_id=m.league_id AND fa.user_id=m.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(season.id,league).all()).results||[];
  if(coaches.length>400||new Set(coaches.map(x=>x.userId)).size!==coaches.length||new Set(coaches.map(x=>x.franchise)).size!==coaches.length)return {status:409,body:{error:'Coach directory requires reconciliation'}};
- const administrators=(await db.prepare("SELECT m.user_id AS userId,COALESCE(NULLIF(trim(p.username),''),'League admin') AS label FROM league_members m LEFT JOIN profiles p ON p.id=m.user_id WHERE m.league_id=? AND m.status='active' AND (m.role IN ('commissioner','manager') OR EXISTS(SELECT 1 FROM site_admins sa WHERE sa.user_id=m.user_id AND lower(trim(sa.status))='active' AND lower(trim(sa.role)) IN ('admin','super_admin','superadmin'))) ORDER BY m.user_id LIMIT 401").bind(league).all()).results||[];
+ const administrators=(await db.prepare("SELECT m.user_id AS userId,COALESCE(NULLIF(trim(p.username),''),'League admin') AS label FROM league_members m LEFT JOIN profiles p ON p.id=m.user_id WHERE m.league_id=? AND m.status='active' AND "+PICKEM_ADMIN_SQL+" ORDER BY m.user_id LIMIT 401").bind(league).all()).results||[];
  if(administrators.length>400)return {status:409,body:{error:'Admin directory exceeds limit'}};
  const assigned=new Set(coaches.map(c=>c.userId));
  const participants=[...coaches,...administrators.filter(a=>!assigned.has(a.userId)).map((a,i)=>({userId:a.userId,franchise:a.label==='League admin'?'League admin '+(i+1):a.label+' (admin)'}))];
  const roundLocks=await ensureRoundLocks(db,league,season.id);
  const rows=(await db.prepare("SELECT user_id AS userId,week,home_team AS home,away_team AS away,winner,locks_at AS locksAt,updated_at AS updatedAt FROM lamina_pickem WHERE league_id=? AND season_id=? LIMIT 50001").bind(league,season.id).all()).results||[];
  if(rows.length>50000)return {status:503,body:{error:'Pick’em data limit exceeded'}};
- return {status:200,body:{...scope,ready:true,readOnly:true,...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks)},season};
+ return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks)},season};
 }
 export async function handlePickem(request,env,ctx,getSession){
  const url=new URL(request.url),league=url.pathname.match(/^\/api\/pilot\/pickem\/([a-f0-9-]{36})$/i)?.[1];
@@ -94,6 +110,17 @@ export async function handlePickem(request,env,ctx,getSession){
    if(!(await siteAdminFor(env.AUTH_DB,user.id)).isSiteAdmin||p.confirm!==true)return reply(403,{error:'Site admin confirmation required'});
    const a=await loadPilotLeague(env.AUTH_DB,user.id,user.email,league);if(a.status!==200)return reply(a.status,a.body);
    await env.AUTH_DB.prepare(PICKEM_SCHEMA).run();return reply(200,{saved:true});
+  }
+  if(p?.action==='lock-round'){
+   if(p.confirm!==true||!Number.isSafeInteger(p.week)||p.week<1||typeof p.seasonId!=='string')return reply(400,{error:'Confirm a published fixture week'});
+   const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);
+   if(!x.body.canLockRound)return reply(403,{error:'League administrator access required'});
+   if(!x.body.ready||p.seasonId!==x.season?.id)return reply(409,{error:'Season changed or Pick’em unavailable'});
+   const match=x.body.matches.find(m=>m.week===p.week&&m.open);
+   if(!match)return reply(409,{error:'Round is already locked or unavailable'});
+   const write=await env.AUTH_DB.prepare(MANUAL_LOCK_SQL).bind(p.week,user.id,league,x.season.id,x.season.snapshot,match.locksAt,p.week,user.id).run();
+   if(write.meta?.changes!==1)return reply(409,{error:'Round, season or administrator access changed'});
+   return reply(200,{saved:true});
   }
   if(p?.action!=='pick'||!Number.isSafeInteger(p.week)||typeof p.home!=='string'||typeof p.away!=='string'||![p.home,p.away].includes(p.winner))return reply(400,{error:'Choose a published fixture winner'});
   const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);

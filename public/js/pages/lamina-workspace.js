@@ -502,10 +502,17 @@ function renderPickem(root,data){
   const weeks=[...new Set(x.matches.map(m=>m.week))].sort((a,b)=>a-b);
   if(!weeks.includes(selected))selected=x.matches.find(m=>m.open)?.week??weeks.at(-1);
   const nav=el('div','pickem-weeks');for(const week of weeks){const b=btn('Week '+week,()=>{selected=week;void load();},'fixture-week-button');b.setAttribute('aria-pressed',String(week===selected));nav.append(b);}root.append(nav);
-  const games=x.matches.filter(m=>m.week===selected),open=games.some(m=>m.open),picked=games.filter(m=>m.pick).length,settled=games.filter(m=>m.winner).length,correct=games.filter(m=>m.winner&&m.pick===m.winner).length,deadline=games[0]?.locksAt,first=games.some(m=>m.lockReason==='first-result');
+  const games=x.matches.filter(m=>m.week===selected),open=games.some(m=>m.open),picked=games.filter(m=>m.pick).length,settled=games.filter(m=>m.winner).length,correct=games.filter(m=>m.winner&&m.pick===m.winner).length,deadline=games[0]?.locksAt,first=games.some(m=>m.lockReason==='first-result'),manual=games.some(m=>m.lockReason==='manual');
   const layout=el('div','pickem-layout'),main=el('section','pickem-main'),side=el('aside','pickem-sidebar');
-  const banner=el('section','pickem-round-summary');const copy=el('div');copy.append(el('small','muted','ROUND '+(selected??'')),el('h3','','Your predictions'),el('p','muted',first?'Round locked: first result recorded.':open?'Open until the first game result or week end.':'Round closed or unavailable.'));banner.append(copy,tag(open?'Open':first?'Locked':'Closed',open?'available':''));
-  const totals=el('div','pickem-round-totals');for(const [name,value] of [['Picks',picked+' / '+games.length],['Correct',correct+' / '+settled]])totals.append(metric(name,value));banner.append(totals);if(open&&deadline)banner.append(el('small','muted','Latest possible close: '+new Date(deadline).toLocaleString()));main.append(banner);
+  const banner=el('section','pickem-round-summary');const copy=el('div');copy.append(el('small','muted','ROUND '+(selected??'')),el('h3','','Your predictions'),el('p','muted',manual?'Round locked by an administrator.':first?'Round locked: first result recorded.':open?'Open until the first game result or week end.':'Round closed or unavailable.'));banner.append(copy,tag(open?'Open':first||manual?'Locked':'Closed',open?'available':''));
+  const totals=el('div','pickem-round-totals');for(const [name,value] of [['Picks',picked+' / '+games.length],['Correct',correct+' / '+settled]])totals.append(metric(name,value));banner.append(totals);if(open&&deadline)banner.append(el('small','muted','Latest possible close: '+new Date(deadline).toLocaleString()));
+  if(x.canLockRound&&!s.userPreview&&open){
+   const controls=el('div','pickem-lock-controls'),lock=btn('Lock round picks',async()=>{
+    if(busy||!valid()||!confirm('Lock all Week '+selected+' predictions for everyone? Existing picks will be kept. This cannot be undone.'))return;
+    busy=true;lock.disabled=true;try{await post({action:'lock-round',seasonId,week:selected,confirm:true});note('Round picks locked.');}catch(e){note(safeMsg(e),true);}finally{busy=false;if(valid())void load();}
+   },'small-button pickem-lock-button');
+   controls.append(lock,el('small','muted','Close this week before the first battle starts.'));banner.append(controls);
+  }main.append(banner);
   const list=el('div','pickem-list');
   for(const [i,m] of games.entries()){
    const row=el('article','pickem-row'),head=el('div','pickem-match-head'),pair=el('div','pickem-pair');
