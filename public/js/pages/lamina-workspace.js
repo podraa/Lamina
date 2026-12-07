@@ -330,8 +330,8 @@ async function refreshView(force=false){
      if(data.ladder?.season?.id!==data.season?.season?.id)data.ladder=null;
      data.unavailable=keys.filter(k=>!data[k]);
    }else if(view==='ladder'){
-     data=await request('/api/pilot/ladder/'+encodeURIComponent(s.leagueId));
-     if(data.readOnly!==true||data.league?.leagueId!==s.leagueId)throw Error('Ladder response scope check failed');
+     const [ladder,rosters]=await Promise.all([request('/api/pilot/ladder/'+encodeURIComponent(league)),readSection('rosters',force).catch(()=>null)]);
+     if(ladder.readOnly!==true||ladder.league?.leagueId!==league)throw Error('Ladder response scope check failed');data={...ladder,signatureTeams:rosters?.season?.id===ladder.season?.id?rosters.teams:[]};
    }else if(view==='my-team'){
      const [team,performance,rules,mvp]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null)]);
      data={...team,performance,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
@@ -346,7 +346,7 @@ async function refreshView(force=false){
      data=seasonData;
      data.ladder=ladder?.league?.leagueId===s.leagueId&&ladder.season?.id===data.season?.id?ladder:null;
      data.results=data.ladder&&!ladder.partialReplayIndex?ladder.matchResults||[]:null;data.finals=finals?.league?.leagueId===league&&finals.season?.id===data.season?.id?finals:null;
-     data.editor=canLeagueAdmin()&&editor?.league?.leagueId===league&&editor.season?.id===data.season?.id?editor:null;data.fixtureMapper=canLeagueAdmin()&&mapper?.league?.leagueId===league&&mapper.season?.id===data.season?.id?mapper:null;data.rosters=rosters?.league?.leagueId===league?rosters:null;
+     data.editor=canLeagueAdmin()&&editor?.league?.leagueId===league&&editor.season?.id===data.season?.id?editor:null;data.fixtureMapper=canLeagueAdmin()&&mapper?.league?.leagueId===league&&mapper.season?.id===data.season?.id?mapper:null;data.rosters=rosters?.league?.leagueId===league&&rosters.season?.id===data.season?.id?rosters:null;
    }
    else if(view==='rosters')data=await readSection('rosters',force);
    else if(view==='trades'){
@@ -575,7 +575,7 @@ function renderRosters(root,data){
    const header=el('div','selected-roster-header');header.append(el('h3','',t.franchiseName),el('p','muted',t.pokemonCount+' Pokémon · '+fmt(t.knownPoints)+' pts'));detail.append(header);
    const grid=el('div','selected-roster-grid');
    for(const mon of [...t.pokemon].sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name))){
-     const tile=el('div','selected-mon');tile.append(icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));grid.append(tile);
+     const tile=btn('',()=>void openWorkspaceAnalysis(data,a=>a.profile(mon,t.franchiseName)),'selected-mon roster-profile-trigger');tile.setAttribute('aria-label','View '+mon.name+' profile for '+t.franchiseName);tile.append(icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));grid.append(tile);
    }
    detail.append(grid);for(const img of grid.querySelectorAll('img'))img.loading='eager';
    };
@@ -585,7 +585,7 @@ function renderRosters(root,data){
  const rows=teams.filter(t=>t.franchiseName.toLowerCase().includes(search.value.trim().toLowerCase()));
  for(const t of rows){
  const b=applyFranchiseColour(btn('',()=>choose(t),'team-roster-card'),t.colour);b.dataset.franchise=t.franchiseName;b.setAttribute('aria-pressed',String(t.franchiseName===s.selected));
- const label=el('div','franchise-copy');label.append(el('strong','',t.franchiseName),el('small','',t.pokemonCount+' Pokémon'));if(t.signaturePokemon){const sprite=icon('taken',t.signaturePokemon);sprite.classList.add('roster-signature-sprite');sprite.title='Signature: '+t.signaturePokemon;label.prepend(sprite);}
+ const label=el('div','franchise-copy');label.append(el('strong','',t.franchiseName),el('small','',t.pokemonCount+' Pokémon'));label.prepend(franchiseCrest(t,t.franchiseName));
  const points=el('div','franchise-points');points.append(el('strong','',fmt(t.knownPoints)),el('small','','pts'));b.append(label,points,el('span','franchise-chevron','›'));picker.append(b);}
  if(!rows.length)picker.append(el('p','small muted','No matching franchises.'));
  };
@@ -749,7 +749,7 @@ function renderSeason(root,data){
  const label=r=>/^week\b/i.test(r.week)?r.week:'Week '+r.week;
  const top=el('div','fixture-week-head'),title=el('div','fixture-week-title'),prev=btn('‹',()=>select(selected-1,true),'fixture-arrow'),next=btn('›',()=>select(selected+1,true),'fixture-arrow'),current=btn('Current week',()=>{state.manualWeek=false;select(firstPending<0?rounds.length-1:firstPending,false);},'small-button');
  prev.setAttribute('aria-label','Previous week');next.setAttribute('aria-label','Next week');top.append(title,append(el('div','fixture-week-arrows'),current,prev,next));
- const chooseTeam=(name,winner)=>{const node=el('div','fixture-team'+(winner?' fixture-winner':''));const t=teamMap.get(name);const mon=t?.signaturePokemon||t?.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1))[0]?.name;if(mon){const sprite=icon('taken',mon);const image=sprite.querySelector('img');if(image)image.loading='eager';node.append(sprite);}else node.append(el('span','fixture-initial',name.slice(0,1)));node.append(el('strong','',name));return node;};
+ const chooseTeam=(name,winner)=>{const node=el('div','fixture-team'+(winner?' fixture-winner':''));node.append(franchiseCrest(teamMap.get(name),name),el('strong','',name));return node;};
  const weekName=el('h3'),progress=el('p','small muted'),crossoverSummary=el('span','fixture-crossover-summary');
  title.append(weekName,progress,crossoverSummary);title.setAttribute('aria-live','polite');
  const exportButton=btn('Export PNG',()=>window.LaminaRosterTools.fixtureDialog({league:data.league?.leagueName||s.leagueName,season:data.season?.name||seasonText(),week:label(rounds[selected]),matches:rounds[selected].matches.map(m=>({...m,result:resultFor(rounds[selected],m),inter:crossover(m),homeColour:teamMap.get(m.home)?.colour,awayColour:teamMap.get(m.away)?.colour})),active,resultsKnown:Array.isArray(data.results)}));
@@ -757,10 +757,10 @@ function renderSeason(root,data){
  const renderWeek=i=>{
    const round=rounds[i],matches=el('div','fixture-grid'),results=round.matches.map(m=>resultFor(round,m));
    for(const [idx,m] of round.matches.entries()){
-     const result=results[idx],mine=[m.home,m.away].includes(active),inter=crossover(m),tile=el('article','fixture-card'+(mine?' fixture-own':'')+(inter?' fixture-interconference':''));if(inter)tile.append(el('span','fixture-crossover-label','Interconference'));
+     const result=results[idx],mine=[m.home,m.away].includes(active),inter=crossover(m),tile=btn('',()=>void openWorkspaceAnalysis(data,a=>a.fixture({home:m.home,away:m.away,week:round.week,result,inter,resultsKnown:Array.isArray(data.results)})),'fixture-card fixture-detail-trigger'+(mine?' fixture-own':'')+(inter?' fixture-interconference':''));if(inter)tile.append(el('span','fixture-crossover-label','Interconference'));
      const middle=el('div','fixture-score'+(result?' fixture-final':''));middle.append(el('strong','',result?result.homeScore+' : '+result.awayScore:'vs'));
      if(result)middle.append(el('small','','Final'));
-     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);if(mine||inter)tile.setAttribute('aria-label',(mine?'Your match: ':'')+m.home+' vs '+m.away+(inter?' · Interconference':''));matches.append(tile);
+     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);tile.setAttribute('aria-label','View matchup: '+m.home+' vs '+m.away+(inter?' · Interconference':''));tile.append(el('span','fixture-view-hint','Match details ›'));matches.append(tile);
    }
    return matches;
  };
@@ -780,47 +780,55 @@ function renderSeason(root,data){
 }
 
 function renderLadder(root,data){
- root.append(heading('Conference standings','Play-in places are the lowest overall seeds among the qualifiers, not fixed conference positions.'));
- const groups=data.groups||[];
- const signatures=new Map((data.signatureTeams||[]).map(t=>[t.franchiseName,t.signaturePokemon||t.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name))[0]?.name]));
- const rows=groups.flatMap(g=>g.standings||[]);
- 
- if(data.status==='no_active_season'||!groups.length){
-   childrenEmpty(root,'No published ladder yet.','The active season requires published participating franchises and fixtures.');
-   return;
- }
- if(data.unverifiedMatches||data.unreadableReplayCount||data.partialReplayIndex){
-   root.append(el('div','alert','Some fixtures or replays cannot yet be verified. These are excluded from played-game totals. Missing results are not treated as losses or draws. Historical imported data may need reconciliation.'));
- }
+ root.append(heading('Conference standings','Play-ins are determined by overall finalist seeds.'));
+ const groups=data.groups||[],teams=new Map((data.signatureTeams||[]).map(t=>[t.franchiseName,t]));
+ if(data.status==='no_active_season'||!groups.length){childrenEmpty(root,'No published ladder yet.','The active season requires published participating franchises and fixtures.');return;}
+ if(data.unverifiedMatches||data.unreadableReplayCount||data.partialReplayIndex)root.append(el('div','alert','Some fixtures or replays cannot yet be verified. Missing results are not treated as losses or draws.'));
  if(data.manualCorrections)root.append(el('p','small muted',data.manualCorrections+' imported manual differential corrections applied.'));
+ const diff=t=>(t.differential>0?'+':'')+fmt(t.differential),pct=t=>t.winPercent==null?'N/A':t.winPercent.toFixed(1)+'%';
+ const identity=t=>{const wrap=el('div','ladder-identity'),copy=el('div','ladder-identity-copy');wrap.append(franchiseCrest(teams.get(t.team),t.team));copy.append(el('strong','ladder-team-label',t.team));if(t.finalsPlace){const status=el('div','ladder-status');status.append(tag(t.playIn?'Play-in':'Finals'),el('small','muted',t.finalsSeed?'Seed '+t.finalsSeed:''));copy.append(status);}wrap.append(copy);return wrap;};
+ const form=t=>{const row=el('span','ladder-form');for(const x of t.recent||[]){const value=String(x);row.append(el('span','ladder-form-mark '+(value.toUpperCase()==='W'?'win':value.toUpperCase()==='L'?'loss':''),value));}if(!row.children.length)row.append(el('span','muted','N/A'));return row;};
+ const columns=[['rank','#'],['team','Franchise'],['played','P'],['wins','W'],['losses','L'],['diff','Diff'],['damage','Damage'],['rate','Win %'],['form','Last 4']];
  for(const g of groups){
-   const block=card(g.name,g.standings.length+' participating franchises');
-   block.panel.classList.add('ladder-panel');
-   const outer=el('div','ladder-scroll');
-   const table=el('table','ladder-table');
-   const head=el('thead'),hdr=el('tr');
-   for(const n of ['#','Franchise','P','W','L','Diff','Damage','Win %','Last 4'])hdr.append(el('th','',n));
-   head.append(hdr);table.append(head);
-   const body=el('tbody');
-   for(const item of g.standings){
-     const tr=el('tr',item.finalsPlace?'ladder-finals':'');
-     const rank=el('td','ladder-rank',item.rank);
-     const team=el('td','ladder-team');const signature=signatures.get(item.team);if(signature){const sprite=icon('taken',signature);sprite.classList.add('ladder-signature-sprite');sprite.title=signature;team.append(sprite);}else team.append(el('span','ladder-initial',item.team.slice(0,1).toUpperCase()));const label=el('span','ladder-team-label',item.team);team.append(label);
-     if(item.finalsPlace)team.append(tag(item.playIn?'Play-in':'Finals'));if(item.finalsSeed)team.append(el('small','ladder-seed','Seed '+item.finalsSeed));
-     tr.append(rank,team,
-       el('td','',fmt(item.games)),el('td','',fmt(item.wins)),
-       el('td','',fmt(item.losses)),
-       el('td','',item.differential>0?'+'+fmt(item.differential):fmt(item.differential)),
-       el('td','',fmt(item.damageDealt)),el('td','',item.winPercent===null?'—':item.winPercent.toFixed(1)+'%'),
-       el('td','',item.recent?.join(' ')||'—'));
-     body.append(tr);
-   }
-   table.append(body);outer.append(table);block.panel.append(outer);root.append(block.panel);
+  const block=card(g.name,g.standings.length+' participating franchises');block.panel.classList.add('ladder-panel','ladder-readable');
+  const table=el('table','ladder-table ladder-desktop'),colgroup=el('colgroup'),head=el('thead'),hdr=el('tr'),body=el('tbody');
+  for(const [key,label] of columns){colgroup.append(el('col','ladder-col-'+key));const th=el('th','',label);th.scope='col';hdr.append(th);}head.append(hdr);table.append(colgroup,head);
+  const phone=el('div','ladder-phone');
+  for(const t of g.standings){
+   const tr=el('tr',t.finalsPlace?'ladder-finals':''),team=el('td','ladder-team');team.append(identity(t));
+   tr.append(el('td','ladder-rank',t.rank),team,el('td','',fmt(t.games)),el('td','',fmt(t.wins)),el('td','',fmt(t.losses)),el('td','ladder-diff',diff(t)),el('td','',fmt(t.damageDealt)),el('td','',pct(t)),append(el('td'),form(t)));body.append(tr);
+   const row=el('article','ladder-phone-row'+(t.finalsPlace?' ladder-phone-qualified':'')),top=el('div','ladder-phone-top'),numbers=el('div','ladder-phone-numbers');
+   top.append(el('span','ladder-rank',t.rank),identity(t),el('strong','ladder-phone-record',fmt(t.wins)+'–'+fmt(t.losses)));
+   for(const [label,value] of [['Played',fmt(t.games)],['Diff',diff(t)],['Damage',fmt(t.damageDealt)],['Win %',pct(t)]]){const cell=el('div');cell.append(el('small','muted',label),el('strong','',value));numbers.append(cell);}
+   const recent=el('div','ladder-phone-recent');recent.append(el('small','muted','Last 4'),form(t));row.append(top,numbers,recent);phone.append(row);
+  }
+  table.append(body);block.panel.append(append(el('div','ladder-scroll ladder-desktop-wrap'),table),phone);root.append(block.panel);
  }
  root.append(el('p','small muted',data.note||'Standings reflect only matched and verified fixture results.'));
 }
-function renderStats(root,data){
- window.LaminaStatsUI.render(root,data,{el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin});
+function statsUtilities(){return {el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin};}
+function renderStats(root,data){window.LaminaStatsUI.render(root,data,statsUtilities());}
+let analysisRequest=0;
+async function openWorkspaceAnalysis(data,open){
+ const requestId=++analysisRequest,scope=currentScope(),view=s.view,renderId=s.renderId,seasonId=data.season?.id;
+ const valid=()=>requestId===analysisRequest&&scope===currentScope()&&view===s.view&&renderId===s.renderId;
+ note('Loading analysis…');
+ let performance=null;
+ try{const p=await detailedStats();if(p.season?.id===seasonId)performance=p;}catch{/* roster and fixture details remain available */}
+ if(!valid())return;
+ note('');
+ const rosters=data.rosters||data;
+ const analysis=window.LaminaStatsUI.createAnalysis({performance,rosters,ladder:data.ladder},statsUtilities());
+ open(analysis);
+}
+function franchiseCrest(team,name){
+ const names=window.LaminaStatsUI.crestNames(team);
+ const node=el('span','franchise-crest');node.setAttribute('aria-hidden','true');
+ const fallback=()=>{node.replaceChildren(el('span','ladder-initial',String(name||'?').slice(0,1).toUpperCase()));};
+ const candidates=[...new Set(names.flatMap(mon=>window.SBL?.pokemon?.spriteUrlCandidates?.(mon)||[]))];
+ if(!candidates.length){fallback();return node;}
+ const img=el('img','franchise-crest-img');img.alt='';img.loading='eager';img.decoding='async';let i=0;
+ img.addEventListener('error',()=>{if(++i<candidates.length)img.src=candidates[i];else fallback();});node.append(img);img.src=candidates[0];return node;
 }
 function renderReplayReprocess(root,info){
  const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
