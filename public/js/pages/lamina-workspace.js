@@ -1613,6 +1613,7 @@ function renderParserTestingHub(root,data){
  const versions=(data.parsers?.versions||[]).filter(v=>!v.conflict);
  const p=card('Parser Testing Hub','Independent test corpus. No league, season, roster, fixture, MVP, live replay or active parser changes.');
  p.panel.classList.add('admin-testing-panel');root.append(p.panel);
+ const researchLink=el('a','primary-action','Open Research Corpus');researchLink.href='/lamina-research-corpus.html';p.panel.append(researchLink,el('p','small muted','Read-only private log acquisition for independent research.'));
  if(!versions.length){p.panel.append(el('p','alert','Reviewed parser versions unavailable.'));return;}
  const base=el('select'),candidate=el('select');
  for(const v of versions){base.append(new Option('v'+v.version,v.version));candidate.append(new Option('v'+v.version,v.version));}
