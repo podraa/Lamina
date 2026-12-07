@@ -1,0 +1,52 @@
+// Candidate-only probability review. No format is approved by default.
+// Approval is an explicit offline reviewer decision, never inferred from a tier label.
+import {scoreVerifiedRolls} from './lamina-luck-score.mjs';
+const finite=x=>typeof x==='number'&&Number.isFinite(x);
+const validProbability=x=>finite(x)&&x>=0&&x<=1;
+const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string'&&x.pokemon.trim();
+const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const rulesetId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const kinds=new Set(['accuracy','critical','secondary','paralysis']);
+const clamp=x=>Math.max(0,Math.min(1,x));
+export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5}={}){
+ if(!Array.isArray(approvedRulesets)||approvedRulesets.some(x=>!rulesetId(x)))throw Error('Expected approved SHA-256 ruleset fingerprints');
+ const approved=rulesetId(rulesetFingerprint)&&approvedRulesets.includes(rulesetFingerprint);
+ if(!ledger||ledger.version!==3||ledger.enabled!==true||!Array.isArray(ledger.rows))return {version:1,available:false,reason:'unsupported or missing candidate ledger',score:null};
+ const counts=Object.create(null),rows=[],rolls=[],seenPar=new Set();
+ for(const [i,x] of ledger.rows.entries()){
+  if(!kinds.has(x?.kind)||!participant(x.actor))continue;
+  const c=x.context||{},row={id:String(i),kind:x.kind,turn:x.turn,actor:x.actor,target:x.target??null,move:x.move??null,outcome:x.outcome,classification:'unresolved',probability:null,probabilityKind:'unknown',reason:'eligibility or effective probability not established'};
+  const opposite=participant(x.target)&&x.target.side!==x.actor.side;
+  if(x.kind==='accuracy'&&opposite&&['hit','miss'].includes(x.outcome)){
+   // Partial reference calculation deliberately excludes item, ability and special mechanics.
+   // It must not enter the verified scorer.
+   if(validProbability(c.stageGravityProbability)){
+    row.classification='conditional';row.probability=c.stageGravityProbability;row.probabilityKind='stage-gravity-reference';row.reason='unknown or unvalidated effective modifiers and roll eligibility';
+   }
+  }else if(x.kind==='critical'&&opposite){
+   if(x.outcome==='deterministic-crit'){row.classification='deterministic-observed';row.reason='guaranteed critical evidence; excluded from random scoring';}
+   else if(['crit','no-crit-observed'].includes(x.outcome)&&validProbability(c.critStageProbabilityReference)){row.classification='conditional';row.probability=c.critStageProbabilityReference;row.probabilityKind='crit-stage-reference';row.reason='critical eligibility and hidden modifiers unresolved';}
+  }else if(x.kind==='secondary'&&opposite){
+   if(x.outcome==='not-reached'){row.classification='not-reached';row.reason='attack missed; secondary not reached';}
+   else if(['proc-observed','no-proc-observed'].includes(x.outcome)&&validProbability(x.probability)){row.classification='conditional';row.probability=x.probability;row.probabilityKind='base-reference-only';row.reason='status immunity, eligibility, correlated effects or ability modifiers unresolved';}
+  }else if(x.kind==='paralysis'&&x.target===null&&Number.isInteger(x.turn)&&x.turn>=1&&['acted','blocked'].includes(x.outcome)){
+   const k=x.actor.side+'|'+norm(x.actor.pokemon)+'|'+x.turn;
+   if(seenPar.has(k)){row.reason='duplicate individual/turn observation';}
+   else{
+    seenPar.add(k);row.probability=.75;row.probabilityKind='gen9-standard-assumption';row.classification='conditional';row.reason='requires independent standard-paralysis ruleset review';
+    // The approved fingerprint confirms only the standard paralysis mechanic;
+    // it is not permission to promote other conditional observations.
+    if(approved&&!ledger.limited&&x.probabilityKind==='gen9-standard-assumption'&&x.probability===.75){
+     row.classification='verified';row.probabilityKind='effective-verified';row.reason='reviewed standard paralysis rules and observed action outcome';
+     rolls.push({id:row.id,kind:'paralysis',actor:x.actor,target:null,counterpart:'team-only',eligibility:'verified',probabilityKind:'effective-verified',probability:.75,success:x.outcome==='acted'});
+    }
+   }
+  }
+  const bucket=counts[row.kind]??={verified:0,conditional:0,unresolved:0,'not-reached':0,'deterministic-observed':0};bucket[row.classification]++;
+  rows.push(row);
+ }
+ // Coverage is of recorded candidates only, not of all simulator RNG calls.
+ const total=Object.values(ledger.counts||{}).reduce((n,x)=>n+(Number.isInteger(x)&&x>=0?x:0),0);
+ const scored=scoreVerifiedRolls(rolls,{minimumVariance});
+ return {version:1,available:true,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,recordedCoverage:total?rolls.length/total:null,counts,rows,score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
+}
