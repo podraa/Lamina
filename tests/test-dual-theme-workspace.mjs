@@ -39,9 +39,10 @@ test('original scenic art and two named theme variables are provided',()=>{
 });
 test('no direct Supabase or unsafe raw HTML; MVP controls require server write capability',()=>{
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
-  // Fixed site-admin operations have their own role and origin tests.
+  // Fixed site-admin operations and the scoped Pick’em endpoint have their own role and origin tests.
   const directPosts=js.match(/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/g)||[];
-  assert.deepEqual([...directPosts].sort(),["fetch('/api/pilot/admin/parser-testing',{method:'POST","fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST"].sort());
+  assert.deepEqual([...directPosts].sort(),["fetch('/api/pilot/admin/parser-testing',{method:'POST","fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST","fetch(pickemPath,{method:'POST"].sort());
+  assert.match(js,/const pickemPath='\/api\/pilot\/pickem\/'\+encodeURIComponent\(league\)/);
   assert.match(js,/x-lamina-confirm':'install-mvp-schema'/);
   assert.match(js,/MVP.*migration|vote submission still being migrated|MVP schema needs setup/i);
   assert.match(js,/data\.writeAvailable===true&&data\.readOnly===false/);

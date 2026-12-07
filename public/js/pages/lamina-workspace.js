@@ -490,10 +490,10 @@ function renderSeasonPage(root,data){
 function renderPickem(root,data){
  const scope=currentScope(),league=s.leagueId,seasonId=data.season?.id;
  const valid=()=>root.isConnected&&scope===currentScope()&&s.view==='season';
- const path='/api/pilot/pickem/'+encodeURIComponent(league);let selected=null,busy=false;
- const post=async payload=>{const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),x=await r.json();if(!r.ok||!x.saved)throw Error(x.error||'Pick not saved');};
+ const pickemPath='/api/pilot/pickem/'+encodeURIComponent(league);let selected=null,busy=false;
+ const post=async payload=>{if(!valid())throw Error('League changed');const r=await fetch(pickemPath,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),x=await r.json();if(!r.ok||!x.saved)throw Error(x.error||'Pick not saved');};
  async function load(){if(busy)return;busy=true;try{
-  const x=await request(path);if(!valid())return;root.replaceChildren(heading('Pick’em','Guess the winners. One point per correct pick, just for fun.'));
+  const x=await request(pickemPath);if(!valid())return;root.replaceChildren(heading('Pick’em','Guess the winners. One point per correct pick, just for fun.'));
   if(!x.ready){root.append(el('p','muted','Pick’em has not been enabled yet.'));if(canSiteAdmin())root.append(btn('Enable Pick’em',async()=>{try{await post({action:'setup',confirm:true});await load();}catch(e){note(safeMsg(e),true);}},'primary-action'));return;}
   if(x.league?.leagueId!==league||x.season?.id!==seasonId)throw Error('Season changed');
   if(!x.calendar||!x.verified)root.append(el('p','muted','Picks are unavailable until the season calendar and fixture results are verified.'));
