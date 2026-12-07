@@ -675,6 +675,7 @@ function render(root,data,u,{analysisOnly=false}={}){
    const recent=el('section','stat-hub-records');recent.append(el('h3','','Recent battles'));for(const g of [...games].sort((a,b)=>b.week.localeCompare(a.week,undefined,{numeric:true})||b.uploadtime-a.uploadtime||b.id.localeCompare(a.id)).slice(0,4)){const row=el('div','stat-pulse-record'),copy=el('div');copy.append(el('small','muted',weekName(g.week)),btn(g.teams.join(' vs '),()=>summary(g),'stat-text-action'));row.append(copy,el('small','muted',winnerLabel(g)));recent.append(row);}recent.append(btn('All battles →',()=>root.querySelector('[data-section="replays"]')?.click(),'small-button stat-hub-link'));lower.append(recent);parent.append(lower);
  }
  function leaderboardHub(parent){
+   parent.classList.add('stat-board-shell');
    const controls=fields(parent,[['board','Leaderboard',boardOptions]],'leaderboard-hub');controls.board.dataset.statBoardPicker='true';
    const content=el('div','stat-board-content');parent.append(content);
    watch(controls,()=>{content.replaceChildren();const k=controls.board.value;if(['golden','damage','assists','search'].includes(k))performance(content,k);else if(k==='luck')luckBoard(content);else if(k==='misc')miscBoard(content);else if(k==='hp-flow')flowBoard(content);else if(k==='overview')overview(content);else franchise(content);});

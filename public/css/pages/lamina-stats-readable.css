@@ -133,7 +133,7 @@
 }
 
 /* CP4.319: viewport-relative layout, match stories and readable health panels. */
-.content-wrap{width:100%;max-width:none;box-sizing:border-box}.stat-page .section-body,.stat-page .section-tabs{max-width:none}.ladder-readable{max-width:none}.pickem-layout,.pickem-weeks{max-width:none}
+.stat-page .section-body,.stat-page .section-tabs{max-width:100%}.ladder-readable{max-width:none}.pickem-layout,.pickem-weeks{max-width:none}
 .stat-dialog.stat-analysis-drawer.stat-readable{width:94vw;max-width:94vw;max-height:94dvh}
 .stat-readable .stat-dialog-body{padding:clamp(18px,2vw,40px);font-size:1rem}
 .stat-readable .stat-dialog-head{padding:18px clamp(18px,2vw,40px)}
@@ -172,7 +172,7 @@
 @media(max-width:780px){.stat-readable .stat-analysis-tabs{position:static;overflow-x:auto;flex-wrap:nowrap;gap:5px}.stat-player-strip{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}.stat-player-strip>div{border:0;border-bottom:1px solid var(--line);padding:12px}.stat-player-strip>div:last-child{grid-column:1/-1}.stat-player-detail-grid{grid-template-columns:1fr}.stat-player-body .stat-mon-hero{padding:14px}.stat-player-body .stat-mon-hero .mon-glyph,.stat-player-body .stat-mon-hero .workspace-sprite{width:74px;height:68px}.stat-match-comparison,.stat-key-events{padding:12px}.stat-key-event{grid-template-columns:65px 1fr}.stat-key-event>span:last-child{grid-column:2}.stat-featured-value,.stat-match-compare-row strong{font-size:1.125rem}}
 
 /* CP4.322: bounded leaderboard, comfortable rows; workspace remains responsive. */
-.stat-page :has(> .stat-board-content){width:100%;max-width:84rem;margin-inline:auto;box-sizing:border-box}
+.stat-page .stat-board-shell{width:100%;min-width:0;box-sizing:border-box}
 .stat-page .stat-board-content .view-header h2{font-size:1.5rem}
 .stat-page .stat-board-content .stat-rank-hint{font-size:.9375rem;margin:12px 0}
 .stat-page .stat-board-content .lamina-stat-table{font-size:1rem}
