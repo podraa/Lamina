@@ -479,12 +479,40 @@ function renderTeamPage(root,data){
 }
 function renderSeasonPage(root,data){
  root.append(heading('Season',seasonText()));
- pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],['finals','Finals']],s.subview,(body,tab)=>{
+ pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],['finals','Finals'],['pickem','Pick’em']],s.subview,(body,tab)=>{
    if(tab==='fixtures')renderSeason(body,data);
    else if(tab==='finals')renderFinals(body,data.finals,false);
+   else if(tab==='pickem')renderPickem(body,data);
    else if(data.ladder)renderLadder(body,{...data.ladder,signatureTeams:data.rosters?.teams||[]});
    else childrenEmpty(body,'Ladder unavailable','Current standings could not be verified.');
  });
+}
+function renderPickem(root,data){
+ const scope=currentScope(),league=s.leagueId,seasonId=data.season?.id;
+ const valid=()=>root.isConnected&&scope===currentScope()&&s.view==='season';
+ const pickemPath='/api/pilot/pickem/'+encodeURIComponent(league);let selected=null,busy=false;
+ const post=async payload=>{if(!valid())throw Error('League changed');const r=await fetch(pickemPath,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),x=await r.json();if(!r.ok||!x.saved)throw Error(x.error||'Pick not saved');};
+ async function load(){if(busy)return;busy=true;try{
+  const x=await request(pickemPath);if(!valid())return;root.replaceChildren(heading('Pick’em','Guess the winners. One point per correct pick, just for fun.'));
+  if(!x.ready){root.append(el('p','muted','Pick’em has not been enabled yet.'));if(canSiteAdmin())root.append(btn('Enable Pick’em',async()=>{try{await post({action:'setup',confirm:true});await load();}catch(e){note(safeMsg(e),true);}},'primary-action'));return;}
+  if(x.league?.leagueId!==league||x.season?.id!==seasonId)throw Error('Season changed');
+  if(!x.calendar||!x.verified)root.append(el('p','muted','Picks are unavailable until the season calendar and fixture results are verified.'));
+  if(!x.eligible)root.append(el('p','muted','Only active participating coaches can submit picks.'));
+  const weeks=[...new Set(x.matches.map(m=>m.week))].sort((a,b)=>a-b);
+  if(!weeks.includes(selected))selected=x.matches.find(m=>m.open)?.week??weeks.at(-1);
+  const chooser=el('select');chooser.setAttribute('aria-label','Pick’em week');for(const week of weeks){const o=el('option','','Week '+week);o.value=week;chooser.append(o);}if(selected!=null)chooser.value=selected;chooser.addEventListener('change',()=>{selected=Number(chooser.value);void load();});root.append(chooser);
+  const list=el('div','pickem-list');for(const m of x.matches.filter(m=>m.week===selected)){
+   const row=el('article','pickem-row'),pair=el('div','pickem-pair');
+   for(const team of [m.home,m.away]){const b=btn(team,async()=>{if(busy||!valid())return;busy=true;try{await post({action:'pick',seasonId,week:m.week,home:m.home,away:m.away,winner:team});}catch(e){note(safeMsg(e),true);}finally{busy=false;if(valid())void load();}},'pickem-choice');b.setAttribute('aria-pressed',String(m.pick===team));b.disabled=!m.open;pair.append(b);}
+   const status=m.winner?(m.pick===m.winner?'Correct · +1 point':m.pick?'Incorrect':'No pick'):m.open?(m.pick?'Pick saved · editable':'Choose a winner'):'Locked';
+   row.append(pair,el('small','muted',status+(m.winner?' · Winner: '+m.winner:'')));list.append(row);
+  }root.append(list);const deadline=x.matches.find(m=>m.week===selected)?.locksAt;if(deadline)root.append(el('p','small muted','Round locks '+new Date(deadline).toLocaleString()+'. Picks are private; only settled scores appear on the leaderboard.'));
+  const panel=card('Season leaderboard','One point per correct winner prediction. No stakes or payouts.');
+  if(!x.leaderboard.length)panel.panel.append(el('p','muted','No settled picks yet.'));else for(const [i,r] of x.leaderboard.entries())panel.panel.append(smallLine((i+1)+'. '+r.franchise,r.points+' / '+r.settled+' correct'));
+  root.append(panel.panel);
+ }catch(e){if(valid())root.replaceChildren(el('p','muted',safeMsg(e)));}finally{busy=false;}}
+ // pageTabs paints before attaching the panel; defer until it is mounted.
+ queueMicrotask(()=>{if(valid())void load();});
 }
 function renderSignaturePick(root,data){
  const prefs=data.preferences;if(!prefs?.canEditSignature||!data.roster?.length||!data.season?.id)return;

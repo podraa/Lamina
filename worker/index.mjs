@@ -1,6 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.316';
+export const WORKSPACE_RELEASE='CP4.317';
 export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
@@ -118,6 +118,7 @@ export default {
       const { handleFixtureWrite } = await import('./lamina-fixture-write.mjs');
       return handleFixtureWrite(request, env, ctx, getPilotSession);
     }
+    if(url.pathname.startsWith('/api/pilot/pickem/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handlePickem}=await import('./lamina-pickem.mjs');return handlePickem(request,env,ctx,getPilotSession);}
     // Verified fixture-driven league ladder, available only to pilot sessions.
     if (url.pathname.startsWith('/api/pilot/finals/')) {
       const {getPilotSession}=await import('./lamina-auth.mjs');const {handleFinals}=await import('./lamina-finals.mjs');return handleFinals(request,env,ctx,getPilotSession);

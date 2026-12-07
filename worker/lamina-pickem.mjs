@@ -1,0 +1,78 @@
+import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {siteAdminFor} from './lamina-admin.mjs';
+import {loadPilotLeague} from './lamina-league.mjs';
+import {projectPublishedFixtures} from './lamina-fixtures.mjs';
+import {loadLadder} from './lamina-ladder.mjs';
+import {eloWeek} from './lamina-elo.mjs';
+export const PICKEM_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_pickem (\n league_id TEXT NOT NULL, season_id TEXT NOT NULL, user_id TEXT NOT NULL,\n week INTEGER NOT NULL CHECK(week>0), home_team TEXT NOT NULL, away_team TEXT NOT NULL,\n winner TEXT NOT NULL CHECK(winner=home_team OR winner=away_team),\n locks_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,\n PRIMARY KEY(league_id,season_id,user_id,week,home_team,away_team),\n FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE,\n FOREIGN KEY(season_id) REFERENCES league_seasons(id) ON DELETE CASCADE,\n FOREIGN KEY(user_id) REFERENCES legacy_auth_users(id) ON DELETE CASCADE\n);";
+const WEEK=604800000;
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});
+const key=(w,h,a)=>JSON.stringify([w,h,a]);
+export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Date.now()){
+ const raw=snapshot?.settings?.seasonStartDate;
+ const start=typeof raw==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw)?Date.parse(raw+'T00:00:00Z'):NaN;
+ const calendar=Number.isFinite(start)&&new Date(start).toISOString().slice(0,10)===raw;
+ const verified=ladder?.status==='verified_fixture_based'&&!ladder.partialReplayIndex&&Array.isArray(ladder.matchResults);
+ const directory=new Map(coaches.map(x=>[x.userId,x.franchise]));
+ const fixtures=new Map(),results=new Map(),duplicates=new Set(),closedWeeks=new Set(),deadlines=new Map();
+ for(const round of fixture.rounds||[]){const week=eloWeek(round.week);if(week===null)continue;for(const m of round.matches){const k=key(week,m.home,m.away);if(fixtures.has(k))duplicates.add(k);fixtures.set(k,{week,home:m.home,away:m.away});}}
+ if(verified)for(const r of ladder.matchResults){const week=eloWeek(r.week);if(week===null)continue;closedWeeks.add(week);const k=key(week,r.home,r.away);if(results.has(k))duplicates.add(k);else if([r.home,r.away].includes(r.winner))results.set(k,r.winner);}
+ for(const r of rows){if(Number.isSafeInteger(r.locksAt))deadlines.set(r.week,Math.min(deadlines.get(r.week)??Infinity,r.locksAt));}
+ const mine=new Map(),board=new Map();
+ for(const r of rows){const k=key(r.week,r.home,r.away),m=fixtures.get(k);if(!m||duplicates.has(k)||![m.home,m.away].includes(r.winner)||!directory.has(r.userId))continue;
+  const winner=results.get(k)||null;
+  if(r.userId===userId)mine.set(k,r.winner);
+  if(winner&&r.updatedAt<r.locksAt){const t=board.get(r.userId)||{franchise:directory.get(r.userId),points:0,settled:0};t.settled++;t.points+=Number(winner===r.winner);board.set(r.userId,t);}
+ }
+ const rounds=[...fixtures.entries()].filter(([k])=>!duplicates.has(k)).map(([k,m])=>{
+  const deadline=calendar?Math.min(start+(m.week-1)*WEEK,deadlines.get(m.week)??Infinity):null;
+  return {...m,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!closedWeeks.has(m.week)),pick:mine.get(k)||null,winner:results.get(k)||null};
+ });
+ return {calendar,verified,eligible:directory.has(userId),matches:rounds,leaderboard:[...board.values()].sort((a,b)=>b.points-a.points||b.settled-a.settled||a.franchise.localeCompare(b.franchise))};
+}
+async function ready(db){return !!await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='lamina_pickem'").first();}
+async function context(db,user,league){
+ const access=await loadPilotLeague(db,user.id,user.email,league);if(access.status!==200)return access;
+ const season=await db.prepare("SELECT id AS id,name AS name,data AS snapshot FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(league).first();
+ const scope={league:{leagueId:league,leagueName:access.body.league.leagueName},season:season?{id:season.id,name:season.name}:null};
+ if(!await ready(db))return {status:200,body:{...scope,ready:false,readOnly:true}};
+ if(!season)return {status:200,body:{...scope,ready:true,readOnly:true,matches:[],leaderboard:[]}};
+ const snapshot=JSON.parse(season.snapshot),fixture=projectPublishedFixtures(snapshot);
+ const ladder=await loadLadder(db,user.id,user.email,league);
+ if(ladder.status!==200||ladder.body.season?.id!==season.id)return {status:409,body:{error:'Season changed or results unavailable'}};
+ const coaches=(await db.prepare("SELECT DISTINCT m.user_id AS userId,f.name AS franchise FROM league_members m JOIN league_season_memberships sm ON sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=? AND sm.status='participating' JOIN franchise_assignments fa ON fa.league_id=m.league_id AND fa.user_id=m.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(season.id,league).all()).results||[];
+ if(coaches.length>400||new Set(coaches.map(x=>x.userId)).size!==coaches.length||new Set(coaches.map(x=>x.franchise)).size!==coaches.length)return {status:409,body:{error:'Coach directory requires reconciliation'}};
+ const rows=(await db.prepare("SELECT user_id AS userId,week,home_team AS home,away_team AS away,winner,locks_at AS locksAt,updated_at AS updatedAt FROM lamina_pickem WHERE league_id=? AND season_id=? LIMIT 50001").bind(league,season.id).all()).results||[];
+ if(rows.length>50000)return {status:503,body:{error:'Pick’em data limit exceeded'}};
+ return {status:200,body:{...scope,ready:true,readOnly:true,...projectPickem(snapshot,fixture,ladder.body,rows,coaches,user.id)},season};
+}
+export async function handlePickem(request,env,ctx,getSession){
+ const url=new URL(request.url),league=url.pathname.match(/^\/api\/pilot\/pickem\/([a-f0-9-]{36})$/i)?.[1];
+ if(env.AUTH_PILOT_ENABLED!=='true'||!league)return reply(404,{error:'Not found'});
+ if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
+ if(!env.AUTH_DB)return reply(503,{error:'Unavailable'});
+ let session;try{session=await getSession(request,env,ctx);}catch{return reply(503,{error:'Session unavailable'});}
+ const user=session?.user;if(!session?.session?.id||!user?.id||!user?.email)return reply(401,{error:'Sign in first'});
+ if(!await authorizedPilotAccount(env,user))return reply(403,{error:'Outside pilot'});
+ try{
+  if(request.method==='GET'){const x=await context(env.AUTH_DB,user,league);return reply(x.status,x.body);}
+  if(request.headers.get('origin')!==url.origin)return reply(403,{error:'Invalid origin'});
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
+  const raw=await request.text();if(raw.length>4096)return reply(413,{error:'Request too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
+  if(p?.action==='setup'){
+   if(!(await siteAdminFor(env.AUTH_DB,user.id)).isSiteAdmin||p.confirm!==true)return reply(403,{error:'Site admin confirmation required'});
+   const a=await loadPilotLeague(env.AUTH_DB,user.id,user.email,league);if(a.status!==200)return reply(a.status,a.body);
+   await env.AUTH_DB.prepare(PICKEM_SCHEMA).run();return reply(200,{saved:true});
+  }
+  if(p?.action!=='pick'||!Number.isSafeInteger(p.week)||typeof p.home!=='string'||typeof p.away!=='string'||![p.home,p.away].includes(p.winner))return reply(400,{error:'Choose a published fixture winner'});
+  const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);
+  const m=x.body.matches?.find(m=>m.week===p.week&&m.home===p.home&&m.away===p.away);
+  if(!x.body.ready||!x.body.eligible||p.seasonId!==x.season?.id||!m?.open)return reply(409,{error:'Picks are locked or unavailable'});
+  // Atomic clock, snapshot, membership and earliest recorded round deadline
+  // checks prevent a stale client or calendar extension from reopening picks.
+  const sql="INSERT INTO lamina_pickem(league_id,season_id,user_id,week,home_team,away_team,winner,locks_at,updated_at) SELECT s.league_id,s.id,?,?,?,?,?,?,CAST(unixepoch('now') AS INTEGER)*1000 FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? AND CAST(unixepoch('now') AS INTEGER)*1000<? AND NOT EXISTS(SELECT 1 FROM lamina_pickem q WHERE q.league_id=s.league_id AND q.season_id=s.id AND q.week=? AND q.locks_at<=CAST(unixepoch('now') AS INTEGER)*1000) AND EXISTS(SELECT 1 FROM league_members lm JOIN league_season_memberships sm ON sm.league_id=lm.league_id AND sm.user_id=lm.user_id AND sm.season_id=s.id AND sm.status='participating' JOIN franchise_assignments fa ON fa.league_id=lm.league_id AND fa.user_id=lm.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE lm.league_id=s.league_id AND lm.user_id=? AND lm.status='active') ON CONFLICT(league_id,season_id,user_id,week,home_team,away_team) DO UPDATE SET winner=excluded.winner,locks_at=MIN(lamina_pickem.locks_at,excluded.locks_at),updated_at=excluded.updated_at WHERE lamina_pickem.locks_at>CAST(unixepoch('now') AS INTEGER)*1000";
+  const write=await env.AUTH_DB.prepare(sql).bind(user.id,m.week,m.home,m.away,p.winner,m.locksAt,league,x.season.id,x.season.snapshot,m.locksAt,m.week,user.id).run();
+  if(write.meta?.changes!==1)return reply(409,{error:'Pick deadline or season changed'});
+  return reply(200,{saved:true});
+ }catch(e){console.warn('[Lamina pickem]',e?.message||'unknown');return reply(503,{error:'Pick’em unavailable'});}
+}
