@@ -1,0 +1,133 @@
+/* CP4.316: shared Stats readability system.
+   Loaded after presentation/mobile styles. Scoped to Stats and shared analysis
+   dialogs only. Preserve theme, data, compact navigation and existing layouts. */
+.stat-readable{
+ --stat-body:0.9375rem;
+ --stat-caption:0.8125rem;
+ --stat-heading:1.125rem;
+ --stat-space:16px;
+ --stat-section-space:26px;
+ font-size:var(--stat-body);
+ line-height:1.6;
+}
+.stat-readable :is(p,small,.small,.muted,.stat-rank-team,.stat-rank-hint){line-height:1.55}
+.stat-readable :is(small,.small,.stat-rank-team,.stat-rank-hint){font-size:var(--stat-caption)}
+.stat-readable p{margin:0 0 12px;overflow-wrap:anywhere}
+.stat-readable p.small,.stat-readable p.muted{font-size:0.875rem;line-height:1.65}
+.stat-readable :is(.stat-results,.stat-analysis-view,.stat-dialog-body,.stat-reveal-content){min-width:0}
+.stat-readable :is(.stat-results,.stat-analysis-view,.stat-dialog-body) > :is(h3,h4){font-size:var(--stat-heading);line-height:1.35;margin:var(--stat-section-space) 0 12px;font-weight:700;letter-spacing:-.01em}
+.stat-readable :is(.stat-results,.stat-analysis-view,.stat-dialog-body)>:is(h3,h4):first-child{margin-top:0}
+.stat-readable .view-header h2{font-size:1.5rem;line-height:1.25}
+.stat-readable :is(.section-pane,.stat-board-content)>.view-header h2{font-size:1.25rem}
+.stat-readable .view-header p{font-size:var(--stat-body);max-width:72ch}
+.stat-readable :is(.section-tabs,.stat-analysis-tabs){gap:8px;margin-bottom:20px}
+.stat-readable :is(.section-tab,.stat-analysis-tab){font-size:.9375rem;min-height:44px;padding:10px 13px}
+.stat-readable .stat-analysis-tab[aria-pressed=true]{background:var(--surface-2);border-radius:8px 8px 0 0}
+.stat-readable .stat-dialog-head{padding:16px 24px}
+.stat-readable .stat-dialog-head h2{font-size:1.25rem;line-height:1.35;overflow-wrap:anywhere}
+.stat-readable .stat-dialog-body{padding:24px}
+.stat-readable .stat-mon-hero{padding:16px;gap:14px;margin-bottom:20px}
+.stat-readable .stat-mon-hero-copy h3{font-size:1.25rem;line-height:1.3}
+.stat-readable .stat-mon-hero-record strong{font-size:1.5rem;line-height:1.25}
+.stat-readable .stat-mon-hero-record small{font-size:var(--stat-caption)}
+.stat-readable .stat-profile-metrics{gap:12px;margin:0 0 20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr))}
+.stat-readable .stat-profile-metrics>div{display:flex;flex-direction:column;justify-content:space-between;gap:7px;min-width:0;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:14px}
+.stat-readable .stat-profile-metrics .stat-metric-label{font-size:var(--stat-caption);line-height:1.4;overflow-wrap:anywhere}
+.stat-readable .stat-profile-metrics strong{font-size:1.375rem;line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stat-readable .stat-insight-card .stat-profile-metrics{margin:0}
+.stat-readable :is(.stat-insight-card,.stat-battle-team,.stat-hub-records,.stat-hub-card,.stat-profile-section,.fixture-odds){padding:18px;gap:12px}
+.stat-readable :is(.stat-insight-card,.stat-battle-team,.stat-hub-records,.stat-profile-section,.fixture-odds)>h3{font-size:1.0625rem;line-height:1.35;margin:0 0 8px}
+.stat-readable :is(.stat-profile-overview-grid,.stat-battle-teams,.fixture-detail-grid,.stat-hub-lower,.stat-standouts){gap:16px;margin-block:16px 24px}
+.stat-readable .stat-battle-team .stat-profile-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stat-readable .stat-battle-mon{padding:10px 0;gap:8px}
+.stat-readable .stat-battle-mon .stat-mon{font-size:var(--stat-body)}
+.stat-readable .stat-bar-list{gap:16px;margin:8px 0 20px}
+.stat-readable .stat-insight-card .stat-bar-list{margin-bottom:0}
+.stat-readable .stat-bar-head{font-size:var(--stat-body);line-height:1.4;gap:12px}
+.stat-readable .stat-bar-head>span{min-width:0;overflow-wrap:anywhere}
+.stat-readable .stat-bar-head>strong{flex:none;font-variant-numeric:tabular-nums}
+.stat-readable .stat-bar-track{height:7px;margin-top:7px}
+.stat-readable .stats-scroll{margin:12px 0 20px;border:1px solid var(--line);border-radius:10px;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.stat-readable .stats-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.stat-readable .lamina-stat-table{font-size:var(--stat-body);line-height:1.45;border:0}
+.stat-readable .lamina-stat-table th{font-size:var(--stat-caption);font-weight:650;white-space:normal}
+.stat-readable .lamina-stat-table td,.stat-readable .lamina-stat-table th{padding:12px 14px}
+.stat-readable .lamina-stat-table td{font-variant-numeric:tabular-nums}
+.stat-readable .stat-sort-header{text-align:inherit;min-height:28px;line-height:1.4}
+.stat-readable .stat-mon{font-size:inherit;line-height:1.4}
+.stat-readable .stat-mon span{overflow-wrap:anywhere}
+.stat-readable .stat-reveal{margin:16px 0;border-radius:10px}
+.stat-readable .stat-reveal>summary{padding:13px 16px;font-size:var(--stat-body);line-height:1.4;min-height:24px;gap:12px}
+.stat-readable .stat-reveal-content{padding:16px}
+.stat-readable .stat-reveal-content>.stats-scroll:last-child{margin-bottom:0}
+.stat-readable .stat-reading-note{margin:12px 0 16px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);padding:0 12px}
+.stat-readable .stat-reading-note>summary{font-size:.875rem;font-weight:650;cursor:pointer;padding:10px 0;color:var(--ink);line-height:1.5}
+.stat-readable .stat-reading-note .stat-reading-copy{margin:0 0 12px;font-size:.875rem;color:var(--muted);line-height:1.65;max-width:72ch}
+.stat-readable .stat-insight-card .stat-reading-note{margin:0}
+.stat-readable .stat-status-note{font-size:.875rem;line-height:1.6;color:var(--muted);border-left:2px solid var(--line);padding-left:12px;margin:12px 0 16px}
+.stat-readable .stat-definition-list{display:grid;gap:0;margin:12px 0 16px}
+.stat-readable .stat-definition-list>div{display:grid;grid-template-columns:minmax(95px,.35fr) minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.stat-readable .stat-definition-list dt{font-size:var(--stat-caption);color:var(--muted);font-weight:650}
+.stat-readable .stat-definition-list dd{margin:0;overflow-wrap:anywhere}
+.stat-readable .stat-set-section{margin:0 0 22px;padding:16px;border:1px solid var(--line);border-radius:12px}
+.stat-readable .stat-set-section h4{font-size:1.0625rem;margin:0}
+.stat-readable .stat-set-team{font-size:var(--stat-caption);color:var(--muted);margin:4px 0 12px}
+.stat-readable .stat-audit-battle-head{padding:14px 16px}
+.stat-readable .stat-audit-battle-head a{font-size:var(--stat-caption)}
+.stat-readable .stat-audit-event{padding-block:15px;row-gap:9px}
+.stat-readable .stat-event-tag{font-size:var(--stat-caption)}
+.stat-readable .stat-audit-diagnostics{padding:14px}
+.stat-readable .stat-season-heading{margin:20px 0 16px}
+.stat-readable .stat-season-heading h2{font-size:1.5rem}
+.stat-readable .stat-season-heading small{font-size:.75rem}
+.stat-readable .stat-award-feature{padding:20px}
+.stat-readable .stat-award-runner{padding-block:10px}
+.stat-readable .stat-award-select{padding:14px}
+.stat-readable .stat-award-select-copy small{font-size:var(--stat-caption)}
+.stat-readable .stat-pulse-record{padding-block:14px;font-size:var(--stat-body)}
+.stat-readable .stat-direct-ranks .stat-ranked-summary{min-height:64px;padding-block:12px;font-size:var(--stat-body)}
+.stat-readable .stat-direct-ranks .stat-ranked-columns,.stat-readable .stat-ranked-columns .stat-rank-value{font-size:var(--stat-caption)}
+.stat-readable .stat-rank-copy strong{font-size:var(--stat-body);line-height:1.4}
+.stat-readable .stat-rank-copy small,.stat-readable .stat-phone-rank-meta{font-size:var(--stat-caption);line-height:1.45}
+.stat-readable .stat-direct-ranks .stat-rank-value{font-size:1.0625rem}
+.stat-readable .stat-direct-ranks .stat-ranked-columns .stat-rank-value{font-size:var(--stat-caption)}
+.stat-readable .stat-controls .filter-field{gap:6px;font-size:var(--stat-caption)}
+.stat-readable .stat-controls :is(input,select){font-size:var(--stat-body);min-height:44px}
+.stat-readable :is(.stat-text-action,.stat-hub-link.small-button,.small-button,.stat-analysis-action){font-size:.875rem;line-height:1.5}
+.stat-readable :is(.stat-text-action,.stat-hub-link.small-button){white-space:normal}
+.stat-readable .stat-phone-match-team{font-size:var(--stat-body);padding:10px}
+.stat-readable .stat-phone-match-team small,.stat-readable .stat-phone-match-top{font-size:var(--stat-caption)}
+.stat-readable .fixture-detail-mon{font-size:var(--stat-caption)}
+.stat-readable .fixture-odds-probability{font-size:var(--stat-caption)}
+.stat-readable .empty-state p{font-size:var(--stat-body)}
+@media(max-width:780px){
+ .stat-readable{--stat-section-space:22px;--stat-space:12px}
+ .stat-readable .stat-dialog-head{padding:13px 16px}
+ .stat-readable .stat-dialog-head h2{font-size:1.125rem}
+ .stat-readable .stat-dialog-body{padding:16px}
+ .stat-readable .stat-profile-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+ .stat-readable .stat-profile-metrics>div{padding:12px}
+ .stat-readable .stat-profile-metrics strong{font-size:1.25rem}
+ .stat-readable .stat-mon-hero{padding:12px;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+ .stat-readable .stat-mon-hero-copy h3{font-size:1.125rem}
+ .stat-readable .stat-mon-hero-record strong{font-size:1.125rem}
+ .stat-readable .stat-mon-hero-record{flex:1 0 100%;text-align:left;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+ .stat-readable .stat-analysis-tabs{margin:8px -2px 18px;gap:4px}
+ .stat-readable .stat-analysis-tab{padding-inline:10px}
+ .stat-readable :is(.stat-insight-card,.stat-battle-team,.stat-hub-records,.stat-hub-card,.stat-profile-section,.fixture-odds){padding:14px}
+ .stat-readable .lamina-stat-table td,.stat-readable .lamina-stat-table th{padding:10px 12px}
+ .stat-readable .stat-award-feature{padding:14px}
+ .stat-readable .stat-award-select{padding:10px}
+ .stat-readable .stat-direct-ranks .stat-ranked-summary{min-height:76px;gap:7px;padding-block:10px}
+ .stat-readable .stat-direct-ranks .stat-rank-identity .mon-glyph,.stat-readable .stat-direct-ranks .stat-rank-identity .workspace-sprite{width:34px;height:32px}
+ .stat-readable .stat-audit-events{padding:0 9px}
+ .stat-readable .stat-audit-event{grid-template-columns:minmax(64px,auto) minmax(0,1fr);column-gap:10px}
+ .stat-readable .stat-audit-damage{text-align:left;grid-column:2}
+ .stat-readable .stat-set-section{padding:12px}
+}
+@media(max-width:380px){
+ .stat-readable .stat-dialog-body{padding:12px}
+ .stat-readable .stat-direct-ranks .stat-ranked-summary{gap:5px}
+ .stat-readable .stat-rank-copy strong{font-size:.875rem}
+ .stat-readable .stat-award-rail{grid-template-columns:1fr}
+}
