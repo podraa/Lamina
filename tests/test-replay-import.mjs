@@ -36,7 +36,7 @@ function fixture(){
  d.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s',A,'Season','s','active',JSON.stringify({settings:{fixture:{rounds:[{week:'1',matches:[{home:payload.home,away:payload.away}]}]}}}),'2026-01-01','2026-01-01');
  d.prepare('INSERT INTO replay_parser_active VALUES (?,?)').run(1,'p');
  d.prepare('INSERT INTO replay_parser_versions VALUES (?,?,?,?,?)').run('p','2.7',sha,source,'deployed');
- const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}},async run(){return d.prepare(q).run(...a)}}}}}};
+ const db={prepare(q){return{bind(...a){return{async first(){return d.prepare(q).get(...a)||null},async all(){return{results:d.prepare(q).all(...a)}},async run(){return /^\s*SELECT\b/i.test(q)?{results:d.prepare(q).all(...a),meta:{changes:0}}:d.prepare(q).run(...a)}}}}}};
  d.exec('CREATE TABLE admin_logs(admin_id TEXT,action_type TEXT,message TEXT,metadata TEXT,league_id TEXT)');
  db.batch=async stmts=>{d.exec('BEGIN');try{const out=[];for(const s of stmts)out.push(await s.run());d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}};
  return {db,d};
@@ -228,3 +228,6 @@ test('league replay validation is retired; no fetch, registry or replay changes'
  assert.equal(calls,0);assert.equal(snapshot(),before);
  const info=(await loadReplayImport(db,U,E,A,true)).body;assert.equal(info.reviewedParsers,undefined);
 });
+
+test('reprocessing verifies records despite misleading D1 change metadata',async()=>{const {db,d}=fixture();await importReplay(db,U,E,A,payload,fetcher);const batch=db.batch;db.batch=async stmts=>(await batch(stmts)).map(r=>({...r,meta:{changes:99}}));const request={action:'reprocess-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,confirm:true,parserSha:sha};const done=await manageReplay(db,U,E,A,request,fetcher);assert.equal(done.status,200,JSON.stringify(done.body));assert.equal(JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data).parserSourceSha256,sha);assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs WHERE action_type='reprocess_replay'").get().n,1);});
+test('reprocessing detects concurrent replay edit before save without overwriting or auditing',async()=>{const {db,d}=fixture();await importReplay(db,U,E,A,payload,fetcher);const request={action:'reprocess-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,confirm:true,parserSha:sha};const done=await manageReplay(db,U,E,A,request,async()=>{d.exec("UPDATE league_replays SET replay_data=json_set(replay_data,'$.externalEdit',1)");return fetcher();});assert.equal(done.status,409);assert.equal(done.body.code,'REPLAY_WRITE_CONFLICT');assert.equal(JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data).externalEdit,1);assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs").get().n,0);});

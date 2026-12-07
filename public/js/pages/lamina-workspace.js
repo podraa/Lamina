@@ -890,9 +890,9 @@ function renderReplayReprocess(root,info){
   if(running||!valid()||!confirm('Reprocess all '+items.length+' current-season replays using parser v'+info.parser.version+'?'))return;
   running=true;cancelled=false;start.disabled=true;stop.hidden=false;stop.disabled=false;report.replaceChildren();let saved=0,failed=0,done=0;
   try{for(const m of items){if(cancelled||!valid())break;
-   try{const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,parserSha:info.parser.sha,confirm:true})});const x=await r.json();if(!r.ok||!x.saved||!x.reprocessed)throw Error(x.error||'Reprocessing not confirmed');saved++;}catch(e){failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(e)));}
+   try{const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,parserSha:info.parser.sha,confirm:true})});const x=await r.json();if(!r.ok||!x.saved||!x.reprocessed){if(r.status===409||r.status===401||r.status===403){cancelled=true;stop.disabled=true;}throw Error(x.error||'Reprocessing not confirmed');}saved++;}catch(e){failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(e)));}
    done++;status.textContent=done+' / '+items.length+' processed · '+saved+' saved · '+failed+' failed';
-  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved){readCache.clear();renderedViews.clear();}if(valid())note('Reprocessing finished: '+saved+' saved, '+failed+' failed. Refresh to see updated statistics.');}
+  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved){readCache.clear();renderedViews.clear();}if(valid())note((cancelled?'Reprocessing stopped: ':'Reprocessing finished: ')+saved+' saved, '+failed+' failed. Refresh to check saved records before retrying.');}
  }
  p.panel.append(status,start,stop,report);root.append(p.panel);
 }
