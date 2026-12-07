@@ -170,3 +170,37 @@
 .stat-readable .stat-controls{align-items:end;gap:12px;margin:16px 0}.stat-readable .stat-controls .filter-field{font-size:.875rem;line-height:1.4;gap:6px;min-width:0}.stat-readable .stat-controls :is(input,select){font-family:inherit;font-size:.9375rem;min-height:42px}.stat-readable .stat-replay-desktop .lamina-stat-table{font-size:.9375rem}.stat-readable .stat-replay-desktop .lamina-stat-table th{font-size:.8125rem}.stat-readable .stat-replay-desktop .lamina-stat-table td{vertical-align:middle}.stat-readable .stat-match-name{display:flex;flex-direction:column;gap:3px}.stat-readable .stat-match-name strong{font-size:.9375rem}.stat-readable .stat-match-name small{font-size:.8125rem}
 @media(max-width:1000px){.stat-featured-grid{grid-template-columns:1fr}.stat-featured-player-head .stat-mon{flex:0 1 auto}}
 @media(max-width:780px){.stat-readable .stat-analysis-tabs{position:static;overflow-x:auto;flex-wrap:nowrap;gap:5px}.stat-player-strip{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}.stat-player-strip>div{border:0;border-bottom:1px solid var(--line);padding:12px}.stat-player-strip>div:last-child{grid-column:1/-1}.stat-player-detail-grid{grid-template-columns:1fr}.stat-player-body .stat-mon-hero{padding:14px}.stat-player-body .stat-mon-hero .mon-glyph,.stat-player-body .stat-mon-hero .workspace-sprite{width:74px;height:68px}.stat-match-comparison,.stat-key-events{padding:12px}.stat-key-event{grid-template-columns:65px 1fr}.stat-key-event>span:last-child{grid-column:2}.stat-featured-value,.stat-match-compare-row strong{font-size:1.125rem}}
+
+/* CP4.322: bounded leaderboard, comfortable rows; workspace remains responsive. */
+.stat-page :has(> .stat-board-content){width:100%;max-width:84rem;margin-inline:auto;box-sizing:border-box}
+.stat-page .stat-board-content .view-header h2{font-size:1.5rem}
+.stat-page .stat-board-content .stat-rank-hint{font-size:.9375rem;margin:12px 0}
+.stat-page .stat-board-content .lamina-stat-table{font-size:1rem}
+.stat-page .stat-board-content .lamina-stat-table th{font-size:.875rem}
+.stat-page .stat-board-content .lamina-stat-table :is(th,td){padding:16px}
+.stat-page .stat-direct-ranks .stat-ranked-columns,.stat-page .stat-direct-ranks .stat-ranked-summary{grid-template-columns:2.5rem minmax(0,1fr) 5rem 8rem 15rem 1.5rem;gap:1.25rem;padding:12px 20px;box-sizing:border-box}
+.stat-page .stat-direct-ranks .stat-ranked-summary{min-height:88px;padding-block:14px;font-size:1.0625rem}
+.stat-page .stat-direct-ranks .stat-ranked-columns{font-size:.875rem}
+.stat-page .stat-direct-ranks .stat-rank-identity{gap:14px}
+.stat-page .stat-direct-ranks .stat-rank-identity :is(.mon-glyph,.workspace-sprite){width:58px;height:54px}
+.stat-page .stat-direct-ranks .stat-rank-copy strong{font-size:1.125rem;line-height:1.35}
+.stat-page .stat-direct-ranks .stat-rank-copy small{font-size:.875rem;line-height:1.45}
+.stat-page .stat-direct-ranks .stat-ranked-summary .stat-rank-value{font-size:1.25rem}
+.stat-page .stat-direct-ranks .stat-ranked-columns .stat-rank-value{font-size:.875rem}
+.stat-page .stat-direct-ranks .stat-rank-meter{height:6px}
+@media(max-width:1050px){
+.stat-page .stat-direct-ranks .stat-ranked-columns,.stat-page .stat-direct-ranks .stat-ranked-summary{grid-template-columns:1.75rem minmax(0,1fr) 3.25rem 5.5rem minmax(6rem,10rem) 1rem;gap:.75rem;padding-inline:12px}
+.stat-page .stat-direct-ranks .stat-rank-identity :is(.mon-glyph,.workspace-sprite){width:48px;height:44px}
+}
+@media(max-width:780px){
+.stat-page .stat-direct-ranks .stat-ranked-columns,.stat-page .stat-direct-ranks .stat-ranked-summary{grid-template-columns:1.5rem minmax(0,1fr) minmax(4.5rem,25%) .75rem;gap:.5rem;padding-inline:9px}
+.stat-page .stat-direct-ranks .stat-rank-games,.stat-page .stat-direct-ranks .stat-rank-kda{display:none}
+.stat-page .stat-direct-ranks .stat-phone-rank-meta{display:block;color:var(--muted)}
+.stat-page .stat-direct-ranks .stat-ranked-summary{min-height:82px;padding-block:12px}
+.stat-page .stat-direct-ranks .stat-rank-identity{gap:8px}
+.stat-page .stat-direct-ranks .stat-rank-copy strong{font-size:1rem}
+.stat-page .stat-direct-ranks .stat-rank-copy small{font-size:.75rem}
+.stat-page .stat-direct-ranks .stat-ranked-summary .stat-rank-value{font-size:1.0625rem}
+.stat-page .stat-direct-ranks .stat-rank-identity :is(.mon-glyph,.workspace-sprite){width:40px;height:38px}
+}
+@media(max-width:360px){.stat-page .stat-direct-ranks .stat-ranked-columns,.stat-page .stat-direct-ranks .stat-ranked-summary{gap:4px;padding-inline:6px}.stat-page .stat-direct-ranks .stat-rank-identity :is(.mon-glyph,.workspace-sprite){width:32px;height:30px}}
