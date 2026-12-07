@@ -133,6 +133,7 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
   if(ops.some(o=>{const t=teams.get(norm(o.franchise));return !t||o.add.some(x=>!t.has(formId(x)))||o.remove.some(x=>t.has(formId(x))&&!o.add.some(y=>formId(y)===formId(x)));})){mark(ops);continue;}
   for(const o of ops){const t=teams.get(norm(o.franchise));for(const x of o.add)t.delete(formId(x));for(const x of o.remove)t.set(formId(x),x);}
  }
+ const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team)blocked.add(family(id));else owners.set(id,team);}
  return {available:true,teams,blocked,unknownAll};
 }
 export function resolveRosterForms(roster,team,mons,brought){
@@ -179,7 +180,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    for(const [base,hint] of rosterHints.get(norm(franchise.franchiseName))||[]){if(!specials.has(base)&&!ambiguous.has(base)){specials.set(base,hint.id);labels.set(hint.id,hint.label);}}
    for(const base of ambiguous)specials.delete(base);
    const brought=r?.teamRoster?.[side];
-   const roster=rosterForWeek?.(r.week),strict=!!roster?.available;
+   const roster=rosterForWeek?.(r.week),strict=!!roster;
    const mapped=strict?resolveRosterForms(roster,franchise.franchiseName,mons,brought):null;
    const actual=key=>strict?mapped.get(key)?.id||null:specials.get(key)||key;
    const labelFor=(key,fallback)=>strict?roster.teams.get(norm(franchise.franchiseName))?.get(key)||fallback:labels.get(key)||fallback;

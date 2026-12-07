@@ -28,18 +28,26 @@ function luck(l){return {...Object.fromEntries(fields.map(k=>[k,num(l[k])])),sco
 const counterFields=['moveUses','misses','itemConsumed','itemKnockedOff','itemRemoved','statusInflicted'];
 const eventFields=['closers','revengeKOs','trades','sacrifices'];
 const oneFields=['firstBlood','firstFallen','lastFallen','firstBloodWon','mostSpammy'];
-function misc(r,teams){
+function misc(r,teams,identity){
  if(!r.misc||typeof r.misc!=='object')return null;
  const m=obj(r.misc),counters={},events={},singles={};
  for(const k of counterFields)if(m[k]&&typeof m[k]==='object')counters[k]=Object.entries(obj(m[k])).slice(0,300).map(([name,v])=>[str(name),num(v)]).filter(x=>x[0]);
- for(const k of eventFields)if(Array.isArray(m[k]))events[k]=arr(m[k]).slice(0,100).map(x=>str(x?.pokemon)).filter(Boolean);
- for(const k of oneFields){const x=m[k];if(x?.pokemon)singles[k]={pokemon:str(x.pokemon),won:typeof x.won==='boolean'?x.won:null,move:str(x.move),count:num(x.count)};}
+ // Older logs may omit a side; only recover it if exactly one projected
+ // participant matches. Never combine same-species opponents.
+ const subject=x=>{
+  if(!x?.pokemon)return null;
+  const sides=teams[x.side]?[x.side]:['p1','p2'];
+  const matches=sides.flatMap(side=>{const p=identity(side,x.pokemon);return p?[{pokemon:p.species,formId:p.formId,team:teams[side]}]:[];});
+  return matches.length===1?matches[0]:null;
+ };
+ for(const k of eventFields)if(Array.isArray(m[k]))events[k]=arr(m[k]).slice(0,100).map(subject).filter(Boolean);
+ for(const k of oneFields){const x=m[k],p=subject(x);if(p)singles[k]={...p,won:typeof x.won==='boolean'?x.won:null,move:str(x.move),count:num(x.count)};}
  const pokemon=Object.entries(obj(m.pokemon)).slice(0,48).flatMap(([k,x])=>{
    if(!x?.species)return [];
-   const side=k.split('|')[0],team=teams[side];
-   if(!team)return [];
+   const side=k.split('|')[0],team=teams[side],resolved=identity(side,x.species);
+   if(!team||!resolved)return [];
    const fallback=Object.entries(obj(r.luckPokemon)).filter(([key,v])=>key.split('|')[0]===side&&v?.species===x.species).reduce((n,[,v])=>n+num(v.flinches),0);
-   return [{species:str(x.species),team,crits:num(x.crits),flinches:num(x.flinches)||fallback,downs:num(x.downs),fallen:num(x.fallen)}];
+   return [{species:resolved.species,formId:resolved.formId,team,crits:num(x.crits),flinches:num(x.flinches)||fallback,downs:num(x.downs),fallen:num(x.fallen)}];
  });
  return {counters,events,singles,pokemon,turns:m.longestBattle==null?null:num(m.longestBattle),switches:m.mostSwitchesInBattle?.count==null?null:num(m.mostSwitchesInBattle.count),
    comebacks:arr(m.comebackSides).map(x=>teams[x?.side]).filter(Boolean)};
@@ -117,7 +125,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId){
      }
    }
    games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],coaches:[str(a.coachName,80)||null,str(b.coachName,80)||null],winner:winnerSide?teams[winnerSide]:null,winnerCoach:winnerSide?str((winnerSide==='p1'?a:b).coachName,80)||null:null,
-     pokemon,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:(()=>{const m=misc(r,teams);if(m)m.pokemon=m.pokemon.filter(p=>{const side=teams.p1===p.team?'p1':'p2',resolved=identity(side,p.species);if(resolved)p.species=resolved.species;return !!resolved||!projected.identityMap?.[side];});return m;})(),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,partialSideRosters:projected.partialSideRosters});
+     pokemon,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,partialSideRosters:projected.partialSideRosters});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
  return {games,excluded,limited,limit:300};
