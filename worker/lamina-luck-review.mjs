@@ -2,6 +2,7 @@
 // Approval is an explicit offline reviewer decision, never inferred from a tier label.
 import {scoreVerifiedRolls} from './lamina-luck-score.mjs';
 import {resolveStandardProbability} from './lamina-luck-mechanics.mjs';
+import {analyzeLuckSensitivity,summarizeSensitivity} from './lamina-luck-sensitivity.mjs';
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const validProbability=x=>finite(x)&&x>=0&&x<=1;
 const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string'&&x.pokemon.trim();
@@ -69,11 +70,12 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
     }
    }
   }
+  if(opposite&&['accuracy','critical','secondary'].includes(x.kind))row.sensitivity=analyzeLuckSensitivity(x);
   const bucket=counts[row.kind]??={verified:0,conditional:0,unresolved:0,'not-reached':0,'deterministic-observed':0};bucket[row.classification]++;
   rows.push(row);
  }
  // Coverage is of recorded candidates only, not of all simulator RNG calls.
  const total=Object.values(ledger.counts||{}).reduce((n,x)=>n+(Number.isInteger(x)&&x>=0?x:0),0);
  const scored=scoreVerifiedRolls(rolls,{minimumVariance});
- return {version:1,available:true,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,verifiedRandomCandidates:scored.accepted,verifiedDeterministicCandidates:scored.deterministic,recordedCoverage:total?rolls.length/total:null,counts,rows,score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
+ return {version:1,available:true,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,verifiedRandomCandidates:scored.accepted,verifiedDeterministicCandidates:scored.deterministic,recordedCoverage:total?rolls.length/total:null,counts,rows,sensitivity:summarizeSensitivity(rows),score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
 }

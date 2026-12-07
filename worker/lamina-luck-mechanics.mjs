@@ -26,9 +26,16 @@ function modifiedAccuracy(base,boost,groups){
  return values.size===1?[...values][0]:null;
 }
 const fail=reason=>result(null,reason);
-export function resolveStandardProbability(row){
- const m=norm(row?.move),d=moves[m],c=row?.context||{};
+export function resolveStandardProbability(row,{conditionalReference=false}={}){
+ const m=norm(row?.move),c=row?.context||{};
+ const ref=conditionalReference&&c.referenceRevision==='75b873fd929db7ebf13288ba446ed5acde2c80d4'&&['Physical','Special','Status'].includes(c.referenceCategory);
+ const ratio=Number.isInteger(c.referenceCritRatio)&&c.referenceCritRatio>=1&&c.referenceCritRatio<=4?c.referenceCritRatio-1:null;
+ const base=c.referenceAccuracy===true?null:Number.isInteger(c.referenceAccuracy)&&c.referenceAccuracy>=1&&c.referenceAccuracy<=100?c.referenceAccuracy:undefined;
+ const special=new Set(['toxic','fissure','guillotine','horndrill','sheercold','thunderclap','populationbomb','tripleaxel','triplekick','blazingtorque','bleakwindstorm','wildboltstorm','sandsearstorm','springtidestorm','neverendingnightmare']);
+ const d=moves[m]||(ref&&!special.has(m)&&base!==undefined&&ratio!==null?[base,c.referenceWillCrit===true?3:ratio]:null);
  if(!d)return fail('move not in reviewed ordinary-move subset');
+ if(c.neutralizingGasObserved||c.sourceAbilityState==='suppression-possible'||c.targetAbilityState==='suppression-possible')return fail('suppression context unresolved');
+ if(conditionalReference&&c.referenceMultiHit===true)return fail('multi-hit roll structure unresolved');
  const a=norm(c.sourceAbility),b=norm(c.targetAbility),i=norm(c.sourceItem),j=norm(c.targetItem);
  if(!neutralAbilities.has(a)||!neutralAbilities.has(b)||!neutralItems.has(i)||!neutralItems.has(j))return fail('unknown or unsupported item/ability');
  // Unaware changes boost handling, Keen Eye ignores evasion, and these may
@@ -48,7 +55,7 @@ export function resolveStandardProbability(row){
   const field=c.gravity?[6840]:[],abilities=[],items=[];
   if(a==='compoundeyes')abilities.push(5325);
   if(a==='victorystar')abilities.push(4506);
-  if(a==='hustle'&&physical.has(m))abilities.push(3277);
+  if(a==='hustle'&&(physical.has(m)||ref&&c.referenceCategory==='Physical'))abilities.push(3277);
   if(b==='sandveil'&&weather==='sandstorm'||b==='snowcloak'&&['hail','snowscape','snow'].includes(weather))abilities.push(3277);
   if(i==='widelens')items.push(4505);
   if(['brightpowder','laxincense'].includes(j))items.push(3686);
@@ -58,13 +65,14 @@ export function resolveStandardProbability(row){
  }
  if(row.kind==='critical'){
   if(!['crit','no-crit-observed','deterministic-crit'].includes(row.outcome))return fail('no direct critical-hit outcome');
+  if(c.referenceFixedDamage===true||c.referenceCategory==='Status')return fail('not an ordinary damage roll');
   if(![0,2].includes(c.focusEnergy)||typeof c.laserFocus!=='boolean'||c.magicRoom!==false)return fail('unsupported critical context');
   if(['shellarmor','battlearmor'].includes(b))return result(0,'critical-hit prevention');
   const stages=d[1]+c.focusEnergy+(['scopelens','razorclaw'].includes(i)?1:0)+(a==='superluck'?1:0);
   return result(c.laserFocus||stages>=3?1:[1/24,1/8,1/2][stages],'standard critical stage probability');
  }
  if(row.kind==='secondary'){
-  const e=effects[m];
+  const e=effects[m]||(ref&&c.referenceComplexSecondary===false&&typeof row.probability==='number'&&row.probability>0&&row.probability<1?[c.secondaryKind,c.secondaryValue,row.probability]:null);
   if(!e||c.secondaryKind!==e[0]||c.secondaryValue!==e[1]||c.hitCount!==1||!['proc-observed','no-proc-observed'].includes(row.outcome))return fail('secondary effect outside reviewed subset');
   // Eligibility (including survival, status/type immunity and action order)
   // is not resolved by a chance calculation. Never auto-promote a non-proc.
