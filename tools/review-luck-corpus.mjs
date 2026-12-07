@@ -14,7 +14,7 @@ for(const r of records){
  const hash=typeof r?.logSha==='string'?r.logSha:null;
  if(!id||!hash||r.validated!==true){counts.unavailable++;continue;}
  if(seen.has(id)||seen.has(hash)){counts.duplicates++;continue;}seen.add(id);seen.add(hash);counts.replays++;
- const review=reviewLuckOpportunities(r.comparison?.evidence?.luckOpportunities,{rulesetFingerprint:approvals.replayFingerprints?.[id]??null,approvedRulesets:approvals.approvedStandardParalysis??[]});
+ const review=reviewLuckOpportunities(r.comparison?.evidence?.luckOpportunities,{rulesetFingerprint:approvals.replayFingerprints?.[id]??null,approvedRulesets:approvals.approvedStandardParalysis??[],approvedMechanicsRulesets:approvals.approvedStandardMechanics??[],replaySha:hash,reviewedEvents:approvals.reviewedEventsByLogSha?.[hash]??[]});
  if(!review.available){counts.unavailable++;continue;}
  if(review.limited)counts.limited++;
  counts.recorded+=review.recordedCandidates;counts.verified+=review.verifiedCandidates;
