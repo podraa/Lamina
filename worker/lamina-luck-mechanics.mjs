@@ -5,11 +5,26 @@
 // the simulator rules and eligibility. Never use unknown items/abilities as neutral.
 const norm=x=>typeof x==='string'?x.toLowerCase().replace(/[^a-z0-9]/g,''):null;
 const stage=x=>Number.isInteger(x)&&x>=-6&&x<=6;
-const neutralAbilities=new Set(['pressure','overgrow','blaze','torrent','swarm','regenerator','intimidate','levitate','static','flamebody','roughskin','ironbarbs','naturalcure','synchronize','waterabsorb','flashfire','voltabsorb','sturdy','multiscale','sandstream','drizzle','drought','snowwarning','technician','adaptability','magicguard','guts','unaware','clearbody','whitesmoke','innerfocus','keeneye','owntempo','superluck','shellarmor','battlearmor','serenegrace','sheerforce','shielddust']);
-const neutralItems=new Set(['none','leftovers','blacksludge','heavydutyboots','rockyhelmet','lifeorb','choicescarf','choiceband','choicespecs','assaultvest','focussash','airballoon','eviolite','scopelens','razorclaw','expertbelt','sitrusberry','lumberry']);
-const moves={focusblast:[70,0],fireblast:[85,0],icebeam:[100,0],flamethrower:[100,0],thunderbolt:[100,0],shadowball:[100,0],psychic:[100,0],earthpower:[100,0],surf:[100,0],scald:[100,0],stoneedge:[80,1],rockslide:[90,0],airslash:[95,0],ironhead:[100,0],gunkshot:[80,0],powerwhip:[85,0],playrough:[90,0],hydropump:[80,0],dracometeor:[90,0],sludgebomb:[100,0],tackle:[100,0],crunch:[100,0],closecombat:[100,0],moonblast:[100,0],darkpulse:[100,0],bugbuzz:[100,0],energyball:[100,0],flowertrick:[null,3]};
-const effects={icebeam:['status','frz',.1],flamethrower:['status','brn',.1],thunderbolt:['status','par',.1],scald:['status','brn',.3],sludgebomb:['status','psn',.3],gunkshot:['status','psn',.3],airslash:['flinch','flinch',.3],ironhead:['flinch','flinch',.3],rockslide:['flinch','flinch',.3],darkpulse:['flinch','flinch',.2]};
+const neutralAbilities=new Set(['pressure','overgrow','blaze','torrent','swarm','regenerator','intimidate','levitate','static','flamebody','roughskin','ironbarbs','naturalcure','synchronize','waterabsorb','flashfire','voltabsorb','sturdy','multiscale','sandstream','drizzle','drought','snowwarning','technician','adaptability','magicguard','guts','unaware','clearbody','whitesmoke','innerfocus','keeneye','owntempo','superluck','shellarmor','battlearmor','serenegrace','sheerforce','shielddust','compoundeyes','victorystar','sandveil','snowcloak','noguard','hustle']);
+const neutralItems=new Set(['none','leftovers','blacksludge','heavydutyboots','rockyhelmet','lifeorb','choicescarf','choiceband','choicespecs','assaultvest','focussash','airballoon','eviolite','scopelens','razorclaw','expertbelt','sitrusberry','lumberry','widelens','brightpowder','laxincense']);
+const moves={focusblast:[70,0],fireblast:[85,0],icebeam:[100,0],flamethrower:[100,0],thunderbolt:[100,0],shadowball:[100,0],psychic:[100,0],earthpower:[100,0],surf:[100,0],scald:[100,0],stoneedge:[80,1],rockslide:[90,0],airslash:[95,0],ironhead:[100,0],gunkshot:[80,0],powerwhip:[85,0],playrough:[90,0],hydropump:[80,0],dracometeor:[90,0],sludgebomb:[100,0],tackle:[100,0],crunch:[100,0],closecombat:[100,0],moonblast:[100,0],darkpulse:[100,0],bugbuzz:[100,0],energyball:[100,0],thunder:[70,0],hurricane:[70,0],blizzard:[70,0],flowertrick:[null,3]};
+const effects={icebeam:['status','frz',.1],flamethrower:['status','brn',.1],thunderbolt:['status','par',.1],scald:['status','brn',.3],sludgebomb:['status','psn',.3],gunkshot:['status','psn',.3],airslash:['flinch','flinch',.3],ironhead:['flinch','flinch',.3],rockslide:['flinch','flinch',.3],darkpulse:['flinch','flinch',.2],thunder:['status','par',.3],hurricane:['volatileStatus','confusion',.3],blizzard:['status','frz',.1]};
 const result=(probability,reason)=>({probability,reason});
+// Upstream Showdown uses 4096-unit fixed-point modifier chaining, followed by
+// integer rounding and accuracy/evasion truncation. Equal priority effects
+// can have speed/order ties. Only return a value invariant under their order.
+const physical=new Set(['stoneedge','rockslide','ironhead','gunkshot','powerwhip','playrough','tackle','crunch','closecombat','flowertrick']);
+const weatherIds=new Set(['none','raindance','primordialsea','sunnyday','desolateland','sandstorm','hail','snowscape','snow','deltastream']);
+function permutations(a){return a.length<2?[a]:a.flatMap((x,i)=>permutations(a.filter((_,j)=>i!==j)).map(rest=>[x,...rest]));}
+function modifiedAccuracy(base,boost,groups){
+ const orders=groups.reduce((prev,g)=>prev.flatMap(a=>permutations(g).map(b=>[...a,...b])),[[]]);
+ const values=new Set(orders.map(order=>{
+  const mod=order.reduce((n,x)=>Math.floor((n*x+2048)/4096),4096);
+  const value=Math.floor((base*mod+2047)/4096);
+  return Math.max(0,Math.min(100,boost>0?Math.trunc(value*(3+boost)/3):boost<0?Math.trunc(value*3/(3-boost)):value))/100;
+ }));
+ return values.size===1?[...values][0]:null;
+}
 const fail=reason=>result(null,reason);
 export function resolveStandardProbability(row){
  const m=norm(row?.move),d=moves[m],c=row?.context||{};
@@ -20,11 +35,26 @@ export function resolveStandardProbability(row){
  // interact with move or format-specific hooks. Defer rather than guess.
  if(row.kind==='accuracy'){
   if(!['hit','miss'].includes(row.outcome))return fail('no observed accuracy outcome');
-  if(!stage(c.accuracyStage)||!stage(c.evasionStage)||c.gravity!==false||c.magicRoom!==false||a==='unaware'||b==='unaware'||a==='keeneye')return fail('unsupported accuracy context');
-  if(d[0]===null)return result(1,'always-hit move under reviewed standard rules');
+  if(!stage(c.accuracyStage)||!stage(c.evasionStage)||typeof c.gravity!=='boolean'||c.magicRoom!==false||a==='unaware'||b==='unaware'||a==='keeneye')return fail('unsupported accuracy context');
+  if(d[0]===null||a==='noguard'||b==='noguard')return result(1,'always-hit move or No Guard under reviewed standard rules');
+  let base=d[0];const weather=norm(c.weather);
+  const weatherDependent=['thunder','hurricane','blizzard'].includes(m)||b==='sandveil'||b==='snowcloak';
+  if(weatherDependent&&!weatherIds.has(weather))return fail('weather not established');
+  if(['thunder','hurricane'].includes(m)){
+   if(['raindance','primordialsea'].includes(weather))return result(1,'rain accuracy guarantee under reviewed standard rules');
+   if(['sunnyday','desolateland'].includes(weather))base=50;
+  }
+  if(m==='blizzard'&&['hail','snowscape','snow'].includes(weather))return result(1,'snow accuracy guarantee under reviewed standard rules');
+  const field=c.gravity?[6840]:[],abilities=[],items=[];
+  if(a==='compoundeyes')abilities.push(5325);
+  if(a==='victorystar')abilities.push(4506);
+  if(a==='hustle'&&physical.has(m))abilities.push(3277);
+  if(b==='sandveil'&&weather==='sandstorm'||b==='snowcloak'&&['hail','snowscape','snow'].includes(weather))abilities.push(3277);
+  if(i==='widelens')items.push(4505);
+  if(['brightpowder','laxincense'].includes(j))items.push(3686);
   const boost=Math.max(-6,Math.min(6,c.accuracyStage-c.evasionStage));
-  const percent=boost>0?Math.trunc(d[0]*(3+boost)/3):boost<0?Math.trunc(d[0]*3/(3-boost)):d[0];
-  return result(Math.max(0,Math.min(100,percent))/100,'standard move accuracy with observed stages and integer truncation');
+  const probability=modifiedAccuracy(base,boost,[field,abilities,items]);
+  return probability===null?fail('modifier order changes rounded result'):result(probability,'standard fixed-point accuracy with observed weather, abilities, items and stages');
  }
  if(row.kind==='critical'){
   if(!['crit','no-crit-observed','deterministic-crit'].includes(row.outcome))return fail('no direct critical-hit outcome');
