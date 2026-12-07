@@ -53,8 +53,8 @@ export function publicStatsDetail(detail,diagnostics=false){
  return {...detail,games:games.map(({parserRelease,parserVersion,events,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event)}))};
 }
 export function luckEvidenceSummary(ledger){
- if(![1,2,3].includes(ledger?.version)||ledger.enabled!==true||!Array.isArray(ledger.rows))return null;
- const counts={};for(const k of ['accuracy','critical','secondary','paralysis']){
+ if(![1,2,3,4].includes(ledger?.version)||ledger.enabled!==true||!Array.isArray(ledger.rows))return null;
+ const counts={};for(const k of ['accuracy','critical','secondary','paralysis','confusion','protect','sleep','freeze','multihit']){
   const value=ledger.counts?.[k];if(Number.isSafeInteger(value)&&value>=0&&value<=100000)counts[k]=value;
  }
  return {counts,limited:ledger.limited===true,recorded:Object.values(counts).reduce((a,b)=>a+b,0)};

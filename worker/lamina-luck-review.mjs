@@ -7,7 +7,7 @@ const validProbability=x=>finite(x)&&x>=0&&x<=1;
 const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string'&&x.pokemon.trim();
 const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const rulesetId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-const kinds=new Set(['accuracy','critical','secondary','paralysis']);
+const kinds=new Set(['accuracy','critical','secondary','paralysis','confusion','protect','sleep','freeze','multihit']);
 const canonical=x=>x===null||typeof x!=='object'?JSON.stringify(x):Array.isArray(x)?'['+x.map(canonical).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}';
 export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5,approvedMechanicsRulesets=[],reviewedEvents=[],replaySha=null,candidateSha=null}={}){
  if(!Array.isArray(approvedRulesets)||approvedRulesets.some(x=>!rulesetId(x)))throw Error('Expected approved SHA-256 ruleset fingerprints');
@@ -22,7 +22,7 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
   if(proofs.has(p.index))throw Error('duplicate reviewed event index');
   proofs.set(p.index,p);
  }
- if(!ledger||ledger.version!==3||ledger.enabled!==true||!Array.isArray(ledger.rows))return {version:1,available:false,reason:'unsupported or missing candidate ledger',score:null};
+ if(!ledger||![3,4].includes(ledger.version)||ledger.enabled!==true||!Array.isArray(ledger.rows))return {version:1,available:false,reason:'unsupported or missing candidate ledger',score:null};
  const counts=Object.create(null),rows=[],rolls=[],seenPar=new Set();
  for(const [i,x] of ledger.rows.entries()){
   if(!kinds.has(x?.kind)||!participant(x.actor))continue;
