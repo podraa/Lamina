@@ -102,13 +102,14 @@ export function rosterFormHints(snapshot,movements=[]){
 // transactions. A correction/reversal with missing effective-week history
 // must not silently rewrite past ownership. No cross-franchise form fallback.
 const family=id=>permanentBase(id)||id;
+const rosterFamily=(team,id)=>JSON.stringify([norm(team),family(id)]);
 const weekNumber=w=>{const m=String(w??'').trim().match(/^(?:week\s*)?(\d+)$/i);return m?Number(m[1]):null;};
 export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
  const published=projectRosters(readSeasonSnapshot(snapshot)),teams=new Map(),blocked=new Set(),w=weekNumber(week);
  if(published.status!=='published')return {available:false,teams,blocked,unknownAll:true};
  for(const t of published.teams)teams.set(norm(t.franchiseName),new Map(t.pokemon.map(m=>[formId(m.name),m.name])));
  let unknownAll=!historyComplete;const later=[];
- const mark=ops=>{for(const o of ops)for(const n of [...o.remove,...o.add])blocked.add(family(formId(n)));};
+ const mark=ops=>{for(const o of ops)for(const n of [...o.remove,...o.add])blocked.add(rosterFamily(o.franchise,formId(n)));};
  const opsValid=o=>Array.isArray(o)&&o.length>0&&o.every(x=>typeof x.franchise==='string'&&Array.isArray(x.remove)&&Array.isArray(x.add)&&[...x.remove,...x.add].every(n=>typeof n==='string'&&formId(n)));
  for(const row of movements||[]){
   try{
@@ -133,7 +134,7 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
   if(ops.some(o=>{const t=teams.get(norm(o.franchise));return !t||o.add.some(x=>!t.has(formId(x)))||o.remove.some(x=>t.has(formId(x))&&!o.add.some(y=>formId(y)===formId(x)));})){mark(ops);continue;}
   for(const o of ops){const t=teams.get(norm(o.franchise));for(const x of o.add)t.delete(formId(x));for(const x of o.remove)t.set(formId(x),x);}
  }
- const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team)blocked.add(family(id));else owners.set(id,team);}
+ const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team){blocked.add(rosterFamily(team,id));blocked.add(rosterFamily(owners.get(id),id));}else owners.set(id,team);}
  return {available:true,teams,blocked,unknownAll};
 }
 export function resolveRosterForms(roster,team,mons,brought){
@@ -143,7 +144,7 @@ export function resolveRosterForms(roster,team,mons,brought){
  const broughtIds=new Set((Array.isArray(brought)?brought:[]).map(x=>formId(typeof x==='string'?x:x?.species||x?.name)).filter(Boolean));
  for(const name of names){
   const id=formId(name),f=family(id);let selected=null;
-  if(!owned||roster.unknownAll||roster.blocked.has(f)){mapping.set(id,null);continue;}
+  if(!owned||roster.unknownAll||roster.blocked.has(rosterFamily(team,id))){mapping.set(id,null);continue;}
   const candidates=[...owned.keys()].filter(x=>family(x)===f);
   // Exact permanent evolution is never redirected to another Mega or base.
   if(permanentBase(id)){if(owned.has(id))selected=id;}
