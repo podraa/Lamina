@@ -42,3 +42,5 @@
  .theme-picker-dialog[open]{max-width:96vw;max-height:90dvh}.theme-swatch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 }
 @media(max-width:360px){.header-inner{gap:6px;padding-inline:9px}.header-inner .brand{font-size:13px}.mobile-dock button{font-size:9px}.stat-direct-ranks .stat-ranked-summary{gap:4px}.stat-direct-ranks .stat-rank-identity .workspace-sprite,.stat-direct-ranks .stat-rank-identity .mon-glyph{width:30px;height:28px}.stat-rank-copy strong{font-size:11px}.mobile-menu-grid{grid-template-columns:1fr}.stat-phone-match-pair{gap:5px}.stat-award-hero{grid-template-columns:48px minmax(0,1fr) auto}.stat-award-hero .workspace-sprite,.stat-award-hero .mon-glyph{width:48px;height:45px}}
+
+@media(max-width:780px){.fixture-team .franchise-crest{width:66px;height:60px}.fixture-detail-trigger .fixture-view-hint{font-size:12px}.roster-profile-trigger strong{font-size:13px}.ladder-readable{padding:12px}.ladder-phone-top{gap:6px}}

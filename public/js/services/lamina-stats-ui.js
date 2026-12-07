@@ -159,9 +159,20 @@ function rankMisc(games,def){
  }
  return [...out.values()].map(r=>kind==='ratio'?{...r,display:r.value+'/'+r.total+' ('+(100*r.value/r.total).toFixed(1)+'%)',value:100*r.value/r.total}:r).sort((a,b)=>b.value-a.value||a.label.localeCompare(b.label));
 }
-function render(root,data,u){
+// Resolve a completed fixture only by its exact week and unordered franchise pair.
+function fixtureGame(games,week,home,away){
+ const wk=x=>String(x??'').trim().replace(/^week\s+/i,'').toLowerCase();
+ const rows=(games||[]).filter(g=>wk(g.week)===wk(week)&&Array.isArray(g.teams)&&g.teams.length===2&&g.teams.includes(home)&&g.teams.includes(away)&&home!==away);
+ return rows.length===1?rows[0]:null;
+}
+function crestNames(team){
+ const names=(team?.pokemon||[]).filter(m=>typeof m?.name==='string'&&m.name.trim()).slice().sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name)).map(m=>m.name);
+ const signature=names.find(n=>ident(n)===ident(team?.signaturePokemon));
+ return [...new Set([...(signature?[signature]:[]),...names])];
+}
+function render(root,data,u,{analysisOnly=false}={}){
  const {el,append,heading,btn,link,icon,childrenEmpty,pageTabs,uiState,card}=u;
- root.classList.add('stat-page');
+ if(!analysisOnly)root.classList.add('stat-page');
  const p=data.performance,detail=p?.detail,games=detail?.games||[],rosters=data.rosters?.teams||[],state=uiState('stats');
  const diagnostics=()=>p?.diagnosticsAvailable===true&&u.canSiteAdmin?.()===true;
  const colours=new Map(rosters.filter(t=>/^#[0-9a-f]{6}$/i.test(t.colour||'')).map(t=>[t.franchiseName,t.colour]));
@@ -269,7 +280,7 @@ function render(root,data,u){
      const group=selectedGames.filter(g=>g.pokemon.some(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName))));
      const row=aggregate(group.map(g=>({...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))})))[0];
      const hero=tint(el('div','stat-mon-hero'),m.teams),copy=el('div','stat-mon-hero-copy');
-     copy.append(el('small','muted',group.length===1?'Battle profile':'Season profile'),el('h3','',m.species),el('span','stat-rank-team',m.teams?.join(', ')||'Pokémon'));
+     copy.append(el('small','muted',group.length===1?'Battle profile':'Season profile'),el('h3','',m.species),el('span','stat-rank-team',m.teams?.join(', ')||'Pokémon'));if(m.points!=null)copy.append(el('small','muted',m.points+' draft points'));
      hero.append(icon('taken',m.species),copy);
      if(row){const record=el('div','stat-mon-hero-record');record.append(el('strong','',row.kills+' / '+row.deaths+' / '+row.assists),el('small','muted','Kills / deaths / assists'));hero.append(record);}body.append(hero);
      const trend=group.map(g=>({label:weekName(g.week)+' · '+g.teams.join(' vs '),damage:aggregate([{...g,pokemon:g.pokemon.filter(x=>matchMon(x,m))}])[0]?.damageDealt||0}));
@@ -280,7 +291,7 @@ function render(root,data,u){
      const jump=(text,key)=>btn(text,()=>choose(key),'stat-text-action');
      choose=analysisTabs(body,[
        ['overview','Overview',b=>{
-         if(!row){childrenEmpty(b,'No recorded performance','');return;}
+         if(!row){childrenEmpty(b,'No recorded performance',detail?'No verified battle statistics for this exact roster form and franchise.':'Detailed statistics unavailable.');return;}
          metrics(b,[['Battles brought',row.games],['Battles entered',row.sentInGames],['Damage inflicted',hp(row.damageDealt)],['Own HP lost',hp(row.damageTaken)]]);
          const grid=el('div','stat-profile-overview-grid'),moves=el('section','stat-insight-card'),recovery=el('section','stat-insight-card');
          headingFor(moves,'Most seen moves');if(moveData.rows.length)bars(moves,moveData.rows.slice(0,3),x=>x.name,x=>x.games,x=>x.games+' / '+moveData.eligible+' battles');else moves.append(el('p','small muted','No moves recorded.'));
@@ -553,6 +564,40 @@ function render(root,data,u){
    const content=el('div','stat-board-content');parent.append(content);
    watch(controls,()=>{content.replaceChildren();const k=controls.board.value;if(['golden','damage','assists','search'].includes(k))performance(content,k);else if(k==='luck')luckBoard(content);else if(k==='misc')miscBoard(content);else if(k==='hp-flow')flowBoard(content);else if(k==='overview')overview(content);else franchise(content);});
  }
+ function fixture(match){
+   const {home,away,week,result,inter,resultsKnown}=match;
+   const battle=result?fixtureGame(games,week,home,away):null;
+   dialog(home+' vs '+away,body=>{
+     const top=el('div','fixture-detail-hero'),left=el('div','fixture-detail-side'),right=el('div','fixture-detail-side');
+     for(const [name,node] of [[home,left],[away,right]]){
+       const roster=rosters.find(t=>t.franchiseName===name);const mon=crestNames(roster)[0];
+       tint(node,[name]);if(mon)node.append(icon('taken',mon));node.append(el('strong','',name));
+       const coach=battle?coachFor(battle,name):null;if(coach)node.append(el('small','muted',coach));
+     }
+     const center=el('div','fixture-detail-score');center.append(el('small','muted',weekName(week)),el('strong','',result?result.homeScore+' : '+result.awayScore:'VS'),el('small','muted',result?'Final':resultsKnown?'Awaiting result':'Result not verified'));
+     top.append(left,center,right);body.append(top);
+     if(inter)body.append(el('p','small muted','Interconference matchup'));
+     if(result?.winner)body.append(el('p','fixture-detail-winner',result.winner+' won'));
+     if(battle){const actions=el('div','fixture-detail-actions');actions.append(btn('Full battle analysis',()=>summary(battle),'primary-action'),replayLink(battle));body.append(actions);}
+     else if(result)body.append(el('p','small muted','The fixture result is verified, but matching detailed replay statistics are unavailable.'));
+     const standings=(data.ladder?.groups||[]).flatMap(g=>g.standings||[]);
+     const grid=el('div','fixture-detail-grid');
+     for(const name of [home,away]){
+       const roster=rosters.find(t=>t.franchiseName===name),standing=standings.find(t=>t.team===name),card=el('section','stat-insight-card');
+       tint(card,[name]);card.append(el('h3','',name),el('small','muted','Current season standings'));
+       if(standing)metrics(card,[['Record',standing.wins+'–'+standing.losses],['Differential',(standing.differential>0?'+':'')+format(standing.differential)],['Win rate',standing.winPercent==null?'N/A':format(standing.winPercent,1)+'%']]);
+       else card.append(el('p','small muted','Standings unavailable.'));
+       card.append(el('h4','','Current published roster'));
+       const mons=el('div','fixture-detail-roster');
+       for(const mon of roster?.pokemon||[]){const tile=btn('',()=>profile({species:mon.name,formId:ident(mon.name),teams:[name],points:mon.points}),'fixture-detail-mon');tile.append(icon('taken',mon.name),el('span','',mon.name));mons.append(tile);}
+       if(mons.children.length)card.append(mons);else card.append(el('p','small muted','Roster unavailable.'));
+       grid.append(card);
+     }body.append(grid);
+     if(!result)body.append(el('p','small muted','These are current rosters, not a prediction of which Pokémon will be brought.'));
+     else body.append(el('p','small muted','Current rosters and standings may differ from the date of this match.'));
+   });
+ }
+ if(analysisOnly)return {profile:(mon,team)=>profile({species:mon.name,formId:ident(mon.name),teams:[team],points:mon.points}),fixture,summary};
  root.append(heading('Stats',p?.season?.name||data.rosters?.season?.name||''));
  if(p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays)root.append(el('p','small muted',(p.excludedNonFixtureReplays||0)+' non-fixture or ambiguous replay(s) excluded; '+(p.excludedLegacyOnlyReplays||0)+' legacy-only replay(s) await reconciliation.'));
  if(unresolvedForms)root.append(el('p','small muted',unresolvedForms+' roster-form observations could not be verified for their fixture week and are excluded.'));
@@ -563,5 +608,5 @@ function render(root,data,u){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='leaderboards')leaderboardHub(body);else replays(body);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides};
+window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
