@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {projectPickem,PICKEM_SCHEMA,ROUND_LOCK_SCHEMA,ROUND_LOCK_TRIGGERS,ROUND_LOCK_BACKFILL,MANUAL_LOCK_SCHEMA,MANUAL_LOCK_TRIGGER,MANUAL_LOCK_SQL,RESULT_LOCK_SCHEMA,RESULT_LOCK_TRIGGERS,RESULT_LOCK_BACKFILL,MANUAL_UNLOCK_SQL,MANUAL_UNLOCK_TRIGGER} from '../worker/lamina-pickem.mjs';
+import {projectPickem,PICKEM_SCHEMA,ROUND_LOCK_SCHEMA,ROUND_LOCK_TRIGGERS,ROUND_LOCK_BACKFILL,MANUAL_LOCK_SCHEMA,MANUAL_LOCK_TRIGGER,MANUAL_LOCK_SQL,RESULT_LOCK_SCHEMA,RESULT_LOCK_TRIGGERS,RESULT_LOCK_BACKFILL,MANUAL_UNLOCK_SQL,MANUAL_UNLOCK_TRIGGER,PERSONAL_LOCK_SCHEMA,PERSONAL_LOCK_SQL,PERSONAL_UNLOCK_SQL,PERSONAL_PICK_GUARD} from '../worker/lamina-pickem.mjs';
 
 function dbFixture(){
  const db=new DatabaseSync(':memory:');
- db.exec(`CREATE TABLE leagues(id TEXT PRIMARY KEY); CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,status TEXT,data TEXT); CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY); CREATE TABLE league_members(league_id TEXT,user_id TEXT,status TEXT,role TEXT); CREATE TABLE site_admins(user_id TEXT,status TEXT,role TEXT);
+ db.exec(`CREATE TABLE leagues(id TEXT PRIMARY KEY); CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,status TEXT,data TEXT); CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY); CREATE TABLE league_members(league_id TEXT,user_id TEXT,status TEXT,role TEXT); CREATE TABLE site_admins(user_id TEXT,status TEXT,role TEXT); CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT); CREATE TABLE franchise_assignments(league_id TEXT,user_id TEXT,franchise_id TEXT,status TEXT); CREATE TABLE franchises(id TEXT,league_id TEXT,status TEXT);
  CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_data TEXT,created_at TEXT); CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_data TEXT,created_at TEXT);
  INSERT INTO leagues VALUES('league'),('other'); INSERT INTO league_seasons VALUES('season','league','active','snapshot'),('other-season','other','active','snapshot'); INSERT INTO legacy_auth_users VALUES('admin'),('coach'); INSERT INTO league_members VALUES('league','admin','active','commissioner'),('league','coach','active','member'),('other','coach','active','commissioner');`);
- db.exec([PICKEM_SCHEMA,ROUND_LOCK_SCHEMA,...ROUND_LOCK_TRIGGERS,MANUAL_LOCK_SCHEMA,MANUAL_LOCK_TRIGGER,RESULT_LOCK_SCHEMA,...RESULT_LOCK_TRIGGERS,MANUAL_UNLOCK_TRIGGER].join(';')+';');
+ db.exec([PICKEM_SCHEMA,ROUND_LOCK_SCHEMA,...ROUND_LOCK_TRIGGERS,MANUAL_LOCK_SCHEMA,MANUAL_LOCK_TRIGGER,RESULT_LOCK_SCHEMA,...RESULT_LOCK_TRIGGERS,MANUAL_UNLOCK_TRIGGER,PERSONAL_LOCK_SCHEMA].join(';')+';');
  return db;
 }
 const future=Date.now()+86400000;
@@ -42,3 +42,18 @@ test('projection exposes reopen only for a verified, unexpired manual-only round
  const reopened=project(now,ladder,[]);assert.equal(reopened.open,true);assert.equal(reopened.pick,'A');assert.equal(reopened.canUnlock,false);
  assert.equal(project(now+8*86400000).canUnlock,false);assert.equal(project(now,{...ladder,status:'unverified'}).canUnlock,false);assert.equal(project(now,ladder,[{...locks[0],reason:'first-result'}]).canUnlock,false);assert.equal(project(now,{...ladder,matchResults:[{week:1,home:'A',away:'B',winner:'A'}]}).canUnlock,false);
 });
+
+test('personal locks isolate accounts, survive manual round reopening, and respect the round cutoff',()=>{const db=dbFixture();try{
+ db.exec("INSERT INTO league_season_memberships VALUES('league','season','coach','participating'); INSERT INTO franchise_assignments VALUES('league','coach','A','active'); INSERT INTO franchises VALUES('A','league','active');");
+ for(const u of ['coach','admin'])db.prepare('INSERT INTO lamina_pickem VALUES(?,?,?,?,?,?,?,?,?)').run('league','season',u,1,'A','B','A',future,Date.now()-1000);
+ const mine=()=>Number(db.prepare(PERSONAL_LOCK_SQL).run('coach',1,'league','season','snapshot',future,1,'coach','coach',1).changes);
+ const reopen=u=>Number(db.prepare(PERSONAL_UNLOCK_SQL).run('league','season',u,1,future,'snapshot').changes);
+ assert.equal(mine(),1);assert.equal(mine(),0);assert.equal(count(db,'lamina_pickem_round_locks'),0);
+ const allowed=db.prepare("SELECT 1 AS allowed FROM league_seasons s WHERE s.id='season' "+PERSONAL_PICK_GUARD);
+ assert.equal(allowed.get('coach',1),undefined);assert.equal(allowed.get('admin',1).allowed,1);assert.equal(reopen('admin'),0);
+ assert.equal(lock(db),1);assert.equal(reopen('coach'),0);assert.equal(unlock(db),1);assert.equal(allowed.get('coach',1),undefined);
+ assert.equal(reopen('coach'),1);assert.equal(allowed.get('coach',1).allowed,1);assert.equal(mine(),1);result(db,1);assert.equal(reopen('coach'),0);assert.equal(count(db,'lamina_pickem'),2);
+ }finally{db.close();}});
+test('personal projection is independent of shared round state',()=>{const snapshot={settings:{seasonStartDate:'2026-12-07'}},fixture={rounds:[{week:1,matches:[{home:'A',away:'B'}]}]},ladder={status:'verified_fixture_based',matchResults:[]},coaches=[{userId:'coach',franchise:'A'},{userId:'admin',franchise:'B'}],now=Date.parse('2026-12-08');
+ const p=(u,l)=>projectPickem(snapshot,fixture,ladder,[],coaches,u,now,[],{personalLocks:l}).matches[0];
+ assert.equal(p('coach',[{week:1}]).open,false);assert.equal(p('coach',[{week:1}]).roundOpen,true);assert.equal(p('admin',[]).open,true);});
