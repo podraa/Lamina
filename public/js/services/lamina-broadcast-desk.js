@@ -297,8 +297,8 @@ function render(root,data,u){
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
  let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0;
  spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
- spotlight.addEventListener('click',e=>{if(e.target===spotlight)spotlight.close();});
- function closeSpotlight(){if(spotlight.open)spotlight.close();}
+ spotlight.addEventListener('click',e=>{if(e.target===spotlight)closeSpotlight();});
+ function closeSpotlight(){if(!spotlight.open)return;spotlight.close();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;}
  function openSpotlight(t,m,edit=false){
   if(!valid()||!m||!t)return;
   const switching=spotlight.open;if(!switching){returnFocus=document.activeElement;spotlightDeck=scenePlayers();suspendedGrid=grid;grid?.suspend();}
