@@ -40,12 +40,18 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
     const completeBrings=complete.filter(g=>list(g.pokemon).some(m=>m.franchiseName===name&&m.formId===id&&n(m.games)>0)).length;
     // A known presence remains evidence even if the sixth slot is unresolved.
     // Only complete previews establish an absence; never count unknown slots as benching.
-    const seenGames=new Set(monGames.filter(({m})=>n(m.games)>0||n(m.sentInGames)>0).map(({g})=>g));
+    const verifiedGames=new Set(monGames.filter(({m})=>n(m.games)>0||n(m.sentInGames)>0).map(({g})=>g));
+    // A same-side, exact-form replay observation establishes that the coach
+    // brought this Pokémon even when historical roster ownership is uncertain.
+    // It is not authority to credit any performance or rewrite past ownership.
+    const replayGames=new Set(teamGames.filter(g=>list(g.battleView?.pokemon).some(m=>m.franchiseName===name&&m.formId===id&&(n(m.games)>0||n(m.sentInGames)>0))));
+    const seenGames=new Set([...verifiedGames,...replayGames]);
+    const replayOnlyBrings=[...seenGames].filter(g=>!verifiedGames.has(g)).length;
     const observedBrings=seenGames.size, reviewedGames=teamGames.length;
     const bringExact=reviewedGames>0&&teamGames.every(g=>completeSet.has(g)||seenGames.has(g));
     const sum=key=>monGames.reduce((a,{m})=>a+n(m[key]),0);
     const healingKnown=monGames.length>0&&monGames.every(({m})=>m.healingProvidedKnown===true&&typeof m.healingProvided==='number');
-    return {id,name:p.name,points:typeof p.points==='number'?p.points:null,brings:completeBrings,bringGames:complete.length,observedBrings,reviewedGames,bringExact,recordedAppearances:observedBrings,enteredGames:entered.length,
+    return {id,name:p.name,points:typeof p.points==='number'?p.points:null,brings:completeBrings,bringGames:complete.length,observedBrings,reviewedGames,bringExact,replayOnlyBrings,recordedAppearances:verifiedGames.size,enteredGames:entered.length,
       kills:monGames.length?sum('kills'):null,deaths:monGames.length?sum('deaths'):null,assists:monGames.length?sum('assists'):null,damage:monGames.length?sum('damageDealt'):null,
       healing:healingKnown?sum('healingProvided'):null,observedMoves:[...moves.values()].sort((a,b)=>b.games-a.games||b.uses-a.uses||a.name.localeCompare(b.name)).slice(0,8)};
   }).sort((a,b)=>b.observedBrings-a.observedBrings||b.brings-a.brings||b.recordedAppearances-a.recordedAppearances||n(b.damage)-n(a.damage)||a.name.localeCompare(b.name));
@@ -62,12 +68,13 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
  });
  const names=new Set(teams.map(t=>t.name)),completed=new Set(list(ladder.matchResults).map(r=>fixtureKey(r.week,r.home,r.away)));
  const matches=list(fixtures.rounds).flatMap(r=>list(r.matches).map(m=>({week:r.week,home:m.home,away:m.away}))).filter(m=>m.home!==m.away&&names.has(m.home)&&names.has(m.away)&&!completed.has(fixtureKey(m.week,m.home,m.away)));
- return {teams,matches,coverage:{recordedGames:games.length,partial:!!(facts.partialImport||facts.detail?.limited||facts.detail?.excluded||facts.unresolvedRosterForms||facts.partialSideRosters||facts.excludedNonFixtureReplays||ladder.partialReplayIndex||roster.reconciliationStatus!=='reconciled'),rosterStatus:roster.reconciliationStatus||'unknown',resultIndexPartial:!!ladder.partialReplayIndex}};
+ const rosterReview=games.flatMap(g=>list(g.rosterDiagnostics).map(d=>({week:g.week,team:safeLabel(d.team),observed:safeLabel(d.observed),candidates:list(d.candidates).map(safeLabel),reason:safeLabel(d.reason)}))).slice(0,600);
+ return {teams,matches,rosterReview,coverage:{recordedGames:games.length,partial:!!(facts.partialImport||facts.detail?.limited||facts.detail?.excluded||facts.unresolvedRosterForms||facts.partialSideRosters||facts.excludedNonFixtureReplays||ladder.partialReplayIndex||roster.reconciliationStatus!=='reconciled'),rosterStatus:roster.reconciliationStatus||'unknown',resultIndexPartial:!!ladder.partialReplayIndex}};
 }
 export async function loadBroadcastDesk(db,userId,email,leagueId,loaders={roster:loadReadSection,facts:loadPilotReplayFacts,ladder:loadLadder,fixtures:loadPilotFixtures}){
  if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Site admin access required'});
  // Existing loaders independently verify league membership and identity.
- const parts=await Promise.all([loaders.roster(db,userId,email,leagueId,'rosters'),loaders.facts(db,userId,email,leagueId,{detail:true}),loaders.ladder(db,userId,email,leagueId),loaders.fixtures(db,userId,email,leagueId)]);
+ const parts=await Promise.all([loaders.roster(db,userId,email,leagueId,'rosters'),loaders.facts(db,userId,email,leagueId,{detail:true,diagnostics:true}),loaders.ladder(db,userId,email,leagueId),loaders.fixtures(db,userId,email,leagueId)]);
  const failure=parts.find(x=>x.status!==200);if(failure)return res(failure.status,{error:'Selected league data unavailable'});
  const [roster,facts,ladder,fixtures]=parts.map(x=>x.body);
  const season=roster.season,league=roster.league;
