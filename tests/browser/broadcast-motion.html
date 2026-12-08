@@ -39,6 +39,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const stamps=[.6,1.8,3.6,5,7,8.9,9.2,10.5],captures=[];
  for(const t of stamps){grid.seek(t);const ctx=canvas.getContext('2d'),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);let sum=0;for(let k=0;k<pixels.data.length;k+=4096)sum=(sum+pixels.data[k]*31+pixels.data[k+1]*17+pixels.data[k+2])%1000000007;captures.push(sum);if(new URLSearchParams(location.search).has('capture')){const shot=document.createElement('canvas');shot.width=960;shot.height=540;shot.getContext('2d').drawImage(canvas,0,0,960,540);const out=document.createElement('pre');out.dataset.gridFrame=String(t);out.textContent=shot.toDataURL('image/jpeg',.82).split(',')[1];document.body.append(out);}}
  assert(new Set(captures).size>=6,'timeline frames do not change');
+ // The incoming ace must not restart when the horizontal camera wipe ends.
+ // Sample the middle of the stage, excluding the diagonal seam at the edge.
+ const sampleAce=t=>{grid.seek(t);return canvas.getContext('2d').getImageData(300,160,1300,720).data;};
+ const preAce=sampleAce(3.899),postAce=sampleAce(3.9);let diff=0,n=0;
+ for(let k=0;k<preAce.length;k+=16){for(let j=0;j<3;j++){diff+=Math.abs(preAce[k+j]-postAce[k+j]);n++;}}
+ assert(diff/n<5,'away ace entrance jumped at wipe boundary: '+(diff/n).toFixed(2));
+
  grid.seek(10.5);await sleep(60);
  const r=canvas.getBoundingClientRect();assert(Math.abs(r.width/r.height-16/9)<.035,'stage not 16:9');assert(r.bottom<=stage.getBoundingClientRect().bottom+3,'stage exceeds presentation');
  assert(scene.querySelectorAll('.lg-hit').length===10,'ten active player regions');
