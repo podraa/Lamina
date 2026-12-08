@@ -1,0 +1,14 @@
+.draft-history-controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.draft-history-controls input{flex:1 1 180px;min-width:0}
+.draft-history-controls select{flex:0 1 auto;max-width:100%}
+.draft-history-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px;align-items:start}
+.draft-history-panel{min-width:0;padding:18px}
+.draft-history-head{display:grid;gap:4px;margin-bottom:12px}
+.draft-history-head h3,.draft-history-head p,.draft-history-panel>h3{margin:0}
+.draft-history-list{display:grid;gap:0}
+.draft-history-pick{display:grid;grid-template-columns:46px 48px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);min-width:0}
+.draft-history-pick:last-child{border-bottom:0}
+.draft-history-number,.draft-history-cost{font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.draft-history-name{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.draft-history-pick .mon-glyph,.draft-history-pick .workspace-sprite{width:44px;height:44px;object-fit:contain}
+@media(max-width:560px){.draft-history-panel{padding:12px}.draft-history-pick{grid-template-columns:38px 40px minmax(0,1fr) auto;gap:6px}.draft-history-pick .mon-glyph,.draft-history-pick .workspace-sprite{width:38px;height:38px}}

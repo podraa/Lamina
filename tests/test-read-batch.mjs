@@ -22,7 +22,7 @@ function database({membership=true,owned=1,snapshot=SNAP,duplicateReplay=true}={
     CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,conference TEXT,status TEXT);
     CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
     CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT,season_key TEXT);
-    CREATE TABLE draft_picks(id INTEGER,league_id TEXT,season_id TEXT,reverted_at TEXT);
+    CREATE TABLE draft_picks(id INTEGER,league_id TEXT,season_id TEXT,reverted_at TEXT,pick_number INTEGER,team TEXT,mon_name TEXT,points INTEGER,made_by TEXT,pool_id TEXT);
     CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT,replay_data TEXT DEFAULT '{}');
     CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT,replay_data TEXT DEFAULT '{}');
   `);
@@ -33,7 +33,7 @@ function database({membership=true,owned=1,snapshot=SNAP,duplicateReplay=true}={
   sql.prepare('INSERT INTO franchises VALUES (?,?,?,?,?)').run('f1',SBL,'Nefarious Necrozmas','East','active');
   sql.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(SBL,'s16',MY,'sitting_out');
   sql.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?,?)').run('s16',SBL,'Season 16','active',JSON.stringify(snapshot),'2026-11-30','2026-11-30','s16');
-  sql.prepare('INSERT INTO draft_picks VALUES (?,?,?,?)').run(1,SBL,'s16',null);
+  sql.prepare('INSERT INTO draft_picks(id,league_id,season_id,reverted_at) VALUES (?,?,?,?)').run(1,SBL,'s16',null);
   sql.prepare('INSERT INTO league_replays(league_id,season_id,replay_id,created_at) VALUES (?,?,?,?)').run(SBL,'s16','gen9ou-123456','2026-11-29');
   sql.prepare('INSERT INTO replays(league_id,season_id,replay_id,created_at) VALUES (?,?,?,?)').run(SBL,'s16','__dashboard_state__','2026-11-29');
   if(duplicateReplay)sql.prepare('INSERT INTO replays(league_id,season_id,replay_id,created_at) VALUES (?,?,?,?)').run(SBL,'s16','gen9ou-123456','2026-11-29');
@@ -180,4 +180,17 @@ test('malformed pool does not hide valid rosters; malformed rosters do not hide 
  sql.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify(invalidRoster));
  const pool=await loadReadSection(db,MY,EMAIL,SBL,'free-agency');
  assert.equal(pool.body.pokemon.length,4);assert.equal(pool.body.available,0);assert.equal(pool.body.unknown,4);
+});
+
+test('draft history is the original active pick ledger, not current roster or private queues',async()=>{
+ const {sql,db}=database({snapshot:'not relevant'});
+ sql.exec("DELETE FROM draft_picks");
+ const insert=sql.prepare('INSERT INTO draft_picks VALUES (?,?,?,?,?,?,?,?,?,?)');
+ insert.run(1,SBL,'s16',null,2,'Nefarious Necrozmas','Glimmora-Mega',15,'SECRET','SECRET');
+ insert.run(2,SBL,'s16',null,1,'Rivals','Mew',10,'SECRET','SECRET');
+ insert.run(3,SBL,'s16','2026-12-01',3,'Rivals','Ditto',2,'SECRET','SECRET');
+ insert.run(4,OTHER,'s16',null,3,'Other','Pikachu',3,'SECRET','SECRET');
+ insert.run(5,SBL,'old',null,3,'Old','Scizor',4,'SECRET','SECRET');
+ const r=await loadReadSection(db,MY,EMAIL,SBL,'draft');assert.equal(r.status,200);assert.deepEqual(r.body.picks,[{pickNumber:1,franchise:'Rivals',name:'Mew',points:10},{pickNumber:2,franchise:'Nefarious Necrozmas',name:'Glimmora-Mega',points:15}]);assert.doesNotMatch(JSON.stringify(r.body),/SECRET/);
+ assert.equal((await loadReadSection(db,MY,EMAIL,OTHER,'draft')).status,404);
 });

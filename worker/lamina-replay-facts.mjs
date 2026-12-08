@@ -125,7 +125,7 @@ function transactionWeek(meta,start){
  const at=timestamp(meta.effectiveAt);if(!Number.isFinite(at))return null;
  const n=Math.floor((at-start)/WEEK_MS)+1;return n>0?n:null;
 }
-export function rosterAtWeek(snapshot,movements,week,{historyComplete=true,replayUploadTime=null}={}){
+export function rosterAtWeek(snapshot,movements,week,{historyComplete=true,replayUploadTime=null,weeklyEligibility=false}={}){
  const data=readSeasonSnapshot(snapshot),published=projectRosters(data),teams=new Map(),blocked=new Set(),hardBlocked=new Map(),timingCandidates=new Map(),timingDetails=new Map(),correctionOnly=new Set(),otherUncertainty=new Set(),w=weekNumber(week);
  const start=/^\d{4}-\d{2}-\d{2}$/.test(data.settings?.seasonStartDate||'')?Date.parse(data.settings.seasonStartDate+'T00:00:00Z'):NaN,upload=timestamp(replayUploadTime);
  if(published.status!=='published')return {available:false,teams,blocked,unknownAll:true};
@@ -181,8 +181,8 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true,repla
    // A replay uploaded before an applied movement proves the battle happened
    // before that movement. Upload after a movement does NOT prove play after it.
    const beforeManual=n===w&&meta.appliedManually===true&&Number.isFinite(at)&&Number.isFinite(upload)&&upload<at;
-   if(n===w&&meta.appliedManually===true&&!beforeManual){mark(ops,'Manual transaction in fixture week',true,context);continue;}
-   if(n>w||beforeManual)later.push({ops,n,stamp:String(meta.appliedAt||meta.effectiveAt||row.createdAt||''),id:String(row.id||'')});
+   if(!weeklyEligibility&&n===w&&meta.appliedManually===true&&!beforeManual){mark(ops,'Manual transaction in fixture week',true,context);continue;}
+   if(n>w||(!weeklyEligibility&&beforeManual))later.push({ops,n,stamp:String(meta.appliedAt||meta.effectiveAt||row.createdAt||''),id:String(row.id||'')});
   }catch{unknownAll=true;}
  }
  later.sort((a,b)=>b.n-a.n||b.stamp.localeCompare(a.stamp)||b.id.localeCompare(a.id));
@@ -195,9 +195,21 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true,repla
   for(const o of ops){const t=teams.get(norm(o.franchise));for(const x of o.add)t.delete(formId(x));}
   for(const o of ops){const t=teams.get(norm(o.franchise));for(const x of o.remove)t.set(formId(x),x);}
  }
+ // Explicit commissioner-confirmed eligibility is scoped to exactly one
+ // fixture week and franchise. It replaces reconstructed candidates, never
+ // current ownership, draft records or other weeks.
+ const confirmed=new Set();
+ const confirmations=data.settings?.laminaWeeklyRosters?.[String(w)];
+ if(confirmations&&typeof confirmations==='object'&&!Array.isArray(confirmations))for(const [name,entry] of Object.entries(confirmations)){
+   const team=norm(name);if(!teams.has(team)||!Array.isArray(entry?.pokemon)||!entry.pokemon.length||entry.pokemon.length>80)continue;
+   const slots=new Map();for(const label of entry.pokemon){if(typeof label==='string'&&formId(label))slots.set(formId(label),label);}
+   if(slots.size!==entry.pokemon.length)continue;
+   teams.set(team,slots);confirmed.add(team);
+   for(const key of [...blocked])if(JSON.parse(key)[0]===team){blocked.delete(key);hardBlocked.delete(key);timingCandidates.delete(key);timingDetails.delete(key);correctionOnly.delete(key);otherUncertainty.delete(key);}
+ }
  const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team){for(const owner of [team,owners.get(id)]){const k=rosterFamily(owner,id);blocked.add(k);hardBlocked.set(k,'Duplicate ownership across franchises');}}else owners.set(id,team);}
  const historicalOwned=new Set([...teams.values()].flatMap(slots=>[...slots.keys()]));
- return {available:true,teams,blocked,hardBlocked,timingCandidates,timingDetails,correctionOnly,otherUncertainty,currentTeams,freeForms,historicalOwned,unknownAll};
+ return {available:true,teams,blocked,hardBlocked,timingCandidates,timingDetails,correctionOnly,otherUncertainty,currentTeams,freeForms,historicalOwned,confirmed,unknownAll};
 }
 export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming=false,opponentIds=new Set()}={}){
  const owned=roster.teams.get(norm(team)),mapping=new Map();
@@ -207,7 +219,7 @@ export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming
  for(const name of names){
   const id=formId(name),f=family(id);let selected=null;
   const k=rosterFamily(team,id);
-  if(!owned||roster.unknownAll){mapping.set(id,null);continue;}
+  if(!owned||(roster.unknownAll&&!roster.confirmed?.has(norm(team)))){mapping.set(id,null);continue;}
   if(roster.blocked.has(k)){
    // A fixture-verified replay establishes actual participation, not legal
    // roster timing. Recover only an explicitly observed, same-side form with
@@ -286,7 +298,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    const timingIds=new Set([...(mapped?.values()||[])].filter(x=>x?.timingUnverified).map(x=>x.id));observedTimingRecoveries+=timingIds.size;
    const actual=key=>strict?mapped.get(key)?.id||null:specials.get(key)||key;
    const labelFor=(key,fallback)=>strict?mappedLabels.get(key)||roster.teams.get(norm(franchise.franchiseName))?.get(key)||fallback:labels.get(key)||fallback;
-   if(strict&&includeIdentityMap){identityMap[side]=Object.fromEntries(mapped);for(const [observed,match] of mapped)if(!match){const owned=roster.teams.get(norm(franchise.franchiseName));unresolvedDetails.push({team:franchise.franchiseName,observed,candidates:[...new Set([...(owned?.keys()||[]),...(roster.timingCandidates?.get(rosterFamily(franchise.franchiseName,observed))?.keys()||[])])].filter(x=>family(x)===family(observed)),movementEvidence:[...(roster.timingDetails?.get(rosterFamily(franchise.franchiseName,observed))?.values()||[])].slice(0,8),reason:!roster.available?'Roster unavailable':roster.unknownAll?'Incomplete roster history':!owned?'Franchise roster missing':roster.hardBlocked?.get(rosterFamily(franchise.franchiseName,observed))||(roster.blocked.has(rosterFamily(franchise.franchiseName,observed))?'Unverified transaction timing; replay form not uniquely supported':'No unambiguous matching roster form')});}}
+   if(strict&&includeIdentityMap){identityMap[side]=Object.fromEntries(mapped);for(const [observed,match] of mapped)if(!match){const owned=roster.teams.get(norm(franchise.franchiseName));unresolvedDetails.push({team:franchise.franchiseName,observed,candidates:[...new Set([...(owned?.keys()||[]),...(roster.timingCandidates?.get(rosterFamily(franchise.franchiseName,observed))?.keys()||[])])].filter(x=>family(x)===family(observed)),movementEvidence:[...(roster.timingDetails?.get(rosterFamily(franchise.franchiseName,observed))?.values()||[])].slice(0,8),reason:!roster.available?'Roster unavailable':roster.unknownAll&&!roster.confirmed?.has(norm(franchise.franchiseName))?'Incomplete roster history':!owned?'Franchise roster missing':roster.hardBlocked?.get(rosterFamily(franchise.franchiseName,observed))||(roster.blocked.has(rosterFamily(franchise.franchiseName,observed))?'Unverified transaction timing; replay form not uniquely supported':'No unambiguous matching roster form')});}}
    const hasBrought=Array.isArray(brought)&&brought.length>0&&brought.length<=6;
    const seenBrought=new Set(),seenSent=new Set(),seenFallback=new Set();
    const add=(key,label,stats={},games=0)=>{
@@ -363,7 +375,7 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  const canonical=raw.rows.filter(r=>r.source==='league_replays');
  const rows=fixtureStatRows(canonical,raw.aliases,row.seasonData);
  const movements=(await db.prepare('SELECT id,transaction_type AS transactionType,operations,metadata,created_at AS createdAt FROM admin_roster_transactions WHERE league_id=? AND season_id=? ORDER BY created_at DESC,id DESC LIMIT 1001').bind(leagueId,row.seasonId).all()).results||[];
- const rosterCache=new Map();const rosterForWeek=(week,replay)=>{const key=JSON.stringify([week??'',replay?.uploadtime??null]);if(!rosterCache.has(key))rosterCache.set(key,rosterAtWeek(row.seasonData,movements,week,{historyComplete:movements.length<=1000,replayUploadTime:replay?.uploadtime??null}));return rosterCache.get(key);};
+ const rosterCache=new Map();const rosterForWeek=week=>{const key=String(week??'');if(!rosterCache.has(key))rosterCache.set(key,rosterAtWeek(row.seasonData,movements,week,{historyComplete:movements.length<=1000,weeklyEligibility:true}));return rosterCache.get(key);};
  // Only canonical, uniquely fixture-matched rows reach this projection.
  const project=(r,a,o={})=>projectReplayFacts(r,a,{...o,rosterForWeek,allowObservedTiming:true});
  const facts=project(rows,raw.aliases,{scouting});

@@ -87,3 +87,21 @@ test('legacy undated Glimmora candidate in Free Agency does not suppress the sol
  const dated=[{...moves[0],metadata:{kind:'free_agency',status:'effective',effectiveWeek:2}}];
  assert.equal(check(snapshot,dated).id,'glimmora-mega');
 });
+
+test('weekly eligibility overrides legacy form candidates only for the confirmed week',()=>{
+ const s={settings:{rosters:{A:['Glimmora-Mega'],B:['Mew']},laminaWeeklyRosters:{'1':{A:{pokemon:['Glimmora'],revision:'r'}}}}};
+ const m=[{operations:[{franchise:'A',remove:['Glimmora'],add:['Glimmora-Mega']}],metadata:{status:'effective'}}];
+ const get=(week,name)=>resolveRosterForms(rosterAtWeek(s,m,week,{weeklyEligibility:true}),'A',[{species:name}],[name],{allowObservedTiming:true}).get(formId(name));
+ assert.equal(get(1,'Glimmora').id,'glimmora');assert.equal(get(1,'Glimmora-Mega'),null);assert.equal(get(2,'Glimmora'),null);
+ assert.equal(rosterAtWeek(s,m,1,{weeklyEligibility:true}).confirmed.has('a'),true);
+ assert.equal(s.settings.rosters.A[0],'Glimmora-Mega');
+});
+test('confirmed weekly rosters never override duplicate exact ownership',()=>{
+ const s={settings:{rosters:{A:['Glimmora-Mega'],B:['Glimmora']},laminaWeeklyRosters:{'1':{A:{pokemon:['Glimmora']}}}}};
+ assert.equal(resolveRosterForms(rosterAtWeek(s,[],1,{weeklyEligibility:true}),'A',[{species:'Glimmora'}],[]).get('glimmora'),null);
+});
+test('explicit effective week is authoritative regardless of replay upload date in weekly mode',()=>{
+ const s={settings:{rosters:{A:['Glimmora'],B:['Mew']}}},m=[{operations:[{franchise:'A',remove:['Glimmora-Mega'],add:['Glimmora']}],metadata:{kind:'manual_trade',status:'effective',effectiveWeek:2,appliedManually:true,appliedAt:'2026-12-02T00:00:00Z'}}];
+ for(const stamp of ['2026-12-01','2026-12-03']){const r=rosterAtWeek(s,m,2,{weeklyEligibility:true,replayUploadTime:stamp});assert.equal(resolveRosterForms(r,'A',[{species:'Glimmora'}],[]).get('glimmora').id,'glimmora');}
+ assert.equal(resolveRosterForms(rosterAtWeek(s,m,1,{weeklyEligibility:true}),'A',[{species:'Glimmora'}],[]).get('glimmora').id,'glimmora-mega');
+});
