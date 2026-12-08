@@ -295,18 +295,20 @@ function render(root,data,u){
  const savedSelection=restoreSelection(prep.last(),matches,teams);
  if(savedSelection){fixture.value=savedSelection.fixture;teamA.value=savedSelection.a;teamB.value=savedSelection.b;}
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
- let activeSpotlight=null,returnFocus=null;
- spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;spotlight.replaceChildren();if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
+ let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0;
+ spotlight.addEventListener('close',()=>{if(spotlight.open)return;clearTimeout(warmTimer);warmTimer=0;activeSpotlight=null;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
  spotlight.addEventListener('click',e=>{if(e.target===spotlight)spotlight.close();});
  function closeSpotlight(){if(spotlight.open)spotlight.close();}
  function openSpotlight(t,m,edit=false){
   if(!valid()||!m||!t)return;
-  if(!spotlight.open)returnFocus=document.activeElement;
+  const switching=spotlight.open;if(!switching){returnFocus=document.activeElement;spotlightDeck=scenePlayers();suspendedGrid=grid;grid?.suspend();}
   activeSpotlight={t,m};renderSpotlight(t,m,edit&&!presentation);
-  if(!spotlight.open){try{spotlight.showModal();}catch{activeSpotlight=null;message.textContent='Unable to open the player card.';return;}}
+  if(!spotlight.open){try{spotlight.showModal();}catch{activeSpotlight=null;if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;message.textContent='Unable to open the player card.';return;}}
   if(presentation)spotlight.firstElementChild?.focus({preventScroll:true});
-  spotlight.scrollTop=0;
+  spotlight.scrollTop=0;queuePortraitWarmup(t,m);
  }
+ function portrait(name){if(portraitCache.has(name)){const node=portraitCache.get(name);portraitCache.delete(name);portraitCache.set(name,node);return node;}const node=workspaceIcon('taken',name,'broadcast'),img=node.querySelector('img');if(img)img.loading='eager';portraitCache.set(name,node);while(portraitCache.size>PORTRAIT_LIMIT)portraitCache.delete(portraitCache.keys().next().value);return node;}
+ function queuePortraitWarmup(t,m){clearTimeout(warmTimer);const deck=spotlightDeck.length?spotlightDeck:t.roster.map(m=>({t,m}));warmTimer=setTimeout(()=>{if(!spotlight.open||!valid()||!activeSpotlight)return;for(const delta of [-1,1]){const p=nextPlayer(deck,{t,m},delta);if(p)portrait(p.m.name);}},0);}
  function markPlayer(button,t,m){button.dataset.bdPlayer=playerKey(t.name,m.id);return button;}
  function scenePlayers(){
   const players=new Map(teams.flatMap(t=>t.roster.map(m=>[playerKey(t.name,m.id),{t,m}])));
@@ -314,7 +316,7 @@ function render(root,data,u){
  }
  function cyclePlayer(delta){
   if(!activeSpotlight)return;
-  const deck=scenePlayers(),current=activeSpotlight;
+  const deck=spotlightDeck,current=activeSpotlight;
   const candidate=nextPlayer(deck.length?deck:current.t.roster.map(m=>({t:current.t,m})),current,delta);
   if(candidate&&playerKey(candidate.t.name,candidate.m.id)!==playerKey(current.t.name,current.m.id))openSpotlight(candidate.t,candidate.m);
  }
@@ -322,15 +324,15 @@ function render(root,data,u){
   const button=btn('',()=>openSpotlight(t,m),cls);button.setAttribute('aria-label','Player spotlight: '+m.name);if(child)button.append(child);return markPlayer(button,t,m);
  }
  function renderSpotlight(t,m,edit){
-  spotlight.replaceChildren();
-  const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'),t);shell.tabIndex=-1;
+  const switching=spotlight.open;
+  const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'+(switching?' bd-spot-switch':'')),t);shell.tabIndex=-1;
   const toolbar=el('div','bd-spot-toolbar');toolbar.append(el('span','bd-eyebrow','LAMINA · PLAYER SPOTLIGHT'));
   const close=btn('Close ×',()=>closeSpotlight(),'bd-spot-control');close.setAttribute('aria-label','Close player spotlight');
   const spotActions=el('div','bd-spot-actions');
   if(presentation){spotActions.append(btn('‹',()=>cyclePlayer(-1),'bd-spot-control'),btn('›',()=>cyclePlayer(1),'bd-spot-control'));spotActions.children[0].setAttribute('aria-label','Previous player');spotActions.children[1].setAttribute('aria-label','Next player');}
   spotActions.append(close);toolbar.append(spotActions);shell.append(toolbar);
   const hero=el('div','bd-spot-hero'),art=el('div','bd-spot-art'),identity=el('div','bd-spot-identity');
-  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),workspaceIcon('taken',m.name,motionEnabled&&!reduced()?'animated':'broadcast'));halo(art,m.name);
+  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),portrait(m.name));halo(art,m.name);
   identity.append(el('span','bd-eyebrow',t.name),el('h2','',m.name));
   if(saved.nickname)identity.append(el('p','bd-spot-nickname','“'+saved.nickname+'”'));
   if(saved.tagline)identity.append(el('p','bd-spot-tagline',saved.tagline));
@@ -355,7 +357,7 @@ function render(root,data,u){
    form.addEventListener('submit',e=>{e.preventDefault();if(!valid()||presentation)return;const value=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));value.hideStats=check.checked;const ok=cards.save(t.name,m.id,value);renderSpotlight(t,m,false);if(!ok)spotlight.firstElementChild?.append(el('p','bd-spot-source','Browser storage unavailable; changes last for this session.'));});
    shell.append(form);
   }else if(!presentation){const editButton=btn('Edit spotlight',()=>renderSpotlight(t,m,true),'bd-spot-control');shell.append(editButton);}
-  spotlight.append(shell);
+  spotlight.replaceChildren(shell);
  }
 
  const key=()=>briefingKey(fixture.value==='custom'?null:matches[Number(fixture.value)],teamA.value,teamB.value);
@@ -549,7 +551,7 @@ function render(root,data,u){
    const candidates=[...new Map([...selected,...ranked].map(m=>[m.id,m])).values()].map(m=>{
     const key=playerKey(t.name,m.id);lookup.set(key,{t,m});const iconNode=[...legacy.querySelectorAll('[data-bd-player]')].find(node=>node.dataset.bdPlayer===key)?.querySelector('img')||icon('taken',m.name)?.querySelector('img');
     const urls=[...(window.SBL?.pokemon?.spriteUrlCandidates?.(m.name,'broadcast')||[]),iconNode?.getAttribute('src')].filter(Boolean);
-    return {key,species:m.name,form:m.id,urls,animatedUrls:window.SBL?.pokemon?.animatedSpriteUrlCandidates?.(m.name)||[],predicted:predicted.includes(m.id)};
+    return {key,species:m.name,form:m.id,urls,predicted:predicted.includes(m.id)};
    });
    return {name:t.name,manager:t.lastRecordedCoach||'',color:t.colour,record:t.record?t.record.wins+'–'+t.record.losses:'N/A',differential:t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A',featured:candidates,pins:pinKeys};
   });
