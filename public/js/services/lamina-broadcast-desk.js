@@ -181,6 +181,9 @@ function featuredPlayers(team,pins=[],predicted=[]){
  for(let i=0;i<slots.length;i++)if(!slots[i]){const m=ranked.find(x=>!seen.has(x.id));if(m){slots[i]=m;seen.add(m.id);}}
  return slots.filter(Boolean);
 }
+// Poster uses at most two wings. Migrate older five-slot choices in
+// priority order without changing the stored preferences until edited.
+function posterPins(pins=[]){const result=[pins[0]||null,pins[1]||null,pins[2]||null];for(const id of pins.slice(3)){if(!id||result.includes(id))continue;const i=result.findIndex((v,k)=>k>0&&!v);if(i>0)result[i]=id;}return result;}
 function cleanBriefing(value,teams=[]){
  const picks=new Map(),allowed=new Map(teams.map(t=>[t.name,new Set(t.roster.map(m=>m.id))]));
  for(const entry of Array.isArray(value?.picks)?value.picks:[]){
@@ -538,10 +541,10 @@ function render(root,data,u){
   if(!factory){fallback();return;}
   const state=current(),selected=fixture.value==='custom'?null:matches[Number(fixture.value)],lookup=new Map();
   const sidesData=sides.map(t=>{
-   const pins=state.openingPins.get(t.name)||[],predicted=[...picked(t)],roster=t.roster||[],ranked=[...roster].sort((a,b)=>Number(predicted.includes(b.id))-Number(predicted.includes(a.id))||bringCount(b)-bringCount(a)||(num(b.kills)??-1)-(num(a.kills)??-1));
+   const pins=posterPins(state.openingPins.get(t.name)||[]),predicted=[...picked(t)],roster=t.roster||[],ranked=[...roster].sort((a,b)=>Number(predicted.includes(b.id))-Number(predicted.includes(a.id))||bringCount(b)-bringCount(a)||(num(b.kills)??-1)-(num(a.kills)??-1));
    const selected=featuredPlayers(t,pins,predicted);
    // Preserve the existing competitive ace, and any user-selected positions.
-   const pinKeys=Array.from({length:5},(_,i)=>pins[i]?playerKey(t.name,pins[i]):null);
+   const pinKeys=Array.from({length:3},(_,i)=>pins[i]?playerKey(t.name,pins[i]):null);
    if(!pinKeys[0]&&selected[0])pinKeys[0]=playerKey(t.name,selected[0].id);
    const candidates=[...new Map([...selected,...ranked].map(m=>[m.id,m])).values()].map(m=>{
     const key=playerKey(t.name,m.id);lookup.set(key,{t,m});const iconNode=[...legacy.querySelectorAll('[data-bd-player]')].find(node=>node.dataset.bdPlayer===key)?.querySelector('img')||icon('taken',m.name)?.querySelector('img');
@@ -561,7 +564,7 @@ function render(root,data,u){
   for(const [i,t] of sides.entries()){
    const side=tint(el('article','bd-matchday-team bd-matchday-'+(i===0?'left':'right')),t),names=el('header','bd-matchday-name');
    names.append(el('h3','',t.name));if(t.lastRecordedCoach)names.append(el('p','bd-matchday-coach',t.lastRecordedCoach));side.append(names);
-   const players=featuredPlayers(t,state.openingPins.get(t.name)||[],[...picked(t)]),composition=el('div','bd-matchday-players');
+   const players=featuredPlayers(t,posterPins(state.openingPins.get(t.name)||[]),[...picked(t)]).slice(0,3),composition=el('div','bd-matchday-players');
    for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;node.style.setProperty('--bd-reveal',String(slot===0?0:slot<=2?1:2));composition.append(node);}
    if(!players.length)composition.append(el('p','muted','No roster available'));
    side.append(composition);
@@ -571,16 +574,16 @@ function render(root,data,u){
   parent.append(hero);
   mountGrid(parent,hero,sides);
   if(!presentation){
-   const editor=el('section','bd-opening-editor bd-panel');editor.append(el('h3','','Featured players'),el('p','muted','Choose up to five per team. The first slot is the centrepiece. Automatic supporting picks balance recent usage and visual fit.'));
+   const editor=el('section','bd-opening-editor bd-panel');editor.append(el('h3','','Featured players'),el('p','muted','One centrepiece and up to two background silhouettes. The poster may omit a wing that cannot fit gracefully. Automatic picks balance recent usage and visual fit.'));
    const columns=el('div','bd-opening-editor-columns');
    for(const t of sides){
     const group=el('div','bd-opening-pins');group.append(el('h4','',t.name));
-    const pins=state.openingPins.get(t.name)||[],players=featuredPlayers(t,pins,[...picked(t)]);
-    for(let i=0;i<Math.min(5,t.roster.length);i++){
+    const pins=posterPins(state.openingPins.get(t.name)||[]),players=featuredPlayers(t,pins,[...picked(t)]);
+    for(let i=0;i<Math.min(3,t.roster.length);i++){
      const label=el('label','filter-field',i===0?'Centrepiece':'Supporting player '+i),select=el('select');
      select.append(new Option(i===0?'Auto: '+(players[i]?.name||''):'Auto: visual fit',''));
      for(const m of t.roster){const option=new Option(m.name,m.id);option.disabled=pins.some((id,k)=>id===m.id&&k!==i);select.append(option);}
-     select.value=pins[i]||'';select.addEventListener('change',()=>{if(!valid()||presentation)return;const next=Array.from({length:5},(_,k)=>pins[k]||null);next[i]=select.value||null;state.openingPins.set(t.name,next);savePreparation();paint();});label.append(select);group.append(label);
+     select.value=pins[i]||'';select.addEventListener('change',()=>{if(!valid()||presentation)return;const next=Array.from({length:3},(_,k)=>pins[k]||null);next[i]=select.value||null;state.openingPins.set(t.name,next);savePreparation();paint();});label.append(select);group.append(label);
     }
     group.append(btn('Reset automatic selection',()=>{if(!valid()||presentation)return;state.openingPins.delete(t.name);savePreparation();paint();},'small-button'));columns.append(group);
    }editor.append(columns);parent.append(editor);
