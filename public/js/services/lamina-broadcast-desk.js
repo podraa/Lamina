@@ -243,7 +243,7 @@ function render(root,data,u){
   // The new scene remains the first child, so fitting and player navigation
   // never target the fading frame. No layout or scroll geometry is animated.
   const overlay=el('div','bd-motion-outgoing');overlay.inert=true;overlay.setAttribute('aria-hidden','true');
-  overlay.style.height=stage.clientHeight+'px';overlay.style.top=stage.scrollTop+'px';
+  overlay.style.height=stage.clientHeight+'px';overlay.style.top='0px';
   previous.style.marginTop=(-stage.scrollTop)+'px';overlay.append(previous);return overlay;
  }
  function finishSwap(scene,outgoing){
@@ -260,8 +260,8 @@ function render(root,data,u){
   // a remote sprite. A late asset can still appear using the existing fallback.
   const ready=Promise.allSettled(images.map(img=>img.decode?.()));
   Promise.race([ready,new Promise(resolve=>setTimeout(resolve,850))]).then(()=>{
-   if(generation!==introGeneration||!motionOn()||!valid()||stage.firstElementChild!==scene)return;
-   scene.classList.remove('bd-intro-wait');scene.classList.add('bd-intro-run');
+   if(generation!==introGeneration||!valid()||stage.firstElementChild!==scene)return;
+   scene.classList.remove('bd-intro-wait');if(motionOn())scene.classList.add('bd-intro-run');
   });
  }
  function replayIntro(){

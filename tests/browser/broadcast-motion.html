@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Broadcast motion smoke</title>
+<link rel="stylesheet" href="../../public/css/pages/lamina-workspace.css">
+<link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-desk.css">
+<link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-slides.css">
+<link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-motion.css">
+<style>:root{--bg:#0c1017;--surface:#1a2029;--surface-2:#242b35;--ink:#f4f6fb;--muted:#b6c0cf;--line:#404956;--accent:#a5a8ff;--chip:#313741;--amber-soft:#303030;--amber:#fff}body{margin:0;font:16px Arial,sans-serif;background:var(--bg);color:var(--ink)}#root{padding:10px}#result{position:fixed;bottom:0;left:0;z-index:99999}</style>
+<script src="../../public/js/services/pokemon-types.js"></script><script src="../../public/js/services/lamina-broadcast-desk.js"></script></head>
+<body><div id="root"></div><output id="result" data-smoke="pending"></output><script>
+const result=document.getElementById('result');let failed=false;
+function fail(e){failed=true;result.dataset.smoke='fail';result.textContent=String(e?.stack||e);}
+window.addEventListener('error',e=>fail(e.error||e.message));window.addEventListener('unhandledrejection',e=>fail(e.reason));
+const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
+const el=(tag,cls='',content='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(content!==undefined&&content!==null)n.textContent=content;return n;};
+const btn=(label,click,cls)=>{const n=el('button',cls,label);n.type='button';n.addEventListener('click',click);return n;};
+const names=['Mega Garchomp Z','Slowking','Clefable','Mega Crabominable','Corviknight','Dugtrio'];
+const other=['Mega Lopunny','Slowbro','Tornadus-Therian','Genesect','Glimmora','Sylveon'];
+const makeTeam=(name,colour,players)=>({name,colour,lastRecordedCoach:'Coach',record:{wins:2,losses:0,differential:4,games:2,rank:1},recordedGames:2,completeLineups:2,partialLineups:0,recent:[{week:2,opponent:'Opponent',winner:'W',complete:true,lineup:players},{week:1,opponent:'Opponent',winner:'W',complete:true,lineup:players}],roster:players.map((name,i)=>({id:name.toLowerCase(),name,points:10,brings:2,observedBrings:2,reviewedGames:2,bringExact:true,recordedAppearances:2,enteredGames:2,kills:2,damage:100,healing:10,observedMoves:[]}))});
+const teams=[makeTeam('Stealth Squadron','#e32636',names),makeTeam('Re:uniclus','#74869d',other)];
+const icon=(availability,name)=>{const node=el('span','mon-glyph '+availability),img=el('img','workspace-sprite');img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="560" height="560" viewBox="0 0 560 560"><circle cx="280" cy="280" r="235" fill="#7ca4d4"/><path d="M140 300L280 90 420 300 280 470Z" fill="#e3c786"/></svg>');node.append(img);return node;};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{try{
+ // In-page fallback exercises the same presentation DOM without requiring a
+ // user gesture for native fullscreen in an unattended browser.
+ HTMLElement.prototype.requestFullscreen=async function(){};
+ window.LaminaBroadcastDesk.render(document.getElementById('root'),{teams,matches:[{week:3,home:teams[0].name,away:teams[1].name}],season:{id:'smoke',name:'Season'},league:{leagueId:'smoke'}},{el,btn,icon,heading:(a,b)=>el('h2','view-header',a),childrenEmpty:()=>{},valid:()=>true,accountId:'smoke'});
+ const desk=document.querySelector('.bd-desk'),stage=desk.querySelector('.bd-stage');
+ const button=text=>[...desk.querySelectorAll('button')].find(b=>b.textContent===text);
+ const key=k=>window.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+ button('Presentation mode').click();await sleep(100);
+ assert(desk.classList.contains('bd-presenting'),'not presenting');
+ const scene=stage.firstElementChild;assert(scene.dataset.chapter==='opening','opening missing');
+ window.LaminaBroadcastDesk.fitSceneToStage(stage,scene);
+ assert(scene.querySelectorAll('.bd-matchday-model').length===10,'ten featured models');
+ assert(scene.querySelector('.bd-cinema-centre'),'VS absent');
+ const opening=scene.querySelector('.bd-cinema');
+ for(const team of opening.querySelectorAll('.bd-matchday-team')){
+  const art=team.querySelector('.bd-matchday-players').getBoundingClientRect(),score=team.querySelector('.bd-matchday-score').getBoundingClientRect();
+  assert(art.height>100,'model area collapsed');assert(art.bottom<=score.top+3,'model stage overlaps score');
+  for(const model of team.querySelectorAll('.bd-matchday-model')){const r=model.getBoundingClientRect();assert(r.bottom<=art.bottom+3,'model escapes stage');}
+ }
+ key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');
+ assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'multiple outgoing frames');
+ key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='history','rapid navigation');
+ assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'outgoing frames accumulated');
+ key('r');assert(stage.firstElementChild.dataset.chapter==='opening','replay intro');
+ button('Motion: On').click();assert(desk.classList.contains('bd-motion-off'),'motion toggle');
+ assert(!stage.querySelector('.bd-motion-outgoing'),'outgoing frame retained with motion off');
+ assert(!stage.firstElementChild.classList.contains('bd-intro-wait'),'intro remained hidden');
+ key('h');assert(desk.classList.contains('bd-clean-recording'),'hide controls');
+ const player=stage.firstElementChild.querySelector('[data-bd-player]');player.click();await sleep(50);
+ const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent;
+ key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');
+ key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');
+ key('q');await sleep(20);assert(!desk.classList.contains('bd-presenting'),'exit failed');
+ if(!failed){result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight;}
+}catch(e){fail(e);}})();
+</script></body></html>
