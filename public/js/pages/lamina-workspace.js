@@ -504,10 +504,18 @@ function renderPickem(root,data){
   const weeks=[...new Set(x.matches.map(m=>m.week))].sort((a,b)=>a-b);
   if(!weeks.includes(selected))selected=x.matches.find(m=>m.open)?.week??weeks.at(-1);
   const nav=el('div','pickem-weeks');for(const week of weeks){const b=btn('Week '+week,()=>{selected=week;void load();},'fixture-week-button');b.setAttribute('aria-pressed',String(week===selected));nav.append(b);}root.append(nav);
-  const games=x.matches.filter(m=>m.week===selected),open=games.some(m=>m.open),picked=games.filter(m=>m.pick).length,settled=games.filter(m=>m.winner).length,correct=games.filter(m=>m.winner&&m.pick===m.winner&&m.pickCounted!==false).length,deadline=games[0]?.locksAt,first=games.some(m=>m.lockReason==='first-result'),manual=games.some(m=>m.lockReason==='manual');
+  const games=x.matches.filter(m=>m.week===selected),open=games.some(m=>m.roundOpen),personalLocked=games.some(m=>m.personalLocked),picked=games.filter(m=>m.pick).length,settled=games.filter(m=>m.winner).length,correct=games.filter(m=>m.winner&&m.pick===m.winner&&m.pickCounted!==false).length,deadline=games[0]?.locksAt,first=games.some(m=>m.lockReason==='first-result'),manual=games.some(m=>m.lockReason==='manual');
   const layout=el('div','pickem-layout'),main=el('section','pickem-main'),side=el('aside','pickem-sidebar');
-  const banner=el('section','pickem-round-summary');const copy=el('div');copy.append(el('small','muted','ROUND '+(selected??'')),el('h3','','Your predictions'),el('p','muted',manual?'Round locked by an administrator.':first?'Round locked: first result recorded.':open?'Open until the first game result or week end.':'Round closed or unavailable.'));banner.append(copy,tag(open?'Open':first||manual?'Locked':'Closed',open?'available':''));
+  const banner=el('section','pickem-round-summary');const copy=el('div');copy.append(el('small','muted','ROUND '+(selected??'')),el('h3','','Your predictions'),el('p','muted',manual?'Round locked by an administrator.':first?'Round locked: first result recorded.':open&&personalLocked?'Your predictions are locked. You can unlock them before the round closes.':open?'Open until the first game result or week end.':'Round closed or unavailable.'));banner.append(copy,tag(open?(personalLocked?'My picks locked':'Open'):first||manual?'Locked':'Closed',open&&!personalLocked?'available':''));
   const totals=el('div','pickem-round-totals');for(const [name,value] of [['Picks',picked+' / '+games.length],['Correct',correct+' / '+settled]])totals.append(metric(name,value));banner.append(totals);if(open&&deadline)banner.append(el('small','muted','Latest possible close: '+new Date(deadline).toLocaleString()));
+  if(x.eligible&&open){
+   const controls=el('div','pickem-lock-controls'),week=selected,unlocking=personalLocked;
+   const own=btn(unlocking?'Unlock my picks':'Lock my picks',async()=>{
+    if(busy||!valid()||!confirm(unlocking?'Unlock your Week '+week+' predictions for editing?':'Lock your '+picked+' saved Week '+week+' predictions? This only affects your picks.'))return;
+    busy=true;own.disabled=true;try{await post({action:unlocking?'unlock-mine':'lock-mine',seasonId,week,confirm:true});note(unlocking?'Your picks are unlocked.':'Your picks are locked.');}catch(e){note(safeMsg(e),true);}finally{busy=false;if(valid())void load();}
+   },'small-button pickem-lock-button');own.disabled=!unlocking&&!picked;
+   controls.append(own,el('small','muted','Only affects your own predictions.'));banner.append(controls);
+  }
   if(x.canLockRound&&!s.userPreview&&(open||games.some(m=>m.canUnlock))){
    const unlocking=!open,week=selected;
    const controls=el('div','pickem-lock-controls'),lock=btn(unlocking?'Unlock round picks':'Lock round picks',async()=>{
@@ -520,7 +528,7 @@ function renderPickem(root,data){
   const list=el('div','pickem-list');
   for(const [i,m] of games.entries()){
    const row=el('article','pickem-row'),head=el('div','pickem-match-head'),pair=el('div','pickem-pair');
-   const status=m.pickCounted===false?'Late · not scored':m.winner?(m.pick===m.winner?'Correct · +1':m.pick?'Incorrect':'No pick'):m.open?(m.pick?'Saved':'Choose winner'):'Locked';
+   const status=m.pickCounted===false?'Late · not scored':m.winner?(m.pick===m.winner?'Correct · +1':m.pick?'Incorrect':'No pick'):m.open?(m.pick?'Saved':'Choose winner'):m.personalLocked&&m.roundOpen?(m.pick?'Saved · locked':'Not picked'):'Locked';
    head.append(el('small','muted','Match '+(i+1)),tag(status,m.winner&&m.pick===m.winner?'available':''));
    const odds=m.winner?null:window.LaminaStatsUI.fixtureOdds(data.ladder,m.week,m.home,m.away);
    for(const [j,team] of [m.home,m.away].entries()){
