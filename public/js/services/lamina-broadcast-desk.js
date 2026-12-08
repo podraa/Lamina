@@ -181,7 +181,8 @@ function restoreSelection(saved,matches,teams){
  return null;
 }
 function render(root,data,u){
- const {el,btn,icon,heading,childrenEmpty,valid,accountId}=u;
+ const {el,btn,icon:workspaceIcon,heading,childrenEmpty,valid,accountId}=u;
+ const icon=(availability,name)=>workspaceIcon(availability,name,'broadcast');
  const desk=el('section','bd-desk');desk.tabIndex=-1;root.append(desk);
  const teams=data.teams||[],matches=data.matches||[];
  if(!teams.length){childrenEmpty(desk,'No published team overviews','Select a league with an active season and published rosters.');return;}

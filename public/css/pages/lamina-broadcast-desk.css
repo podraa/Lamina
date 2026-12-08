@@ -383,3 +383,6 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 @media(prefers-reduced-motion:reduce){.bd-desk.bd-presenting .bd-spotlight-dialog .bd-spotlight{animation:none}}
 /* In-page presentation fallback must not expose the underlying document's scrollbar. */
 html:has(.bd-desk.bd-presenting),body:has(.bd-desk.bd-presenting){overflow:hidden}
+
+/* Prefer natural high-resolution filtering in broadcast-only graphics. */
+.bd-desk .workspace-sprite{image-rendering:auto;object-fit:contain}.bd-desk .mon-glyph[data-sprite-override="broadcast"]{image-rendering:auto}

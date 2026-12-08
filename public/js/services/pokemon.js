@@ -339,7 +339,7 @@
   }
 
   function spriteUrl(name,styleOverride){
-    if(megaParts(name)||styleOverride==='hd') return spriteUrlCandidates(name,styleOverride)[0]||'';
+    if(megaParts(name)||styleOverride==='hd'||styleOverride==='broadcast') return spriteUrlCandidates(name,styleOverride)[0]||'';
     const style=styleOverride==='2d'?'2d':styleOverride==='3d'?'3d':getSpriteStyle();
     const file=spriteFilename(name);
     return file ? `${SPRITE_ROOTS[style]}${encodeURIComponent(file)}.png` : '';
@@ -532,7 +532,45 @@
     return Number.isInteger(id)&&id>=10278;
   }
 
+  // Broadcast graphics prefer large HOME model renders rather than enlarged
+  // Showdown thumbnails or the account's pixel-art preference. Use exact
+  // PokeAPI form IDs; never use a base National Dex ID for a distinct form.
+  const BROADCAST_HOME_ROOT='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/';
+  const BROADCAST_ART_ROOT='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/';
+  const BROADCAST_FORM_ALIASES={
+    landorus:'landorus-incarnate',tornadus:'tornadus-incarnate',thundurus:'thundurus-incarnate',enamorus:'enamorus-incarnate',
+    'maushold-four':'maushold-family-of-four','maushold-three':'maushold-family-of-three',
+    'dudunsparce-two':'dudunsparce-two-segment','dudunsparce-three':'dudunsparce-three-segment',
+    'squawkabilly-blue-plumage':'squawkabilly-blue-plumage','squawkabilly-blue':'squawkabilly-blue-plumage',
+    'squawkabilly-yellow':'squawkabilly-yellow-plumage','squawkabilly-white':'squawkabilly-white-plumage',
+    'squawkabilly':'squawkabilly-green-plumage',
+    'urshifu-rapidstrike':'urshifu-rapid-strike','urshifu':'urshifu-single-strike',
+    'ogerpon-wellspring':'ogerpon-wellspring-mask','ogerpon-hearthflame':'ogerpon-hearthflame-mask','ogerpon-cornerstone':'ogerpon-cornerstone-mask',
+    'tauros-paldeablaze':'tauros-paldea-blaze-breed','tauros-paldeaaqua':'tauros-paldea-aqua-breed','tauros-paldeacombat':'tauros-paldea-combat-breed'
+  };
+  function broadcastFormId(name){
+    const mega=megaPokeapiId(name);if(megaParts(name))return mega;
+    const map=window.SBL.pokemon.presentationFormIds||{},id=normalizeName(name);
+    for(const key of [id,BROADCAST_FORM_ALIASES[id],...candidateIds(name)]){
+      if(key&&Object.hasOwn(map,key)&&Number.isInteger(map[key]))return map[key];
+    }
+    // The older dex map contains default species only; a missing alternate
+    // form must fall back to its exact name-based sprite, not its species.
+    if(!hasAlternateForm(name)){const n=window.SBL.pokemon.dexIds?.[id];if(Number.isInteger(n))return n;}
+    return null;
+  }
+  function broadcastSpriteUrlCandidates(name){
+    const id=broadcastFormId(name),urls=[];
+    if(id){
+      urls.push(BROADCAST_HOME_ROOT+id+'.png');
+      // This CDN mirrors HOME renders and includes some recently added Megas.
+      urls.push('https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/'+id+'.png');
+      urls.push(BROADCAST_ART_ROOT+id+'.png');
+    }
+    return [...new Set([...urls,...spriteUrlCandidates(name,'3d')])];
+  }
   function spriteUrlCandidates(name,styleOverride){
+    if(styleOverride==='broadcast')return broadcastSpriteUrlCandidates(name);
     const showcase=styleOverride==='hd';
     const style=styleOverride==='2d'?'2d':styleOverride==='3d'?'3d':showcase?'3d':getSpriteStyle();
     const ids=candidateIds(name);
@@ -657,6 +695,7 @@
   window.SBL.pokemon.spriteCandidates=spriteCandidates;
   window.SBL.pokemon.spriteUrl=spriteUrl;
   window.SBL.pokemon.spriteUrlCandidates=spriteUrlCandidates;
+  window.SBL.pokemon.broadcastFormId=broadcastFormId;
   window.SBL.pokemon.megaPokeapiId=megaPokeapiId;
   window.SBL.pokemon.isNewMega=isNewMega;
   window.SBL.pokemon.isMega=isMega;
