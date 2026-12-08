@@ -56,7 +56,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
  grid.seek(HOLD);await sleep(60);
  const r=canvas.getBoundingClientRect();assert(Math.abs(r.width/r.height-16/9)<.035,'stage not 16:9');assert(r.bottom<=stage.getBoundingClientRect().bottom+3,'stage exceeds presentation');
- assert(scene.querySelectorAll('.lg-hit').length===10,'ten active player regions');
+ assert(scene.querySelectorAll('.lg-hit:not(.lg-caption-hit)').length===10&&scene.querySelectorAll('.lg-caption-hit').length===10,'ten art and ten caption targets');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');
  assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'multiple outgoing frames');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='history','rapid navigation');
@@ -66,7 +66,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert(!stage.querySelector('.bd-motion-outgoing'),'outgoing frame retained with motion off');
  assert(!stage.firstElementChild.classList.contains('bd-intro-wait'),'intro remained hidden');for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);assert(window.__broadcast?.metrics?.ready,'replay grid not ready');window.__broadcast.seek(HOLD);
  key('h');assert(desk.classList.contains('bd-clean-recording'),'hide controls');
- const player=stage.firstElementChild.querySelector('.lg-hit');player.click();await sleep(50);
+ const player=stage.firstElementChild.querySelector('.lg-caption-hit');player.click();await sleep(50);
  const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent;
  key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');
  key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');
