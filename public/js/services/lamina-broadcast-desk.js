@@ -8,7 +8,7 @@ const bringCount=m=>m.observedBrings??m.brings??0;
 const bringLabel=m=>{const count=bringCount(m),reviewed=m.reviewedGames??m.bringGames??0,exact=m.bringExact??!!m.bringGames;if(!reviewed)return 'No games yet';if(!count)return exact?'Not brought yet':'Not confirmed yet';return 'Brought '+(exact?'':'at least ')+count+' '+(count===1?'time':'times');};
 const freq=m=>bringLabel(m);
 const lineupNote=t=>!t.recordedGames?'No games yet':t.partialLineups>0||t.completeLineups<t.recordedGames?'Some past lineups are incomplete. Confirmed appearances still count.':'';
-const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['performance','Key performers'],['moves','Revealed moves'],['story','Storylines']];
+const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['moves','Revealed moves'],['story','Storylines']];
 const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt','100% = one health bar','%'],['healing','Healing provided','100% = one health bar','%']];
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
@@ -79,11 +79,38 @@ function presentationCommand(event,modal){
  if(event.key==='ArrowRight'||event.key==='ArrowLeft')return {kind:modal?'player':'scene',delta:event.key==='ArrowRight'?1:-1};
  if(event.key.toLowerCase()==='h')return {kind:'chrome'};
  if(event.key.toLowerCase()==='q')return {kind:'exit'};
- if(!modal&&(event.key==='ArrowUp'||event.key==='ArrowDown'))return {kind:'metric',delta:event.key==='ArrowDown'?1:-1};
+ if(!modal&&(event.key==='ArrowUp'||event.key==='ArrowDown'))return {kind:'scroll',delta:event.key==='ArrowDown'?1:-1};
  return null;
 }
 // Capture at window level only during an active presentation. Focus can
 // move to the document body when fullscreen/dialog contents are replaced.
+// Fit content without clipping information. Keep a readability floor; exceptionally
+// dense or portrait scenes may scroll rather than become tiny.
+function fitScale(availableHeight,naturalHeight,min=.72){
+ if(!(availableHeight>0)||!(naturalHeight>0))return 1;
+ return Math.min(1,Math.max(min,availableHeight/naturalHeight));
+}
+function fitSceneToStage(stage,scene){
+ const width=stage.clientWidth,height=stage.clientHeight;
+ if(width<1||height<1||!scene)return null;
+ const min=width<700?.88:.72;
+ let scale=1;
+ // Reflow to the logical width at each scale, instead of shrinking a
+ // fixed-size desktop screenshot. CSS zoom affects both layout and hit targets.
+ scene.style.zoom='1';scene.style.minHeight='0px';scene.style.maxWidth='none';scene.style.margin='0 auto';
+ for(let i=0;i<4;i++){
+  scene.style.width=Math.floor(width/scale)+'px';
+  const natural=scene.scrollHeight;
+  const next=Math.max(min,Math.min(scale,fitScale(height,natural,min)));
+  if(Math.abs(next-scale)<.015)break;
+  scale=next;
+ }
+ scene.style.width=Math.floor(width/scale)+'px';
+ const natural=scene.scrollHeight;
+ scene.style.minHeight=Math.max(natural,Math.floor(height/scale))+'px';
+ scene.style.zoom=String(scale);
+ return {scale,overflow:natural*scale>height+2};
+}
 function bindPresentationKeys(target,handler){
  target.addEventListener('keydown',handler,true);
  return ()=>target.removeEventListener('keydown',handler,true);
@@ -165,8 +192,11 @@ function render(root,data,u){
  const teamB=makeSelect('Team B',[['','Team overview only'],...teams.map(t=>[t.name,t.name])],matches[0]?.away||'');
  const actions=el('div','bd-actions');controls.append(actions);
  const states=new Map();let storyIndex=0,presentation=false,cleanRecording=false,chapter='overview',metricKey='kills',editChapter='overview',releaseKeys=null,lifeObserver=null;
- function stopKeys(){releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;}
- function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});}
+ let fitObserver=null,fitFrame=0;
+ function queueFit(){if(!presentation||!valid())return;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=requestAnimationFrame(()=>{fitFrame=0;if(presentation&&valid())fitSceneToStage(stage,stage.firstElementChild);});}
+ function stopKeys(){releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
+ stage.addEventListener('toggle',queueFit,true);stage.addEventListener('load',queueFit,true);
+ function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
  let storage=null;try{if(accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
  const cards=cardStore(storage,[accountId||'session',data.league?.leagueId||'',data.season?.id||'']);
  const prep=briefingStore(storage,[accountId||'',data.league?.leagueId||'',data.season?.id||'']);
@@ -270,7 +300,7 @@ function render(root,data,u){
  },'small-button');
  const clean=btn('Hide controls (H)',()=>setClean(!cleanRecording),'small-button bd-clean-toggle');
  clean.setAttribute('aria-keyshortcuts','H');
- function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
+ function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));queueFit();if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
  const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
  thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
  const thumbnail=btn('Create thumbnail',()=>{
@@ -294,7 +324,7 @@ function render(root,data,u){
   shell.append(bar,canvas,settings,download,status);thumbnailDialog.append(shell);draw();thumbnailDialog.showModal();
  },'small-button bd-edit');
  actions.append(full,clean,thumbnail,copy);desk.append(controls,saveStatus,message);
- desk.append(el('p','bd-recording-help muted','Presentation: ← / → change scenes or players; ↑ / ↓ change performance metric; H hides or restores controls; Q exits.'));
+ desk.append(el('p','bd-recording-help muted','Presentation: ← / → change scenes or players; ↑ / ↓ scroll if needed; H hides or restores controls; Q exits.'));
  const warning=el('p','bd-warning',data.coverage?.partial?'Some historical roster records still need review. Unresolved performance is excluded.':data.coverage?.observedTimingRecoveries?'Recorded fixture performance includes documented roster identities with unverified transaction timing.':'Past selections are recorded history, not predictions.');
  desk.append(warning);
  if(data.rosterReview?.length){
@@ -319,13 +349,12 @@ function render(root,data,u){
   if(e.defaultPrevented)return;
   if(e.key==='Escape'){if(spotlight.open){e.preventDefault();closeSpotlight();}else if(!document.fullscreenElement){e.preventDefault();full.click();}return;}
   const command=presentationCommand(e,spotlight.open);if(!command)return;
-  if(command.kind==='metric'&&chapter!=='performance')return;
   e.preventDefault();e.stopPropagation();
   if(command.kind==='player')cyclePlayer(command.delta);
   else if(command.kind==='scene'){step(command.delta);desk.focus({preventScroll:true});}
   else if(command.kind==='chrome'){if(!e.repeat)setClean(!cleanRecording);}
   else if(command.kind==='exit'){if(!e.repeat)full.click();}
-  else if(command.kind==='metric'){const index=metricsList.findIndex(m=>m[0]===metricKey);metricKey=metricsList[(index+command.delta+metricsList.length)%metricsList.length][0];paint();desk.focus({preventScroll:true});}
+  else if(command.kind==='scroll'){stage.scrollBy({top:command.delta*120,behavior:'instant'});}
  }
  function metric(parent,label,value){const box=el('div','bd-metric');box.append(el('span','',label),el('strong','',value));parent.append(box);}
  function tint(node,t){if(t.colour)node.style.setProperty('--bd-team',t.colour);return node;}
@@ -391,18 +420,6 @@ function render(root,data,u){
   const title=el('div','bd-prediction-title');title.append(el('span','bd-eyebrow','MY PREDICTION'),el('strong','',picked(t).size+' / 6'));box.append(title);
   const six=el('div','bd-six');drawSix(six,t,true);box.append(six);
   if(!presentation)box.append(btn('Edit predicted six',()=>go('overview'),'small-button bd-edit'));
- }
- function performancePanel(box,t,key,unit,max){
-  const rows=leaders(t,key);
-  if(!rows.length){box.append(el('p','muted bd-empty','No positive recorded total.'));return;}
-  const list=el('div','bd-leader-list');
-  for(const [i,m] of rows.entries()){
-   const row=spotlightButton(t,m,null,'bd-leader'+(i===0?' bd-leader-feature':'')),identity=el('div','bd-leader-identity');
-   identity.append(icon('taken',m.name),el('span','',m.name));
-   row.append(el('span','bd-place',String(i+1)),identity,el('strong','bd-leader-value',fmt(m[key])+unit+(m.performancePartial?'*':'')));
-   const track=el('div','bd-perf-track'),fill=el('span','bd-perf-fill');fill.style.width=(max>0?100*m[key]/max:0)+'%';track.append(fill);row.append(track);list.append(row);
-  }
-  box.append(list);if(rows.some(m=>m.performancePartial))box.append(el('p','bd-small muted','* Recorded subtotal; some performance is not attributed.'));
  }
  function historyPanel(box,t){
   if(!t.recent.length)box.append(el('p','muted bd-empty','No analysed matches yet.'));
@@ -536,18 +553,14 @@ function render(root,data,u){
    if(!presentation){const summary=el('div','bd-comparison'+(b?' bd-two':''));for(const t of sides)teamHeader(summary,t);scene.append(summary);}
    band(scene,'The rosters',presentation?'Click a Pokémon for its player spotlight.':'Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);
   }else if(chapter==='prediction')band(scene,'My predicted lineups','My picks, not confirmed teams.',sides,predictionPanel);
-  else if(chapter==='performance'){
-   const picker=el('div','bd-metric-switch');for(const [key,label] of metricsList){const btnMetric=btn(label,()=>{metricKey=key;savePreparation();paint();},'bd-chapter');btnMetric.setAttribute('aria-pressed',String(metricKey===key));picker.append(btnMetric);}scene.append(picker);
-   const [key,label,description,unit]=metricsList.find(m=>m[0]===metricKey)||metricsList[0],max=Math.max(0,...sides.flatMap(t=>leaders(t,key).map(m=>m[key])));
-   band(scene,label,description+' · Same scale for both teams',sides,(box,t)=>performancePanel(box,t,key,unit,max));
-  }else if(chapter==='history')band(scene,'Last four games','Recorded lineups, newest first.',sides,historyPanel);
+  else if(chapter==='history')band(scene,'Last four games','Recorded lineups, newest first.',sides,historyPanel);
   else if(chapter==='moves')band(scene,'What they have shown','Moves actually used in recorded games.',sides,movesPanel);
   else if(chapter==='story'){
    renderStoryEditor(scene,sides);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture on this browser.'));scene.append(notes);
   }
-  stage.append(scene);
-  // Mouse metric switches also replace the focused element. Keep keyboard
+  stage.append(scene);queueFit();
+  // Scene redraws replace the focused element. Keep keyboard
   // navigation available after every on-air redraw, not just arrow presses.
   if(presentation&&!spotlight.open)desk.focus({preventScroll:true});
  }
@@ -556,5 +569,5 @@ function render(root,data,u){
  if(!savedSelection)savePreparation();
  paint();
 }
-window.LaminaBroadcastDesk={render,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
+window.LaminaBroadcastDesk={render,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
 })();
