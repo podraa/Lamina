@@ -80,6 +80,11 @@ export default {
       const { handlePilotAdminPeople } = await import('./lamina-admin-people.mjs');
       return handlePilotAdminPeople(request, env, ctx, getPilotSession);
     }
+    if(url.pathname.startsWith('/api/pilot/admin/broadcast-desk/')){
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handleBroadcastDesk}=await import('./lamina-broadcast-desk.mjs');
+      return handleBroadcastDesk(request,env,ctx,getPilotSession);
+    }
     // Admin role recognition and read-only league/site overview, session-gated.
     // UI visibility is not authorization: all admin endpoints enforce D1 roles.
     if (url.pathname === '/api/pilot/admin/access' ||
