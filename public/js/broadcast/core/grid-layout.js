@@ -23,12 +23,12 @@ function formation(items,side=0,single=false){
  const slots=count===1?[[.18,670,290,245,7]]:count===2?[[.18,680,300,260,7],[.82,680,300,260,6]]:count===3?[[.17,710,275,225,7],[.83,710,275,225,6],[.50,475,205,240,3]]:[[.15,731,255,220,7],[.85,731,255,220,6],[.31,560,280,230,5],[.69,560,280,230,4],[.50,437,170,195,3]];
  for(let k=0;k<count;k++){
   const [fraction,feet,target,maxW,depth]=slots[k];let best=null,bestScore=Infinity;
-  for(const factor of [1,.92,.84,.75,.65,.55,.45])for(const dx of [0,-24,24,-48,48,-72,72])for(const dy of [0,-35,35,-70,70,-105]){
+  for(const factor of [1,.92,.84,.75,.65,.55,.45])for(const dx of [0,-24,24,-48,48,-72,72,-96,96,-120,120])for(const dy of [0,-35,35,-70,70,-105,-140,-175]){
    const p=make(items[k+1],k+1,left+fraction*span+dx,feet+dy,target*.86,maxW*.94,target*.86,depth,factor),b=box(p);
    const l=side?1920-right:left,r=side?1920-left:right;
    if(b.x<l||b.x+b.w>r||b.y<265||b.y+b.h>804)continue;
    const o=occlusion(p,out);
-   const score=100*Math.max(0,o.head-.035)+90*Math.max(0,o.body-.34)+o.body*8+(1-factor)*24+Math.abs(dx)*.035+Math.abs(dy)*.04;
+   const score=4000*Math.max(0,o.head-.20)+4000*Math.max(0,o.body-.47)+100*Math.max(0,o.head-.035)+90*Math.max(0,o.body-.34)+o.body*8+(1-factor)*24+Math.abs(dx)*.035+Math.abs(dy)*.04;
    if(score<bestScore){best=p;bestScore=score;}
   }
   if(!best){const x=left+fraction*span;best=make(items[k+1],k+1,x,feet,100,100,100,depth);}
