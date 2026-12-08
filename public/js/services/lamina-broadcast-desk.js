@@ -131,14 +131,18 @@ function fittedNameSize(base,width,measured){
  return Math.max(8,Math.min(base,Math.floor(base*(width-1)/measured*10)/10));
 }
 function fitPlayerNames(root){
- const selector='.bd-mon-top strong,.bd-six-slot strong,.bd-recent-mon small,.bd-core-player span:not(.mon-glyph),.bd-transfer-player strong,.bd-move-identity strong,.bd-editorial-identity h4,.bs-player-name,.bs-regular-name';
- for(const node of root.querySelectorAll(selector)){
-  if(node.closest('.mon-glyph'))continue;
-  node.classList.add('bd-fit-name');node.title=node.textContent;
-  node.style.removeProperty('font-size');
-  const base=parseFloat(getComputedStyle(node).fontSize),width=node.clientWidth,measured=node.scrollWidth;
-  const size=fittedNameSize(base,width,measured);
-  if(size<base){node.style.fontSize=size+'px';for(let i=0;i<3&&node.scrollWidth>node.clientWidth&&parseFloat(node.style.fontSize)>8;i++)node.style.fontSize=Math.max(8,parseFloat(node.style.fontSize)-.5)+'px';}
+ // Measure all labels at the original size first. Use one size per comparable
+ // collection, rather than making short names large and long names tiny.
+ const groups=['.bd-mon-top strong','.bd-six-slot strong','.bd-recent-mon small','.bd-core-player span:not(.mon-glyph)','.bd-transfer-player strong','.bd-move-identity strong','.bd-editorial-identity h4','.bs-player-name','.bs-regular-name','.bd-bring','.bd-six-slot small:not(.bd-slot-empty)'];
+ for(const selector of groups){
+  const nodes=[...root.querySelectorAll(selector)].filter(node=>!node.closest('.mon-glyph'));
+  for(const node of nodes){node.classList.add('bd-fit-name');node.title=node.textContent;node.style.removeProperty('font-size');}
+  const measurements=nodes.map(node=>({node,base:parseFloat(getComputedStyle(node).fontSize),width:node.clientWidth,measured:node.scrollWidth})).filter(x=>x.width>0&&x.base>0);
+  if(!measurements.length)continue;
+  const ratio=Math.min(1,...measurements.map(x=>fittedNameSize(x.base,x.width,x.measured)/x.base));
+  for(const {node,base} of measurements){if(ratio<1)node.style.fontSize=Math.max(8,Math.floor(base*ratio*10)/10)+'px';}
+  // Account for rounding and font hinting while preserving group consistency.
+  for(let attempt=0;attempt<3&&measurements.some(x=>x.node.scrollWidth>x.node.clientWidth&&parseFloat(getComputedStyle(x.node).fontSize)>8);attempt++)for(const {node} of measurements)node.style.fontSize=Math.max(8,parseFloat(getComputedStyle(node).fontSize)-.5)+'px';
  }
 }
 function briefingKey(match,a,b){return JSON.stringify(match?['fixture',weekKey(match.week),match.home,match.away]:['custom',a,b||'']);}

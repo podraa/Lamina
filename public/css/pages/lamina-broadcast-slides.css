@@ -164,3 +164,11 @@
 .bd-presenting .bs-feature-art{height:clamp(210px,calc(var(--bd-stage-height)*.59),590px)}
 .bd-presenting .bs-question-art{height:clamp(90px,calc(var(--bd-stage-height)*.2),210px)}
 @media(max-width:760px){.bs-feature,.bs-custom{grid-template-columns:1fr}.bs-feature-editorial{text-align:center}.bs-feature-art{height:220px}.bs-face-field{gap:20px}.bs-face-vs{font-size:1.8rem}.bs-face-art{height:160px}.bs-slide{padding:16px}.bs-headline{font-size:2rem}}
+
+/* Keep supporting metrics aligned and never break names inside words. */
+.bd-desk :is(.bd-mon-top strong,.bd-six-slot strong,.bd-recent-mon small,.bd-transfer-player strong,.bs-player-name,.bs-regular-name,.bd-bring){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal;min-width:0;max-width:100%}
+.bd-desk .bd-mon-stats{min-width:0;max-width:100%;gap:3px 6px;align-content:center}
+.bd-desk .bd-mon-stats>span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+.bd-desk .bd-mon-cell>.bd-mon .bd-bring{width:100%}
+.bd-desk .bd-six-slot .bd-fit-name{width:100%}
+.bd-desk .bs-identity,.bd-desk .bs-feature-editorial,.bd-desk .bs-regular-player{min-width:0;max-width:100%}
