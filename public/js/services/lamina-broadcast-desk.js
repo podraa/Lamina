@@ -110,7 +110,7 @@ function storySuggestions(teams,movements){
  for(const t of teams)for(const m of t.roster){
   if(m.performancePartial||m.rosterTimingUnverified||!Number.isInteger(m.kills)||m.kills<3)continue;
   const target=(Math.floor(m.kills/5)+1)*5,remaining=target-m.kills;
-  if(remaining<=2)out.push({type:'feature',headline:target+' KOs in sight',body:remaining+' more to reach '+target+' recorded KOs.',players:[{team:t.name,id:m.id,name:m.name}],metric:'kills'});
+  if(remaining<=2)out.push({type:'feature',headline:target+' KOs in sight',body:'',players:[{team:t.name,id:m.id,name:m.name}],metric:'kills'});
  }
  for(const movement of movements.slice(0,8))out.push({type:'movement',headline:'Roster changes',movement:movement.key});
  return cleanStories(out);
@@ -487,7 +487,7 @@ function render(root,data,u){
  const pick=el('select'),options=new Map(),available=story.type==='versus'?[sides[i]].filter(Boolean):sides;pick.append(new Option('Select player',''));
  for(const team of available)for(const mon of team.roster){const value=playerKey(team.name,mon.id);options.set(value,{team:team.name,id:mon.id,name:mon.name});pick.append(new Option(team.name+' · '+mon.name,value));}
  const prior=story.players[i],value=prior?.id?playerKey(prior.team,prior.id):'';if(value&&!options.has(value))pick.append(new Option((prior.name||'Player')+' · unavailable',value));pick.value=value;
- pick.addEventListener('change',()=>{story.players[i]=options.get(pick.value)||{team:'',id:'',name:''};update();});field('Player '+(i+1),pick);
+ pick.addEventListener('change',()=>{while(story.players.length<=i)story.players.push({team:'',id:'',name:''});story.players[i]=options.get(pick.value)||{team:'',id:'',name:''};update();});field('Player '+(i+1),pick);
  }
  const stat=el('select');for(const [key,label] of Object.entries(storyMetrics))stat.append(new Option(label,key));stat.value=story.metric;stat.addEventListener('change',()=>{story.metric=stat.value;update();});field('Supporting statistic',stat);
  }else if(story.type==='movement'){

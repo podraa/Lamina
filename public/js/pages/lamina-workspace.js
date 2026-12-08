@@ -527,7 +527,7 @@ function renderPickem(root,data){
     b.append(franchiseCrest(t,team),name,el('span','pickem-choice-mark',m.winner===team?'✓':m.pick===team?'●':'○'));pair.append(b);
    }
    row.append(head,pair);if(m.winner)row.append(el('small','muted','Winner: '+m.winner));
-   const canInspect=m.revealMode==='admin-locked'&&!s.userPreview,publicResults=m.roundSettled===true;
+   const canInspect=m.revealMode==='site-admin'&&canSiteAdmin(),publicResults=m.roundSettled===true;
    if(canInspect||publicResults){const box=el('details','pickem-revealed'),entries=(m.revealedPicks||[]).filter(p=>canInspect||p.status==='correct');box.append(el('summary','',canInspect?'Submitted predictions ('+entries.length+')':'Correct predictions ('+entries.length+')'));for(const p of entries){const line=el('div','pickem-reveal-row');line.append(el('strong','',p.participant),el('span','',p.pick),tag(p.status==='late'?'Late · not scored':p.status==='pending'?'Awaiting result':p.status==='correct'?'Correct':'Incorrect'));box.append(line);}if(!entries.length)box.append(el('p','muted','No '+(canInspect?'submitted':'correct')+' predictions.'));row.append(box);}list.append(row);
   }main.append(list);
   const panel=card('Season leaderboard','One point per correct winner prediction.');panel.panel.classList.add('pickem-board');

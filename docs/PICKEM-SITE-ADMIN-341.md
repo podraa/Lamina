@@ -1,0 +1,1 @@
+Active site admins with active membership in the selected league can inspect all submitted predictions, including open rounds. Ordinary league commissioners retain lock permissions but do not receive other users' unsettled or incorrect predictions. Public settled correct-only results unchanged. UI respects user preview. No schema changes.

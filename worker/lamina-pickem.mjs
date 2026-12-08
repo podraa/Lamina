@@ -71,8 +71,8 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
   const stored=deadlines.get(m.week)??Infinity,legacy=stored===begins;
   const deadline=calendar?Math.min(begins+WEEK,legacy?Infinity:stored,recordedLocks.get(m.week)??Infinity):null;
   const started=closedWeeks.has(m.week);
-  const locked=started||deadline!==null&&now>=deadline;const showAll=admin&&locked,showCorrect=settledWeeks.has(m.week);const visible=(predictions.get(k)||[]).filter(x=>showAll||showCorrect&&x.status==='correct').sort((a,b)=>a.participant.localeCompare(b.participant));
-  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'admin-locked':'settled-correct',roundSettled:showCorrect}:{})};
+  const showAll=admin===true,showCorrect=settledWeeks.has(m.week);const visible=(predictions.get(k)||[]).filter(x=>showAll||showCorrect&&x.status==='correct').sort((a,b)=>a.participant.localeCompare(b.participant));
+  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'site-admin':'settled-correct',roundSettled:showCorrect}:{})};
  });
  return {calendar,verified,eligible:directory.has(userId),matches:rounds,leaderboard:[...board.values()].sort((a,b)=>b.points-a.points||b.settled-a.settled||a.franchise.localeCompare(b.franchise))};
 }
@@ -95,7 +95,8 @@ async function context(db,user,league){
  const roundLocks=await ensureRoundLocks(db,league,season.id);
  const rows=(await db.prepare("SELECT user_id AS userId,week,home_team AS home,away_team AS away,winner,locks_at AS locksAt,updated_at AS updatedAt FROM lamina_pickem WHERE league_id=? AND season_id=? LIMIT 50001").bind(league,season.id).all()).results||[];
  if(rows.length>50000)return {status:503,body:{error:'Pick’em data limit exceeded'}};
- return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks,{admin:administrators.some(a=>a.userId===user.id)})},season};
+ const siteAdmin=administrators.some(a=>a.userId===user.id)&&(await siteAdminFor(db,user.id)).isSiteAdmin===true;
+ return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks,{admin:siteAdmin})},season};
 }
 export async function handlePickem(request,env,ctx,getSession){
  const url=new URL(request.url),league=url.pathname.match(/^\/api\/pilot\/pickem\/([a-f0-9-]{36})$/i)?.[1];
