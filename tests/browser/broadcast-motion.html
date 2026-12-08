@@ -67,9 +67,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert(!stage.firstElementChild.classList.contains('bd-intro-wait'),'intro remained hidden');for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);assert(window.__broadcast?.metrics?.ready,'replay grid not ready');window.__broadcast.seek(HOLD);
  key('h');assert(desk.classList.contains('bd-clean-recording'),'hide controls');
  const player=stage.firstElementChild.querySelector('.lg-caption-hit');player.click();await sleep(50);
- const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent;
- key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');
- key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');
+ const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent,portrait=dialog.querySelector('.bd-spot-art img');assert(window.__broadcast.metrics.suspended===true,'background canvas not suspended');
+ key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');assert(dialog.querySelector('.bd-spot-switch'),'card entrance replayed');key('ArrowLeft');assert(dialog.querySelector('h2').textContent===before,'reverse cycling failed');assert(dialog.querySelector('.bd-spot-art img')===portrait,'portrait image not reused');
+ key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');assert(window.__broadcast.metrics.suspended===false,'background canvas did not resume');
  key('q');await sleep(20);assert(!desk.classList.contains('bd-presenting'),'exit failed');
  if(!failed){document.getElementById('root').remove();result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight+' · '+Object.keys(window.__gridSmokeArtwork||{}).length+' real assets';}
 }catch(e){fail(e);}})();
