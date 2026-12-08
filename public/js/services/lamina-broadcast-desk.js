@@ -78,6 +78,7 @@ function presentationCommand(event,modal){
  if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing||event.target?.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName||''))return null;
  if(event.key==='ArrowRight'||event.key==='ArrowLeft')return {kind:modal?'player':'scene',delta:event.key==='ArrowRight'?1:-1};
  if(event.key.toLowerCase()==='h')return {kind:'chrome'};
+ if(!modal&&event.key.toLowerCase()==='r')return {kind:'replayIntro'};
  if(event.key.toLowerCase()==='q')return {kind:'exit'};
  if(!modal&&(event.key==='ArrowUp'||event.key==='ArrowDown'))return {kind:'scroll',delta:event.key==='ArrowDown'?1:-1};
  return null;
@@ -230,10 +231,46 @@ function render(root,data,u){
  const teamB=makeSelect('Team B',[['','Team overview only'],...teams.map(t=>[t.name,t.name])],matches[0]?.away||'');
  const actions=el('div','bd-actions');controls.append(actions);
  const states=new Map();let storyIndex=0,presentation=false,cleanRecording=false,chapter='overview',metricKey='kills',editChapter='overview',releaseKeys=null,lifeObserver=null;
- let fitObserver=null,fitFrame=0;
+ let fitObserver=null,fitFrame=0,leaving=null,leaveTimer=0,introGeneration=0,slideDirection=1;
+ const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
+ let motionEnabled=true;
+ const motionOn=()=>presentation&&motionEnabled&&!reduced();
+ function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;}
+ function departScene(){
+  removeLeaving();const previous=stage.firstElementChild;
+  if(!motionOn()||!previous||previous.dataset.onAir!=='true')return null;
+  // Preserve the actual outgoing frame without interactive/focusable copies.
+  // The new scene remains the first child, so fitting and player navigation
+  // never target the fading frame. No layout or scroll geometry is animated.
+  const overlay=el('div','bd-motion-outgoing');overlay.inert=true;overlay.setAttribute('aria-hidden','true');
+  overlay.style.height=stage.clientHeight+'px';overlay.style.top='0px';
+  previous.style.marginTop=(-stage.scrollTop)+'px';overlay.append(previous);return overlay;
+ }
+ function finishSwap(scene,outgoing){
+  if(!outgoing)return;
+  leaving=outgoing;stage.append(outgoing);
+  outgoing.addEventListener('animationend',e=>{if(e.target===outgoing&&leaving===outgoing)removeLeaving();});
+  leaveTimer=setTimeout(()=>{if(leaving===outgoing)removeLeaving();},420);
+ }
+ function waitForIntro(scene){
+  const generation=++introGeneration;
+  if(!motionOn())return;
+  const images=[...scene.querySelectorAll('.bd-matchday-model img')];
+  // Decode already requested assets before the reveal; never wait forever on
+  // a remote sprite. A late asset can still appear using the existing fallback.
+  const ready=Promise.allSettled(images.map(img=>img.decode?.()));
+  Promise.race([ready,new Promise(resolve=>setTimeout(resolve,850))]).then(()=>{
+   if(generation!==introGeneration||!valid()||stage.firstElementChild!==scene)return;
+   scene.classList.remove('bd-intro-wait');if(motionOn())scene.classList.add('bd-intro-run');
+  });
+ }
+ function replayIntro(){
+  if(!presentation||spotlight.open)return;
+  chapter='opening';slideDirection=1;paint();
+ }
  function queueFit(){if(!presentation||!valid())return;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=requestAnimationFrame(()=>{fitFrame=0;if(presentation&&valid())fitSceneToStage(stage,stage.firstElementChild);queueNames();});}
  let nameFrame=0;
- function queueNames(){if(nameFrame)cancelAnimationFrame(nameFrame);nameFrame=requestAnimationFrame(()=>{nameFrame=0;if(valid()&&desk.isConnected)fitPlayerNames(stage);});}
+ function queueNames(){if(nameFrame)cancelAnimationFrame(nameFrame);nameFrame=requestAnimationFrame(()=>{nameFrame=0;if(valid()&&desk.isConnected)fitPlayerNames(stage.firstElementChild||stage);});}
  // Observe the stage in both preparation and presentation, including zoom.
  if(typeof ResizeObserver==='function'){
   let lastWidth=-1;
@@ -241,7 +278,7 @@ function render(root,data,u){
   nameObserver.observe(stage);
  }
  document.fonts?.ready?.then(()=>{if(desk.isConnected&&valid()){queueNames();queueFit();}});
- function stopKeys(){releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
+ function stopKeys(){introGeneration++;removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
  stage.addEventListener('toggle',queueFit,true);stage.addEventListener('load',queueFit,true);
  function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
  let storage=null;try{if(accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
@@ -265,7 +302,7 @@ function render(root,data,u){
  function markPlayer(button,t,m){button.dataset.bdPlayer=playerKey(t.name,m.id);return button;}
  function scenePlayers(){
   const players=new Map(teams.flatMap(t=>t.roster.map(m=>[playerKey(t.name,m.id),{t,m}])));
-  return [...stage.querySelectorAll('[data-bd-player]')].filter(button=>button.getClientRects().length>0).map(button=>players.get(button.dataset.bdPlayer)).filter(Boolean);
+  return [...(stage.firstElementChild||stage).querySelectorAll('[data-bd-player]')].filter(button=>button.getClientRects().length>0).map(button=>players.get(button.dataset.bdPlayer)).filter(Boolean);
  }
  function cyclePlayer(delta){
   if(!activeSpotlight)return;
@@ -285,7 +322,7 @@ function render(root,data,u){
   if(presentation){spotActions.append(btn('‹',()=>cyclePlayer(-1),'bd-spot-control'),btn('›',()=>cyclePlayer(1),'bd-spot-control'));spotActions.children[0].setAttribute('aria-label','Previous player');spotActions.children[1].setAttribute('aria-label','Next player');}
   spotActions.append(close);toolbar.append(spotActions);shell.append(toolbar);
   const hero=el('div','bd-spot-hero'),art=el('div','bd-spot-art'),identity=el('div','bd-spot-identity');
-  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),icon('taken',m.name));
+  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),icon('taken',m.name));halo(art,m.name);
   identity.append(el('span','bd-eyebrow',t.name),el('h2','',m.name));
   if(saved.nickname)identity.append(el('p','bd-spot-nickname','“'+saved.nickname+'”'));
   if(saved.tagline)identity.append(el('p','bd-spot-tagline',saved.tagline));
@@ -329,7 +366,7 @@ function render(root,data,u){
  saveStatus.textContent=savedSelection?'Saved preparation restored.':'Preparation saves automatically on this browser.';
  const full=btn('Presentation mode',async()=>{
   if(!valid())return;
-  closeSpotlight();if(!presentation)savePreparation();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';startKeys();}else{restorePreparation();stopKeys();}desk.classList.toggle('bd-presenting',presentation);setClean(false);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
+  closeSpotlight();if(!presentation)savePreparation();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';startKeys();}else{restorePreparation();stopKeys();}desk.classList.toggle('bd-presenting',presentation);desk.classList.toggle('bd-motion-off',!motionEnabled);setClean(false);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
   if(presentation){try{if(desk.requestFullscreen)await desk.requestFullscreen();}catch{/* readable in-page presentation still works */}if(presentation&&valid()&&!spotlight.open)desk.focus({preventScroll:true});}
   else if(document.fullscreenElement===desk){try{await document.exitFullscreen();}catch{}}
  },'small-button');
@@ -348,6 +385,8 @@ function render(root,data,u){
  const clean=btn('Hide controls (H)',()=>setClean(!cleanRecording),'small-button bd-clean-toggle');
  clean.setAttribute('aria-keyshortcuts','H');
  function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));queueFit();if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
+ const replay=btn('Replay intro (R)',replayIntro,'small-button bd-motion-replay');replay.setAttribute('aria-keyshortcuts','R');
+ const motion=btn('Motion: On',()=>{motionEnabled=!motionEnabled;desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){introGeneration++;removeLeaving();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed','true');
  const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
  thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
  const thumbnail=btn('Create thumbnail',()=>{
@@ -370,7 +409,7 @@ function render(root,data,u){
   const download=btn('Export PNG',()=>{if(!valid()||!thumbnailDialog.open||!currentModel)return;const file=api.filename(currentModel);canvas.toBlob(blob=>{if(!blob||!valid()||!thumbnailDialog.open){status.textContent='Export unavailable.';return;}const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=file;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');},'primary-action');
   shell.append(bar,canvas,settings,download,status);thumbnailDialog.append(shell);draw();thumbnailDialog.showModal();
  },'small-button bd-edit');
- actions.append(full,clean,thumbnail,copy);desk.append(controls,saveStatus,message);
+ actions.append(full,clean,replay,motion,thumbnail,copy);desk.append(controls,saveStatus,message);
  desk.append(el('p','bd-recording-help muted','Presentation: ← / → change scenes or players; ↑ / ↓ scroll if needed; H hides or restores controls; Q exits.'));
  const warning=el('p','bd-warning',data.coverage?.partial?'Some historical roster records still need review. Unresolved performance is excluded.':data.coverage?.observedTimingRecoveries?'Recorded fixture performance includes documented roster identities with unverified transaction timing.':'Past selections are recorded history, not predictions.');
  desk.append(warning);
@@ -383,8 +422,9 @@ function render(root,data,u){
  }
  desk.append(stage);
  const nav=el('nav','bd-chapters');nav.setAttribute('aria-label','Broadcast chapters');const navButtons=new Map(),navStrip=el('div','bd-nav-strip'),navStep=el('span','bd-nav-step');
- const go=id=>{if(spotlight.open||!chapters.some(c=>c[0]===id))return;chapter=id;if(presentation&&id==='story')storyIndex=0;savePreparation();paint();};
+ const go=id=>{if(spotlight.open||!chapters.some(c=>c[0]===id))return;slideDirection=chapters.findIndex(c=>c[0]===id)>=chapters.findIndex(c=>c[0]===chapter)?1:-1;chapter=id;if(presentation&&id==='story')storyIndex=0;savePreparation();paint();};
  const step=delta=>{
+ slideDirection=delta;
  if(chapter==='story'&&presentation){const i=storyStep(storyIndex,current().stories.length,delta);if(i!==null){storyIndex=i;paint();return;}}
  const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index]){go(chapters[index][0]);if(presentation&&chapter==='story'&&delta<0){storyIndex=Math.max(0,current().stories.length-1);paint();}}
  };
@@ -400,6 +440,7 @@ function render(root,data,u){
   if(command.kind==='player')cyclePlayer(command.delta);
   else if(command.kind==='scene'){step(command.delta);desk.focus({preventScroll:true});}
   else if(command.kind==='chrome'){if(!e.repeat)setClean(!cleanRecording);}
+  else if(command.kind==='replayIntro'){if(!e.repeat)replayIntro();}
   else if(command.kind==='exit'){if(!e.repeat)full.click();}
   else if(command.kind==='scroll'){stage.scrollBy({top:command.delta*120,behavior:'instant'});}
  }
@@ -484,17 +525,18 @@ function render(root,data,u){
   for(const m of observed){const row=el('details','bd-moves'),summary=el('summary',''),identity=el('span','bd-move-identity');identity.append(icon('taken',m.name),el('strong','',m.name));summary.append(identity,el('span','bd-small muted','Seen in '+m.enteredGames+' '+(m.enteredGames===1?'game':'games')));row.append(summary);const list=el('div','bd-move-list');for(const v of m.observedMoves){const entry=el('div','bd-move-entry');entry.append(el('span','',v.name),el('strong','',v.games+' '+(v.games===1?'game':'games')));list.append(entry);}row.append(list);moves.append(row);}
  }
  function matchupOpening(parent,sides){
-  const hero=el('div','bd-matchday'+(sides.length===2?' bd-matchday-pair':'')),state=current();
+  const hero=el('div','bd-matchday bd-cinema'+(sides.length===2?' bd-matchday-pair':'')),state=current();
+  if(sides[0]?.colour)hero.style.setProperty('--cin-left',sides[0].colour);if(sides[1]?.colour)hero.style.setProperty('--cin-right',sides[1].colour);
   for(const [i,t] of sides.entries()){
    const side=tint(el('article','bd-matchday-team bd-matchday-'+(i===0?'left':'right')),t),names=el('header','bd-matchday-name');
    names.append(el('h3','',t.name));if(t.lastRecordedCoach)names.append(el('p','bd-matchday-coach',t.lastRecordedCoach));side.append(names);
    const players=featuredPlayers(t,state.openingPins.get(t.name)||[],[...picked(t)]),composition=el('div','bd-matchday-players');
-   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;halo(node,m.name);composition.append(node);}
+   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;halo(node,m.name);node.style.setProperty('--bd-reveal',String(slot===0?4:slot-1));composition.append(node);}
    if(!players.length)composition.append(el('p','muted','No roster available'));
    side.append(composition);
    const score=el('footer','bd-matchday-score');metric(score,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');metric(score,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');side.append(score);hero.append(side);
   }
-  if(sides.length===2)hero.append(el('span','bd-matchday-vs','VS'));
+  if(sides.length===2){const centre=el('div','bd-cinema-centre');centre.setAttribute('aria-hidden','true');centre.append(el('span','bd-matchday-vs','VS'));hero.append(centre);}
   parent.append(hero);
   if(!presentation){
    const editor=el('section','bd-opening-editor bd-panel');editor.append(el('h3','','Featured players'),el('p','muted','Choose up to five per team. The first slot is the centrepiece. Auto fills remaining slots.'));
@@ -533,7 +575,7 @@ function render(root,data,u){
  }
  function renderStoryGraphic(parent,story,sides){
  if(!story){parent.append(el('p','bd-empty muted','No storylines selected.'));return;}
- const graphic=el('article','bs-slide bs-'+story.type);graphic.dataset.tone=story.tone||'team';
+ const graphic=el('article','bs-slide bs-'+story.type+' bs-motion-stage');graphic.dataset.tone=story.tone||'team';
  for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bs-left':'--bs-right',t.colour);
  const resolved=story.players.filter(p=>p.team&&p.id).map(p=>{const team=sides.find(t=>t.name===p.team);return {p,team,mon:team?.roster.find(m=>m.id===p.id)};});
  const playerArt=(team,mon,cls)=>halo(spotlightButton(team,mon,icon('taken',mon.name),cls),mon.name);
@@ -636,12 +678,12 @@ function render(root,data,u){
  scene.append(controls,preview);renderStoryGraphic(preview,story,sides);
  }
  function paint(){
-  if(!valid())return;stage.replaceChildren();stage.scrollTop=0;
+  if(!valid())return;introGeneration++;const outgoing=departScene();stage.replaceChildren();stage.scrollTop=0;
   const a=teams.find(t=>t.name===teamA.value),b=teams.find(t=>t.name===teamB.value&&t.name!==a?.name);
   if(!a)return;const selected=matches[Number(fixture.value)],sides=[a,b].filter(Boolean),index=chapters.findIndex(c=>c[0]===chapter);
   for(const [id,button] of navButtons)button.setAttribute('aria-pressed',String(chapter===id));
   navStep.textContent=(index+1)+' / '+chapters.length+(presentation&&chapter==='story'&&current().stories.length?' · '+(storyIndex+1)+'/'+current().stories.length:'');prev.disabled=index===0;next.disabled=index===chapters.length-1&&!(presentation&&chapter==='story'&&storyIndex<current().stories.length-1);
-  const scene=el('div','bd-scene');scene.dataset.chapter=chapter;const rosterRows=Math.max(1,...sides.map(t=>Math.ceil(t.roster.length/4)));scene.style.setProperty('--bd-roster-rows',String(rosterRows));
+  const scene=el('div','bd-scene');scene.dataset.chapter=chapter;scene.dataset.onAir=String(presentation);scene.dataset.direction=slideDirection<0?'back':'next';if(motionOn())scene.classList.add(chapter==='opening'?'bd-intro-wait':'bd-scene-arrive');const rosterRows=Math.max(1,...sides.map(t=>Math.ceil(t.roster.length/4)));scene.style.setProperty('--bd-roster-rows',String(rosterRows));
   const top=el('header','bd-match-head'),kicker=el('span','bd-eyebrow',fixture.value!=='custom'&&selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW');
   top.append(kicker,el('h2','',chapter==='opening'?'Highlight Match':chapters[index]?.[1]||'Team overview'));if(presentation&&chapter==='story')top.classList.add('bd-story-on-air-head');
   if(chapter!=='opening'){const context=el('div','bd-match-context');for(const [i,t] of sides.entries()){if(i)context.append(el('span','bd-context-vs','vs'));const tag=tint(el('span','bd-context-team'),t);tag.append(el('span','bd-team-dot'),el('strong','',t.name),el('span','',t.record?t.record.wins+'–'+t.record.losses:'N/A'));context.append(tag);}top.append(context);}
@@ -657,7 +699,7 @@ function render(root,data,u){
    renderStoryEditor(scene,sides);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture on this browser.'));scene.append(notes);
   }
-  stage.append(scene);queueFit();queueNames();
+  stage.append(scene);queueFit();queueNames();finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
   // Scene redraws replace the focused element. Keep keyboard
   // navigation available after every on-air redraw, not just arrow presses.
   if(presentation&&!spotlight.open)desk.focus({preventScroll:true});
