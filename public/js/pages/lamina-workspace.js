@@ -46,7 +46,7 @@ function icon(availability='unknown',name='?',style){
  k.setAttribute('aria-hidden','true');k.dataset.spriteName=name;if(style)k.dataset.spriteOverride=style;
  const urls=window.SBL?.pokemon?.spriteUrlCandidates?.(name,style)||[];
  if(!urls.length){k.textContent=name.slice(0,1).toUpperCase();return k;}
- const img=el('img','workspace-sprite');img.alt='';img.loading='lazy';img.decoding='async';
+ const img=el('img','workspace-sprite');img.alt='';img.loading=style==='broadcast'?'eager':'lazy';img.decoding='async';
  let i=0;
  img.addEventListener('error',()=>{if(++i<urls.length)img.src=urls[i];else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
  k.append(img);img.src=urls[0];return k;
