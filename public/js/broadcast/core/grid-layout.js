@@ -13,7 +13,7 @@ function formation(items,side=0,single=false){
  const out=items.map((item,i)=>{const front=i<frontCount,k=front?i:i-frontCount,pitch=front?frontPitch:backPitch,target=front?(N===1?560:N===2?445:400):285,available=front?pitch*.93:Math.min(backPitch*.85,frontPitch*1.04);let centre=left+(k+.5)*pitch;
  if(!front&&frontCount>1)centre=left+(k+1)*frontPitch;
  const d=size(item.art,target,available),anchor=item.art.anchor;
- const feet=front?838:628,lift=item.art.hover?d.h*.09:0;return {item,i,front,cx:mirror(centre),feet,lift,anchor,...d};});
+ const feet=front?838:628;const cap=(feet-155)/(d.h*(item.art.hover?1.09:1));if(cap<1){d.w*=cap;d.h*=cap;}const lift=item.art.hover?d.h*.09:0;return {item,i,front,cx:mirror(centre),feet,lift,anchor,...d};});
  for(const p of out){const l=single?70:side?1105:70,r=single?1850:side?1850:815;p.cx=Math.max(l+p.w*p.anchor,Math.min(r-p.w*(1-p.anchor),p.cx));}
  const fronts=out.filter(p=>p.front);
  for(const p of out.filter(p=>!p.front)){
