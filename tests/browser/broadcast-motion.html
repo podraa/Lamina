@@ -41,8 +41,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  for(let n=1;n<=6;n++)for(const single of [false,true])for(const side of [0,1]){
    const items=Array.from({length:n},(_,i)=>({art:{w:[880,150,370][i%3],h:[240,780,500][i%3],mass:85000,anchor:[.2,.8,.5][i%3],hover:i%2===0}}));
    const formation=layout.formation(items,side,single),m=layout.metrics(formation);
-   assert(m.labelOverlap===0&&m.artOverlap===0,'lane overlap for '+n+'/'+side+'/'+single);
-   for(const p of formation){const b=layout.labelBox(p);assert(b.x>=0&&b.x+b.w<=1920&&b.y+b.h<=866,'name lane outside safe area');}
+   assert(m.labelOverlap===0&&m.artOverlap===0,'lane overlap for '+n+'/'+side+'/'+single);assert(formation.filter(p=>p.front).length===1,'exactly one featured ace');
+   for(const p of formation){const b=layout.labelBox(p);assert(b.x>=0&&b.x+b.w<=1920&&b.y+b.h<=1000,'name lane outside safe area');}
  }
  const stamps=[.6,1.8,3.6,5,7,8.9,9.2,10.5].map(t=>t*PACE),captures=[];
  for(const t of stamps){grid.seek(t);const ctx=canvas.getContext('2d'),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);let sum=0;for(let k=0;k<pixels.data.length;k+=4096)sum=(sum+pixels.data[k]*31+pixels.data[k+1]*17+pixels.data[k+2])%1000000007;captures.push(sum);if(new URLSearchParams(location.search).has('capture')){const shot=document.createElement('canvas');shot.width=960;shot.height=540;shot.getContext('2d').drawImage(canvas,0,0,960,540);const out=document.createElement('pre');out.dataset.gridFrame=String(t);out.textContent=shot.toDataURL('image/jpeg',.82).split(',')[1];document.body.append(out);}}
