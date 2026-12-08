@@ -28,6 +28,9 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
   const i=team.index,c=colors[i],x=i?1840:80,align=i?'right':'left',words=team.name.toUpperCase().split(/\s+/),rows=words.length>1?[words.slice(0,Math.ceil(words.length/2)).join(' '),words.slice(Math.ceil(words.length/2)).join(' ')]:words;
   ctx.save();territory(i);ctx.clip();
   const p=shot?expoOut(progress(t,i?4.1:1, i?5:1.9)):expoOut(progress(t,9,10));const n=shot?12:24,step=W/n;
+  // Once the strips have assembled, paint the continuous wordmark just once.
+  // Keep the same territory clip, coordinates and lettering as the reveal.
+  if(p>=1){for(const [r,word] of rows.entries())text(word,x,340+r*208,280,c.word,align,shot?1100:940,true);ctx.restore();return;}
   for(let k=0;k<n;k++){ctx.save();poly(slatPath(k*step,step));ctx.clip();const offset=(1-p)*(k%2?-1:1)*220;for(const [r,word] of rows.entries())text(word,x+offset,340+r*208,280,c.word,align,shot?1100:940,true);ctx.restore();}ctx.restore();
  }
  function backdrop(t,pan=0,zoom=1,words=true){
@@ -78,8 +81,8 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  function draw(t,ambient=0){reset();time=clamp(t,0,HOLD);if(!readyFlag){text('LAMINA / GRID',960,505,60,PAPER,'center',900,true);kicker('PREPARING MATCH ARTWORK',960,552,'#a1aab8','center');return;}
  if(time<.85){stageSlate(time);seamLine(time,false);}
  else if(time<3.4){hero(teams[0],time,time-.85);if(time<1.55)shutter(time,.85,1.55);}
- else if(time<3.9){const p=glide(progress(time,3.4,3.9));ctx.save();ctx.translate(-W*p,0);hero(teams[0],time,2.55);ctx.restore();ctx.save();ctx.translate(W*(1-p),0);hero(teams[1]||teams[0],time,.9);ctx.restore();const x=W*(1-p);poly([[x-LEAN*H*.5-20,0],[x-LEAN*H*.5+20,0],[x+LEAN*H*.5+20,H],[x+LEAN*H*.5-20,H]],INK);line(x-LEAN*H*.5,0,x+LEAN*H*.5,H,'#ced8e7',3);}
- else if(time<6&&teams.length>1){hero(teams[1],time,time-3.9);if(time<4.6)shutter(time,3.9,4.6);}
+ else if(time<3.9){const p=glide(progress(time,3.4,3.9));ctx.save();ctx.translate(-W*p,0);hero(teams[0],time,2.55);ctx.restore();ctx.save();ctx.translate(W*(1-p),0);hero(teams[1]||teams[0],time,time-3.4);ctx.restore();const x=W*(1-p);poly([[x-LEAN*H*.5-20,0],[x-LEAN*H*.5+20,0],[x+LEAN*H*.5+20,H],[x+LEAN*H*.5-20,H]],INK);line(x-LEAN*H*.5,0,x+LEAN*H*.5,H,'#ced8e7',3);}
+ else if(time<6&&teams.length>1){hero(teams[1],time,time-3.4);}
  else if(time<9){wide(time);if(time<6.6)shutter(time,6,6.6);}
  else wide(time,ambient);
  if(debug){rect(20,20,230,32,'#07090ddd');text(frameMs.toFixed(1)+' ms · '+stats.missing.length+' missing',32,43,16,PAPER);}
@@ -88,7 +91,7 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  }
  const hitButtons=[];
  function makeHits(){hits.replaceChildren();hitButtons.length=0;for(const group of positions)for(const p of group){const b=L.box(p),button=document.createElement('button');button.type='button';button.className='lg-hit';button.dataset.bdPlayer=p.item.key;button.setAttribute('aria-label','Player spotlight: '+p.item.species);button.title=p.item.species;button.style.left=b.x/W*100+'%';button.style.top=b.y/H*100+'%';button.style.width=b.w/W*100+'%';button.style.height=b.h/H*100+'%';button.style.zIndex=p.front?'2':'1';button.addEventListener('click',()=>onPick(p.item.key));hits.append(button);hitButtons.push(button);}}
- function updateHits(){const on=readyFlag&&time>=HOLD;hits.hidden=!on;}
+ function updateHits(){const hidden=!(readyFlag&&time>=HOLD);if(hits.hidden!==hidden)hits.hidden=hidden;}
  function cancel(){if(raf)cancelAnimationFrame(raf);raf=0;}
  function tick(now){if(disposed)return;frameMs=lastFrame?now-lastFrame:0;lastFrame=now;stats.frameMs=frameMs;stats.frames=++frameCount;const elapsed=(now-start)/1000;draw(Math.min(HOLD,elapsed),elapsed>HOLD&&!holdLocked?elapsed-HOLD:0);if(elapsed<HOLD||!holdLocked)raf=requestAnimationFrame(tick);}
  function play(){if(disposed||!readyFlag)return;cancel();skipPending=false;holdLocked=false;time=0;lastFrame=0;start=performance.now();draw(0);raf=requestAnimationFrame(tick);}
