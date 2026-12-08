@@ -6,3 +6,12 @@ test('calendar extension cannot reopen persisted round, noncoach cannot pick',()
 test('signed out and cross-origin writes denied before database access',async()=>{const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:'pilot@example.test',AUTH_DB:{prepare(){throw Error('no reads');}}},url='https://example.test/api/pilot/pickem/4c8706ad-7046-4b6e-8261-b51101766e42';assert.equal((await handlePickem(new Request(url),env,{},async()=>null)).status,401);assert.equal((await handlePickem(new Request(url,{method:'POST',headers:{origin:'https://other.test'}}),env,{},async()=>({session:{id:'ok'},user:{id:'u',email:'pilot@example.test'}}))).status,403);});
 
 test('non-playing admin has own picks and first result locks all matches even after deletion',()=>{const admin=[...coaches,{userId:'admin',franchise:'Mod (admin)'}],f={rounds:[{week:'1',matches:[{home:'A',away:'B'},{home:'C',away:'D'}]}]},locks=[{week:1,locksAt:start+1000}];assert.equal(projectPickem(snapshot,f,ladder,[],admin,'admin',start+1).eligible,true);const x=projectPickem(snapshot,f,ladder,[],admin,'admin',start+2000,locks);assert.ok(x.matches.every(m=>!m.open&&m.lockReason==='first-result'));const rows=[{userId:'admin',week:1,home:'A',away:'B',winner:'A',locksAt:start+604800000,updatedAt:start+2000}];const y=projectPickem(snapshot,f,{...ladder,matchResults:[{week:1,home:'A',away:'B',winner:'A'}]},rows,admin,'admin',start+3000,locks);assert.equal(y.leaderboard.length,0);});
+
+test('only site-admin projection reveals live and locked submissions, public settled results remain correct-only',()=>{
+ const rows=[{userId:'a',week:1,home:'A',away:'B',winner:'A',locksAt:start+604800000,updatedAt:start+100},{userId:'b',week:1,home:'A',away:'B',winner:'B',locksAt:start+604800000,updatedAt:start+200}];
+ const view=(admin,results=[],now=start+300)=>projectPickem(snapshot,fixture,{...ladder,matchResults:results},rows,coaches,'a',now,[],{admin}).matches[0];
+ const live=view(true);assert.equal(live.open,true);assert.equal(live.revealMode,'site-admin');assert.deepEqual(live.revealedPicks.map(p=>p.pick),['A','B']);
+ assert.equal(view(false).revealedPicks,undefined);assert.equal(view(false,[],start+604800000).revealedPicks,undefined);
+ const result=[{week:1,home:'A',away:'B',winner:'A'}];assert.deepEqual(view(false,result).revealedPicks.map(p=>p.pick),['A']);assert.equal(view(true,result).revealedPicks.length,2);
+ assert.doesNotMatch(JSON.stringify(live),/userId/);
+});
