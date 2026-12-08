@@ -44,7 +44,7 @@ function formation(items,side=0,single=false){
 // Keep the chosen ace and all explicitly pinned slots. Choose automatic
 // supports for shape variety, restrained palette compatibility and relevance.
 function chooseEnsemble(ranked,pins=[],count=MAX_SUPPORT+1){
- const pool=ranked.filter(p=>p?.art),n=Math.min(MAX_SUPPORT+1,count,pool.length),slots=Array(n).fill(null),seen=new Set();pins=[pins[0],...pins.slice(1).filter(Boolean)].slice(0,n);
+ const pool=ranked.filter(p=>p?.art),n=Math.min(MAX_SUPPORT+1,count,pool.length),slots=Array(n).fill(null),seen=new Set();pins=pins.slice(0,n);
  for(let i=0;i<n;i++){const p=pool.find(p=>p.key===pins[i]);if(p&&!seen.has(p.key)){slots[i]=p;seen.add(p.key);}}
  if(n&&!slots[0]){slots[0]=pool.find(p=>!seen.has(p.key)&&!p.art.missing)||pool.find(p=>!seen.has(p.key));seen.add(slots[0].key);}
  const shape=p=>Math.log(Math.max(.12,p.art.w/p.art.h)),color=p=>p.art.appearance||[.5,.5,.5];
@@ -56,7 +56,7 @@ function chooseEnsemble(ranked,pins=[],count=MAX_SUPPORT+1){
    const palette=1-Math.min(1,Math.abs(distance(p,ace)-.33)/.8);
    // Broad silhouettes suit the outer wings; taller shapes fill the raised inner slots.
    const fit=1-Math.min(1,Math.abs(shape(p))*.65);
-   const value=.55*contrast+1.0*palette+1.15*fit+.70/(1+rank*.25)+(p.predicted?.35:0)-(p.art.missing?100:0);
+   const trial=slots.slice();trial[i]=p;const arranged=formation(trial.filter(Boolean));const fits=arranged.some(q=>q.item.key===p.key);const value=(fits?8:0)+.55*contrast+1.0*palette+1.15*fit+.70/(1+rank*.25)+(p.predicted?.35:0)-(p.art.missing?100:0);
    if(value>score){score=value;best=p;}
   }if(best){slots[i]=best;seen.add(best.key);}
  }
