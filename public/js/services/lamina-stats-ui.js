@@ -277,8 +277,8 @@ function render(root,data,u,{analysisOnly=false}={}){
    const name=el('h2'),actions=el('div','stat-drawer-actions'),stack=[{title,paint}];
    const back=btn('Back',()=>{if(stack.length>1){stack.pop();drawer.show();}});
    actions.append(back,btn('Close',()=>d.close()));header.append(name,actions);body.tabIndex=0;body.setAttribute('aria-label','Statistics detail');d.append(header,body);document.body.append(d);
-   const show=()=>{const entry=stack[stack.length-1];name.textContent=entry.title;d.setAttribute('aria-label',entry.title);back.hidden=stack.length===1;body.replaceChildren();body.classList.remove('stat-player-body');entry.paint(body);body.scrollTop=0;};
-   drawer={d,stack,show};d.addEventListener('close',()=>{d.remove();if(drawer?.d===d)drawer=null;},{once:true});d.addEventListener('click',e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();});show();d.showModal();actions.querySelector('button:last-child')?.focus({preventScroll:true});body.scrollTop=0;
+   const show=()=>{const entry=stack[stack.length-1];name.textContent=entry.title;d.setAttribute('aria-label',entry.title);back.hidden=stack.length===1;window.LaminaHdMotion?.stop();body.replaceChildren();body.classList.remove('stat-player-body');entry.paint(body);body.scrollTop=0;};
+   drawer={d,stack,show};d.addEventListener('close',()=>{window.LaminaHdMotion?.stop();d.remove();if(drawer?.d===d)drawer=null;},{once:true});d.addEventListener('click',e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();});show();d.showModal();actions.querySelector('button:last-child')?.focus({preventScroll:true});body.scrollTop=0;
  }
  function reveal(parent,title,paint,open=false){
    const panel=el('details','stat-reveal'),body=el('div','stat-reveal-content');
@@ -337,8 +337,8 @@ function render(root,data,u,{analysisOnly=false}={}){
      const row=aggregate(group.map(g=>({...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))})))[0];
      const hero=tint(el('div','stat-mon-hero'),m.teams),copy=el('div','stat-mon-hero-copy');
      copy.append(el('small','muted',selectedGames===games?'Season profile':'Battle / selected games'),el('h3','',m.species),el('span','stat-rank-team',m.teams?.join(', ')||'Pokémon'));if(m.points!=null)copy.append(el('small','muted',m.points+' draft points'));
-     hero.append(icon('taken',m.species,'broadcast'),copy);
-     if(row){const record=el('div','stat-mon-hero-record');record.append(el('strong','',row.kills+' / '+row.deaths+' / '+row.assists),el('small','muted','Kills / deaths / assists'));hero.append(record);}body.append(hero);
+     const portrait=icon('taken',m.species,'broadcast');hero.append(portrait,copy);
+     if(row){const record=el('div','stat-mon-hero-record');record.append(el('strong','',row.kills+' / '+row.deaths+' / '+row.assists),el('small','muted','Kills / deaths / assists'));hero.append(record);}body.append(hero);window.LaminaHdMotion?.attach(portrait,m.species);
      const trend=group.map(g=>({label:weekName(g.week)+' · '+g.teams.join(' vs '),damage:aggregate([{...g,pokemon:g.pokemon.filter(x=>matchMon(x,m))}])[0]?.damageDealt||0}));
      const moveData=observedMoves(group,m),records=group.flatMap(g=>g.pokemon.filter(x=>matchMon(x,m))),recoveryData=observedRecovery(group,m);
      const hp=(value,known=true)=>known?format(value,1)+'%':'N/A';
