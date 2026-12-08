@@ -330,7 +330,7 @@ function render(root,data,u){
   if(presentation){spotActions.append(btn('‹',()=>cyclePlayer(-1),'bd-spot-control'),btn('›',()=>cyclePlayer(1),'bd-spot-control'));spotActions.children[0].setAttribute('aria-label','Previous player');spotActions.children[1].setAttribute('aria-label','Next player');}
   spotActions.append(close);toolbar.append(spotActions);shell.append(toolbar);
   const hero=el('div','bd-spot-hero'),art=el('div','bd-spot-art'),identity=el('div','bd-spot-identity');
-  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),icon('taken',m.name));halo(art,m.name);
+  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),workspaceIcon('taken',m.name,motionEnabled&&!reduced()?'animated':'broadcast'));halo(art,m.name);
   identity.append(el('span','bd-eyebrow',t.name),el('h2','',m.name));
   if(saved.nickname)identity.append(el('p','bd-spot-nickname','“'+saved.nickname+'”'));
   if(saved.tagline)identity.append(el('p','bd-spot-tagline',saved.tagline));
@@ -549,7 +549,7 @@ function render(root,data,u){
    const candidates=[...new Map([...selected,...ranked].map(m=>[m.id,m])).values()].map(m=>{
     const key=playerKey(t.name,m.id);lookup.set(key,{t,m});const iconNode=[...legacy.querySelectorAll('[data-bd-player]')].find(node=>node.dataset.bdPlayer===key)?.querySelector('img')||icon('taken',m.name)?.querySelector('img');
     const urls=[...(window.SBL?.pokemon?.spriteUrlCandidates?.(m.name,'broadcast')||[]),iconNode?.getAttribute('src')].filter(Boolean);
-    return {key,species:m.name,form:m.id,urls,predicted:predicted.includes(m.id)};
+    return {key,species:m.name,form:m.id,urls,animatedUrls:window.SBL?.pokemon?.animatedSpriteUrlCandidates?.(m.name)||[],predicted:predicted.includes(m.id)};
    });
    return {name:t.name,manager:t.lastRecordedCoach||'',color:t.colour,record:t.record?t.record.wins+'–'+t.record.losses:'N/A',differential:t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A',featured:candidates,pins:pinKeys};
   });

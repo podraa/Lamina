@@ -569,7 +569,20 @@
     }
     return [...new Set([...urls,...spriteUrlCandidates(name,'3d')])];
   }
+  // Showdown's 3D battle-idle GIFs use exact form filenames. Do not
+  // substitute a base species or another Mega when a GIF is unavailable.
+  function animatedSpriteUrlCandidates(name){
+    const id=normalizeName(name),mega=megaParts(name),files=[];
+    const add=f=>{if(f&&!files.includes(f))files.push(f);};
+    if(mega){add(spriteFilename(name));if(mega.suffix.length>4)add(mega.base+'-mega-'+mega.suffix.slice(4));}
+    else{add(EXTRA_FORM_FILES[id]);add(FORM_FILES[id]);add(id);add(id.replace(/-/g,''));}
+    return files.filter(Boolean).map(f=>SPRITE_ROOTS.ani+encodeURIComponent(f)+'.gif');
+  }
   function spriteUrlCandidates(name,styleOverride){
+    if(styleOverride==='animated'){
+      const reduced=typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      return [...new Set([...(reduced?[]:animatedSpriteUrlCandidates(name)),...broadcastSpriteUrlCandidates(name)])];
+    }
     if(styleOverride==='broadcast')return broadcastSpriteUrlCandidates(name);
     const showcase=styleOverride==='hd';
     const style=styleOverride==='2d'?'2d':styleOverride==='3d'?'3d':showcase?'3d':getSpriteStyle();
@@ -695,6 +708,7 @@
   window.SBL.pokemon.spriteCandidates=spriteCandidates;
   window.SBL.pokemon.spriteUrl=spriteUrl;
   window.SBL.pokemon.spriteUrlCandidates=spriteUrlCandidates;
+  window.SBL.pokemon.animatedSpriteUrlCandidates=animatedSpriteUrlCandidates;
   window.SBL.pokemon.broadcastFormId=broadcastFormId;
   window.SBL.pokemon.megaPokeapiId=megaPokeapiId;
   window.SBL.pokemon.isNewMega=isNewMega;

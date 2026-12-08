@@ -22,6 +22,9 @@ The Highlight Match final hold is an editorial poster, not a roster view. Preser
 - CP4.360: larger ace and automated visual selection improved prominence but four widely spread supporting figures still looked like individual stickers; bottom support names and repeated text remained cluttered. Do not restore these.
 - CP4.361: strict maximum two atmospheric wings, compact partial overlap, no support-name rail, lighter typography, fit-aware selection.
 
+## CP4.362 approved motion enhancement
+The user accepted CP4.361's static composition. Preserve it without visual redesign. Optional exact-form 3D idle animation may run inside the existing art bounds; retain the ace hierarchy and graded supporting silhouettes. Do not animate roster grids by default. Player-card hero artwork may animate. Missing animated artwork, unavailable decoding, motion-off and reduced-motion settings must retain a usable still or frozen frame. Never substitute another Pokémon form. Animation quality and availability vary by source; no claim of universal animated coverage.
+
 ## Outstanding roadmap
 After the static composition is accepted, return to performance instrumentation, directional motion blur, GPU rendering/lighting, 60 FPS benchmarking, consistent slide identity and native video export. These are not complete and are not part of this visual patch.
 
