@@ -8,7 +8,7 @@ const bringCount=m=>m.observedBrings??m.brings??0;
 const bringLabel=m=>{const count=bringCount(m),reviewed=m.reviewedGames??m.bringGames??0,exact=m.bringExact??!!m.bringGames;if(!reviewed)return 'No games yet';if(!count)return exact?'Not brought yet':'Not confirmed yet';return 'Brought '+(exact?'':'at least ')+count+' '+(count===1?'time':'times');};
 const freq=m=>bringLabel(m);
 const lineupNote=t=>!t.recordedGames?'No games yet':t.partialLineups>0||t.completeLineups<t.recordedGames?'Some past lineups are incomplete. Confirmed appearances still count.':'';
-const chapters=[['opening','Highlight Match'],['overview','Team overview'],['prediction','Predicted six'],['performance','Key performers'],['history','Recent lineups'],['moves','Revealed moves'],['story','Storylines']];
+const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['performance','Key performers'],['moves','Revealed moves'],['story','Storylines']];
 const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt','100% = one health bar','%'],['healing','Healing provided','100% = one health bar','%']];
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
