@@ -10,7 +10,7 @@ import { projectPublishedFixtures } from './lamina-fixtures.mjs';
 import {readSeasonSnapshot,projectRosters,projectFreeAgency,attachFranchiseDirectory,reconcileOwnership} from './lamina-ownership.mjs';
 export {readSeasonSnapshot,projectRosters,projectFreeAgency,attachFranchiseDirectory} from './lamina-ownership.mjs';
 
-export const READ_SECTIONS = Object.freeze(['rosters','free-agency','season','stats','replays']);
+export const READ_SECTIONS = Object.freeze(['rosters','free-agency','season','stats','replays','draft']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JSON_HEADERS = {
   'content-type':'application/json; charset=utf-8',
@@ -54,6 +54,17 @@ export async function loadReadSection(db,userId,email,leagueId,section){
   // Replay metadata is independent of the roster/fixture JSON. A damaged
   // season snapshot must not hide already imported replay IDs.
   if (section==='replays') return {status:200,body:{...base,status:'metadata_only',...await replayMetadata(db,leagueId,season.id)}};
+  if(section==='draft'){
+    const rows=(await db.prepare(`SELECT pick_number AS pickNumber,team AS franchise,mon_name AS name,points FROM draft_picks
+      WHERE league_id=? AND season_id=? AND reverted_at IS NULL ORDER BY pick_number ASC,id ASC LIMIT 5001`).bind(leagueId,season.id).all()).results||[];
+    const picks=[],seen=new Set();let invalid=0;
+    for(const row of rows.slice(0,5000)){
+      const number=row.pickNumber,franchise=text(row.franchise,160),name=text(row.name,120);
+      if(!Number.isSafeInteger(number)||number<1||!franchise||!name||seen.has(number)){invalid++;continue;}
+      seen.add(number);picks.push({pickNumber:number,franchise,name,points:Number.isSafeInteger(row.points)&&row.points>=0?row.points:null});
+    }
+    return {status:200,body:{...base,status:picks.length?'recorded':'no_recorded_picks',picks,partial:rows.length>5000||invalid>0,invalidRecords:invalid}};
+  }
   const data=readSeasonSnapshot(seasonRow.seasonData);
   if (section==='rosters' || section==='free-agency') {
     const rows=await directory(db,leagueId,season.id);

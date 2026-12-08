@@ -5,7 +5,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
-const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
+const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters',draft:'Draft','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
 const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,adminAccess:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
 const htmlText=x=>x==null?'':String(x);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=htmlText(text);return n;};
@@ -244,6 +244,7 @@ function installMobileNavigation(){
    if(dialog.open)return;body.replaceChildren();
    section('League',[
      ['Rosters',nav('rosters'),'Browse every team'],
+     ['Draft',nav('draft'),'Original draft picks'],
      ['Match Prep',nav('prep'),'Plan your next battle'],
      ['Free Agency',nav('free-agency'),'Find available Pokémon'],
      ['Trades',nav('trades'),'Confirmed roster moves']
@@ -391,7 +392,7 @@ async function refreshView(force=false){
    else data=await readSection(view,force);
    if(id!==s.renderId||view!==s.view||league!==s.leagueId||owner!==s.data)return;
    const next=el('div','view-content');
-   ({home:renderHome,'my-team':renderTeamPage,rosters:renderRosters,'free-agency':renderAgency,season:renderSeasonPage,ladder:renderLadder,stats:renderStats,replays:renderReplays,trades:renderTrades,prep:renderPrep,mvp:renderMvp,admin:renderAdminPage,'site-admin':renderSiteAdmin})[view](next,data);
+   ({home:renderHome,'my-team':renderTeamPage,rosters:renderRosters,draft:renderDraftHistory,'free-agency':renderAgency,season:renderSeasonPage,ladder:renderLadder,stats:renderStats,replays:renderReplays,trades:renderTrades,prep:renderPrep,mvp:renderMvp,admin:renderAdminPage,'site-admin':renderSiteAdmin})[view](next,data);
    await transitions.swap(()=>{
      root.replaceChildren(next);root.dataset.league=league;root.dataset.view=view;
      if(cacheable(view))renderedViews.put(view,next);
@@ -639,6 +640,32 @@ function renderRosters(root,data){
  if(!rows.length)picker.append(el('p','small muted','No matching franchises.'));
  };
  choose(teams.find(t=>t.franchiseName===s.selected)||teams.find(t=>t.franchise?.franchiseId===activeAssignment()?.franchiseId)||teams[0]);paint();search.addEventListener('input',paint);layout.append(left,detail);root.append(layout);
+}
+function renderDraftHistory(root,data){
+ const picks=Array.isArray(data.picks)?data.picks:[],state=uiState('draft');
+ root.append(heading('Draft',data.season?.name||'Original draft picks'),el('p','muted small','Official recorded picks, before later trades and Free Agency changes.'));
+ if(data.partial)root.append(el('p','stat-coverage-inline','Some draft records could not be verified.'));
+ if(!picks.length){childrenEmpty(root,'No recorded draft picks','Current rosters are not used as a substitute.');return;}
+ const teams=[...new Set(picks.map(p=>p.franchise))].sort((a,b)=>a.localeCompare(b));
+ root.append(metrics([['Recorded picks',fmt(picks.length),'Original draft'],['Franchises',fmt(teams.length),'With recorded picks']]));
+ const controls=el('div','toolbar draft-history-controls'),team=el('select'),search=el('input'),mode=el('select'),body=el('div','draft-history-body');
+ team.setAttribute('aria-label','Filter franchise');team.append(new Option('All franchises',''));for(const name of teams)team.append(new Option(name,name));team.value=state.team||'';if(team.selectedIndex<0)team.selectedIndex=0;
+ search.type='search';search.placeholder='Find Pokémon';search.setAttribute('aria-label','Find drafted Pokémon');search.value=state.query||'';
+ mode.setAttribute('aria-label','Draft history layout');mode.append(new Option('By franchise','teams'),new Option('Pick order','order'));mode.value=state.mode==='order'?'order':'teams';
+ controls.append(team,search,mode);root.append(controls,body);
+ const tile=p=>{const item=el('div','draft-history-pick');item.append(el('span','draft-history-number','#'+p.pickNumber),icon('taken',p.name));const copy=el('div','draft-history-name');copy.append(el('strong','',p.name));if(mode.value==='order')copy.append(el('small','muted',p.franchise));item.append(copy,el('span','draft-history-cost',p.points===null?'Unpriced':p.points+' pts'));return item;};
+ function paint(){
+  state.team=team.value;state.query=search.value;state.mode=mode.value;body.replaceChildren();
+  const q=search.value.trim().toLowerCase(),rows=picks.filter(p=>(!team.value||p.franchise===team.value)&&(!q||p.name.toLowerCase().includes(q)));
+  if(!rows.length){childrenEmpty(body,'No matching picks','');return;}
+  if(mode.value==='order'){const panel=el('section','panel draft-history-panel');panel.append(el('h3','','Pick order'));const list=el('div','draft-history-list');for(const p of rows)list.append(tile(p));panel.append(list);body.append(panel);return;}
+  const grid=el('div','draft-history-grid');
+  for(const name of teams){const group=rows.filter(p=>p.franchise===name);if(!group.length)continue;const panel=el('section','panel draft-history-panel'),head=el('div','draft-history-head'),full=picks.filter(p=>p.franchise===name);
+   head.append(el('h3','',name),el('p','muted small',full.length+' picks · '+(full.every(p=>p.points!==null)?fmt(full.reduce((n,p)=>n+p.points,0))+' pts':'Points incomplete')));panel.append(head);
+   const list=el('div','draft-history-list');for(const p of group)list.append(tile(p));panel.append(list);grid.append(panel);
+  }body.append(grid);
+ }
+ team.addEventListener('change',paint);search.addEventListener('input',paint);mode.addEventListener('change',paint);paint();
 }
 function renderTrades(root,data){
  root.append(heading('Trades','League movement history'));
@@ -1329,7 +1356,26 @@ async function submitClaimDecision(requestId,decision,control,kind='claim'){
    note('Claim decision failed: '+(e?.message||'unknown'),true);
  }finally{control.disabled=false;}
 }
+function renderWeeklyEligibility(root,info){
+ if(!info?.weeklyRosters?.length||!info.writesEnabled||info.league?.leagueId!==s.leagueId)return;
+ const p=card('Weekly roster eligibility','Confirm the complete roster allowed for a fixture week. This affects replay attribution only, not current ownership or original draft picks.');
+ const week=el('select'),team=el('select'),area=el('textarea'),status=el('p','small muted'),form=el('form','roster-txn-form');
+ week.setAttribute('aria-label','Fixture week');team.setAttribute('aria-label','Franchise');area.setAttribute('aria-label','Eligible Pokémon, one per line');area.rows=12;area.required=true;area.maxLength=10000;
+ for(const r of info.weeklyRosters)week.append(new Option('Week '+r.week,String(r.week)));
+ const state=uiState('weekly-eligibility');week.value=state.week||week.options[0].value;
+ const selected=()=>info.weeklyRosters.find(r=>String(r.week)===week.value)?.teams.find(t=>t.name===team.value);
+ function fillTeams(){const old=team.value||state.team;team.replaceChildren();for(const t of info.weeklyRosters.find(r=>String(r.week)===week.value)?.teams||[])team.append(new Option(t.name,t.name));if([...team.options].some(o=>o.value===old))team.value=old;fill();}
+ function fill(){const t=selected();state.week=week.value;state.team=team.value;area.value=(t?.pokemon||[]).join('\n');status.textContent=t?.confirmed?'Confirmed weekly roster':t?.uncertain?'Reconstructed roster needs review. Edit to the actual eligible list.':'Reconstructed from recorded movements. Confirm only if accurate.';save.disabled=!t;}
+ const save=el('button','primary-action','Confirm weekly roster');save.type='submit';
+ const copy=btn('Use current roster',()=>{const current=info.teams.find(t=>t.name===team.value);if(current){area.value=current.pokemon.join('\n');status.textContent='Current roster copied. Verify it was eligible in this week before confirming.';}});
+ const controls=el('div','toolbar');controls.append(week,team,copy);form.append(controls,area,status,save);p.panel.append(form);root.append(p.panel);week.addEventListener('change',fillTeams);team.addEventListener('change',fill);fillTeams();
+ form.addEventListener('submit',async e=>{e.preventDefault();const t=selected(),pokemon=area.value.split(/\r?\n/).map(n=>n.trim()).filter(Boolean),scope=info.league.leagueId;if(!t||scope!==s.leagueId||!canLeagueAdmin()||s.view!=='admin'||!pokemon.length)return;
+ if(!confirm('Confirm '+t.name+' eligible roster for Week '+week.value+'? This does not change current ownership.'))return;
+ save.disabled=true;try{const r=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'confirm-week-roster',seasonId:info.season.id,week:Number(week.value),franchise:t.name,pokemon,expectedRevision:t.revision,confirm:true})});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Confirmation not saved');if(scope===s.leagueId&&s.view==='admin'){s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note('Weekly roster confirmed. Statistics use the updated eligibility.');}}catch(err){status.textContent=safeMsg(err);}finally{save.disabled=false;}
+ });
+}
 function renderRosterEditor(root,info){
+ renderWeeklyEligibility(root,info);
  const p=card('Manual roster transactions','Record confirmed trades and Free Agency acquisitions now or for a future fixture week. Trade credits are not deducted automatically.');
  if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){
    p.panel.append(el('p','muted small',!info?'Roster editor unavailable.':!info.writesEnabled?'Roster writes disabled.':!info.rulesConfigured?'Season roster rules need configuration.':info.status!=='reconciled'?'Restore or reconcile season participation and roster ownership first.':'Published Free Agency pool required.'));root.append(p.panel);return;

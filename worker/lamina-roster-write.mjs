@@ -7,6 +7,8 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {readSeasonSnapshot,projectRosters,reconcileOwnership,ownershipKey} from './lamina-ownership.mjs';
 import {normalizeTradeRules,validateRosterProposal} from './lamina-rules.mjs';
 import {tradeTiming,pendingMovements,orderedMovements} from './lamina-trade-timing.mjs';
+import {formId,rosterAtWeek} from './lamina-replay-facts.mjs';
+import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const res=(status,body)=>({status,body});
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
@@ -96,6 +98,39 @@ async function context(db,userId,email,leagueId){
  const rules=normalizeTradeRules(ruleRow);
  return res(200,{season,directory,ruleRow,rules,league:access.body.league});
 }
+function fixtureWeeks(snapshot){
+ return [...new Set(projectPublishedFixtures(snapshot).rounds.map(r=>Number(String(r.week).replace(/^week\s*/i,''))).filter(n=>Number.isSafeInteger(n)&&n>0&&n<=100))].sort((a,b)=>a-b);
+}
+function weeklyRosterView(snapshot,records,teams){
+ return fixtureWeeks(snapshot).map(week=>{
+  const projected=rosterAtWeek(snapshot,records,week,{historyComplete:records.length<=1000,weeklyEligibility:true});
+  return {week,teams:teams.map(t=>{const key=t.franchiseName.trim().toLowerCase(),confirmed=projected.confirmed?.has(key)===true;return {name:t.franchiseName,pokemon:[...(projected.teams.get(key)?.values()||[])],confirmed,uncertain:!confirmed&&(projected.unknownAll||[...projected.blocked].some(k=>JSON.parse(k)[0]===key)),revision:snapshot.settings?.laminaWeeklyRosters?.[String(week)]?.[t.franchiseName]?.revision||null};})};
+ });
+}
+async function saveWeeklyRoster(db,c,userId,leagueId,payload){
+ const {season,directory}=c.body,snapshot=readSeasonSnapshot(season.seasonData),week=Number(payload.week);
+ if(payload.confirm!==true||!fixtureWeeks(snapshot).includes(week))return res(400,{error:'Confirm a published fixture week'});
+ const published=projectRosters(snapshot),team=published.teams.find(t=>t.franchiseName===payload.franchise);
+ if(!team||!directory.some(d=>d.franchiseName===team.franchiseName&&d.participation==='participating'))return res(400,{error:'Select a participating franchise'});
+ const pokemon=Array.isArray(payload.pokemon)?payload.pokemon.map(n=>typeof n==='string'?n.trim():''):[];
+ if(!pokemon.length||pokemon.length>80||pokemon.some(n=>!n||n.length>120||!formId(n))||new Set(pokemon.map(formId)).size!==pokemon.length)return res(400,{error:'Provide a complete roster with unique Pokémon forms'});
+ const previous=snapshot.settings?.laminaWeeklyRosters?.[String(week)]?.[team.franchiseName];
+ if((previous?.revision||null)!==(payload.expectedRevision??null))return res(409,{error:'Weekly roster changed; refresh'});
+ const records=await movementRecords(db,leagueId,season.seasonId);
+ const data=structuredClone(snapshot),revision=crypto.randomUUID();
+ const all=data.settings.laminaWeeklyRosters||(data.settings.laminaWeeklyRosters={});
+ const weekData=all[String(week)]||(all[String(week)]={});
+ // Store only the confirmed eligibility list and revision. Do not amend
+ // current roster or transaction history.
+ Object.defineProperty(weekData,team.franchiseName,{value:{pokemon,revision,confirmedAt:new Date().toISOString()},enumerable:true,configurable:true,writable:true});
+ const check=rosterAtWeek(data,records,week,{historyComplete:records.length<=1000,weeklyEligibility:true});
+ const own=team.franchiseName.trim().toLowerCase();
+ if(!check.confirmed?.has(own))return res(400,{error:'Invalid weekly roster'});
+ if([...check.hardBlocked].some(([k,why])=>JSON.parse(k)[0]===own&&why==='Duplicate ownership across franchises'))return res(409,{error:'A Pokémon is also on another reconstructed or confirmed roster for this week. Reconcile that roster first.'});
+ const result=await db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId).run();
+ if(changed(result)!==1)return res(409,{error:'Season or access changed; refresh'});
+ return res(200,{saved:true,week,franchise:team.franchiseName,revision});
+}
 export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules,league}=c.body;
@@ -112,7 +147,7 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
-  applied,appliedPartial:records.filter(isEffectiveMovement).length>100,
+  applied,appliedPartial:records.filter(isEffectiveMovement).length>100,weeklyRosters:weeklyRosterView(snapshot,records,ownership.rosters.teams.filter(t=>t.franchise.participation==='participating')),
   timing:tradeTiming(snapshot),pending:orderedMovements(queue).map(q=>({...q,overdue:Date.parse(q.effectiveAt)<=Date.now()})),
   status:ownership.status,rulesConfigured:!!rules,writesEnabled:!!enabled,reconciliation:ownership.report});
 }
@@ -250,6 +285,7 @@ export async function applyRosterTransaction(db,userId,email,leagueId,payload,no
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
+ if(payload.action==='confirm-week-roster')return saveWeeklyRoster(db,c,userId,leagueId,payload);
  let plan;try{
   if(payload.action==='apply-now'){
    if(payload.confirm!==true)throw Error('Confirm immediate application');
