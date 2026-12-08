@@ -71,11 +71,19 @@ function loadMotion(url){
  const work=(async()=>{const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2200);try{const response=await fetch(url,{signal:abort.signal,credentials:'omit'});if(!response.ok||Number(response.headers.get('content-length'))>4*1024*1024)return null;return await decodeMotion(await response.arrayBuffer());}catch{return null;}finally{clearTimeout(timer);}})();
  motionCache.set(url,work);if(motionCache.size>MOTION_LIMIT)motionCache.delete(motionCache.keys().next().value);return work;
 }
+function canvasMotionUrl(url){
+ const prefix='https://play.pokemonshowdown.com/sprites/ani/';
+ if(url.startsWith(prefix)){
+  const file=url.slice(prefix.length);
+  if(/^[a-z0-9][a-z0-9-]{0,79}\.gif$/.test(file))return '/api/sprites/idle/'+file;
+ }
+ return url;
+}
 async function acquireMotion(urls){
  if(typeof ImageDecoder!=='function')return null;
- for(const url of [...new Set(urls||[])].slice(0,2)){const result=await loadMotion(url);if(result)return result;}return null;
+ for(const url of [...new Set(urls||[])].slice(0,2)){const result=await loadMotion(canvasMotionUrl(url));if(result)return result;}return null;
 }
 function motionFrame(motion,seconds){if(!motion?.frames?.length)return null;const ms=((seconds*1000)%motion.duration+motion.duration)%motion.duration;let frame=motion.frames[0];for(const f of motion.frames){if(f.start>ms)break;frame=f;}return frame;}
 function drawMotion(ctx,motion,seconds,x,y,w,h,rear=false){const frame=motionFrame(motion,seconds);if(!frame)return false;const b=motion.bounds,scale=Math.min(w/b.w,h/b.h),dw=b.w*scale,dh=b.h*scale;ctx.drawImage(rear?frame.rear:frame.image,b.x,b.y,b.w,b.h,x+(w-dw)/2,y+h-dh,dw,dh);return true;}
-window.LaminaGridArtwork={analyseAlpha,appearance,acquire,placeholder,decodeMotion,acquireMotion,motionFrame,drawMotion};
+window.LaminaGridArtwork={analyseAlpha,appearance,acquire,placeholder,decodeMotion,acquireMotion,motionFrame,drawMotion,canvasMotionUrl};
 })();
