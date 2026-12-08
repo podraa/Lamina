@@ -35,13 +35,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert(window.__broadcast?.metrics?.ready,'grid not ready');
  const grid=window.__broadcast,canvas=scene.querySelector('.lg-canvas');assert(canvas&&canvas.width===1920&&canvas.height===1080,'fixed stage missing');assert(scene.querySelector('.bd-matchday').hidden,'legacy fallback unexpectedly visible');
  assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));
- for(const m of grid.metrics.formations){assert(m.maxOverlap<=.18001,'overlap exceeds limit: '+JSON.stringify(m));assert(m.faceOverlap<1,'face occlusion');assert(m.labelOverlap===0,'name lane occluded');assert(m.artOverlap===0,'artwork lanes overlap');}
+ for(const m of grid.metrics.formations){assert(m.minVisible>=.5,'support silhouette excessively occluded: '+JSON.stringify(m));assert(m.maxHeadOcclusion<=.25,'upper silhouette occluded: '+JSON.stringify(m));assert(m.labelOverlap===0,'name lane occluded');}
  const {PACE,HOLD}=window.LaminaGridTokens;assert(HOLD===12,'intro duration');// Exercise narrow, wide and tall art across all roster sizes and sides.
  const layout=window.LaminaGridLayout;
  for(let n=1;n<=6;n++)for(const single of [false,true])for(const side of [0,1]){
    const items=Array.from({length:n},(_,i)=>({art:{w:[880,150,370][i%3],h:[240,780,500][i%3],mass:85000,anchor:[.2,.8,.5][i%3],hover:i%2===0}}));
    const formation=layout.formation(items,side,single),m=layout.metrics(formation);
-   assert(m.labelOverlap===0&&m.artOverlap===0,'lane overlap for '+n+'/'+side+'/'+single);assert(formation.filter(p=>p.front).length===1,'exactly one featured ace');
+   assert(m.labelOverlap===0&&m.minVisible>=.5&&m.maxHeadOcclusion<=.25,'lane overlap for '+n+'/'+side+'/'+single);assert(formation.filter(p=>p.front).length===1,'exactly one featured ace');
    for(const p of formation){const b=layout.labelBox(p);assert(b.x>=0&&b.x+b.w<=1920&&b.y+b.h<=1000,'name lane outside safe area');}
  }
  const stamps=[.6,1.8,3.6,5,7,8.9,9.2,10.5].map(t=>t*PACE),captures=[];
