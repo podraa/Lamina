@@ -1,9 +1,10 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.321';
+export const WORKSPACE_RELEASE='CP4.343';
 export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
+    try{const {expirePresence}=await import('./lamina-presence.mjs');await expirePresence(env.AUTH_DB,event.scheduledTime);}catch{/* Presence cleanup must not interrupt roster activation. */}
     const {activateDueMovements,rosterWritesEnabled}=await import('./lamina-roster-write.mjs');
     if(!rosterWritesEnabled(env))return;
     const result=await activateDueMovements(env.AUTH_DB,event.scheduledTime);
@@ -80,6 +81,7 @@ export default {
       const { handlePilotAdminPeople } = await import('./lamina-admin-people.mjs');
       return handlePilotAdminPeople(request, env, ctx, getPilotSession);
     }
+    if(url.pathname.startsWith('/api/pilot/presence/')||url.pathname.startsWith('/api/pilot/admin/presence/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handlePresence}=await import('./lamina-presence.mjs');return handlePresence(request,env,ctx,getPilotSession);}
     if(url.pathname.startsWith('/api/pilot/admin/broadcast-desk/')){
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handleBroadcastDesk}=await import('./lamina-broadcast-desk.mjs');
