@@ -1,0 +1,16 @@
+/* Lamina shared typography. Manrope variable, SIL Open Font License 1.1. */
+@font-face{font-family:Manrope;src:url('/assets/fonts/manrope-variable.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap}
+:root{--lamina-type:Manrope,'Segoe UI',Inter,system-ui,sans-serif;--font:var(--lamina-type);--sans:var(--lamina-type);font-family:var(--lamina-type)}
+body{font-family:var(--lamina-type);font-weight:450;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font-family:var(--lamina-type)}
+h1,h2,h3,h4,h5,h6{font-family:var(--lamina-type);font-weight:650;letter-spacing:-.028em}
+h1{font-weight:700;letter-spacing:-.035em}
+code,pre,kbd,samp{font-family:var(--mono,ui-monospace,monospace)}
+.bd-desk .bd-match-head h2,.bd-desk .bd-opening-name h2,.bd-desk .bd-editorial-head h3,.bd-desk .bd-spot-identity h2{font-weight:650;letter-spacing:-.035em;line-height:1.13}
+.bd-desk .bd-editorial-identity h4,.bd-desk .bd-panel h3,.bd-desk .bd-side-name,.bd-desk .bd-story-group-head h4{font-weight:650;letter-spacing:-.022em}
+.bd-desk .bd-opening-foot .bd-metric strong,.bd-desk .bd-editorial-stat strong,.bd-desk .bd-spot-fact strong{font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+.bd-desk .bd-poster-centre .bd-versus,.bd-desk .bd-editorial-versus .bd-versus{font-weight:750;letter-spacing:-.045em}
+.bd-desk .bd-eyebrow,.bd-desk .bd-opening-player-name,.bd-desk .bd-mon-top strong,.bd-desk .bd-six-slot strong{font-weight:650}
+.bd-desk .bd-eyebrow{letter-spacing:.12em}
+.bd-desk .bd-editorial-copy{font-weight:450;line-height:1.4}
+.entry-brand,.brand,.theme-mark{font-weight:700;letter-spacing:-.035em}
