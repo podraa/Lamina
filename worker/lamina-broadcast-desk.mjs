@@ -37,16 +37,25 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
       if(!move.name||!n(move.uses))continue;
       const old=moves.get(move.name)||{name:move.name,games:0,uses:0};old.games++;old.uses+=n(move.uses);moves.set(move.name,old);
     }
-    const brings=complete.filter(g=>list(g.pokemon).some(m=>m.franchiseName===name&&m.formId===id&&n(m.games)>0)).length;
+    const completeBrings=complete.filter(g=>list(g.pokemon).some(m=>m.franchiseName===name&&m.formId===id&&n(m.games)>0)).length;
+    // A known presence remains evidence even if the sixth slot is unresolved.
+    // Only complete previews establish an absence; never count unknown slots as benching.
+    const seenGames=new Set(monGames.filter(({m})=>n(m.games)>0||n(m.sentInGames)>0).map(({g})=>g));
+    const observedBrings=seenGames.size, reviewedGames=teamGames.length;
+    const bringExact=reviewedGames>0&&teamGames.every(g=>completeSet.has(g)||seenGames.has(g));
     const sum=key=>monGames.reduce((a,{m})=>a+n(m[key]),0);
     const healingKnown=monGames.length>0&&monGames.every(({m})=>m.healingProvidedKnown===true&&typeof m.healingProvided==='number');
-    return {id,name:p.name,points:typeof p.points==='number'?p.points:null,brings,bringGames:complete.length,recordedAppearances:monGames.filter(({m})=>n(m.games)>0).length,enteredGames:entered.length,
+    return {id,name:p.name,points:typeof p.points==='number'?p.points:null,brings:completeBrings,bringGames:complete.length,observedBrings,reviewedGames,bringExact,recordedAppearances:observedBrings,enteredGames:entered.length,
       kills:monGames.length?sum('kills'):null,deaths:monGames.length?sum('deaths'):null,assists:monGames.length?sum('assists'):null,damage:monGames.length?sum('damageDealt'):null,
       healing:healingKnown?sum('healingProvided'):null,observedMoves:[...moves.values()].sort((a,b)=>b.games-a.games||b.uses-a.uses||a.name.localeCompare(b.name)).slice(0,8)};
-  }).sort((a,b)=>b.brings-a.brings||b.recordedAppearances-a.recordedAppearances||n(b.damage)-n(a.damage)||a.name.localeCompare(b.name));
+  }).sort((a,b)=>b.observedBrings-a.observedBrings||b.brings-a.brings||b.recordedAppearances-a.recordedAppearances||n(b.damage)-n(a.damage)||a.name.localeCompare(b.name));
   const recent=teamGames.slice(-4).reverse().map(g=>{
     const idx=g.teams.indexOf(name),opponent=g.teams[1-idx],rows=list(g.pokemon).filter(m=>m.franchiseName===name&&n(m.games)>0);
-    return {week:g.week,opponent,winner:g.winner===name?'W':g.winner===opponent?'L':'?',complete:completeSet.has(g),lineup:rows.map(m=>safeLabel(m.species)).filter(Boolean)};
+    const observed=list(g.battleView?.pokemon).filter(m=>m.franchiseName===name&&(n(m.games)>0||n(m.sentInGames)>0));
+    // Raw replay observations are display-only, not current-roster attribution.
+    const unique=items=>[...new Map(items.filter(m=>m.formId&&m.species).map(m=>[m.formId,m])).values()];
+    const raw=unique(observed),verified=unique(rows),useObserved=raw.length>verified.length&&raw.length<=6;
+    return {week:g.week,opponent,winner:g.winner===name?'W':g.winner===opponent?'L':'?',complete:completeSet.has(g),lineupSource:useObserved?'observed':'matched',lineup:(useObserved?raw:verified).map(m=>safeLabel(m.species)).filter(Boolean)};
   });
   const lastCoach=teamGames.slice().reverse().map(g=>g.coaches?.[g.teams.indexOf(name)]).find(Boolean)||null;
   return {name,colour:/^#[a-f0-9]{6}$/i.test(t.colour||'')?t.colour:null,lastRecordedCoach:lastCoach,record:record?{wins:record.wins,losses:record.losses,games:record.games,differential:record.differential,rank:record.rank}:null,recordedGames:teamGames.length,completeLineups:complete.length,partialLineups:teamGames.length-complete.length,roster:rosterRows,recent};
