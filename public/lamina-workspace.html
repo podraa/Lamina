@@ -35,8 +35,8 @@
 <script src="/js/services/lamina-thumbnail.js?v=CP4.344" defer></script>
 <script src="/js/services/lamina-broadcast-desk.js?v=CP4.345" defer></script>
 <link rel="stylesheet" href="/css/pages/lamina-draft-history.css?v=CP4.338">
-<script src="/js/pages/lamina-workspace.js?v=CP4.343" defer></script>
-<link rel="stylesheet" href="/css/pages/lamina-live-activity.css?v=CP4.343">
+<script src="/js/pages/lamina-workspace.js?v=CP4.346" defer></script>
+<link rel="stylesheet" href="/css/pages/lamina-live-activity.css?v=CP4.346">
 </head>
 <body data-theme="trainer">
 <div class="app-shell">
@@ -75,10 +75,10 @@
       <div id="notice" class="notice" role="status" aria-live="polite">Connecting to your Lamina league…</div>
       <div class="content-wrap">
         <div id="userPreviewBanner" class="user-preview-banner" hidden><span><strong>User preview</strong> · Your own account, admin controls hidden. Permissions are unchanged.</span><button type="button" id="exitUserPreview" class="small-button">Exit preview</button></div>
+        <div id="presenceNotice" class="presence-notice" hidden><span id="presenceDescription">Your online status and current general section are visible to site admins.</span><button type="button" id="presenceSharing" class="presence-toggle" aria-pressed="true">Turn off</button></div>
         <div id="viewRoot" class="view-root" aria-live="polite"></div>
         <footer class="site-footer">
           <span>lamina <span class="footer-muted">/ built for competitive draft leagues</span></span>
-          <button type="button" id="presenceSharing" class="small-button" hidden aria-pressed="false">Share online activity</button>
           <span id="workspaceRelease">Staging</span>
         </footer>
       </div>

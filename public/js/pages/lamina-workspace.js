@@ -1295,12 +1295,15 @@ function renderMvpOverview(root,data,{settings=false}={}){
  if(!list.children.length)list.append(el('p','small muted','No matches for this filter.'));}
  week.addEventListener('change',paint);filter.addEventListener('change',paint);paint();
 }
-// Voluntary, coarse presence. Never collect private contents or inputs.
+// Default-on, disclosed coarse presence. Never collect private contents or inputs.
  let presenceBusy=false,presencePending=false,lastPresence='',lastPulse=0,presenceTimer=null;
- const sharingPresence=()=>!!s.profile?.accountId&&store.get(accountKey('presence-sharing'),'off')==='on';
+ const sharingPresence=()=>!!s.profile?.accountId&&store.get(accountKey('presence-sharing'),'on')!=='off';
  function syncPresenceControl(){
  const control=$('presenceSharing');if(!control)return;
- control.hidden=!s.profile?.accountId;control.textContent=sharingPresence()?'Activity sharing: On':'Share online activity';control.setAttribute('aria-pressed',String(sharingPresence()));
+ const enabled=sharingPresence(),notice=$('presenceNotice'),description=$('presenceDescription');
+ if(notice)notice.hidden=!s.profile?.accountId;
+ control.hidden=!s.profile?.accountId;control.textContent=enabled?'Turn off':'Turn on';control.setAttribute('aria-label',enabled?'Turn off online activity sharing':'Turn on online activity sharing');control.setAttribute('aria-pressed',String(enabled));
+ if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins.':'Online activity sharing is off.';
  }
  async function pulsePresence(force=false){
  if(!s.profile?.accountId||!s.leagueId||!sharingPresence()||document.visibilityState!=='visible')return;
@@ -1315,9 +1318,13 @@ function renderMvpOverview(root,data,{settings=false}={}){
  async function togglePresence(){
  if(!s.profile?.accountId||!s.leagueId)return;
  const on=sharingPresence();
- if(!on&&!confirm('Share your online status and current general Lamina section with site admins? No private content is shared. You can turn this off anytime.'))return;
  store.set(accountKey('presence-sharing'),on?'off':'on');syncPresenceControl();
  if(!on){lastPresence='';lastPulse=0;void pulsePresence(true);return;}
+ await stopPresence();
+ }
+ async function stopPresence(){
+ if(!s.profile?.accountId||!s.leagueId)return;
+ lastPresence='';lastPulse=0;
  while(presenceBusy)await new Promise(r=>setTimeout(r,50));
  if(sharingPresence())return;
  try{await fetch('/api/pilot/presence/'+encodeURIComponent(s.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'stop'})});}catch{}
@@ -1326,7 +1333,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
  $('presenceSharing')?.addEventListener('click',()=>void togglePresence());
  if(presenceTimer===null)presenceTimer=setInterval(()=>void pulsePresence(),45000);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void pulsePresence(true);});
- window.addEventListener('storage',e=>{if(s.profile?.accountId&&e.key===accountKey('presence-sharing')){syncPresenceControl();if(sharingPresence())void pulsePresence(true);}});
+ window.addEventListener('storage',e=>{if(s.profile?.accountId&&e.key===accountKey('presence-sharing')){syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}});
  }
  function renderSettings(root){
  root.replaceChildren();
@@ -1877,14 +1884,14 @@ function renderLiveActivity(root){
  if(!canSiteAdmin())return;
  const scope=currentScope(),league=s.leagueId,id=s.renderId;
  const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&root.isConnected&&!root.hidden;
- const panel=card('Live activity','Members who voluntarily share their online status in this league. A visible tab checking in within two minutes counts as online; hidden or opted-out users may not appear.');
+ const panel=card('Live activity','Online members in this league. A visible tab checking in within two minutes counts as online; hidden tabs and members who turn sharing off may not appear.');
  const status=el('p','small muted','Loading…'),list=el('div','live-activity-list');
  let busy=false;
  async function refresh(){if(busy||!valid())return;busy=true;try{
  const data=await request('/api/pilot/admin/presence/'+encodeURIComponent(league));if(!valid())return;if(data.leagueId!==league||!Array.isArray(data.people))throw Error('Activity scope check failed');
- list.replaceChildren();status.textContent=data.people.length+' sharing online now'+(data.partial?' (partial list)':'')+' · Refreshes every 15 seconds';
+ list.replaceChildren();status.textContent=data.people.length+' online now'+(data.partial?' (partial list)':'')+' · Refreshes every 15 seconds';
  for(const p of data.people){const row=el('div','live-activity-row'),identity=el('div');identity.append(el('strong','',p.name),el('small','muted',p.franchise||'Unassigned'));row.append(el('span','live-activity-dot'),identity,el('span','',p.section),el('small','muted',p.secondsAgo+'s ago'));list.append(row);}
- if(!data.people.length)list.append(el('p','muted','No opted-in members are currently online.'));
+ if(!data.people.length)list.append(el('p','muted','No members currently sharing online activity.'));
  }catch(e){if(valid()){list.replaceChildren();status.textContent=safeMsg(e);}}finally{busy=false;}}
  panel.head.append(btn('Refresh',()=>void refresh(),'small-button'));panel.panel.append(status,list);root.append(panel.panel);
  const timer=setInterval(()=>{if(!root.isConnected||!canSiteAdmin()||currentScope()!==scope||s.renderId!==id){clearInterval(timer);list.replaceChildren();return;}if(valid()&&document.visibilityState==='visible')void refresh();},15000);
