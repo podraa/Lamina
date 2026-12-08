@@ -1,0 +1,28 @@
+# Lamina broadcast design contract
+
+## Current direction (CP4.361)
+Ace = subject. Support = atmosphere. Text = minimal.
+
+The Highlight Match final hold is an editorial poster, not a roster view. Preserve the accepted twelve-second animation, existing wipe, ignition, reveal sequence, presentation controls, reduced-motion behavior and spotlight access. Do not redesign animation unless specifically requested.
+
+### Hard constraints
+- Exactly one full-colour foreground ace per nonempty team, with at most two subordinate background silhouettes. No more than two, even for a large roster. Omit a supporting asset if it cannot fit within the compact overlapping formation.
+- The ace is the dominant subject. Supporting art is nearly monochrome, low opacity, and fades toward its base. No independent supporting podiums, halos, shadows, or distant floating stickers.
+- Prefer shape-aware fitting and palette harmony from the actual roster. Keep the ace choice and respect manually selected support preferences where they fit. Older five-slot preferences are read in order, with spare older pins filling vacant support slots only; no more than two wings.
+- One visible ace caption per team. No supporting name rail, slot labels, numbered labels, or extra supporting text. Supporting figures remain selectable by their artwork, with accessible names.
+- Team identity and one concise coach/record/differential line; a quiet VS and Lamina brand mark. No giant background wordmarks, duplicate record labels, heavy statistic panels, decorative dividers under the cast, perspective floor grid, or individual cards.
+- Keep text and primary art clear, with empty space. Do not add effects to compensate for an unattractive static composition.
+- CI tests guard these constraints; actual rendered screenshots remain the aesthetic acceptance gate.
+
+## Revision history / do not regress
+- Early intro experiments: rejected arbitrary sprite spacing, static backgrounds, halos, ordering and generic fade-in. Preserve cohesive camera and shutter motion.
+- CP4.355–357: starting-grid platforms, angled labels, dense wordmarks and equal-weight lineup made the image cluttered. Protected label lanes fixed obstruction but still looked like a roster.
+- CP4.358: large ace plus a separate supporting strip was less dense but did not create a coherent cast.
+- CP4.359: user preferred the fan-out behind the ace; retain the depth concept, not a separate row.
+- CP4.360: larger ace and automated visual selection improved prominence but four widely spread supporting figures still looked like individual stickers; bottom support names and repeated text remained cluttered. Do not restore these.
+- CP4.361: strict maximum two atmospheric wings, compact partial overlap, no support-name rail, lighter typography, fit-aware selection.
+
+## Outstanding roadmap
+After the static composition is accepted, return to performance instrumentation, directional motion blur, GPU rendering/lighting, 60 FPS benchmarking, consistent slide identity and native video export. These are not complete and are not part of this visual patch.
+
+Any future design change should explicitly compare against this contract and the rejected revisions. If the user revises a rule, update this document and corresponding tests instead of allowing accidental drift.

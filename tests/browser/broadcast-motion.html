@@ -34,15 +34,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const scene=stage.firstElementChild;assert(scene.dataset.chapter==='opening','opening missing');
  assert(window.__broadcast?.metrics?.ready,'grid not ready');
  const grid=window.__broadcast,canvas=scene.querySelector('.lg-canvas');assert(canvas&&canvas.width===1920&&canvas.height===1080,'fixed stage missing');assert(scene.querySelector('.bd-matchday').hidden,'legacy fallback unexpectedly visible');
- assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));assert(grid.metrics.selected.every((names,i)=>names.length===5&&new Set(names).size===5&&names[0]===teams[i].roster[0].name&&names.every(name=>teams[i].roster.some(m=>m.name===name))),'ensemble selected invalid players or changed ace');
- for(const m of grid.metrics.formations){assert(m.minVisible>=.5,'support silhouette excessively occluded: '+JSON.stringify(m));assert(m.maxHeadOcclusion<=.25,'upper silhouette occluded: '+JSON.stringify(m));assert(m.labelOverlap===0,'name lane occluded');}
+ assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));assert(grid.metrics.selected.every((names,i)=>names.length>=2&&names.length<=3&&new Set(names).size===names.length&&names[0]===teams[i].roster[0].name&&names.every(name=>teams[i].roster.some(m=>m.name===name))),'ensemble selected invalid players or changed ace');
+ for(const m of grid.metrics.formations){assert(m.minVisible>=.239,'support entirely obscured: '+JSON.stringify(m));assert(m.supportCount<=2&&m.captionCount===1&&m.maxWingDistance<=250,'poster hierarchy regression');assert(m.labelOverlap===0,'name lane occluded');}
  const {PACE,HOLD}=window.LaminaGridTokens;assert(HOLD===12,'intro duration');// Exercise narrow, wide and tall art across all roster sizes and sides.
  const layout=window.LaminaGridLayout;
  for(let n=1;n<=6;n++)for(const single of [false,true])for(const side of [0,1]){
    const items=Array.from({length:n},(_,i)=>({art:{w:[880,150,370][i%3],h:[240,780,500][i%3],mass:85000,anchor:[.2,.8,.5][i%3],hover:i%2===0}}));
    const formation=layout.formation(items,side,single),m=layout.metrics(formation);
-   assert(m.labelOverlap===0&&m.minVisible>=.5&&m.maxHeadOcclusion<=.25,'lane overlap for '+n+'/'+side+'/'+single);assert(formation.filter(p=>p.front).length===1,'exactly one featured ace');
-   for(const p of formation){const b=layout.labelBox(p);assert(b.x>=0&&b.x+b.w<=1920&&b.y+b.h<=1000,'name lane outside safe area');}
+   assert(m.labelOverlap===0&&m.minVisible>=.239&&m.supportCount<=2&&m.captionCount===1&&m.maxWingDistance<=250,'lane overlap for '+n+'/'+side+'/'+single);assert(formation.filter(p=>p.front).length===1,'exactly one featured ace');
+   for(const p of formation){const b=layout.labelBox(p);if(p.front)assert(b.x>=0&&b.x+b.w<=1920&&b.y>=851&&b.y+b.h<=930,'ace name outside safe area');else assert(b===null,'support caption reintroduced');}
  }
  const stamps=[.6,1.8,3.6,5,7,8.9,9.2,10.5].map(t=>t*PACE),captures=[];
  for(const t of stamps){grid.seek(t);const ctx=canvas.getContext('2d'),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);let sum=0;for(let k=0;k<pixels.data.length;k+=4096)sum=(sum+pixels.data[k]*31+pixels.data[k+1]*17+pixels.data[k+2])%1000000007;captures.push(sum);if(new URLSearchParams(location.search).has('capture')){const shot=document.createElement('canvas');shot.width=960;shot.height=540;shot.getContext('2d').drawImage(canvas,0,0,960,540);const out=document.createElement('pre');out.dataset.gridFrame=String(t);out.textContent=shot.toDataURL('image/jpeg',.82).split(',')[1];document.body.append(out);}}
@@ -56,7 +56,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
  grid.seek(HOLD);await sleep(60);
  const r=canvas.getBoundingClientRect();assert(Math.abs(r.width/r.height-16/9)<.035,'stage not 16:9');assert(r.bottom<=stage.getBoundingClientRect().bottom+3,'stage exceeds presentation');
- assert(scene.querySelectorAll('.lg-hit:not(.lg-caption-hit)').length===10&&scene.querySelectorAll('.lg-caption-hit').length===10,'ten art and ten caption targets');
+ assert(scene.querySelectorAll('.lg-hit:not(.lg-caption-hit)').length===grid.metrics.selected.flat().length&&scene.querySelectorAll('.lg-caption-hit').length===2,'one caption per ace and clickable artwork');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');
  assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'multiple outgoing frames');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='history','rapid navigation');
