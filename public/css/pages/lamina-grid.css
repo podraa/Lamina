@@ -1,0 +1,18 @@
+/* Highlight Match is a virtual 1920x1080 stage, never a reflowing card grid. */
+.bd-desk .lg-stage{position:relative;aspect-ratio:16/9;width:100%;max-width:100%;margin-inline:auto;isolation:isolate;overflow:hidden;background:#07090d;user-select:none;border-radius:0}
+.bd-desk .lg-canvas{display:block;width:100%;height:100%;object-fit:contain}
+.bd-desk .lg-hit-layer{position:absolute;inset:0;pointer-events:none}
+.bd-desk .lg-hit-layer[hidden],.bd-desk .bd-matchday[hidden]{display:none!important}
+.bd-desk .lg-hit{position:absolute;pointer-events:auto;background:transparent;border:0;padding:0;margin:0;cursor:pointer;border-radius:0}
+.bd-desk .lg-hit:focus-visible{outline:2px solid #f2f0ea;outline-offset:-3px}
+.bd-desk .lg-fallback{margin:0;padding:6px 10px;font-size:12px;color:#f2f0ea;background:#713b33}
+.bd-desk .bd-grid-active>.bd-match-head{display:none}
+.bd-desk .bd-grid-active{gap:18px}
+.bd-presenting .bd-scene.bd-grid-active{box-sizing:border-box;display:grid;grid-template-rows:minmax(0,1fr);align-items:center;justify-items:center;align-content:center;gap:0;overflow:hidden;background:#07090d;padding:0}
+.bd-presenting .bd-grid-active>.lg-stage{width:min(100%,calc(var(--bd-stage-height,100vh) * 16 / 9));max-height:var(--bd-stage-height,100vh);aspect-ratio:16/9}
+.bd-presenting.bd-clean-recording .lg-stage,.bd-presenting.bd-clean-recording .lg-hit{cursor:none}
+.bd-presenting.bd-clean-recording .lg-hit:focus-visible{outline:0}
+.bd-grid-active .bd-matchday-model::before,.bd-grid-active .bd-matchday-model::after,.bd-matchday .bd-matchday-model.bd-type-halo::before{display:none}
+.bd-motion-outgoing:has(.bd-grid-active){animation:lg-shutter-close .36s cubic-bezier(.76,0,.24,1) both}
+@keyframes lg-shutter-close{0%{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}100%{clip-path:polygon(0 0,0 0,0 100%,0 100%)}}
+@media(prefers-reduced-motion:reduce){.bd-motion-outgoing:has(.bd-grid-active){animation:none!important}}

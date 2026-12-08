@@ -1,0 +1,38 @@
+/* Alpha-normalised source artwork. No cross-origin canvas reads without CORS. */
+(function(){
+'use strict';
+const cache=new Map(),LIMIT=48,MAX=1024;
+function canvas(w,h){const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(w));c.height=Math.max(1,Math.ceil(h));return c;}
+function analyseAlpha(bytes,w,h){
+ let minX=w,minY=h,maxX=-1,maxY=-1,mass=0;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=bytes[(y*w+x)*4+3];if(a<=12)continue;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);mass+=a/255;}
+ if(maxX<0)return null;
+ const bw=maxX-minX+1,bh=maxY-minY+1;let foot=0,lowerMass=0,lowestMin=w,lowestMax=-1;
+ for(let y=Math.max(minY,Math.floor(maxY-bh*.25));y<=maxY;y++)for(let x=minX;x<=maxX;x++){const a=bytes[(y*w+x)*4+3]/255;if(a<=12/255)continue;lowerMass+=a;foot+=x*a;if(y>=maxY-bh*.05){lowestMin=Math.min(lowestMin,x);lowestMax=Math.max(lowestMax,x);}}
+ return {x:minX,y:minY,w:bw,h:bh,mass,anchor:lowerMass?Math.max(.12,Math.min(.88,(foot/lowerMass-minX)/bw)):.5,hover:(lowestMax-lowestMin+1)/bw<.15&&lowerMass/mass<.08};
+}
+function prepare(img,name){
+ const scale=Math.min(1,MAX/Math.max(img.naturalWidth,img.naturalHeight)),full=canvas(img.naturalWidth*scale,img.naturalHeight*scale),ctx=full.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(img,0,0,full.width,full.height);
+ const raw=ctx.getImageData(0,0,full.width,full.height),a=analyseAlpha(raw.data,full.width,full.height);
+ if(!a)throw Error('Empty artwork');
+ const cropped=canvas(a.w,a.h),c=cropped.getContext('2d',{willReadFrequently:true});
+ c.drawImage(full,a.x,a.y,a.w,a.h,0,0,a.w,a.h);
+ // Clean only low-alpha edge contamination, preserving fine details.
+ const pixels=c.getImageData(0,0,a.w,a.h),p=pixels.data,copy=new Uint8ClampedArray(p);
+ for(let y=1;y<a.h-1;y++)for(let x=1;x<a.w-1;x++){const i=(y*a.w+x)*4;if(p[i+3]<=12){p[i+3]=0;continue;}if(p[i+3]>=200)continue;let best=i;for(const j of [i-4,i+4,i-a.w*4,i+a.w*4])if(copy[j+3]>copy[best+3])best=j;if(copy[best+3]>215){for(let k=0;k<3;k++)p[i+k]=Math.round(.35*copy[i+k]+.65*copy[best+k]);}}
+ c.putImageData(pixels,0,0);
+ // Mild shared directional grade; retain the artwork's baked lighting.
+ c.globalCompositeOperation='source-atop';const grade=c.createLinearGradient(0,0,a.w*.8,a.h);grade.addColorStop(0,'rgba(234,242,255,.05)');grade.addColorStop(.65,'rgba(0,0,0,0)');grade.addColorStop(1,'rgba(7,9,13,.18)');c.fillStyle=grade;c.fillRect(0,0,a.w,a.h);c.globalCompositeOperation='source-over';
+ const silhouette=canvas(a.w,a.h),s=silhouette.getContext('2d');s.drawImage(cropped,0,0);s.globalCompositeOperation='source-in';s.fillStyle='#05070b';s.fillRect(0,0,a.w,a.h);
+ const rear=canvas(a.w,a.h),r=rear.getContext('2d');r.filter='brightness(.86) saturate(.89)';r.drawImage(cropped,0,0);r.filter='none';
+ // Reflections are prepared once, not recomposited per frame.
+ const reflection=canvas(a.w,a.h),rc=reflection.getContext('2d');rc.translate(0,a.h);rc.scale(1,-1);rc.drawImage(cropped,0,0);rc.setTransform(1,0,0,1,0,0);rc.globalCompositeOperation='destination-in';const fade=rc.createLinearGradient(0,0,0,a.h);fade.addColorStop(0,'rgba(255,255,255,.9)');fade.addColorStop(.7,'rgba(255,255,255,0)');rc.fillStyle=fade;rc.fillRect(0,0,a.w,a.h);
+ const hoverOverride=/tornadus|landorus|thundurus|rotom|magnemite|magneton|magnezone|genesect.*drive/i.test(name);
+ return {image:cropped,rear,silhouette,reflection,w:a.w,h:a.h,mass:a.mass,anchor:a.anchor,hover:a.hover||hoverOverride,sourceHeight:img.naturalHeight*(a.h/full.height),missing:false};
+}
+function placeholder(){return {image:null,w:340,h:420,mass:80000,anchor:.5,hover:false,sourceHeight:420,missing:true};}
+function load(url,name){if(cache.has(url))return cache.get(url);const work=new Promise((resolve,reject)=>{const img=new Image();if(!url.startsWith('data:')&&!url.startsWith('blob:'))img.crossOrigin='anonymous';const timer=setTimeout(()=>{img.onload=img.onerror=null;reject(Error('Artwork timeout'));},3500);img.onload=()=>{clearTimeout(timer);try{resolve(prepare(img,name));}catch(e){reject(e);}};img.onerror=()=>{clearTimeout(timer);reject(Error('Artwork unavailable'));};img.src=url;});cache.set(url,work);work.catch(()=>{if(cache.get(url)===work)cache.delete(url);});if(cache.size>LIMIT)cache.delete(cache.keys().next().value);return work;}
+async function acquire(urls,name){for(const url of [...new Set(urls||[])].filter(Boolean).slice(0,4)){try{return await load(url,name);}catch{}}return placeholder();}
+window.LaminaGridArtwork={analyseAlpha,acquire,placeholder};
+})();
