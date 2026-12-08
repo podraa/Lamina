@@ -90,7 +90,7 @@ function render(root,data,u){
    const facts=el('div','bd-spot-facts');
    const entries=[['Brought',m.reviewedGames>0?(m.bringExact?'':'≥')+bringCount(m):'N/A'],['KOs',fmt(m.kills)],['Damage',m.damage==null?'N/A':fmt(m.damage)+'%'],['Healing',m.healing==null?'N/A':fmt(m.healing)+'%']];
    for(const [label,value] of entries){const item=el('div','bd-spot-fact');item.append(el('span','',label),el('strong','',value));facts.append(item);}shell.append(facts);
-   shell.append(el('p','bd-spot-source','Recorded season statistics'));
+   shell.append(el('p','bd-spot-source',m.replayOnlyBrings>0?'Bring count includes replay observations. Performance uses verified roster records only.':'Recorded season statistics'));
   }
   if(saved.funFact||saved.customLabel&&saved.customValue){
    const extra=el('div','bd-spot-extra');extra.append(el('span','bd-eyebrow','CASTER’S TAKE'));
@@ -134,8 +134,16 @@ function render(root,data,u){
   try{await navigator.clipboard.writeText(lines.join('\n'));message.textContent='Video outline copied.';}catch{message.textContent='Clipboard unavailable. Select and copy the displayed notes.';}
  },'small-button');
  actions.append(full,copy);desk.append(controls,message);
- const warning=el('p','bd-warning',data.coverage?.partial?'Some past lineups are incomplete. Known appearances still count; missing Pokémon are not guessed.':'Past selections are recorded history, not predictions.');
- desk.append(warning,stage);
+ const warning=el('p','bd-warning',data.coverage?.partial?'Some historical roster records need review. Replay-confirmed selections still count; official performance remains roster-verified.':'Past selections are recorded history, not predictions.');
+ desk.append(warning);
+ if(data.rosterReview?.length){
+  const review=el('details','bd-roster-review');review.append(el('summary','','Roster review · '+data.rosterReview.length+' unresolved records'));
+  review.append(el('p','muted','Private diagnostic list for all teams. This does not change historical ownership or official statistics.'));
+  const lines=data.rosterReview.map(d=>'Week '+String(d.week).replace(/^week\s*/i,'')+' · '+d.team+' · '+d.observed+' · '+d.reason+(d.candidates?.length?' · roster candidates: '+d.candidates.join(', '):''));
+  const output=el('div','bd-review-lines');for(const line of lines)output.append(el('p','',line));
+  review.append(btn('Copy roster review',async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));message.textContent='Roster review copied.';}catch{message.textContent='Select and copy the review text.';}},'small-button'),output);desk.append(review);
+ }
+ desk.append(stage);
  const nav=el('nav','bd-chapters');nav.setAttribute('aria-label','Broadcast chapters');const navButtons=new Map(),navStrip=el('div','bd-nav-strip'),navStep=el('span','bd-nav-step');
  const go=id=>{if(spotlight.open||!chapters.some(c=>c[0]===id))return;chapter=id;paint();};
  const step=delta=>{const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index])go(chapters[index][0]);};
@@ -174,13 +182,13 @@ function render(root,data,u){
     message.textContent='';sync();
    },'bd-mon');
    const top=el('div','bd-mon-top');top.append(icon('taken',m.name),el('strong','',m.name));tile.append(top);
-   const usage=el('span','bd-bring',bringLabel(m));tile.append(usage);
+   const usage=el('span','bd-bring',bringLabel(m));tile.append(usage);if(m.replayOnlyBrings>0){const evidence=el('span','bd-replay-note','Replay confirmed');evidence.title='Selection observed in replay; some official season statistics are not attributed.';tile.append(evidence);}
    if((m.reviewedGames??m.bringGames)>0){const track=el('span','bd-usage-track'),fill=el('span','bd-usage-fill');fill.style.width=Math.max(0,Math.min(100,100*bringCount(m)/(m.reviewedGames??m.bringGames)))+'%';track.append(fill);tile.append(track);}
    else tile.append(el('span','bd-usage-empty'));
    const metrics=el('div','bd-mon-stats');
-   metrics.append(el('span','',m.kills===null?'KOs: N/A':fmt(m.kills)+(m.kills===1?' KO':' KOs')),el('span','',m.damage===null?'Damage: N/A':fmt(m.damage)+'% damage'));tile.append(metrics);
+   if(m.kills===null&&m.damage===null)metrics.append(el('span','','No attributed stats'));else metrics.append(el('span','',m.kills===null?'KOs: N/A':fmt(m.kills)+(m.kills===1?' KO':' KOs')),el('span','',m.damage===null?'Damage: N/A':fmt(m.damage)+'% damage'));tile.append(metrics);
    const cell=el('div','bd-mon-cell');cell.append(tile);
-   if(!presentation){const cardBtn=btn('Player card',()=>openSpotlight(t,m),'bd-card-edit');cardBtn.setAttribute('aria-label','Open player card for '+m.name);cell.append(cardBtn);}
+   if(!presentation){const cardBtn=btn('↗',()=>openSpotlight(t,m),'bd-card-edit');cardBtn.title='Player card';cardBtn.setAttribute('aria-label','Open player card for '+m.name);cell.append(cardBtn);}
    buttons.set(m.id,{tile,m});grid.append(cell);
   }
   box.append(grid);

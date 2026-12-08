@@ -182,3 +182,28 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 .bd-spot-toggle{display:flex;gap:8px;align-items:center;font-size:.9rem}
 @media(max-width:620px){.bd-spot-hero{grid-template-columns:minmax(0,1fr);gap:12px}.bd-spot-art{min-height:120px}.bd-spot-art .mon-glyph,.bd-spot-art .workspace-sprite{height:140px}.bd-spot-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.bd-spotlight{gap:14px}}
 @media(prefers-reduced-motion:reduce){.bd-spotlight{animation:none}}
+
+/* CP4.331: clean aligned roster selection, with compact card affordances. */
+.bd-desk .bd-roster-review{border:1px solid var(--line);border-radius:10px;padding:12px 16px;color:var(--muted);font-size:.875rem}
+.bd-roster-review summary{cursor:pointer;font-weight:650}
+.bd-review-lines{max-height:320px;overflow:auto;margin-top:12px}
+.bd-review-lines p{margin:0;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.bd-presenting>.bd-roster-review{display:none}
+.bd-mon-cell{position:relative;display:block;min-width:0}
+.bd-mon-cell>.bd-mon{display:grid;grid-template-rows:auto auto auto 5px auto;min-height:150px;align-content:center;gap:6px;padding:12px 9px}
+.bd-mon-cell>.bd-card-edit{position:absolute;top:7px;right:7px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--muted);font-size:1rem;line-height:1;z-index:1}
+.bd-mon-cell>.bd-card-edit:hover{color:var(--ink);border-color:var(--accent);text-decoration:none}
+.bd-mon-top strong{min-height:2.5em;text-align:center}
+.bd-mon-cell>.bd-mon .bd-bring{grid-row:2;font-size:.875rem}
+.bd-mon-cell>.bd-mon .bd-replay-note{grid-row:3;font-size:.72rem;line-height:1.2;color:var(--muted)}
+.bd-mon-cell>.bd-mon :is(.bd-usage-track,.bd-usage-empty){grid-row:4}
+.bd-mon-cell>.bd-mon .bd-mon-stats{grid-row:5;min-height:1.5em;align-items:center;line-height:1.35}
+.bd-mon[aria-pressed=true]{background:color-mix(in srgb,var(--surface-2) 94%,var(--bd-team));border-color:color-mix(in srgb,var(--bd-team) 75%,var(--line));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bd-team) 50%,transparent)}
+.bd-selected.bd-six{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.bd-selected .bd-six-slot{min-height:86px;grid-template-rows:40px 2.5em;align-content:center;padding:14px 4px 8px;gap:3px}
+.bd-selected .bd-six-slot :is(strong,small){display:grid;place-items:center;text-align:center;line-height:1.2;min-width:0;font-size:.72rem}
+.bd-selected .bd-six-slot .mon-glyph,.bd-selected .bd-six-slot .workspace-sprite{width:40px;height:40px}
+.bd-selected .bd-slot-empty{align-self:center}
+.bd-presenting .bd-mon-cell>.bd-mon{min-height:118px;padding:9px 6px}
+@media(max-width:1100px){.bd-selected.bd-six{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.bd-mon-cell>.bd-mon{min-height:140px}.bd-mon-cell>.bd-card-edit{width:25px;height:25px}}
