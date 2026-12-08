@@ -1,0 +1,39 @@
+/* Limited, explicitly opted-in asset evaluation. No media is copied,
+ * proxied or hosted by Lamina. Source permission is not established for
+ * general redistribution. Do not enable this experiment by default. */
+(function(){
+'use strict';
+const sources=Object.freeze({
+ clefable:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/6/63/latest/20240103110904/Clefable_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Clefable_HOME.webm',width:634,height:490}),
+ 'lopunny-mega':Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/5/58/latest/20240103103920/Mega-Lopunny_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Mega-Lopunny_HOME.webm',width:599,height:696})
+});
+function sourceFor(name){
+ const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
+ const key=id==='mega-lopunny'?'lopunny-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
+}
+function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')==='1'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
+let active=null;
+function stop(){
+ if(!active)return;const a=active;active=null;clearTimeout(a.timer);a.observer?.disconnect();a.mediaQuery?.removeEventListener?.('change',a.change);document.removeEventListener('visibilitychange',a.visibility);
+ a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';a.video.pause();a.video.removeAttribute('src');a.video.load();a.video.remove();
+}
+function attach(node,name,{motion=true}={}){
+ stop();if(!motion||!enabled()||!node?.querySelector('img'))return false;
+ const source=sourceFor(name);if(!source)return false;
+ const video=document.createElement('video');
+ if(!video.canPlayType('video/webm; codecs="vp9"'))return false;
+ video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.setAttribute('tabindex','-1');
+ const a={node,video,timer:0,observer:null,mediaQuery:window.matchMedia?.('(prefers-reduced-motion: reduce)')};active=a;node.classList.add('lm-hd-portrait');node.dataset.hdMotion='loading';
+ const current=()=>active===a;
+ const fail=()=>{if(current()){stop();node.dataset.hdMotion='unavailable';}};
+ const playing=()=>{if(!current())return;if(video.videoWidth!==source.width||video.videoHeight!==source.height||Math.max(video.videoWidth,video.videoHeight)<512){fail();return;}clearTimeout(a.timer);node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';};
+ video.addEventListener('error',fail);video.addEventListener('playing',playing);
+ a.change=()=>{if(a.mediaQuery?.matches)stop();};a.mediaQuery?.addEventListener?.('change',a.change);
+ a.visibility=()=>{if(!current())return;if(document.hidden){video.pause();}else video.play().catch(fail);};document.addEventListener('visibilitychange',a.visibility);
+ // One decoder only. Release its source when the portrait is detached,
+ // including navigation away from the statistics drawer.
+ a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stop();});a.observer.observe(document.body,{childList:true,subtree:true});
+ node.append(video);a.timer=setTimeout(fail,5000);video.src=source.url;video.play().catch(fail);return true;
+}
+window.LaminaHdMotion={sourceFor,enabled,attach,stop};
+})();
