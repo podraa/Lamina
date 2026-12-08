@@ -44,7 +44,7 @@
    A bounded asset decode wait prevents most remote sprite pop-in. */
 .bd-presenting .bd-intro-wait .bd-cinema :is(.bd-matchday-name,.bd-matchday-model,.bd-cinema-centre,.bd-matchday-score){opacity:0}
 .bd-presenting .bd-intro-run .bd-cinema .bd-matchday-name{animation:bd-name-in .64s .08s cubic-bezier(.2,.8,.2,1) both}
-.bd-presenting .bd-intro-run .bd-matchday-model{animation:bd-model-rise .68s calc(.24s + var(--bd-reveal,0)*.105s) cubic-bezier(.16,.8,.2,1) both}
+.bd-presenting .bd-intro-run .bd-matchday-model{animation:bd-opening-model-in .68s calc(.24s + var(--bd-reveal,0)*.105s) cubic-bezier(.16,.8,.2,1) both}
 .bd-presenting .bd-intro-run .bd-matchday-right .bd-matchday-model{animation-delay:calc(.31s + var(--bd-reveal,0)*.105s)}
 .bd-presenting .bd-intro-run .bd-cinema-centre{animation:bd-centre-in .44s .91s ease-out both}
 .bd-presenting .bd-intro-run .bd-matchday-score{animation:bd-name-in .52s 1.04s cubic-bezier(.2,.8,.2,1) both}
@@ -85,3 +85,6 @@
 .bd-motion-off .bd-scene,.bd-motion-off .bd-scene *,.bd-motion-off .bd-scene *::before,.bd-motion-off .bd-scene *::after,.bd-motion-off .bd-spotlight,.bd-motion-off .bd-spotlight *{animation:none!important}
 @media(max-width:760px){.bd-cinema-centre{display:none}.bd-cinema .bd-matchday-players{height:250px}.bd-cinema .bd-matchday-name h3{font-size:1.85rem}}
 @media(prefers-reduced-motion:reduce){.bd-desk .bd-scene,.bd-desk .bd-scene *,.bd-desk .bd-scene *::before,.bd-desk .bd-scene *::after,.bd-desk .bd-motion-outgoing,.bd-desk .bd-spotlight *{animation:none!important}.bd-presenting .bd-intro-wait .bd-cinema :is(.bd-matchday-name,.bd-matchday-model,.bd-cinema-centre,.bd-matchday-score){opacity:1}}
+
+/* Opening art stays within its assigned geometry even during the reveal. */
+@keyframes bd-opening-model-in{from{opacity:0;transform:translateY(6px) scale(.82)}to{opacity:1;transform:translateY(0) scale(1)}}

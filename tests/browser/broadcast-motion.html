@@ -36,7 +36,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  for(const team of opening.querySelectorAll('.bd-matchday-team')){
   const art=team.querySelector('.bd-matchday-players').getBoundingClientRect(),score=team.querySelector('.bd-matchday-score').getBoundingClientRect();
   assert(art.height>100,'model area collapsed');assert(art.bottom<=score.top+3,'model stage overlaps score');
-  for(const model of team.querySelectorAll('.bd-matchday-model')){const r=model.getBoundingClientRect();assert(r.bottom<=art.bottom+3,'model escapes stage');}
+  for(const model of team.querySelectorAll('.bd-matchday-model')){const r=model.getBoundingClientRect();assert(r.bottom<=art.bottom+3,'model escapes stage '+model.className+' bounds '+JSON.stringify({art:{top:art.top,bottom:art.bottom,height:art.height},model:{top:r.top,bottom:r.bottom,height:r.height},animation:getComputedStyle(model).animationName,transform:getComputedStyle(model).transform}));}
  }
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');
  assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'multiple outgoing frames');
