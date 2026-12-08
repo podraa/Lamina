@@ -1779,7 +1779,7 @@ function renderParserTestingHub(root,data){
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
@@ -1788,8 +1788,21 @@ function renderSiteAdmin(root,data){
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
    else if(tab==='mvp-setup')renderSiteMvpSetup(body,data);
    else if(tab==='elo')renderSiteElo(body,data);
+   else if(tab==='broadcast-desk')renderBroadcastDesk(body);
    else renderSiteAdminOverview(body,data);
  });
+}
+function renderBroadcastDesk(root){
+ if(!canSiteAdmin())return;
+ const scope=currentScope(),league=s.leagueId,id=s.renderId;
+ const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&root.isConnected;
+ const status=el('p','muted','Loading private broadcast desk…');root.append(status);
+ void request('/api/pilot/admin/broadcast-desk/'+encodeURIComponent(league)).then(data=>{
+   if(!valid())return;
+   if(data.readOnly!==true||data.siteAdmin!==true||data.league?.leagueId!==league)throw Error('Broadcast desk scope check failed');
+   root.replaceChildren();
+   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon,heading,childrenEmpty,valid});
+ }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
 }
 function renderSiteElo(root,data){
  if(!canSiteAdmin())return;
@@ -1819,7 +1832,8 @@ function renderSiteAdminOverview(root,data){
    ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
    ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
    ['mvp-setup','MVP Setup','Review voting schema and activation status.',data.mvpSetup?.ready?'Enabled':'Setup status'],
-   ['elo','Elo ratings','Private ratings for the selected league and season. Used for entertainment-only fixture odds.',data.elo?.elo?'Available':'No rating data']
+   ['elo','Elo ratings','Private ratings for the selected league and season. Used for entertainment-only fixture odds.',data.elo?.elo?'Available':'No rating data'],
+   ['broadcast-desk','Broadcast Desk','Private pre-game team comparisons, recorded usage and your own lineup predictions.','Read only']
  ]){
    const tile=card(title,description);
    tile.panel.classList.add('admin-tool-card');
