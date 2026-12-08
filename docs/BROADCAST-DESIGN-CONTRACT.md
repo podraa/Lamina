@@ -40,6 +40,9 @@ The user confirmed that both Clefable and Mega Lopunny HD animation previews wor
 ## CP4.367 broader HD spotlight preview
 Source metadata and original file links verified for Glimmora, Corviknight, Genesect and Sylveon. These four are candidates, not playback-verified by the user; Clefable and Mega Lopunny remain the visually confirmed pair. Same opt-in, exact form, one-decoder and still-fallback requirements. No animation elsewhere, no changes to Highlight Match and no rehosting. General reuse permission remains unresolved.
 
+## CP4.368 normal navigation and integration regression
+User clarified that only Broadcast Hub's individual player spotlight cards should animate (not Highlight Match or any other slides), and reported that these cards remained static. Remove the hidden hdmotion=1 requirement: normal navigation with Motion On enables the existing supported exact forms. Motion Off, reduced motion and explicit hdmotion=0 still disable. No additional assets, rehosting, changes to the approved poster or new animation elsewhere. Existing source reuse limitations remain unresolved. Fallback states are inspectable, and browser smoke now loads the real HD service and tests actual card wiring and visible overlay using simulated native playback. This does not certify external CDN playback or live rollout.
+
 ## Outstanding roadmap
 After the static composition is accepted, return to performance instrumentation, directional motion blur, GPU rendering/lighting, 60 FPS benchmarking, consistent slide identity and native video export. These are not complete and are not part of this visual patch.
 
