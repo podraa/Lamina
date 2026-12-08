@@ -370,3 +370,16 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 .bd-presenting .bd-editorial-text-only{align-content:center!important}
 @media(max-width:850px){.bd-presenting [data-chapter="overview"] .bd-roster{grid-template-rows:none;grid-auto-rows:minmax(min-content,1fr)}.bd-editorial-feature .bd-editorial-solo>.bd-editorial-player{grid-template-columns:1fr;text-align:center;justify-items:center}.bd-editorial-feature .bd-editorial-identity{justify-items:center}}
 @media(max-width:560px){.bd-presenting .bd-six-show{grid-template-rows:none;grid-auto-rows:minmax(min-content,1fr)}.bd-presenting .bd-recent-mon small{min-height:0}.bd-presenting .bd-history-grid{grid-template-rows:none}.bd-presenting .bd-editorial-graphic{padding:14px}}
+
+/* CP4.348: no scrollbar flash or gutter shift when spotlight cards change.
+ * Preserve scrolling for long facts and smaller screens, including wheel/touch.
+ * The prep dialog deliberately keeps its original scrolling affordance. */
+.bd-desk.bd-presenting .bd-spotlight-dialog,
+.bd-presenting>.bd-stage{overflow-x:hidden;overflow-y:auto;scrollbar-width:none;scrollbar-gutter:auto;overscroll-behavior:contain}
+.bd-desk.bd-presenting .bd-spotlight-dialog::-webkit-scrollbar,
+.bd-presenting>.bd-stage::-webkit-scrollbar{display:none;width:0;height:0}
+.bd-desk.bd-presenting .bd-spotlight-dialog .bd-spotlight{animation:bd-spot-fade .18s ease-out both;transform:none}
+@keyframes bd-spot-fade{from{opacity:.65}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.bd-desk.bd-presenting .bd-spotlight-dialog .bd-spotlight{animation:none}}
+/* In-page presentation fallback must not expose the underlying document's scrollbar. */
+html:has(.bd-desk.bd-presenting),body:has(.bd-desk.bd-presenting){overflow:hidden}
