@@ -8,7 +8,9 @@ const ids={'Mega Garchomp Z':10309,'Slowking':199,'Clefable':36,'Mega Crabominab
 const artwork={};
 await Promise.all(Object.entries(ids).map(async([name,id])=>{for(const url of ['https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/'+id+'.png','https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/'+id+'.png']){try{const r=await fetch(url,{signal:AbortSignal.timeout(5000)});if(!r.ok)continue;const bytes=Buffer.from(await r.arrayBuffer());if(bytes.length<1000||bytes.length>3000000||bytes[0]!==137||bytes[1]!==80)continue;artwork[name]='data:image/png;base64,'+bytes.toString('base64');break;}catch{}}}));
 console.log('Real HOME fixtures available:',Object.keys(artwork).length,'of',Object.keys(ids).length);
-writeFileSync(fixture,'window.__gridSmokeArtwork='+JSON.stringify(artwork)+';');
+// Check an actual upstream idle sprite as well as the deterministic local GIF.
+let idle=null;for(const name of ['lopunny-mega','slowking','clefable']){try{const response=await fetch('https://play.pokemonshowdown.com/sprites/ani/'+name+'.gif',{headers:{Origin:'https://laminaapp.org'},signal:AbortSignal.timeout(3500)});if(!response.ok)continue;const bytes=Buffer.from(await response.arrayBuffer());if(bytes.subarray(0,3).toString()!=='GIF'||bytes.length>4000000)continue;idle='data:image/gif;base64,'+bytes.toString('base64');console.log('Real animated source:',name,'CORS:',response.headers.get('access-control-allow-origin'));break;}catch{}}
+writeFileSync(fixture,'window.__gridSmokeArtwork='+JSON.stringify(artwork)+';window.__gridSmokeIdle='+JSON.stringify(idle)+';');
 try{
  for(const [i,size] of ['1600,900','1280,720'].entries()){
   const url=new URL(page);url.searchParams.set('gridtest','1');if(i===0)url.searchParams.set('capture','1');
