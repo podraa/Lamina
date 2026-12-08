@@ -63,6 +63,24 @@ function playerTrivia(saved,el){
  }
  section.append(content);return section;
 }
+// A scene deck is ordered by visible player triggers, with duplicate
+// appearances removed by franchise and form (never species alone).
+const playerKey=(team,id)=>JSON.stringify([team,id]);
+function nextPlayer(deck,current,delta){
+ const unique=[...new Map(deck.map(x=>[playerKey(x.t.name,x.m.id),x])).values()];
+ if(!unique.length)return null;
+ const index=unique.findIndex(x=>playerKey(x.t.name,x.m.id)===playerKey(current.t.name,current.m.id));
+ if(index<0)return unique[delta<0?unique.length-1:0];
+ return unique[(index+delta+unique.length)%unique.length];
+}
+function presentationCommand(event,modal){
+ if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing||event.target?.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName||''))return null;
+ if(event.key==='ArrowRight'||event.key==='ArrowLeft')return {kind:modal?'player':'scene',delta:event.key==='ArrowRight'?1:-1};
+ if(event.key.toLowerCase()==='h')return {kind:'chrome'};
+ if(event.key.toLowerCase()==='q')return {kind:'exit'};
+ if(!modal&&(event.key==='ArrowUp'||event.key==='ArrowDown'))return {kind:'metric',delta:event.key==='ArrowDown'?1:-1};
+ return null;
+}
 function render(root,data,u){
  const {el,btn,icon,heading,childrenEmpty,valid,accountId}=u;
  const desk=el('section','bd-desk');desk.tabIndex=-1;root.append(desk);
@@ -76,27 +94,44 @@ function render(root,data,u){
  const teamA=makeSelect('Team A',teams.map(t=>[t.name,t.name]),matches[0]?.home||teams[0].name);
  const teamB=makeSelect('Team B',[['','Team overview only'],...teams.map(t=>[t.name,t.name])],matches[0]?.away||'');
  const actions=el('div','bd-actions');controls.append(actions);
- const states=new Map();let presentation=false,chapter='overview',metricKey='kills',editChapter='overview';
+ const states=new Map();let presentation=false,cleanRecording=false,chapter='overview',metricKey='kills',editChapter='overview';
  let storage=null;try{if(accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
  const cards=cardStore(storage,[accountId||'session',data.league?.leagueId||'',data.season?.id||'']);
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
- let activeSpotlight=null;
- spotlight.addEventListener('close',()=>{activeSpotlight=null;spotlight.replaceChildren();});
+ let activeSpotlight=null,returnFocus=null;
+ spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;spotlight.replaceChildren();if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
  spotlight.addEventListener('click',e=>{if(e.target===spotlight)spotlight.close();});
  function closeSpotlight(){if(spotlight.open)spotlight.close();}
  function openSpotlight(t,m,edit=false){
   if(!valid()||!m||!t)return;
+  if(!spotlight.open)returnFocus=document.activeElement;
   activeSpotlight={t,m};renderSpotlight(t,m,edit&&!presentation);
-  if(!spotlight.open){try{spotlight.showModal();}catch{message.textContent='Unable to open the player card.';}}
+  if(!spotlight.open){try{spotlight.showModal();}catch{activeSpotlight=null;message.textContent='Unable to open the player card.';return;}}
+  if(presentation)spotlight.firstElementChild?.focus({preventScroll:true});
+  spotlight.scrollTop=0;
+ }
+ function markPlayer(button,t,m){button.dataset.bdPlayer=playerKey(t.name,m.id);return button;}
+ function scenePlayers(){
+  const players=new Map(teams.flatMap(t=>t.roster.map(m=>[playerKey(t.name,m.id),{t,m}])));
+  return [...stage.querySelectorAll('[data-bd-player]')].filter(button=>button.getClientRects().length>0).map(button=>players.get(button.dataset.bdPlayer)).filter(Boolean);
+ }
+ function cyclePlayer(delta){
+  if(!activeSpotlight)return;
+  const deck=scenePlayers(),current=activeSpotlight;
+  const candidate=nextPlayer(deck.length?deck:current.t.roster.map(m=>({t:current.t,m})),current,delta);
+  if(candidate&&playerKey(candidate.t.name,candidate.m.id)!==playerKey(current.t.name,current.m.id))openSpotlight(candidate.t,candidate.m);
  }
  function spotlightButton(t,m,child,cls='bd-spot-trigger'){
-  const button=btn('',()=>openSpotlight(t,m),cls);button.setAttribute('aria-label','Player spotlight: '+m.name);if(child)button.append(child);return button;
+  const button=btn('',()=>openSpotlight(t,m),cls);button.setAttribute('aria-label','Player spotlight: '+m.name);if(child)button.append(child);return markPlayer(button,t,m);
  }
  function renderSpotlight(t,m,edit){
   spotlight.replaceChildren();
-  const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'),t);
+  const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'),t);shell.tabIndex=-1;
   const toolbar=el('div','bd-spot-toolbar');toolbar.append(el('span','bd-eyebrow','LAMINA · PLAYER SPOTLIGHT'));
-  const close=btn('Close ×',()=>closeSpotlight(),'bd-spot-control');toolbar.append(close);shell.append(toolbar);
+  const close=btn('Close ×',()=>closeSpotlight(),'bd-spot-control');close.setAttribute('aria-label','Close player spotlight');
+  const spotActions=el('div','bd-spot-actions');
+  if(presentation){spotActions.append(btn('‹',()=>cyclePlayer(-1),'bd-spot-control'),btn('›',()=>cyclePlayer(1),'bd-spot-control'));spotActions.children[0].setAttribute('aria-label','Previous player');spotActions.children[1].setAttribute('aria-label','Next player');}
+  spotActions.append(close);toolbar.append(spotActions);shell.append(toolbar);
   const hero=el('div','bd-spot-hero'),art=el('div','bd-spot-art'),identity=el('div','bd-spot-identity');
   art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),icon('taken',m.name));
   identity.append(el('span','bd-eyebrow',t.name),el('h2','',m.name));
@@ -108,7 +143,7 @@ function render(root,data,u){
    const facts=el('div','bd-spot-facts');
    const entries=[['Brought',m.reviewedGames>0?(m.bringExact?'':'≥')+bringCount(m):'N/A'],['KOs',fmt(m.kills)],['Damage',m.damage==null?'N/A':fmt(m.damage)+'%'],['Healing',m.healing==null?'N/A':fmt(m.healing)+'%']];
    for(const [label,value] of entries){const item=el('div','bd-spot-fact');item.append(el('span','',label),el('strong','',value));facts.append(item);}shell.append(facts);
-   shell.append(el('p','bd-spot-source',m.replayOnlyBrings>0?'Bring count includes replay observations. Performance uses verified roster records only.':'Recorded season statistics'));
+   shell.append(el('p','bd-spot-source',m.performancePartial?'Recorded performance is incomplete; unverified matches are excluded.':'Recorded season statistics'));
   }
   const editorial=playerTrivia(saved,el);if(editorial)shell.append(editorial);
   if(edit){
@@ -131,11 +166,11 @@ function render(root,data,u){
  const picked=t=>{const s=current();if(!s.picks.has(t.name))s.picks.set(t.name,new Set());return s.picks.get(t.name);};
  const full=btn('Presentation mode',async()=>{
   if(!valid())return;
-  closeSpotlight();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';}else chapter=editChapter;desk.classList.toggle('bd-presenting',presentation);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
+  closeSpotlight();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';}else chapter=editChapter;desk.classList.toggle('bd-presenting',presentation);setClean(false);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
   if(presentation){try{if(desk.requestFullscreen)await desk.requestFullscreen();}catch{/* readable in-page presentation still works */}}
   else if(document.fullscreenElement===desk){try{await document.exitFullscreen();}catch{}}
  },'small-button');
- desk.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&presentation){closeSpotlight();presentation=false;chapter=editChapter;desk.classList.remove('bd-presenting');full.textContent='Presentation mode';paint();}});
+ desk.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&presentation){closeSpotlight();presentation=false;chapter=editChapter;desk.classList.remove('bd-presenting');setClean(false);full.textContent='Presentation mode';paint();}});
  const copy=btn('Copy video outline',async()=>{
   if(!valid())return;
   const a=teams.find(t=>t.name===teamA.value),b=teams.find(t=>t.name===teamB.value&&t.name!==a?.name);
@@ -147,7 +182,11 @@ function render(root,data,u){
   lines.push('','Talking points',...talkingPoints(a,b).map(s=>'- '+s),'','My notes',current().notes||'');
   try{await navigator.clipboard.writeText(lines.join('\n'));message.textContent='Video outline copied.';}catch{message.textContent='Clipboard unavailable. Select and copy the displayed notes.';}
  },'small-button');
- actions.append(full,copy);desk.append(controls,message);
+ const clean=btn('Hide controls (H)',()=>setClean(!cleanRecording),'small-button bd-clean-toggle');
+ clean.setAttribute('aria-keyshortcuts','H');
+ function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
+ actions.append(full,clean,copy);desk.append(controls,message);
+ desk.append(el('p','bd-recording-help muted','Presentation: ← / → change scenes or players; ↑ / ↓ change performance metric; H hides or restores controls; Q exits.'));
  const warning=el('p','bd-warning',data.coverage?.partial?'Some historical roster records need review. Replay-confirmed selections still count; official performance remains roster-verified.':'Past selections are recorded history, not predictions.');
  desk.append(warning);
  if(data.rosterReview?.length){
@@ -164,7 +203,18 @@ function render(root,data,u){
  const prev=btn('‹ Back',()=>step(-1),'bd-nav-arrow'),next=btn('Next ›',()=>step(1),'bd-nav-arrow');
  for(const [id,label] of chapters){const b=btn(label,()=>go(id),'bd-chapter');navButtons.set(id,b);navStrip.append(b);}
  nav.append(prev,navStrip,navStep,next);desk.insertBefore(nav,stage);
- desk.addEventListener('keydown',e=>{if(spotlight.open||!presentation||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||''))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}else if(e.key==='Escape'&&!document.fullscreenElement){e.preventDefault();full.click();}});
+ desk.addEventListener('keydown',e=>{
+  if(!presentation||!valid()||e.defaultPrevented)return;
+  if(e.key==='Escape'){if(spotlight.open){e.preventDefault();closeSpotlight();}else if(!document.fullscreenElement){e.preventDefault();full.click();}return;}
+  const command=presentationCommand(e,spotlight.open);if(!command)return;
+  if(command.kind==='metric'&&chapter!=='performance')return;
+  e.preventDefault();e.stopPropagation();
+  if(command.kind==='player')cyclePlayer(command.delta);
+  else if(command.kind==='scene'){step(command.delta);desk.focus({preventScroll:true});}
+  else if(command.kind==='chrome'){if(!e.repeat)setClean(!cleanRecording);}
+  else if(command.kind==='exit'){if(!e.repeat)full.click();}
+  else if(command.kind==='metric'){const index=metricsList.findIndex(m=>m[0]===metricKey);metricKey=metricsList[(index+command.delta+metricsList.length)%metricsList.length][0];paint();desk.focus({preventScroll:true});}
+ },true);
  function metric(parent,label,value){const box=el('div','bd-metric');box.append(el('span','',label),el('strong','',value));parent.append(box);}
  function tint(node,t){if(t.colour)node.style.setProperty('--bd-team',t.colour);return node;}
  function panel(parent,t){
@@ -200,10 +250,10 @@ function render(root,data,u){
    if((m.reviewedGames??m.bringGames)>0){const track=el('span','bd-usage-track'),fill=el('span','bd-usage-fill');fill.style.width=Math.max(0,Math.min(100,100*bringCount(m)/(m.reviewedGames??m.bringGames)))+'%';track.append(fill);tile.append(track);}
    else tile.append(el('span','bd-usage-empty'));
    const metrics=el('div','bd-mon-stats');
-   if(m.kills===null&&m.damage===null)metrics.append(el('span','','No attributed stats'));else metrics.append(el('span','',m.kills===null?'KOs: N/A':fmt(m.kills)+(m.kills===1?' KO':' KOs')),el('span','',m.damage===null?'Damage: N/A':fmt(m.damage)+'% damage'));tile.append(metrics);
+   if(m.kills===null&&m.damage===null)metrics.append(el('span','',bringCount(m)>0?'Performance not attributed':m.bringExact?'No games played':'No verified performance'));else metrics.append(el('span','',m.kills===null?'KOs: N/A':fmt(m.kills)+(m.kills===1?' KO':' KOs')),el('span','',m.damage===null?'Damage: N/A':fmt(m.damage)+'% damage'));if(m.performancePartial&&m.kills!==null)metrics.append(el('span','bd-partial-label','Partial totals'));tile.append(metrics);
    const cell=el('div','bd-mon-cell');cell.append(tile);
    if(!presentation){const cardBtn=btn('↗',()=>openSpotlight(t,m),'bd-card-edit');cardBtn.title='Player card';cardBtn.setAttribute('aria-label','Open player card for '+m.name);cell.append(cardBtn);}
-   buttons.set(m.id,{tile,m});grid.append(cell);
+   markPlayer(tile,t,m);buttons.set(m.id,{tile,m});grid.append(cell);
   }
   box.append(grid);
   function sync(){
@@ -237,10 +287,10 @@ function render(root,data,u){
   for(const [i,m] of rows.entries()){
    const row=spotlightButton(t,m,null,'bd-leader'+(i===0?' bd-leader-feature':'')),identity=el('div','bd-leader-identity');
    identity.append(icon('taken',m.name),el('span','',m.name));
-   row.append(el('span','bd-place',String(i+1)),identity,el('strong','bd-leader-value',fmt(m[key])+unit));
+   row.append(el('span','bd-place',String(i+1)),identity,el('strong','bd-leader-value',fmt(m[key])+unit+(m.performancePartial?'*':'')));
    const track=el('div','bd-perf-track'),fill=el('span','bd-perf-fill');fill.style.width=(max>0?100*m[key]/max:0)+'%';track.append(fill);row.append(track);list.append(row);
   }
-  box.append(list);
+  box.append(list);if(rows.some(m=>m.performancePartial))box.append(el('p','bd-small muted','* Recorded subtotal; some performance is not attributed.'));
  }
  function historyPanel(box,t){
   if(!t.recent.length)box.append(el('p','muted bd-empty','No analysed matches yet.'));
@@ -272,7 +322,7 @@ function render(root,data,u){
   let count=0;
   for(const [label,key,unit,prompt] of highlights){
    const mon=leaders(t,key)[0];if(!mon)continue;
-   const card=spotlightButton(t,mon,null,'bd-story-card'),art=el('div','bd-story-art'),copy=el('div','bd-story-copy');art.append(icon('taken',mon.name));copy.append(el('span','bd-eyebrow',label),el('strong','',mon.name),el('p','bd-story-value',fmt(mon[key])+(unit.startsWith('%')?'':' ')+unit),el('p','bd-story-question',prompt));card.append(art,copy);box.append(card);count++;
+   const card=spotlightButton(t,mon,null,'bd-story-card'),art=el('div','bd-story-art'),copy=el('div','bd-story-copy');art.append(icon('taken',mon.name));copy.append(el('span','bd-eyebrow',label),el('strong','',mon.name),el('p','bd-story-value',fmt(mon[key])+(unit.startsWith('%')?'':' ')+unit+(mon.performancePartial?' recorded (partial)':'')),el('p','bd-story-question',prompt));card.append(art,copy);box.append(card);count++;
   }
   const regulars=t.roster.filter(m=>t.recordedGames>=2&&bringCount(m)===t.recordedGames);
   if(regulars.length){const core=el('article','bd-core-story'),icons=el('div','bd-core-icons');for(const mon of regulars.slice(0,6))icons.append(spotlightButton(t,mon,icon('taken',mon.name),'bd-spot-trigger'));core.append(el('span','bd-eyebrow','THE REGULARS'),icons,el('strong','','Seen in every analysed game'),el('p','bd-story-question','Will the coach stick with the same core?'));box.append(core);count++;}
@@ -305,10 +355,13 @@ function render(root,data,u){
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.setAttribute('aria-label','Temporary commentary notes');input.addEventListener('input',()=>{current().notes=input.value;});notes.append(input,el('p','muted bd-small','Copy the outline before leaving or refreshing.'));scene.append(notes);
   }
   stage.append(scene);
+  // Mouse metric switches also replace the focused element. Keep keyboard
+  // navigation available after every on-air redraw, not just arrow presses.
+  if(presentation&&!spotlight.open)desk.focus({preventScroll:true});
  }
  fixture.addEventListener('change',()=>{if(fixture.value!=='custom'){const m=matches[Number(fixture.value)];if(m){teamA.value=m.home;teamB.value=m.away;}}paint();});
  for(const select of [teamA,teamB])select.addEventListener('change',()=>{fixture.value='custom';if(teamA.value===teamB.value)teamB.value='';paint();});
  paint();
 }
-window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia};
+window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand};
 })();

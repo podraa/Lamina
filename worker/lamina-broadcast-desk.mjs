@@ -15,7 +15,7 @@ const week=x=>String(x??'').trim().replace(/^week\s*/i,'').toLowerCase();
 const pair=(a,b)=>JSON.stringify([a,b].sort());
 const fixtureKey=(w,a,b)=>JSON.stringify([week(w),pair(a,b)]);
 const safeLabel=x=>typeof x==='string'?x.slice(0,160):'';
-const order=(a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||n(a.uploadtime)-n(b.uploadtime);
+const order=(a,b)=>week(a.week).localeCompare(week(b.week),undefined,{numeric:true})||n(a.uploadtime)-n(b.uploadtime);
 export function buildBroadcastDesk(roster,facts,ladder,fixtures){
  const games=list(facts.detail?.games).slice().sort(order);
  const standings=new Map(list(ladder.groups).flatMap(g=>list(g.standings)).map(t=>[t.team,t]));
@@ -25,7 +25,7 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
   // enter the bring-frequency denominator. Partial games are not absences.
   const complete=teamGames.filter(g=>{
     const brought=list(g.pokemon).filter(m=>m.franchiseName===name&&n(m.games)>0);
-    return g.partialSideRosters===0&&new Set(brought.map(m=>m.formId)).size===6&&brought.length===6&&brought.every(m=>m.formId);
+    return (g.previewCoverage?g.previewCoverage[name]===true:g.partialSideRosters===0)&&new Set(brought.map(m=>m.formId)).size===6&&brought.length===6&&brought.every(m=>m.formId);
   });
   const completeSet=new Set(complete);
   const record=standings.get(name);
@@ -50,8 +50,9 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
     const observedBrings=seenGames.size, reviewedGames=teamGames.length;
     const bringExact=reviewedGames>0&&teamGames.every(g=>completeSet.has(g)||seenGames.has(g));
     const sum=key=>monGames.reduce((a,{m})=>a+n(m[key]),0);
+    const performancePartial=replayOnlyBrings>0||!bringExact||facts.detail?.limited===true||facts.partialImport===true;
     const healingKnown=monGames.length>0&&monGames.every(({m})=>m.healingProvidedKnown===true&&typeof m.healingProvided==='number');
-    return {id,name:p.name,points:typeof p.points==='number'?p.points:null,brings:completeBrings,bringGames:complete.length,observedBrings,reviewedGames,bringExact,replayOnlyBrings,recordedAppearances:verifiedGames.size,enteredGames:entered.length,
+    return {id,name:p.name,points:typeof p.points==='number'?p.points:null,brings:completeBrings,bringGames:complete.length,observedBrings,reviewedGames,bringExact,replayOnlyBrings,performancePartial,recordedAppearances:verifiedGames.size,enteredGames:entered.length,
       kills:monGames.length?sum('kills'):null,deaths:monGames.length?sum('deaths'):null,assists:monGames.length?sum('assists'):null,damage:monGames.length?sum('damageDealt'):null,
       healing:healingKnown?sum('healingProvided'):null,observedMoves:[...moves.values()].sort((a,b)=>b.games-a.games||b.uses-a.uses||a.name.localeCompare(b.name)).slice(0,8)};
   }).sort((a,b)=>b.observedBrings-a.observedBrings||b.brings-a.brings||b.recordedAppearances-a.recordedAppearances||n(b.damage)-n(a.damage)||a.name.localeCompare(b.name));
@@ -78,7 +79,7 @@ export async function loadBroadcastDesk(db,userId,email,leagueId,loaders={roster
  const failure=parts.find(x=>x.status!==200);if(failure)return res(failure.status,{error:'Selected league data unavailable'});
  const [roster,facts,ladder,fixtures]=parts.map(x=>x.body);
  const season=roster.season,league=roster.league;
- if(!season)return res(200,{league,season:null,readOnly:true,siteAdmin:true,teams:[],matches:[],coverage:{recordedGames:0,partial:true}});
+ if(!season){if(parts.some(x=>x.body.league?.leagueId!==leagueId||x.body.season))return res(409,{error:'Season changed while building briefing; refresh'});if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Site admin access required'});return res(200,{league,season:null,readOnly:true,siteAdmin:true,teams:[],matches:[],coverage:{recordedGames:0,partial:true}});}
  if(parts.some(x=>x.body.league?.leagueId!==leagueId||x.body.season?.id!==season.id))return res(409,{error:'Season changed while building briefing; refresh'});
  // Recheck role after asynchronous reads and before emitting private briefing.
  if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Site admin access required'});
