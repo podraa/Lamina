@@ -23,7 +23,7 @@ function formation(items,side=0,single=false){
   let d,centre;
   if(front){d={w:dims[k].w*fit,h:dims[k].h*fit};const anchor=item.art.anchor;centre=cursor+d.w*anchor;frontCentres.push(centre);cursor+=d.w+gap;}
   else{const target=Math.min(350,Math.max(225,frontH*.91)),limit=Math.min(span/Math.max(1,backCount)*.9,frontBudget/frontCount*1.14);d=size(item.art,target,limit);centre=frontCount>1?mixCentre(frontCentres[k],frontCentres[Math.min(k+1,frontCount-1)]):left+span*.5;}
-  const feet=front?803:560,cap=(feet-155)/(d.h*(item.art.hover?1.09:1));if(cap<1){d.w*=cap;d.h*=cap;}const lift=item.art.hover?d.h*.09:0;
+  const feet=front?803:560,maxVisualHeight=front&&backCount?440:feet-155,cap=Math.min(feet-155,maxVisualHeight)/(d.h*(item.art.hover?1.09:1));if(cap<1){d.w*=cap;d.h*=cap;}const lift=item.art.hover?d.h*.09:0;
   return {item,i,front,cx:mirror(centre),feet,lift,anchor:item.art.anchor,...d};
  });
  function mixCentre(a,b){return Number.isFinite(a)&&Number.isFinite(b)?(a+b)/2:left+span*.5;}
