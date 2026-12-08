@@ -440,12 +440,18 @@ function render(root,data,u){
   for(const m of observed){const row=el('details','bd-moves'),summary=el('summary',''),identity=el('span','bd-move-identity');identity.append(icon('taken',m.name),el('strong','',m.name));summary.append(identity,el('span','bd-small muted','Seen in '+m.enteredGames+' '+(m.enteredGames===1?'game':'games')));row.append(summary);const list=el('div','bd-move-list');for(const v of m.observedMoves){const entry=el('div','bd-move-entry');entry.append(el('span','',v.name),el('strong','',v.games+' '+(v.games===1?'game':'games')));list.append(entry);}row.append(list);moves.append(row);}
  }
  function matchupOpening(parent,sides){
-  const hero=el('div','bd-opening'+(sides.length===2?' bd-opening-two':''));
+  const hero=el('div','bd-opening bd-match-poster'+(sides.length===2?' bd-opening-two':''));
   for(const [i,t] of sides.entries()){
-   if(i===1)hero.append(el('div','bd-versus','VS'));
+   if(i===1){const middle=el('div','bd-poster-centre');middle.append(el('span','bd-versus','VS'));hero.append(middle);}
    const side=tint(el('article','bd-opening-side'),t),name=el('div','bd-opening-name');
    name.append(el('h2','',t.name));if(t.lastRecordedCoach)name.append(el('p','',t.lastRecordedCoach));side.append(name);
-   const stars=el('div','bd-opening-stars');for(const m of t.roster.slice(0,3))stars.append(spotlightButton(t,m,icon('taken',m.name),'bd-star-trigger'));side.append(stars);
+   const showcase=el('div','bd-opening-showcase'),label=el('div','bd-poster-roster-label'),stars=el('div','bd-opening-stars');
+   label.append(el('span','bd-eyebrow','Roster'),el('span','bd-poster-count',String(t.roster.length)+' players'));showcase.append(label);
+   // The opening introduces every roster member. It is not a predicted lineup.
+   stars.style.setProperty('--bd-opening-cols',String(Math.min(6,Math.max(1,Math.ceil(t.roster.length/2)))));
+   for(const m of t.roster){const player=spotlightButton(t,m,null,'bd-star-trigger');player.append(icon('taken',m.name),el('span','bd-opening-player-name',m.name));stars.append(player);}
+   if(!t.roster.length)stars.append(el('p','muted','No roster available'));
+   showcase.append(stars);side.append(showcase);
    const foot=el('div','bd-opening-foot');
    metric(foot,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');
    metric(foot,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');
@@ -475,6 +481,8 @@ function render(root,data,u){
  function renderStoryGraphic(parent,story,sides){
  if(!story){parent.append(el('p','bd-empty muted','No storylines selected.'));return;}
  const graphic=el('article','bd-editorial-graphic bd-editorial-'+story.type),head=el('header','bd-editorial-head');
+ for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bd-story-left':'--bd-story-right',t.colour);
+ graphic.classList.toggle('bd-editorial-has-copy',!!story.body);
  if(story.headline&&story.headline!==storyTypes[story.type])head.append(el('span','bd-eyebrow',storyTypes[story.type]));head.append(el('h3','',story.headline||storyTypes[story.type]));graphic.append(head);
  if(story.type==='regulars'){band(graphic,'Selection patterns',null,sides,storyPanel);}
  else if(story.type==='movement'){
@@ -485,7 +493,7 @@ function render(root,data,u){
  const row=el('div','bd-editorial-players');
  for(const f of movement.franchises.filter(f=>sides.some(t=>t.name===f.franchise))){
  const team=sides.find(t=>t.name===f.franchise),panel=tint(el('section','bd-editorial-player'),team);panel.append(el('h4','',f.franchise));
- for(const [label,items] of [['Arrivals',f.received],['Departures',f.sent]]){if(!items.length)continue;const group=el('div','bd-editorial-movement');group.append(el('span','bd-eyebrow',label));for(const name of items){const mon=team.roster.find(m=>m.name===name),item=mon?spotlightButton(team,mon,null,'bd-core-player'):el('div','bd-core-player');item.append(icon('taken',name),el('span','',name));group.append(item);}panel.append(group);}
+ for(const [label,items] of [['Arrivals',f.received],['Departures',f.sent]]){if(!items.length)continue;const group=el('div','bd-editorial-movement '+(label==='Arrivals'?'bd-arrivals':'bd-departures'));group.append(el('span','bd-eyebrow',label==='Arrivals'?'↓ Arrivals':'↑ Departures'));for(const name of items){const mon=team.roster.find(m=>m.name===name),item=mon?spotlightButton(team,mon,null,'bd-core-player'):el('div','bd-core-player');item.append(icon('taken',name),el('span','',name));group.append(item);}panel.append(group);}
  row.append(panel);
  }graphic.append(row);
  }
@@ -501,7 +509,7 @@ function render(root,data,u){
  row.append(panel);
  }if(row.children.length){row.classList.toggle('bd-editorial-solo',row.children.length===1);graphic.append(row);}else if(story.type==='custom')graphic.classList.add('bd-editorial-text-only');
  }
- if(story.body)graphic.append(el('p','bd-editorial-copy',story.body));parent.append(graphic);
+ if(story.body){const lower=el('footer','bd-editorial-lower');lower.append(el('p','bd-editorial-copy',story.body));graphic.append(lower);}parent.append(graphic);
  }
  function renderStoryEditor(scene,sides){
  const state=current(),deck=state.stories;storyIndex=Math.max(0,Math.min(deck.length-1,storyIndex));
