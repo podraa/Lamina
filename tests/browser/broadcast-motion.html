@@ -3,8 +3,10 @@
 <link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-desk.css">
 <link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-slides.css">
 <link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-motion.css">
+<link rel="stylesheet" href="../../public/css/pages/lamina-grid.css">
+<style>@font-face{font-family:Manrope;src:url("../../public/assets/fonts/manrope-variable.ttf");font-weight:200 800;}</style>
 <style>:root{--bg:#0c1017;--surface:#1a2029;--surface-2:#242b35;--ink:#f4f6fb;--muted:#b6c0cf;--line:#404956;--accent:#a5a8ff;--chip:#313741;--amber-soft:#303030;--amber:#fff}body{margin:0;font:16px Arial,sans-serif;background:var(--bg);color:var(--ink)}#root{padding:10px}#result{position:fixed;bottom:0;left:0;z-index:99999}</style>
-<script src="../../public/js/services/pokemon-types.js"></script><script src="../../public/js/services/lamina-broadcast-desk.js"></script></head>
+<script src="../../public/js/services/pokemon-types.js"></script><script src="../../public/js/broadcast/core/grid-tokens.js"></script><script src="../../public/js/broadcast/core/grid-artwork.js"></script><script src="../../public/js/broadcast/core/grid-layout.js"></script><script src="../../public/js/broadcast/stage/highlight-match-stage.js"></script><script src="artwork-fixture.js"></script><script src="../../public/js/services/lamina-broadcast-desk.js"></script></head>
 <body><div id="root"></div><output id="result" data-smoke="pending"></output><script>
 const result=document.getElementById('result');let failed=false;
 function fail(e){failed=true;result.dataset.smoke='fail';result.textContent=String(e?.stack||e);}
@@ -16,7 +18,7 @@ const names=['Mega Garchomp Z','Slowking','Clefable','Mega Crabominable','Corvik
 const other=['Mega Lopunny','Slowbro','Tornadus-Therian','Genesect','Glimmora','Sylveon'];
 const makeTeam=(name,colour,players)=>({name,colour,lastRecordedCoach:'Coach',record:{wins:2,losses:0,differential:4,games:2,rank:1},recordedGames:2,completeLineups:2,partialLineups:0,recent:[{week:2,opponent:'Opponent',winner:'W',complete:true,lineup:players},{week:1,opponent:'Opponent',winner:'W',complete:true,lineup:players}],roster:players.map((name,i)=>({id:name.toLowerCase(),name,points:10,brings:2,observedBrings:2,reviewedGames:2,bringExact:true,recordedAppearances:2,enteredGames:2,kills:2,damage:100,healing:10,observedMoves:[]}))});
 const teams=[makeTeam('Stealth Squadron','#e32636',names),makeTeam('Re:uniclus','#74869d',other)];
-const icon=(availability,name)=>{const node=el('span','mon-glyph '+availability),img=el('img','workspace-sprite');img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="560" height="560" viewBox="0 0 560 560"><circle cx="280" cy="280" r="235" fill="#7ca4d4"/><path d="M140 300L280 90 420 300 280 470Z" fill="#e3c786"/></svg>');node.append(img);return node;};
+const icon=(availability,name)=>{const node=el('span','mon-glyph '+availability),img=el('img','workspace-sprite');const i=[...names,...other].indexOf(name),width=[560,340,690,560,610,430][i%6],height=[520,690,330,510,450,560][i%6];img.src=window.__gridSmokeArtwork?.[name]||'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800"><g transform="translate('+((800-width)/2)+' '+((800-height)/2)+')"><ellipse cx="'+width/2+'" cy="'+height*.43+'" rx="'+width*.46+'" ry="'+height*.4+'" fill="#8ca4c8"/><path d="M'+width*.15+' '+height*.85+'L'+width*.5+' '+height*.12+' '+width*.85+' '+height*.85+'Z" fill="#e3c786"/><rect x="'+width*.23+'" y="'+height*.75+'" width="'+width*.19+'" height="'+height*.23+'" rx="12" fill="#586b83"/><rect x="'+width*.58+'" y="'+height*.75+'" width="'+width*.19+'" height="'+height*.23+'" rx="12" fill="#586b83"/></g></svg>');node.append(img);return node;};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{try{
  // In-page fallback exercises the same presentation DOM without requiring a
@@ -26,18 +28,20 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const desk=document.querySelector('.bd-desk'),stage=desk.querySelector('.bd-stage');
  const button=text=>[...desk.querySelectorAll('button')].find(b=>b.textContent===text);
  const key=k=>window.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
- button('Presentation mode').click();await sleep(100);
+ button('Presentation mode').click();
+ for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);
  assert(desk.classList.contains('bd-presenting'),'not presenting');
  const scene=stage.firstElementChild;assert(scene.dataset.chapter==='opening','opening missing');
- window.LaminaBroadcastDesk.fitSceneToStage(stage,scene);
- assert(scene.querySelectorAll('.bd-matchday-model').length===10,'ten featured models');
- assert(scene.querySelector('.bd-cinema-centre'),'VS absent');
- const opening=scene.querySelector('.bd-cinema');
- for(const team of opening.querySelectorAll('.bd-matchday-team')){
-  const art=team.querySelector('.bd-matchday-players').getBoundingClientRect(),score=team.querySelector('.bd-matchday-score').getBoundingClientRect();
-  assert(art.height>100,'model area collapsed');assert(art.bottom<=score.top+3,'model stage overlaps score');
-  for(const model of team.querySelectorAll('.bd-matchday-model')){const r=model.getBoundingClientRect();assert(r.bottom<=art.bottom+3,'model escapes stage '+model.className+' bounds '+JSON.stringify({art:{top:art.top,bottom:art.bottom,height:art.height},model:{top:r.top,bottom:r.bottom,height:r.height},animation:getComputedStyle(model).animationName,transform:getComputedStyle(model).transform}));}
- }
+ assert(window.__broadcast?.metrics?.ready,'grid not ready');
+ const grid=window.__broadcast,canvas=scene.querySelector('.lg-canvas');assert(canvas&&canvas.width===1920&&canvas.height===1080,'fixed stage missing');assert(scene.querySelector('.bd-matchday').hidden,'legacy fallback unexpectedly visible');
+ assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));
+ for(const m of grid.metrics.formations){assert(m.maxOverlap<=.18001,'overlap exceeds limit: '+JSON.stringify(m));assert(m.faceOverlap<1,'face occlusion');}
+ const stamps=[.6,1.8,3.6,5,7,8.9,9.2,10.5],captures=[];
+ for(const t of stamps){grid.seek(t);const ctx=canvas.getContext('2d'),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);let sum=0;for(let k=0;k<pixels.data.length;k+=4096)sum=(sum+pixels.data[k]*31+pixels.data[k+1]*17+pixels.data[k+2])%1000000007;captures.push(sum);if(new URLSearchParams(location.search).has('capture')){const shot=document.createElement('canvas');shot.width=960;shot.height=540;shot.getContext('2d').drawImage(canvas,0,0,960,540);const out=document.createElement('pre');out.dataset.gridFrame=String(t);out.textContent=shot.toDataURL('image/jpeg',.82).split(',')[1];document.body.append(out);}}
+ assert(new Set(captures).size>=6,'timeline frames do not change');
+ grid.seek(10.5);await sleep(60);
+ const r=canvas.getBoundingClientRect();assert(Math.abs(r.width/r.height-16/9)<.035,'stage not 16:9');assert(r.bottom<=stage.getBoundingClientRect().bottom+3,'stage exceeds presentation');
+ assert(scene.querySelectorAll('.lg-hit').length===10,'ten active player regions');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');
  assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'multiple outgoing frames');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='history','rapid navigation');
@@ -45,13 +49,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  key('r');assert(stage.firstElementChild.dataset.chapter==='opening','replay intro');
  button('Motion: On').click();assert(desk.classList.contains('bd-motion-off'),'motion toggle');
  assert(!stage.querySelector('.bd-motion-outgoing'),'outgoing frame retained with motion off');
- assert(!stage.firstElementChild.classList.contains('bd-intro-wait'),'intro remained hidden');
+ assert(!stage.firstElementChild.classList.contains('bd-intro-wait'),'intro remained hidden');for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);assert(window.__broadcast?.metrics?.ready,'replay grid not ready');window.__broadcast.seek(10.5);
  key('h');assert(desk.classList.contains('bd-clean-recording'),'hide controls');
- const player=stage.firstElementChild.querySelector('[data-bd-player]');player.click();await sleep(50);
+ const player=stage.firstElementChild.querySelector('.lg-hit');player.click();await sleep(50);
  const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent;
  key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');
  key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');
  key('q');await sleep(20);assert(!desk.classList.contains('bd-presenting'),'exit failed');
- if(!failed){result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight;}
+ if(!failed){document.getElementById('root').remove();result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight+' · '+Object.keys(window.__gridSmokeArtwork||{}).length+' real assets';}
 }catch(e){fail(e);}})();
 </script></body></html>

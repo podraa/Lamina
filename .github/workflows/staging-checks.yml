@@ -31,3 +31,10 @@ jobs:
         run: npm run check
       - name: Broadcast presentation browser smoke
         run: node tools/check-broadcast-browser.mjs
+      - name: Upload Grid review frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lamina-grid-review
+          path: artifacts/broadcast-grid/
+          if-no-files-found: ignore

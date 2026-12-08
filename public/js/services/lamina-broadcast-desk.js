@@ -237,7 +237,7 @@ function render(root,data,u){
  const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
  let motionEnabled=true;
  const motionOn=()=>presentation&&motionEnabled&&!reduced();
- function disposeGrid(){if(grid){grid.dispose();grid=null;}}
+ function disposeGrid(){if(grid){grid.dispose();grid=null;delete window.__broadcast;}}
  function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;}
  function departScene(){
   removeLeaving();const previous=stage.firstElementChild;disposeGrid();
@@ -440,7 +440,7 @@ function render(root,data,u){
   if(!presentation||!valid()||!desk.isConnected){stopKeys();return;}
   if(e.defaultPrevented)return;
   if(e.key==='Escape'){if(spotlight.open){e.preventDefault();closeSpotlight();}else if(!document.fullscreenElement){e.preventDefault();full.click();}return;}
-  const command=presentationCommand(e,spotlight.open);if(!command)return;
+  const command=presentationCommand(e,spotlight.open);if(!command)return;if((command.kind==='skipIntro'||command.kind==='lockHold')&&(!grid||chapter!=='opening'))return;
   e.preventDefault();e.stopPropagation();
   if(command.kind==='player')cyclePlayer(command.delta);
   else if(command.kind==='scene'){step(command.delta);desk.focus({preventScroll:true});}
@@ -543,7 +543,7 @@ function render(root,data,u){
   })}));
   // Start with a clean loading frame, never a flash of the old poster.
   legacy.hidden=true;scene.classList.add('bd-grid-active');scene.classList.remove('bd-intro-wait','bd-intro-run');
-  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='record'?'record':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf'))window.__broadcast={seek:t=>api.seek(t),markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
+  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='record'?'record':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
   try{grid=factory(config);}catch(e){fallback(e);}
  }
  function matchupOpening(parent,sides){

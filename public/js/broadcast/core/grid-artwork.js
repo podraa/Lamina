@@ -22,6 +22,8 @@ function prepare(img,name){
  const pixels=c.getImageData(0,0,a.w,a.h),p=pixels.data,copy=new Uint8ClampedArray(p);
  for(let y=1;y<a.h-1;y++)for(let x=1;x<a.w-1;x++){const i=(y*a.w+x)*4;if(p[i+3]<=12){p[i+3]=0;continue;}if(p[i+3]>=200)continue;let best=i;for(const j of [i-4,i+4,i-a.w*4,i+a.w*4])if(copy[j+3]>copy[best+3])best=j;if(copy[best+3]>215){for(let k=0;k<3;k++)p[i+k]=Math.round(.35*copy[i+k]+.65*copy[best+k]);}}
  c.putImageData(pixels,0,0);
+ // Mild shared directional grade; retain the artwork's baked lighting.
+ c.globalCompositeOperation='source-atop';const grade=c.createLinearGradient(0,0,a.w*.8,a.h);grade.addColorStop(0,'rgba(234,242,255,.05)');grade.addColorStop(.65,'rgba(0,0,0,0)');grade.addColorStop(1,'rgba(7,9,13,.18)');c.fillStyle=grade;c.fillRect(0,0,a.w,a.h);c.globalCompositeOperation='source-over';
  const silhouette=canvas(a.w,a.h),s=silhouette.getContext('2d');s.drawImage(cropped,0,0);s.globalCompositeOperation='source-in';s.fillStyle='#05070b';s.fillRect(0,0,a.w,a.h);
  const rear=canvas(a.w,a.h),r=rear.getContext('2d');r.filter='brightness(.86) saturate(.89)';r.drawImage(cropped,0,0);r.filter='none';
  // Reflections are prepared once, not recomposited per frame.
