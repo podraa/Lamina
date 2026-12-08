@@ -65,3 +65,14 @@
 .bd-transfer-player strong{font-size:clamp(.9rem,1.2vw,1.3rem);text-align:center;overflow-wrap:anywhere}
 .bd-transfer-empty{color:var(--muted);margin:auto}
 @media(max-width:760px){.bd-matchday-pair{grid-template-columns:1fr}.bd-matchday-vs{display:none}.bd-opening-editor-columns{grid-template-columns:1fr}.bd-story-slide.bd-editorial-feature .bd-editorial-solo>.bd-editorial-player{grid-template-columns:1fr;text-align:center}.bd-story-slide.bd-editorial-feature .bd-editorial-identity{border-left:0;padding-left:0}.bd-story-slide.bd-editorial-versus .bd-editorial-players{grid-template-columns:1fr}.bd-story-slide.bd-editorial-versus .bd-versus{display:none}}
+
+/* CP4.352: keep full player names together, fit them to their own cell.
+ * Extremely narrow screens retain a title and accessible full text even if
+ * the 8px readability floor requires ellipsis. */
+.bd-desk .bd-mon-top,.bd-desk .bd-six-slot,.bd-desk .bd-recent-mon,.bd-desk .bd-core-player,.bd-desk .bd-transfer-player,.bd-desk .bd-editorial-identity{min-width:0;max-width:100%}
+.bd-desk .bd-mon-top,.bd-desk .bd-core-player,.bd-desk .bd-recent-mon{width:100%}
+.bd-desk .bd-fit-name{display:block!important;box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:0!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal!important;word-break:normal!important;text-align:center;line-height:1.25}
+.bd-desk .bd-move-identity{min-width:0;flex:1 1 auto}
+.bd-desk .bd-move-identity .bd-fit-name{width:auto;flex:1 1 auto;text-align:left}
+.bd-desk .bd-editorial-feature .bd-editorial-identity .bd-fit-name{text-align:inherit}
+.bd-desk .bd-transfer-player{width:min(100%,clamp(100px,13vw,200px))}

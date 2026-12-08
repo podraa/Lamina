@@ -120,6 +120,27 @@ function bindPresentationKeys(target,handler){
 // Persist a stable fixture identity, not the index in the upcoming-match
 // list (which changes when a completed game disappears).
 const weekKey=w=>String(w??'').trim().toLowerCase().replace(/^week\s*/,'');
+function recentWeekWindow(teams,fixtureWeek=null){
+ const number=w=>{const key=weekKey(w);return /^\d+$/.test(key)&&Number(key)>0?Number(key):null;};
+ const cutoff=number(fixtureWeek),weeks=[...new Set(teams.flatMap(t=>(t.recent||[]).map(g=>number(g.week)).filter(w=>w!==null&&(cutoff===null||w<cutoff))))].sort((a,b)=>b-a).slice(0,4);
+ const allowed=new Set(weeks);
+ return {weeks,heading:weeks.length?'Past '+weeks.length+' '+(weeks.length===1?'week':'weeks'):'No previous lineups',forTeam:t=>(t.recent||[]).filter(g=>allowed.has(number(g.week)))};
+}
+function fittedNameSize(base,width,measured){
+ if(!(base>0)||!(width>0)||!(measured>width))return base;
+ return Math.max(8,Math.min(base,Math.floor(base*(width-1)/measured*10)/10));
+}
+function fitPlayerNames(root){
+ const selector='.bd-mon-top strong,.bd-six-slot strong,.bd-recent-mon small,.bd-core-player span:not(.mon-glyph),.bd-transfer-player strong,.bd-move-identity strong,.bd-editorial-identity h4';
+ for(const node of root.querySelectorAll(selector)){
+  if(node.closest('.mon-glyph'))continue;
+  node.classList.add('bd-fit-name');node.title=node.textContent;
+  node.style.removeProperty('font-size');
+  const base=parseFloat(getComputedStyle(node).fontSize),width=node.clientWidth,measured=node.scrollWidth;
+  const size=fittedNameSize(base,width,measured);
+  if(size<base)node.style.fontSize=size+'px';
+ }
+}
 function briefingKey(match,a,b){return JSON.stringify(match?['fixture',weekKey(match.week),match.home,match.away]:['custom',a,b||'']);}
 const storyTypes={regulars:'The Regulars',versus:'Head-to-head',feature:'Spotlight',question:'Big question',movement:'Roster moves',custom:'Custom graphic'};
 const storyMetrics={none:'No statistic',kills:'KOs',damage:'Damage dealt',healing:'Healing provided',assists:'Assists',deaths:'Deaths',brings:'Brought'};
@@ -204,7 +225,16 @@ function render(root,data,u){
  const actions=el('div','bd-actions');controls.append(actions);
  const states=new Map();let storyIndex=0,presentation=false,cleanRecording=false,chapter='overview',metricKey='kills',editChapter='overview',releaseKeys=null,lifeObserver=null;
  let fitObserver=null,fitFrame=0;
- function queueFit(){if(!presentation||!valid())return;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=requestAnimationFrame(()=>{fitFrame=0;if(presentation&&valid())fitSceneToStage(stage,stage.firstElementChild);});}
+ function queueFit(){if(!presentation||!valid())return;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=requestAnimationFrame(()=>{fitFrame=0;if(presentation&&valid())fitSceneToStage(stage,stage.firstElementChild);queueNames();});}
+ let nameFrame=0;
+ function queueNames(){if(nameFrame)cancelAnimationFrame(nameFrame);nameFrame=requestAnimationFrame(()=>{nameFrame=0;if(valid()&&desk.isConnected)fitPlayerNames(stage);});}
+ // Observe the stage in both preparation and presentation, including zoom.
+ if(typeof ResizeObserver==='function'){
+  let lastWidth=-1;
+  const nameObserver=new ResizeObserver(()=>{if(!desk.isConnected||!valid()){nameObserver.disconnect();return;}if(stage.clientWidth!==lastWidth){lastWidth=stage.clientWidth;queueNames();}});
+  nameObserver.observe(stage);
+ }
+ document.fonts?.ready?.then(()=>{if(desk.isConnected&&valid()){queueNames();queueFit();}});
  function stopKeys(){releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
  stage.addEventListener('toggle',queueFit,true);stage.addEventListener('load',queueFit,true);
  function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
@@ -432,10 +462,10 @@ function render(root,data,u){
   const six=el('div','bd-six');drawSix(six,t,true);box.append(six);
   if(!presentation)box.append(btn('Edit predicted six',()=>go('overview'),'small-button bd-edit'));
  }
- function historyPanel(box,t){
-  if(!t.recent.length){box.append(el('p','muted bd-empty','No analysed matches yet.'));return;}
-  const history=el('div','bd-history-grid');history.style.setProperty('--bd-games',String(t.recent.length));box.append(history);
-  for(const g of t.recent){
+ function historyPanel(box,t,recent=t.recent){
+  if(!recent.length){box.append(el('p','muted bd-empty','No analysed matches yet.'));return;}
+  const history=el('div','bd-history-grid');history.style.setProperty('--bd-games',String(recent.length));box.append(history);
+  for(const g of recent){
    const row=el('div','bd-recent'),head=el('div','bd-recent-head'),result=g.winner==='W'?'Win':g.winner==='L'?'Loss':'Result unavailable';
    head.append(el('strong','','Week '+String(g.week).replace(/^week\s*/i,'')+' · '+g.opponent),el('span','bd-result'+(g.winner==='W'?' bd-win':g.winner==='L'?' bd-loss':''),result));row.append(head);if(!g.complete)row.append(el('p','bd-small muted',g.lineupSource==='observed'?'Replay lineup · roster match incomplete':'Some lineup slots unknown'));
    const mons=el('div','bd-recent-mons');for(const name of g.lineup){const matched=t.roster.find(m=>m.name===name||m.id===name.toLowerCase().replace(/\s+/g,'-'));const mon=matched?spotlightButton(t,matched,null,'bd-recent-mon'):el('span','bd-recent-mon');mon.append(icon('taken',name),el('small','',name));mons.append(mon);}for(let i=g.lineup.length;i<6;i++){const unknown=el('span','bd-recent-mon bd-recent-unknown');unknown.append(el('span','bd-slot-empty','?'),el('small','','Unknown'));mons.append(unknown);}row.append(mons);history.append(row);
@@ -555,7 +585,7 @@ function render(root,data,u){
  function move(delta){if(!valid()||presentation)return;const i=storyStep(storyIndex,deck.length,delta);if(i===null)return;[deck[i],deck[storyIndex]]=[deck[storyIndex],deck[i]];storyIndex=i;commit();}
  const earlier=btn('Move earlier',()=>move(-1),'small-button'),later=btn('Move later',()=>move(1),'small-button');earlier.disabled=storyIndex===0;later.disabled=storyIndex===deck.length-1;
  tools.append(earlier,later,btn('Remove graphic',()=>{if(!valid()||presentation)return;deck.splice(storyIndex,1);storyIndex=Math.max(0,Math.min(deck.length-1,storyIndex));commit();},'small-button'));controls.append(tools);
- const update=()=>{if(!valid()||presentation)return;savePreparation();preview.replaceChildren();renderStoryGraphic(preview,story,sides);if(strip.children[storyIndex])strip.children[storyIndex].textContent=(storyIndex+1)+'. '+(story.headline||storyTypes[story.type]);};
+ const update=()=>{if(!valid()||presentation)return;savePreparation();preview.replaceChildren();renderStoryGraphic(preview,story,sides);queueNames();if(strip.children[storyIndex])strip.children[storyIndex].textContent=(storyIndex+1)+'. '+(story.headline||storyTypes[story.type]);};
  function field(label,node){const wrap=el('label','filter-field',label);wrap.append(node);form.append(wrap);}
  const headline=el('input');headline.type='text';headline.maxLength=100;headline.value=story.headline;headline.addEventListener('input',()=>{story.headline=headline.value;update();});field('Headline',headline);
  const body=el('textarea');body.maxLength=420;body.rows=3;body.value=story.body;body.placeholder='Optional on-air text';body.addEventListener('input',()=>{story.body=body.value;update();});field('Supporting line (optional)',body);
@@ -593,13 +623,13 @@ function render(root,data,u){
    if(!presentation){const summary=el('div','bd-comparison'+(b?' bd-two':''));for(const t of sides)teamHeader(summary,t);scene.append(summary);}
    band(scene,'The rosters','Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);
   }else if(chapter==='prediction')band(scene,'My predicted lineups','My picks, not confirmed teams.',sides,predictionPanel);
-  else if(chapter==='history')band(scene,'Last four games','Recorded lineups, newest first.',sides,historyPanel);
+  else if(chapter==='history'){const window=recentWeekWindow(sides,fixture.value==='custom'?null:selected?.week);band(scene,window.heading,'Recorded lineups, newest first.',sides,(box,t)=>historyPanel(box,t,window.forTeam(t)));}
   else if(chapter==='moves')band(scene,'What they have shown','Moves actually used in recorded games.',sides,movesPanel);
   else if(chapter==='story'){
    renderStoryEditor(scene,sides);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture on this browser.'));scene.append(notes);
   }
-  stage.append(scene);queueFit();
+  stage.append(scene);queueFit();queueNames();
   // Scene redraws replace the focused element. Keep keyboard
   // navigation available after every on-air redraw, not just arrow presses.
   if(presentation&&!spotlight.open)desk.focus({preventScroll:true});
@@ -609,5 +639,5 @@ function render(root,data,u){
  if(!savedSelection)savePreparation();
  paint();
 }
-window.LaminaBroadcastDesk={render,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
+window.LaminaBroadcastDesk={render,recentWeekWindow,fittedNameSize,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
 })();
