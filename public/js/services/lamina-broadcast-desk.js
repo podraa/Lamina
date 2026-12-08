@@ -355,6 +355,9 @@ function render(root,data,u){
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.setAttribute('aria-label','Temporary commentary notes');input.addEventListener('input',()=>{current().notes=input.value;});notes.append(input,el('p','muted bd-small','Copy the outline before leaving or refreshing.'));scene.append(notes);
   }
   stage.append(scene);
+  // Mouse metric switches also replace the focused element. Keep keyboard
+  // navigation available after every on-air redraw, not just arrow presses.
+  if(presentation&&!spotlight.open)desk.focus({preventScroll:true});
  }
  fixture.addEventListener('change',()=>{if(fixture.value!=='custom'){const m=matches[Number(fixture.value)];if(m){teamA.value=m.home;teamB.value=m.away;}}paint();});
  for(const select of [teamA,teamB])select.addEventListener('change',()=>{fixture.value='custom';if(teamA.value===teamB.value)teamB.value='';paint();});
