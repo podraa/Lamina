@@ -508,12 +508,14 @@ function renderPickem(root,data){
   const layout=el('div','pickem-layout'),main=el('section','pickem-main'),side=el('aside','pickem-sidebar');
   const banner=el('section','pickem-round-summary');const copy=el('div');copy.append(el('small','muted','ROUND '+(selected??'')),el('h3','','Your predictions'),el('p','muted',manual?'Round locked by an administrator.':first?'Round locked: first result recorded.':open?'Open until the first game result or week end.':'Round closed or unavailable.'));banner.append(copy,tag(open?'Open':first||manual?'Locked':'Closed',open?'available':''));
   const totals=el('div','pickem-round-totals');for(const [name,value] of [['Picks',picked+' / '+games.length],['Correct',correct+' / '+settled]])totals.append(metric(name,value));banner.append(totals);if(open&&deadline)banner.append(el('small','muted','Latest possible close: '+new Date(deadline).toLocaleString()));
-  if(x.canLockRound&&!s.userPreview&&open){
-   const controls=el('div','pickem-lock-controls'),lock=btn('Lock round picks',async()=>{
-    if(busy||!valid()||!confirm('Lock all Week '+selected+' predictions for everyone? Existing picks will be kept. This cannot be undone.'))return;
-    busy=true;lock.disabled=true;try{await post({action:'lock-round',seasonId,week:selected,confirm:true});note('Round picks locked.');}catch(e){note(safeMsg(e),true);}finally{busy=false;if(valid())void load();}
+  if(x.canLockRound&&!s.userPreview&&(open||games.some(m=>m.canUnlock))){
+   const unlocking=!open,week=selected;
+   const controls=el('div','pickem-lock-controls'),lock=btn(unlocking?'Unlock round picks':'Lock round picks',async()=>{
+    const prompt=unlocking?'Reopen Week '+week+' predictions for everyone? Existing picks will be kept.':'Lock all Week '+week+' predictions for everyone? Existing picks will be kept. You can reopen the round before the first result or week end.';
+    if(busy||!valid()||!confirm(prompt))return;
+    busy=true;lock.disabled=true;try{await post({action:unlocking?'unlock-round':'lock-round',seasonId,week,confirm:true});note(unlocking?'Round picks reopened.':'Round picks locked.');}catch(e){note(safeMsg(e),true);}finally{busy=false;if(valid())void load();}
    },'small-button pickem-lock-button');
-   controls.append(lock,el('small','muted','Close this week before the first battle starts.'));banner.append(controls);
+   controls.append(lock,el('small','muted',unlocking?'Reopen this manually locked week. Automatic result locks and deadlines still apply.':'Close this week before the first battle starts.'));banner.append(controls);
   }main.append(banner);
   const list=el('div','pickem-list');
   for(const [i,m] of games.entries()){

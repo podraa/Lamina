@@ -32,13 +32,27 @@ export const MANUAL_LOCK_SQL=`INSERT INTO lamina_pickem_manual_locks(league_id,s
  AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND ${PICKEM_ADMIN_SQL})
  ON CONFLICT(league_id,season_id,week) DO NOTHING`;
 
+// Preserve replay-derived locks independently of the earliest combined lock.
+// Otherwise a manual lock preceding a result could hide that result forever.
+export const RESULT_LOCK_SCHEMA=ROUND_LOCK_SCHEMA.replace('lamina_pickem_round_locks','lamina_pickem_result_locks');
+export const RESULT_LOCK_TRIGGERS=ROUND_LOCK_TRIGGERS.map(sql=>sql.replace('lamina_pickem_lock_','lamina_pickem_result_lock_').replaceAll('lamina_pickem_round_locks','lamina_pickem_result_locks'));
+export const RESULT_LOCK_BACKFILL=ROUND_LOCK_BACKFILL.map(sql=>sql.replaceAll('lamina_pickem_round_locks','lamina_pickem_result_locks'));
+export const MANUAL_UNLOCK_TRIGGER="CREATE TRIGGER IF NOT EXISTS lamina_pickem_unlock_manual AFTER DELETE ON lamina_pickem_manual_locks BEGIN DELETE FROM lamina_pickem_round_locks WHERE league_id=OLD.league_id AND season_id=OLD.season_id AND week=OLD.week AND locks_at=OLD.locks_at AND NOT EXISTS(SELECT 1 FROM lamina_pickem_result_locks r WHERE r.league_id=OLD.league_id AND r.season_id=OLD.season_id AND r.week=OLD.week); END";
+export const MANUAL_UNLOCK_SQL=`DELETE FROM lamina_pickem_manual_locks AS l
+ WHERE l.league_id=? AND l.season_id=? AND l.week=?
+ AND CAST(unixepoch('now') AS INTEGER)*1000<?
+ AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.league_id=l.league_id AND s.id=l.season_id AND s.status='active' AND s.data=?)
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=l.league_id AND m.user_id=? AND m.status='active' AND ${PICKEM_ADMIN_SQL})
+ AND EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=l.league_id AND q.season_id=l.season_id AND q.week=l.week AND q.locks_at=l.locks_at)
+ AND NOT EXISTS(SELECT 1 FROM lamina_pickem_result_locks r WHERE r.league_id=l.league_id AND r.season_id=l.season_id AND r.week=l.week)`;
+
 async function ensureRoundLocks(db,league,season){
- const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('lamina_pickem_round_locks','lamina_pickem_lock_league_replays_0','lamina_pickem_lock_league_replays_1','lamina_pickem_lock_replays_0','lamina_pickem_lock_replays_1','lamina_pickem_manual_locks','lamina_pickem_lock_manual')").first();
- if(Number(found?.n)!==7)await db.batch([db.prepare(ROUND_LOCK_SCHEMA),...ROUND_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_LOCK_SCHEMA),db.prepare(MANUAL_LOCK_TRIGGER)]);
+ const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('lamina_pickem_round_locks','lamina_pickem_lock_league_replays_0','lamina_pickem_lock_league_replays_1','lamina_pickem_lock_replays_0','lamina_pickem_lock_replays_1','lamina_pickem_manual_locks','lamina_pickem_lock_manual','lamina_pickem_result_locks','lamina_pickem_result_lock_league_replays_0','lamina_pickem_result_lock_league_replays_1','lamina_pickem_result_lock_replays_0','lamina_pickem_result_lock_replays_1','lamina_pickem_unlock_manual')").first();
+ if(Number(found?.n)!==13)await db.batch([db.prepare(ROUND_LOCK_SCHEMA),...ROUND_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_LOCK_SCHEMA),db.prepare(MANUAL_LOCK_TRIGGER),db.prepare(RESULT_LOCK_SCHEMA),...RESULT_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_UNLOCK_TRIGGER)]);
  // Backfill existing imports before evaluating eligibility. The triggers
  // persist new locks atomically, even if a replay is subsequently deleted.
- await db.batch(ROUND_LOCK_BACKFILL.map(sql=>db.prepare(sql).bind(league,season)));
- return (await db.prepare("SELECT r.week,r.locks_at AS locksAt,CASE WHEN m.locks_at=r.locks_at THEN 'manual' ELSE 'first-result' END AS reason FROM lamina_pickem_round_locks r LEFT JOIN lamina_pickem_manual_locks m ON m.league_id=r.league_id AND m.season_id=r.season_id AND m.week=r.week WHERE r.league_id=? AND r.season_id=?").bind(league,season).all()).results||[];
+ await db.batch([...ROUND_LOCK_BACKFILL,...RESULT_LOCK_BACKFILL].map(sql=>db.prepare(sql).bind(league,season)));
+ return (await db.prepare("SELECT r.week,r.locks_at AS locksAt,CASE WHEN m.locks_at=r.locks_at AND NOT EXISTS(SELECT 1 FROM lamina_pickem_result_locks a WHERE a.league_id=r.league_id AND a.season_id=r.season_id AND a.week=r.week) THEN 'manual' ELSE 'first-result' END AS reason FROM lamina_pickem_round_locks r LEFT JOIN lamina_pickem_manual_locks m ON m.league_id=r.league_id AND m.season_id=r.season_id AND m.week=r.week WHERE r.league_id=? AND r.season_id=?").bind(league,season).all()).results||[];
 }
 
 const WEEK=604800000;
@@ -50,9 +64,9 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
  const calendar=Number.isFinite(start)&&new Date(start).toISOString().slice(0,10)===raw;
  const verified=ladder?.status==='verified_fixture_based'&&!ladder.partialReplayIndex&&Array.isArray(ladder.matchResults);
  const directory=new Map(coaches.map(x=>[x.userId,x.franchise]));
- const fixtures=new Map(),results=new Map(),duplicates=new Set(),closedWeeks=new Set(),deadlines=new Map();
+ const fixtures=new Map(),results=new Map(),duplicates=new Set(),closedWeeks=new Set(),resultWeeks=new Set(),deadlines=new Map();
  for(const round of fixture.rounds||[]){const week=eloWeek(round.week);if(week===null)continue;for(const m of round.matches){const k=key(week,m.home,m.away);if(fixtures.has(k))duplicates.add(k);fixtures.set(k,{week,home:m.home,away:m.away});}}
- if(verified)for(const r of ladder.matchResults){const week=eloWeek(r.week);if(week===null)continue;closedWeeks.add(week);const k=key(week,r.home,r.away);if(results.has(k))duplicates.add(k);else if([r.home,r.away].includes(r.winner))results.set(k,r.winner);}
+ if(verified)for(const r of ladder.matchResults){const week=eloWeek(r.week);if(week===null)continue;closedWeeks.add(week);resultWeeks.add(week);const k=key(week,r.home,r.away);if(results.has(k))duplicates.add(k);else if([r.home,r.away].includes(r.winner))results.set(k,r.winner);}
  for(const r of rows){if(Number.isSafeInteger(r.locksAt))deadlines.set(r.week,Math.min(deadlines.get(r.week)??Infinity,r.locksAt));}
  const recordedLocks=new Map(roundLocks.map(r=>[r.week,r.locksAt])),lockReasons=new Map(roundLocks.map(r=>[r.week,r.reason==='manual'?'manual':'first-result']));for(const week of recordedLocks.keys())closedWeeks.add(week);
  const mine=new Map(),mineCounted=new Map(),board=new Map(),predictions=new Map();
@@ -69,10 +83,11 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
   // Old v1 picks stored the round start as their deadline. Explicit policy
   // change extends only that exact legacy deadline, not arbitrary older locks.
   const stored=deadlines.get(m.week)??Infinity,legacy=stored===begins;
-  const deadline=calendar?Math.min(begins+WEEK,legacy?Infinity:stored,recordedLocks.get(m.week)??Infinity):null;
+  const naturalDeadline=calendar?Math.min(begins+WEEK,legacy?Infinity:stored):null;
+  const deadline=calendar?Math.min(naturalDeadline,recordedLocks.get(m.week)??Infinity):null;
   const started=closedWeeks.has(m.week);
   const showAll=admin===true,showCorrect=settledWeeks.has(m.week);const visible=(predictions.get(k)||[]).filter(x=>showAll||showCorrect&&x.status==='correct').sort((a,b)=>a.participant.localeCompare(b.participant));
-  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'site-admin':'settled-correct',roundSettled:showCorrect}:{})};
+  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(resultWeeks.has(m.week)?'first-result':lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,canUnlock:!!(calendar&&verified&&lockReasons.get(m.week)==='manual'&&!resultWeeks.has(m.week)&&now<naturalDeadline),naturalDeadline,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'site-admin':'settled-correct',roundSettled:showCorrect}:{})};
  });
  return {calendar,verified,eligible:directory.has(userId),matches:rounds,leaderboard:[...board.values()].sort((a,b)=>b.points-a.points||b.settled-a.settled||a.franchise.localeCompare(b.franchise))};
 }
@@ -125,6 +140,17 @@ export async function handlePickem(request,env,ctx,getSession){
    if(!match)return reply(409,{error:'Round is already locked or unavailable'});
    const write=await env.AUTH_DB.prepare(MANUAL_LOCK_SQL).bind(p.week,user.id,league,x.season.id,x.season.snapshot,match.locksAt,p.week,user.id).run();
    if(write.meta?.changes!==1)return reply(409,{error:'Round, season or administrator access changed'});
+   return reply(200,{saved:true});
+  }
+  if(p?.action==='unlock-round'){
+   if(p.confirm!==true||!Number.isSafeInteger(p.week)||p.week<1||typeof p.seasonId!=='string')return reply(400,{error:'Confirm a published fixture week'});
+   const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);
+   if(!x.body.canLockRound)return reply(403,{error:'League administrator access required'});
+   if(!x.body.ready||p.seasonId!==x.season?.id)return reply(409,{error:'Season changed or Pick’em unavailable'});
+   const match=x.body.matches.find(m=>m.week===p.week&&m.canUnlock);
+   if(!match)return reply(409,{error:'Only a manually locked round with no recorded result and an unexpired deadline can be reopened'});
+   const write=await env.AUTH_DB.prepare(MANUAL_UNLOCK_SQL).bind(league,x.season.id,p.week,match.naturalDeadline,x.season.snapshot,user.id).run();
+   if(write.meta?.changes!==1)return reply(409,{error:'Round, season, result or administrator access changed'});
    return reply(200,{saved:true});
   }
   if(p?.action!=='pick'||!Number.isSafeInteger(p.week)||typeof p.home!=='string'||typeof p.away!=='string'||![p.home,p.away].includes(p.winner))return reply(400,{error:'Choose a published fixture winner'});
