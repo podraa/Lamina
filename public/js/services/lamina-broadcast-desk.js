@@ -13,23 +13,24 @@ const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
 }
+// Only recurring selection evidence belongs here. Do not manufacture tactical
+// advice, predict selections, or repeat the performance leaderboards.
+function lineupStory(t){
+ const games=t.recordedGames||0;
+ const reviewed=m=>(m.reviewedGames??t.completeLineups)===games;
+ const regulars=games>=2?t.roster.filter(m=>reviewed(m)&&bringCount(m)===games):[];
+ // Absence requires complete previews. Current roster members may have
+ // joined mid-season, so describe observed appearances, not career debuts.
+ const unseen=games>=2&&t.completeLineups===games?t.roster.filter(m=>reviewed(m)&&m.bringExact===true&&bringCount(m)===0):[];
+ return {games,regulars,unseen};
+}
 function talkingPoints(a,b){
  const lines=[];
  for(const t of [a,b].filter(Boolean)){
-  const sample=t.completeLineups;
-  const usual=t.roster.filter(m=>sample>0&&m.brings===sample);
-  if(sample>=2&&sample===t.recordedGames&&usual.length)lines.push(t.name+': '+usual.map(m=>m.name).join(', ')+' appeared in all '+sample+' verified lineups. Can that core repeat?');
-  else if(sample===1&&usual.length)lines.push(t.name+': one complete lineup so far; '+usual.map(m=>m.name).join(', ')+' were brought. Too early to infer a pattern.');
-  const k=leaders(t,'kills')[0],d=leaders(t,'damage')[0],h=leaders(t,'healing')[0];
-  if(k)lines.push(t.name+': '+k.name+' has '+fmt(k.kills)+' recorded KOs across '+k.recordedAppearances+' recorded appearances. A player to discuss, not a prediction.');
-  if(d&&(!k||d.id!==k.id))lines.push(t.name+': '+d.name+' leads the current roster in recorded damage ('+fmt(d.damage)+'% HP).');
-  if(h)lines.push(t.name+': '+h.name+' supplied '+fmt(h.healing)+'% recorded healing. How might the opponent handle recovery?');
-  if(sample>=2&&sample===t.recordedGames){
-   const unused=t.roster.filter(m=>bringCount(m)===0);
-   if(unused.length)lines.push(t.name+': '+unused.map(m=>m.name).join(', ')+' were absent from the '+sample+' verified six-member lineups. Could one make its first observed appearance?');
-  }
+  const {games,regulars,unseen}=lineupStory(t);
+  if(regulars.length)lines.push(t.name+' · The Regulars ('+games+'/'+games+'): '+regulars.map(m=>m.name).join(', '));
+  if(unseen.length)lines.push(t.name+' · Not seen in reviewed games: '+unseen.map(m=>m.name).join(', '));
  }
- if(a&&b&&a.record&&b.record)lines.unshift(a.name+' ('+a.record.wins+'-'+a.record.losses+') meets '+b.name+' ('+b.record.wins+'-'+b.record.losses+'). What is at stake in the standings?');
  return lines;
 }
 // Card customisations are entertainment/editorial material, never parser facts.
@@ -239,7 +240,7 @@ function render(root,data,u){
   for(const t of [a,b].filter(Boolean)){
    lines.push('',t.name+(t.lastRecordedCoach?' · '+t.lastRecordedCoach:''),'Record: '+(t.record?t.record.wins+'-'+t.record.losses:'N/A')+' | '+t.completeLineups+' complete lineups of '+t.recordedGames+' recorded matches','Roster usage: '+t.roster.map(m=>m.name+' '+freq(m)).join('; '),'My predicted six: '+([...picked(t)].map(id=>t.roster.find(m=>m.id===id)?.name).filter(Boolean).join(', ')||'Not selected'));
   }
-  lines.push('','Talking points',...talkingPoints(a,b).map(s=>'- '+s),'','My notes',current().notes||'');
+  lines.push('','Selection patterns',...talkingPoints(a,b).map(s=>'- '+s),'','My notes',current().notes||'');
   try{await navigator.clipboard.writeText(lines.join('\n'));message.textContent='Video outline copied.';}catch{message.textContent='Clipboard unavailable. Select and copy the displayed notes.';}
  },'small-button');
  const clean=btn('Hide controls (H)',()=>setClean(!cleanRecording),'small-button bd-clean-toggle');
@@ -381,15 +382,19 @@ function render(root,data,u){
   parent.append(hero);
  }
  function storyPanel(box,t){
-  const highlights=[['Main threat','kills','KOs','Can the opponent keep this threat in check?'],['Damage threat','damage','% damage','How can the opponent limit its damage?'],['Recovery engine','healing','% healing','What answers does the opponent have to recovery?']];
-  let count=0;
-  for(const [label,key,unit,prompt] of highlights){
-   const mon=leaders(t,key)[0];if(!mon)continue;
-   const card=spotlightButton(t,mon,null,'bd-story-card'),art=el('div','bd-story-art'),copy=el('div','bd-story-copy');art.append(icon('taken',mon.name));copy.append(el('span','bd-eyebrow',label),el('strong','',mon.name),el('p','bd-story-value',fmt(mon[key])+(unit.startsWith('%')?'':' ')+unit+(mon.performancePartial?' recorded (partial)':'')),el('p','bd-story-question',prompt));card.append(art,copy);box.append(card);count++;
-  }
-  const regulars=t.roster.filter(m=>t.recordedGames>=2&&bringCount(m)===t.recordedGames);
-  if(regulars.length){const core=el('article','bd-core-story'),icons=el('div','bd-core-icons');for(const mon of regulars.slice(0,6))icons.append(spotlightButton(t,mon,icon('taken',mon.name),'bd-spot-trigger'));core.append(el('span','bd-eyebrow','THE REGULARS'),icons,el('strong','','Seen in every analysed game'),el('p','bd-story-question','Will the coach stick with the same core?'));box.append(core);count++;}
-  if(!count)box.append(el('p','muted bd-empty','Not enough recorded performance to highlight a player yet.'));
+  const {games,regulars,unseen}=lineupStory(t);
+  const group=(label,detail,players)=>{
+   const section=el('section','bd-core-story'),head=el('div','bd-story-group-head');
+   head.append(el('h4','',label),el('span','bd-story-sample',detail));section.append(head);
+   const grid=el('div','bd-core-icons');
+   for(const mon of players){
+    const item=spotlightButton(t,mon,null,'bd-core-player');item.append(icon('taken',mon.name),el('span','',mon.name));grid.append(item);
+   }
+   section.append(grid);box.append(section);
+  };
+  if(regulars.length)group('The Regulars',games+' / '+games+' games',regulars);
+  if(unseen.length)group('Not seen yet','In '+games+' reviewed games',unseen);
+  if(!regulars.length&&!unseen.length)box.append(el('p','muted bd-empty',games<2?'Not enough games yet.':'No clear selection pattern yet.'));
  }
  function paint(){
   if(!valid())return;stage.replaceChildren();stage.scrollTop=0;
@@ -414,7 +419,7 @@ function render(root,data,u){
   }else if(chapter==='history')band(scene,'Last four games','Recorded lineups, newest first.',sides,historyPanel);
   else if(chapter==='moves')band(scene,'What they have shown','Moves actually used in recorded games.',sides,movesPanel);
   else if(chapter==='story'){
-   band(scene,'What to watch','A few questions to guide the discussion.',sides,storyPanel);
+   band(scene,'Selection patterns',null,sides,storyPanel);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture on this browser.'));scene.append(notes);
   }
   stage.append(scene);
@@ -427,5 +432,5 @@ function render(root,data,u){
  if(!savedSelection)savePreparation();
  paint();
 }
-window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
+window.LaminaBroadcastDesk={render,talkingPoints,lineupStory,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
 })();
