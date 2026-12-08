@@ -11,6 +11,8 @@ function analyseAlpha(bytes,w,h){
  for(let y=Math.max(minY,Math.floor(maxY-bh*.25));y<=maxY;y++)for(let x=minX;x<=maxX;x++){const a=bytes[(y*w+x)*4+3]/255;if(a<=12/255)continue;lowerMass+=a;foot+=x*a;if(y>=maxY-bh*.05){lowestMin=Math.min(lowestMin,x);lowestMax=Math.max(lowestMax,x);}}
  return {x:minX,y:minY,w:bw,h:bh,mass,anchor:lowerMass?Math.max(.12,Math.min(.88,(foot/lowerMass-minX)/bw)):.5,hover:(lowestMax-lowestMin+1)/bw<.15&&lowerMass/mass<.08};
 }
+// A small alpha-weighted color descriptor, sampled from actual artwork.
+function appearance(p,w,h){let r=0,g=0,b=0,weight=0;const stride=Math.max(1,Math.floor(Math.sqrt(w*h/1600)));for(let y=0;y<h;y+=stride)for(let x=0;x<w;x+=stride){const i=(y*w+x)*4,a=p[i+3]/255;if(a<.65)continue;const hi=Math.max(p[i],p[i+1],p[i+2]),lo=Math.min(p[i],p[i+1],p[i+2]),v=a*(.25+(hi-lo)/255);r+=p[i]*v;g+=p[i+1]*v;b+=p[i+2]*v;weight+=v;}return weight?[r/weight/255,g/weight/255,b/weight/255]:[.5,.5,.5];}
 function prepare(img,name){
  const scale=Math.min(1,MAX/Math.max(img.naturalWidth,img.naturalHeight)),full=canvas(img.naturalWidth*scale,img.naturalHeight*scale),ctx=full.getContext('2d',{willReadFrequently:true});
  ctx.drawImage(img,0,0,full.width,full.height);
@@ -25,14 +27,14 @@ function prepare(img,name){
  // Mild shared directional grade; retain the artwork's baked lighting.
  c.globalCompositeOperation='source-atop';const grade=c.createLinearGradient(0,0,a.w*.8,a.h);grade.addColorStop(0,'rgba(234,242,255,.05)');grade.addColorStop(.65,'rgba(0,0,0,0)');grade.addColorStop(1,'rgba(7,9,13,.18)');c.fillStyle=grade;c.fillRect(0,0,a.w,a.h);c.globalCompositeOperation='source-over';
  const silhouette=canvas(a.w,a.h),s=silhouette.getContext('2d');s.drawImage(cropped,0,0);s.globalCompositeOperation='source-in';s.fillStyle='#05070b';s.fillRect(0,0,a.w,a.h);
- const rear=canvas(a.w,a.h),r=rear.getContext('2d');r.filter='brightness(.86) saturate(.89)';r.drawImage(cropped,0,0);r.filter='none';
+ const rear=canvas(a.w,a.h),r=rear.getContext('2d');r.filter='brightness(.69) saturate(.72) contrast(.91)';r.drawImage(cropped,0,0);r.filter='none';
  // Reflections are prepared once, not recomposited per frame.
  const reflection=canvas(a.w,a.h),rc=reflection.getContext('2d');rc.translate(0,a.h);rc.scale(1,-1);rc.drawImage(cropped,0,0);rc.setTransform(1,0,0,1,0,0);rc.globalCompositeOperation='destination-in';const fade=rc.createLinearGradient(0,0,0,a.h);fade.addColorStop(0,'rgba(255,255,255,.9)');fade.addColorStop(.7,'rgba(255,255,255,0)');rc.fillStyle=fade;rc.fillRect(0,0,a.w,a.h);
  const hoverOverride=/tornadus|landorus|thundurus|rotom|magnemite|magneton|magnezone|genesect.*drive/i.test(name);
- return {image:cropped,rear,silhouette,reflection,w:a.w,h:a.h,mass:a.mass,anchor:a.anchor,hover:a.hover||hoverOverride,sourceHeight:img.naturalHeight*(a.h/full.height),missing:false};
+ return {image:cropped,rear,silhouette,reflection,w:a.w,h:a.h,mass:a.mass,appearance:appearance(p,a.w,a.h),anchor:a.anchor,hover:a.hover||hoverOverride,sourceHeight:img.naturalHeight*(a.h/full.height),missing:false};
 }
 function placeholder(){return {image:null,w:340,h:420,mass:80000,anchor:.5,hover:false,sourceHeight:420,missing:true};}
 function load(url,name){if(cache.has(url))return cache.get(url);const work=new Promise((resolve,reject)=>{const img=new Image();if(!url.startsWith('data:')&&!url.startsWith('blob:'))img.crossOrigin='anonymous';const timer=setTimeout(()=>{img.onload=img.onerror=null;reject(Error('Artwork timeout'));},3500);img.onload=()=>{clearTimeout(timer);try{resolve(prepare(img,name));}catch(e){reject(e);}};img.onerror=()=>{clearTimeout(timer);reject(Error('Artwork unavailable'));};img.src=url;});cache.set(url,work);work.catch(()=>{if(cache.get(url)===work)cache.delete(url);});if(cache.size>LIMIT)cache.delete(cache.keys().next().value);return work;}
 async function acquire(urls,name){for(const url of [...new Set(urls||[])].filter(Boolean).slice(0,4)){try{return await load(url,name);}catch{}}return placeholder();}
-window.LaminaGridArtwork={analyseAlpha,acquire,placeholder};
+window.LaminaGridArtwork={analyseAlpha,appearance,acquire,placeholder};
 })();

@@ -537,10 +537,19 @@ function render(root,data,u){
   const fallback=error=>{mount.remove();legacy.hidden=false;scene.classList.remove('bd-grid-active','bd-intro-wait','bd-intro-run');const flag=el('p','lg-fallback','Grid renderer unavailable. Legacy layout.');legacy.before(flag);if(error)console.warn('Lamina Grid fallback',error);queueFit();};
   if(!factory){fallback();return;}
   const state=current(),selected=fixture.value==='custom'?null:matches[Number(fixture.value)],lookup=new Map();
-  const sidesData=sides.map(t=>({name:t.name,manager:t.lastRecordedCoach||'',color:t.colour,record:t.record?t.record.wins+'–'+t.record.losses:'N/A',differential:t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A',featured:featuredPlayers(t,state.openingPins.get(t.name)||[],[...picked(t)]).map(m=>{
-   const key=playerKey(t.name,m.id);lookup.set(key,{t,m});const iconNode=[...legacy.querySelectorAll('[data-bd-player]')].find(node=>node.dataset.bdPlayer===key)?.querySelector('img');const urls=[...(window.SBL?.pokemon?.spriteUrlCandidates?.(m.name,'broadcast')||[]),iconNode?.getAttribute('src')].filter(Boolean);
-   return {key,species:m.name,form:m.id,urls};
-  })}));
+  const sidesData=sides.map(t=>{
+   const pins=state.openingPins.get(t.name)||[],predicted=[...picked(t)],roster=t.roster||[],ranked=[...roster].sort((a,b)=>Number(predicted.includes(b.id))-Number(predicted.includes(a.id))||bringCount(b)-bringCount(a)||(num(b.kills)??-1)-(num(a.kills)??-1));
+   const selected=featuredPlayers(t,pins,predicted);
+   // Preserve the existing competitive ace, and any user-selected positions.
+   const pinKeys=Array.from({length:5},(_,i)=>pins[i]?playerKey(t.name,pins[i]):null);
+   if(!pinKeys[0]&&selected[0])pinKeys[0]=playerKey(t.name,selected[0].id);
+   const candidates=[...new Map([...selected,...ranked].map(m=>[m.id,m])).values()].map(m=>{
+    const key=playerKey(t.name,m.id);lookup.set(key,{t,m});const iconNode=[...legacy.querySelectorAll('[data-bd-player]')].find(node=>node.dataset.bdPlayer===key)?.querySelector('img')||icon('taken',m.name)?.querySelector('img');
+    const urls=[...(window.SBL?.pokemon?.spriteUrlCandidates?.(m.name,'broadcast')||[]),iconNode?.getAttribute('src')].filter(Boolean);
+    return {key,species:m.name,form:m.id,urls,predicted:predicted.includes(m.id)};
+   });
+   return {name:t.name,manager:t.lastRecordedCoach||'',color:t.colour,record:t.record?t.record.wins+'–'+t.record.losses:'N/A',differential:t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A',featured:candidates,pins:pinKeys};
+  });
   // Start with a clean loading frame, never a flash of the old poster.
   legacy.hidden=true;scene.classList.add('bd-grid-active');scene.classList.remove('bd-intro-wait','bd-intro-run');
   const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='record'?'record':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
@@ -562,14 +571,14 @@ function render(root,data,u){
   parent.append(hero);
   mountGrid(parent,hero,sides);
   if(!presentation){
-   const editor=el('section','bd-opening-editor bd-panel');editor.append(el('h3','','Featured players'),el('p','muted','Choose up to five per team. The first slot is the centrepiece. Auto fills remaining slots.'));
+   const editor=el('section','bd-opening-editor bd-panel');editor.append(el('h3','','Featured players'),el('p','muted','Choose up to five per team. The first slot is the centrepiece. Automatic supporting picks balance recent usage and visual fit.'));
    const columns=el('div','bd-opening-editor-columns');
    for(const t of sides){
     const group=el('div','bd-opening-pins');group.append(el('h4','',t.name));
     const pins=state.openingPins.get(t.name)||[],players=featuredPlayers(t,pins,[...picked(t)]);
     for(let i=0;i<Math.min(5,t.roster.length);i++){
      const label=el('label','filter-field',i===0?'Centrepiece':'Supporting player '+i),select=el('select');
-     select.append(new Option('Auto: '+(players[i]?.name||''),''));
+     select.append(new Option(i===0?'Auto: '+(players[i]?.name||''):'Auto: visual fit',''));
      for(const m of t.roster){const option=new Option(m.name,m.id);option.disabled=pins.some((id,k)=>id===m.id&&k!==i);select.append(option);}
      select.value=pins[i]||'';select.addEventListener('change',()=>{if(!valid()||presentation)return;const next=Array.from({length:5},(_,k)=>pins[k]||null);next[i]=select.value||null;state.openingPins.set(t.name,next);savePreparation();paint();});label.append(select);group.append(label);
     }

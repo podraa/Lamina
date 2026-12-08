@@ -34,7 +34,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const scene=stage.firstElementChild;assert(scene.dataset.chapter==='opening','opening missing');
  assert(window.__broadcast?.metrics?.ready,'grid not ready');
  const grid=window.__broadcast,canvas=scene.querySelector('.lg-canvas');assert(canvas&&canvas.width===1920&&canvas.height===1080,'fixed stage missing');assert(scene.querySelector('.bd-matchday').hidden,'legacy fallback unexpectedly visible');
- assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));
+ assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));assert(grid.metrics.selected.every((names,i)=>names.length===5&&new Set(names).size===5&&names[0]===teams[i].roster[0].name&&names.every(name=>teams[i].roster.some(m=>m.name===name))),'ensemble selected invalid players or changed ace');
  for(const m of grid.metrics.formations){assert(m.minVisible>=.5,'support silhouette excessively occluded: '+JSON.stringify(m));assert(m.maxHeadOcclusion<=.25,'upper silhouette occluded: '+JSON.stringify(m));assert(m.labelOverlap===0,'name lane occluded');}
  const {PACE,HOLD}=window.LaminaGridTokens;assert(HOLD===12,'intro duration');// Exercise narrow, wide and tall art across all roster sizes and sides.
  const layout=window.LaminaGridLayout;
