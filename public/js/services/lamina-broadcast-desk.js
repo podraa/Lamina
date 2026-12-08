@@ -45,6 +45,24 @@ function cardStore(storage,scope){
  save(team,id,value){const k=cardKey(...scope,team,id),clean=cleanCard(value);memory.set(k,clean);try{if(!storage)throw Error('unavailable');storage.setItem(k,JSON.stringify(clean));return true;}catch{return false;}},
  reset(team,id){const k=cardKey(...scope,team,id);memory.set(k,cleanCard(null));try{if(!storage)throw Error('unavailable');storage.removeItem(k);return true;}catch{return false;}}};
 }
+function casterTake(saved,el){
+ const hasStat=!!(saved.customLabel&&saved.customValue),hasFact=!!saved.funFact;
+ if(!hasStat&&!hasFact)return null;
+ const section=el('section','bd-spot-editorial');
+ const header=el('header','bd-spot-editorial-head');header.append(el('span','bd-eyebrow','CASTER’S TAKE'),el('span','bd-spot-editorial-rule'));section.append(header);
+ const content=el('div','bd-spot-editorial-content'+(hasStat&&hasFact?' bd-spot-editorial-pair':''));
+ if(hasStat){
+  const stat=el('div','bd-spot-editorial-stat');
+  stat.append(el('strong','bd-spot-editorial-value',saved.customValue),el('span','bd-spot-editorial-label',saved.customLabel));
+  content.append(stat);
+ }
+ if(hasFact){
+  const fact=el('div','bd-spot-editorial-fact');
+  fact.append(el('span','bd-spot-editorial-kicker','DID YOU KNOW?'),el('p','bd-spot-editorial-text',saved.funFact));
+  content.append(fact);
+ }
+ section.append(content);return section;
+}
 function render(root,data,u){
  const {el,btn,icon,heading,childrenEmpty,valid,accountId}=u;
  const desk=el('section','bd-desk');desk.tabIndex=-1;root.append(desk);
@@ -92,11 +110,7 @@ function render(root,data,u){
    for(const [label,value] of entries){const item=el('div','bd-spot-fact');item.append(el('span','',label),el('strong','',value));facts.append(item);}shell.append(facts);
    shell.append(el('p','bd-spot-source',m.replayOnlyBrings>0?'Bring count includes replay observations. Performance uses verified roster records only.':'Recorded season statistics'));
   }
-  if(saved.funFact||saved.customLabel&&saved.customValue){
-   const extra=el('div','bd-spot-extra');extra.append(el('span','bd-eyebrow','CASTER’S TAKE'));
-   if(saved.customLabel&&saved.customValue){const custom=el('div','bd-spot-custom');custom.append(el('span','',saved.customLabel),el('strong','',saved.customValue));extra.append(custom);}
-   if(saved.funFact)extra.append(el('p','bd-spot-fun',saved.funFact));shell.append(extra);
-  }
+  const editorial=casterTake(saved,el);if(editorial)shell.append(editorial);
   if(edit){
    const form=el('form','bd-spot-form'),fields={};
    const labels={nickname:'Nickname',tagline:'Tagline / introduction',funFact:'Fun fact or personal take',customLabel:'Custom stat label',customValue:'Custom stat value'};
@@ -296,5 +310,5 @@ function render(root,data,u){
  for(const select of [teamA,teamB])select.addEventListener('change',()=>{fixture.value='custom';if(teamA.value===teamB.value)teamB.value='';paint();});
  paint();
 }
-window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore};
+window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,casterTake};
 })();

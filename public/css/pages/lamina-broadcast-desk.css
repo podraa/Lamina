@@ -207,3 +207,19 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 .bd-presenting .bd-mon-cell>.bd-mon{min-height:118px;padding:9px 6px}
 @media(max-width:1100px){.bd-selected.bd-six{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){.bd-mon-cell>.bd-mon{min-height:140px}.bd-mon-cell>.bd-card-edit{width:25px;height:25px}}
+
+/* CP4.332: editorial lower third, not a form-like box. */
+.bd-spot-editorial{min-width:0;display:grid;gap:10px;padding:2px 0 0}
+.bd-spot-editorial-head{display:flex;align-items:center;gap:14px}
+.bd-spot-editorial-head .bd-eyebrow{white-space:nowrap}
+.bd-spot-editorial-rule{height:1px;flex:1;background:linear-gradient(90deg,var(--bd-team),var(--line))}
+.bd-spot-editorial-content{display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:color-mix(in srgb,var(--surface) 92%,var(--bd-team))}
+.bd-spot-editorial-content.bd-spot-editorial-pair{grid-template-columns:minmax(0, .95fr) minmax(0, 1.65fr)}
+.bd-spot-editorial-stat{position:relative;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:5px;padding:clamp(14px,2.2vw,26px);background:linear-gradient(125deg,color-mix(in srgb,var(--surface-2) 78%,var(--bd-team)),var(--surface-2));border-left:4px solid var(--bd-team)}
+.bd-spot-editorial-value{font-size:clamp(1.8rem,4vw,3.4rem);line-height:1.05;font-weight:850;letter-spacing:-.045em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-width:100%}
+.bd-spot-editorial-label{font-size:.9rem;font-weight:650;line-height:1.35;color:var(--muted);overflow-wrap:anywhere;max-width:100%}
+.bd-spot-editorial-fact{min-width:0;display:grid;align-content:center;gap:8px;padding:clamp(16px,2.2vw,28px)}
+.bd-spot-editorial-pair .bd-spot-editorial-fact{border-left:1px solid var(--line)}
+.bd-spot-editorial-kicker{font-size:.7rem;font-weight:750;letter-spacing:.11em;color:var(--muted)}
+.bd-spot-editorial-text{margin:0;font-size:clamp(1.05rem,1.9vw,1.5rem);line-height:1.4;font-weight:600;letter-spacing:-.012em;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:620px){.bd-spot-editorial-content.bd-spot-editorial-pair{grid-template-columns:minmax(0,1fr)}.bd-spot-editorial-pair .bd-spot-editorial-fact{border-left:0;border-top:1px solid var(--line)}}
