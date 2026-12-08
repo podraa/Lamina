@@ -33,6 +33,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert(scene.querySelectorAll('.bd-matchday-model').length===10,'ten featured models');
  assert(scene.querySelector('.bd-cinema-centre'),'VS absent');
  const opening=scene.querySelector('.bd-cinema');
+ assert(opening.querySelectorAll('.bd-arena-beam').length===2,'arena spotlights missing');
+ for(const team of opening.querySelectorAll('.bd-matchday-team')){const models=[...team.querySelectorAll('.bd-matchday-model')];assert(models[0].style.getPropertyValue('--bd-reveal')==='0','hero must arrive first');assert(models[1].style.getPropertyValue('--bd-reveal')==='1'&&models[2].style.getPropertyValue('--bd-reveal')==='1','inner pair must reveal together');assert(models[3].style.getPropertyValue('--bd-reveal')==='2'&&models[4].style.getPropertyValue('--bd-reveal')==='2','outer pair must reveal together');}
+
  for(const team of opening.querySelectorAll('.bd-matchday-team')){
   const art=team.querySelector('.bd-matchday-players').getBoundingClientRect(),score=team.querySelector('.bd-matchday-score').getBoundingClientRect();
   assert(art.height>100,'model area collapsed');assert(art.bottom<=score.top+3,'model stage overlaps score');

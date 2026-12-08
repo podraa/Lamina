@@ -11,44 +11,68 @@
 .bd-presenting .bd-scene-arrive{--bd-travel:14px;animation:bd-frame-in .44s cubic-bezier(.2,.72,.25,1) both!important}
 .bd-presenting .bd-scene-arrive[data-direction=back]{--bd-travel:-14px}
 @keyframes bd-frame-in{from{opacity:.25;transform:translateX(var(--bd-travel))}to{opacity:1;transform:translateX(0)}}
-/* Cinematic opener: integrated stage instead of separate coloured rectangles. */
-.bd-matchday.bd-cinema{--cin-left:#a33f49;--cin-right:#74869d;isolation:isolate;background:#0b101a;border:1px solid #ffffff19;border-radius:10px;position:relative;min-height:450px}
-.bd-cinema::before{content:'';position:absolute;inset:-18%;z-index:-3;background:radial-gradient(ellipse at 18% 46%,color-mix(in srgb,var(--cin-left) 53%,transparent),transparent 46%),radial-gradient(ellipse at 82% 45%,color-mix(in srgb,var(--cin-right) 46%,transparent),transparent 48%),linear-gradient(155deg,#141c28,#090d14 65%);pointer-events:none}
-.bd-cinema::after{content:'';position:absolute;inset:0;z-index:-2;background:repeating-linear-gradient(118deg,transparent 0 68px,#ffffff05 69px 70px,transparent 71px 116px),linear-gradient(0deg,#080d17 0%,transparent 36%,transparent 70%,#ffffff05);pointer-events:none}
-.bd-cinema .bd-matchday-team{background:transparent;padding:clamp(18px,2.8vw,42px);gap:clamp(8px,1.7vh,20px);overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}
-.bd-cinema .bd-matchday-team::after{inset:23% 1% 14%;z-index:-1;background:radial-gradient(ellipse at 50% 60%,color-mix(in srgb,var(--bd-team) 22%,transparent),transparent 68%),repeating-linear-gradient(0deg,transparent 0 34px,#ffffff09 35px 36px);mask-image:radial-gradient(ellipse,#000 10%,transparent 76%)}
-.bd-cinema .bd-matchday-name{position:relative;text-align:center;z-index:10}
+/* CP4.354: one continuous arena with grounded, depth-ordered team formations.
+   The set, not the individual sprites, supplies the atmospheric lighting. */
+.bd-matchday.bd-cinema{--cin-left:#a33f49;--cin-right:#74869d;isolation:isolate;background:#090e17;border:1px solid #ffffff20;border-radius:12px;position:relative;min-height:450px}
+.bd-cinema::before{content:'';position:absolute;inset:0;z-index:-3;background:radial-gradient(ellipse at 18% 40%,color-mix(in srgb,var(--cin-left) 38%,#0b111d),transparent 49%),radial-gradient(ellipse at 82% 40%,color-mix(in srgb,var(--cin-right) 36%,#0b111d),transparent 49%),linear-gradient(180deg,#172131,#090e17 72%);pointer-events:none}
+.bd-cinema::after{display:none}
+.bd-arena{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;isolation:isolate}
+.bd-arena-wall{position:absolute;inset:0 0 28%;background:repeating-linear-gradient(112deg,transparent 0 110px,#b9d0ef0c 111px 112px,transparent 113px 160px);mask-image:linear-gradient(180deg,#000,transparent 93%);opacity:.8}
+.bd-arena-floor{position:absolute;left:-25%;right:-25%;bottom:0;height:47%;transform-origin:50% 0;transform:perspective(360px) rotateX(51deg);background:repeating-linear-gradient(90deg,transparent 0 11%,#a8c4ef1c 11.1% 11.25%,transparent 11.35% 12%),repeating-linear-gradient(0deg,transparent 0 28px,#a8c4ef18 29px 30px);mask-image:linear-gradient(180deg,#000,transparent 96%);opacity:.65}
+.bd-arena-rim{position:absolute;top:62%;left:4%;right:4%;height:1px;background:linear-gradient(90deg,transparent,var(--cin-left) 17%,#bac9e97a 50%,var(--cin-right) 83%,transparent);box-shadow:0 0 28px #8ea7d366}
+.bd-arena-beam{position:absolute;top:-30%;width:42%;height:116%;opacity:.72;transform-origin:50% 0;mask-image:linear-gradient(180deg,#000 0%,#000 24%,transparent 96%);background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--beam) 22%,transparent) 36%,color-mix(in srgb,var(--beam) 45%,transparent) 50%,color-mix(in srgb,var(--beam) 22%,transparent) 64%,transparent);clip-path:polygon(43% 0,57% 0,100% 100%,0 100%)}
+.bd-arena-beam-left{--beam:var(--cin-left);left:3%;transform:rotate(-17deg)}
+.bd-arena-beam-right{--beam:var(--cin-right);right:3%;transform:rotate(17deg)}
+.bd-arena-sweep{position:absolute;inset:0;opacity:.65;background:linear-gradient(112deg,transparent 38%,#d3e4ff0d 47%,#d3e4ff1d 50%,#d3e4ff0d 53%,transparent 62%);transform:translateX(-75%);mix-blend-mode:screen}
+.bd-cinema .bd-matchday-team{background:transparent;padding:clamp(18px,2.8vw,42px) clamp(14px,1.8vw,28px);gap:clamp(8px,1.7vh,20px);overflow:hidden;grid-template-rows:auto minmax(0,1fr) auto}
+.bd-cinema .bd-matchday-team::after{display:none}
+.bd-cinema .bd-matchday-name{position:relative;text-align:center;z-index:10;padding:0 12px 12px}
 .bd-cinema .bd-matchday-name h3{font-size:clamp(1.65rem,3.5vw,4.25rem);font-weight:750;letter-spacing:-.045em;text-shadow:0 4px 22px #0005}
 .bd-cinema .bd-matchday-coach{font-size:clamp(.9rem,1.2vw,1.25rem);letter-spacing:.04em;color:#d6dce7}
-.bd-cinema .bd-matchday-players{height:clamp(245px,25vw,430px);margin:0;contain:layout paint;overflow:hidden}
-.bd-cinema .bd-matchday-players::before{content:'';position:absolute;left:7%;right:7%;bottom:0;height:27%;border-radius:50%;border:1px solid #ffffff26;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--bd-team) 23%,#101725),#10172500 71%);box-shadow:0 0 32px color-mix(in srgb,var(--bd-team) 18%,transparent);pointer-events:none;z-index:-1}
-.bd-cinema .bd-matchday-players::after{content:'';position:absolute;left:18%;right:18%;bottom:6%;height:13%;border-radius:50%;border:1px solid #ffffff18;z-index:-1;pointer-events:none}
-.bd-cinema .bd-matchday-slot-0{width:46%;height:89%;left:27%;bottom:4%}
-.bd-cinema .bd-matchday-slot-1{width:29%;height:53%;left:1%;top:0}
-.bd-cinema .bd-matchday-slot-2{width:29%;height:53%;right:1%;top:0}
-.bd-cinema .bd-matchday-slot-3{width:31%;height:55%;left:3%;bottom:2%}
-.bd-cinema .bd-matchday-slot-4{width:31%;height:55%;right:3%;bottom:2%}
-.bd-cinema .bd-matchday-score{border-top:1px solid #ffffff2b;position:relative;z-index:10;padding-top:clamp(8px,1.6vh,17px);background:transparent}
-.bd-cinema .bd-matchday-score::before{content:'';position:absolute;top:-1px;left:32%;right:32%;height:2px;background:var(--bd-team);box-shadow:0 0 12px var(--bd-team)}
+.bd-cinema .bd-matchday-players{height:clamp(245px,26vw,450px);margin:0;contain:layout paint;overflow:hidden;isolation:isolate}
+.bd-cinema .bd-matchday-players::before{content:'';position:absolute;left:1%;right:1%;bottom:0;height:28%;border-radius:50%;background:radial-gradient(ellipse at center,#02050bce,transparent 71%);pointer-events:none;z-index:-1}
+.bd-cinema .bd-matchday-players::after{content:'';position:absolute;left:6%;right:6%;bottom:5%;height:16%;border-radius:50%;border:1px solid color-mix(in srgb,var(--bd-team) 34%,transparent);box-shadow:0 0 15px color-mix(in srgb,var(--bd-team) 13%,transparent);z-index:-1;pointer-events:none}
+.bd-cinema .bd-matchday-model{--bd-rim:var(--bd-halo,#a7b9d0);transform-origin:50% 90%}
+.bd-cinema .bd-matchday-model>.mon-glyph>.workspace-sprite{object-position:center bottom;filter:drop-shadow(0 10px 6px #0008) drop-shadow(0 0 3px color-mix(in srgb,var(--bd-rim) 38%,transparent))}
+.bd-cinema .bd-matchday-model.bd-type-halo::before{inset:auto 12% 0;height:12%;border-radius:50%;background:radial-gradient(ellipse,#02050bd9,transparent 72%);opacity:1;animation:none!important}
+.bd-cinema .bd-matchday-model.bd-type-halo::after{content:'';position:absolute;inset:10% 3% 8%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse,color-mix(in srgb,var(--bd-rim) 12%,transparent),transparent 70%)}
+.bd-cinema .bd-matchday-model:hover>.mon-glyph>.workspace-sprite,.bd-cinema .bd-matchday-model:focus-visible>.mon-glyph>.workspace-sprite{filter:drop-shadow(0 0 7px var(--bd-rim)) drop-shadow(0 10px 6px #0008)}
+/* All five share a floor plane. The inner pair stands slightly behind the
+   lead; the outside pair frames the formation without hiding the lead. */
+.bd-cinema .bd-matchday-slot-0{width:42%;height:92%;left:29%;bottom:3%;top:auto;z-index:5}
+.bd-cinema .bd-matchday-slot-1{width:30%;height:71%;left:13%;bottom:15%;top:auto;z-index:2}
+.bd-cinema .bd-matchday-slot-2{width:30%;height:71%;right:13%;bottom:15%;top:auto;z-index:2}
+.bd-cinema .bd-matchday-slot-3{width:27%;height:64%;left:0;bottom:4%;top:auto;z-index:3}
+.bd-cinema .bd-matchday-slot-4{width:27%;height:64%;right:0;bottom:4%;top:auto;z-index:3}
+.bd-cinema .bd-matchday-score{border-top:1px solid #ffffff2b;position:relative;z-index:10;padding-top:clamp(8px,1.6vh,17px);background:transparent;margin-top:0}
+.bd-cinema .bd-matchday-score::before{content:'';position:absolute;top:-1px;left:25%;right:25%;height:2px;background:var(--bd-team);box-shadow:0 0 12px var(--bd-team)}
 .bd-cinema .bd-matchday-score .bd-metric strong{font-size:clamp(2rem,3.6vw,4rem);font-weight:650}
-.bd-cinema-centre{position:absolute;inset:0 0 0 50%;width:1px;z-index:11;pointer-events:none;background:linear-gradient(transparent 3%,#ffffff26 18%,#ffffff08 43%,#ffffff26 80%,transparent 96%)}
-.bd-cinema .bd-matchday-vs{top:49%;left:0;transform:translate(-50%,-50%) skew(-7deg);padding:12px 15px;background:#101822e8;border:1px solid #b7c5d24d;box-shadow:0 0 28px #0007;color:#f6f9ff;font-size:clamp(1.6rem,3.4vw,3.8rem)}
+.bd-cinema-centre{position:absolute;inset:0 0 0 50%;width:1px;z-index:11;pointer-events:none;background:linear-gradient(transparent 3%,#ffffff20 18%,#ffffff05 43%,#ffffff20 80%,transparent 96%)}
+.bd-cinema .bd-matchday-vs{top:48%;left:0;transform:translate(-50%,-50%) skew(-7deg);padding:7px 12px;background:#101822d9;border:1px solid #b7c5d24d;box-shadow:0 0 22px #0007;color:#f6f9ff;font-size:clamp(1.3rem,2.6vw,2.9rem)}
 .bd-presenting .bd-cinema{min-height:0}
 .bd-presenting .bd-cinema .bd-matchday-players{height:clamp(210px,calc(var(--bd-stage-height)*.54),560px)}
-/* Ambient light changes position, never flashes. */
-.bd-presenting:not(.bd-motion-off) .bd-cinema::before{animation:bd-atmosphere 15s ease-in-out infinite alternate}
+/* Visible slow spotlights sweep in opposite directions across the shared set. */
+.bd-presenting:not(.bd-motion-off) .bd-cinema::before{animation:bd-atmosphere 12s ease-in-out infinite alternate}
 @keyframes bd-atmosphere{0%{transform:translate(-2%,0) scale(1)}100%{transform:translate(2%,-1%) scale(1.06)}}
+.bd-presenting:not(.bd-motion-off) .bd-arena-beam-left{animation:bd-beam-left 7s ease-in-out infinite alternate}
+.bd-presenting:not(.bd-motion-off) .bd-arena-beam-right{animation:bd-beam-right 8s ease-in-out infinite alternate}
+.bd-presenting:not(.bd-motion-off) .bd-arena-sweep{animation:bd-arena-pass 8s ease-in-out infinite}
+@keyframes bd-beam-left{from{transform:rotate(-24deg) translateX(-5%)}to{transform:rotate(15deg) translateX(18%)}}
+@keyframes bd-beam-right{from{transform:rotate(24deg) translateX(5%)}to{transform:rotate(-15deg) translateX(-18%)}}
+@keyframes bd-arena-pass{0%{transform:translateX(-75%);opacity:0}18%{opacity:.65}65%{opacity:.65}100%{transform:translateX(75%);opacity:0}}
 .bd-presenting:not(.bd-motion-off) .bd-type-halo::before{animation:bd-breathe 7s ease-in-out infinite alternate}
 @keyframes bd-breathe{from{opacity:.7;transform:scale(.94)}to{opacity:1;transform:scale(1.05)}}
-/* Opening sequence: stage light, names, supporting cast, hero, VS, records.
-   A bounded asset decode wait prevents most remote sprite pop-in. */
+/* Choreography: stage, names and heroes, inner pair, outer pair, VS and record.
+   Both teams reveal each tier together. No individual sprite rain. */
 .bd-presenting .bd-intro-wait .bd-cinema :is(.bd-matchday-name,.bd-matchday-model,.bd-cinema-centre,.bd-matchday-score){opacity:0}
-.bd-presenting .bd-intro-run .bd-cinema .bd-matchday-name{animation:bd-name-in .64s .08s cubic-bezier(.2,.8,.2,1) both}
-.bd-presenting .bd-intro-run .bd-matchday-model{animation:bd-opening-model-in .68s calc(.24s + var(--bd-reveal,0)*.105s) cubic-bezier(.16,.8,.2,1) both}
-.bd-presenting .bd-intro-run .bd-matchday-right .bd-matchday-model{animation-delay:calc(.31s + var(--bd-reveal,0)*.105s)}
-.bd-presenting .bd-intro-run .bd-cinema-centre{animation:bd-centre-in .44s .91s ease-out both}
-.bd-presenting .bd-intro-run .bd-matchday-score{animation:bd-name-in .52s 1.04s cubic-bezier(.2,.8,.2,1) both}
-.bd-presenting .bd-intro-run .bd-match-head{animation:bd-name-in .52s ease-out both}
+.bd-presenting .bd-intro-run .bd-arena-rim{animation:bd-rim-in .65s ease-out both}
+.bd-presenting .bd-intro-run .bd-cinema .bd-matchday-name{animation:bd-name-in .50s .10s cubic-bezier(.2,.8,.2,1) both}
+.bd-presenting .bd-intro-run .bd-matchday-model{animation:bd-opening-model-in .72s calc(.27s + var(--bd-reveal,0)*.43s) cubic-bezier(.16,.8,.2,1) both}
+.bd-presenting .bd-intro-run .bd-matchday-right .bd-matchday-model{animation-delay:calc(.27s + var(--bd-reveal,0)*.43s)}
+.bd-presenting .bd-intro-run .bd-cinema-centre{animation:bd-centre-in .48s 1.50s ease-out both}
+.bd-presenting .bd-intro-run .bd-matchday-score{animation:bd-name-in .56s 1.70s cubic-bezier(.2,.8,.2,1) both}
+.bd-presenting .bd-intro-run .bd-match-head{animation:bd-name-in .44s ease-out both}
+@keyframes bd-rim-in{from{opacity:0;transform:scaleX(.08)}to{opacity:1;transform:scaleX(1)}}
 @keyframes bd-name-in{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
 @keyframes bd-model-rise{from{opacity:0;transform:translateY(24px) scale(.86)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes bd-centre-in{from{opacity:0;scale:.84}to{opacity:1;scale:1}}
@@ -87,4 +111,4 @@
 @media(prefers-reduced-motion:reduce){.bd-desk .bd-scene,.bd-desk .bd-scene *,.bd-desk .bd-scene *::before,.bd-desk .bd-scene *::after,.bd-desk .bd-motion-outgoing,.bd-desk .bd-spotlight *{animation:none!important}.bd-presenting .bd-intro-wait .bd-cinema :is(.bd-matchday-name,.bd-matchday-model,.bd-cinema-centre,.bd-matchday-score){opacity:1}}
 
 /* Opening art stays within its assigned geometry even during the reveal. */
-@keyframes bd-opening-model-in{from{opacity:0;transform:translateY(6px) scale(.82)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes bd-opening-model-in{from{opacity:0;transform:translateY(-4px) scale(.82)}to{opacity:1;transform:translateY(0) scale(1)}}

@@ -527,11 +527,14 @@ function render(root,data,u){
  function matchupOpening(parent,sides){
   const hero=el('div','bd-matchday bd-cinema'+(sides.length===2?' bd-matchday-pair':'')),state=current();
   if(sides[0]?.colour)hero.style.setProperty('--cin-left',sides[0].colour);if(sides[1]?.colour)hero.style.setProperty('--cin-right',sides[1].colour);
+  const arena=el('div','bd-arena');arena.setAttribute('aria-hidden','true');
+  for(const cls of ['bd-arena-wall','bd-arena-floor','bd-arena-rim','bd-arena-beam bd-arena-beam-left','bd-arena-beam bd-arena-beam-right','bd-arena-sweep'])arena.append(el('div',cls));
+  hero.append(arena);
   for(const [i,t] of sides.entries()){
    const side=tint(el('article','bd-matchday-team bd-matchday-'+(i===0?'left':'right')),t),names=el('header','bd-matchday-name');
    names.append(el('h3','',t.name));if(t.lastRecordedCoach)names.append(el('p','bd-matchday-coach',t.lastRecordedCoach));side.append(names);
    const players=featuredPlayers(t,state.openingPins.get(t.name)||[],[...picked(t)]),composition=el('div','bd-matchday-players');
-   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;halo(node,m.name);node.style.setProperty('--bd-reveal',String(slot===0?4:slot-1));composition.append(node);}
+   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;halo(node,m.name);node.style.setProperty('--bd-reveal',String(slot===0?0:slot<=2?1:2));composition.append(node);}
    if(!players.length)composition.append(el('p','muted','No roster available'));
    side.append(composition);
    const score=el('footer','bd-matchday-score');metric(score,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');metric(score,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');side.append(score);hero.append(side);
