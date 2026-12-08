@@ -46,9 +46,21 @@ export const MANUAL_UNLOCK_SQL=`DELETE FROM lamina_pickem_manual_locks AS l
  AND EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=l.league_id AND q.season_id=l.season_id AND q.week=l.week AND q.locks_at=l.locks_at)
  AND NOT EXISTS(SELECT 1 FROM lamina_pickem_result_locks r WHERE r.league_id=l.league_id AND r.season_id=l.season_id AND r.week=l.week)`;
 
+export const PERSONAL_LOCK_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_pickem_personal_locks(league_id TEXT NOT NULL,season_id TEXT NOT NULL,user_id TEXT NOT NULL,week INTEGER NOT NULL CHECK(week>0),locked_at INTEGER NOT NULL,PRIMARY KEY(league_id,season_id,user_id,week),FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE,FOREIGN KEY(season_id) REFERENCES league_seasons(id) ON DELETE CASCADE,FOREIGN KEY(user_id) REFERENCES legacy_auth_users(id) ON DELETE CASCADE)";
+export const PERSONAL_LOCK_SQL=`INSERT INTO lamina_pickem_personal_locks(league_id,season_id,user_id,week,locked_at)
+ SELECT s.league_id,s.id,?,?,CAST(unixepoch('now') AS INTEGER)*1000 FROM league_seasons s
+ WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? AND CAST(unixepoch('now') AS INTEGER)*1000<?
+ AND NOT EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=s.league_id AND q.season_id=s.id AND q.week=?)
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND ${PICKEM_ELIGIBLE_SQL.replace('SEASON_REF','s.id')})
+ AND EXISTS(SELECT 1 FROM lamina_pickem p WHERE p.league_id=s.league_id AND p.season_id=s.id AND p.user_id=? AND p.week=?)
+ ON CONFLICT(league_id,season_id,user_id,week) DO NOTHING`;
+export const PERSONAL_UNLOCK_SQL=`DELETE FROM lamina_pickem_personal_locks AS l WHERE l.league_id=? AND l.season_id=? AND l.user_id=? AND l.week=? AND CAST(unixepoch('now') AS INTEGER)*1000<?
+ AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.league_id=l.league_id AND s.id=l.season_id AND s.status='active' AND s.data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=l.user_id AND m.status='active' AND ${PICKEM_ELIGIBLE_SQL.replace('SEASON_REF','s.id')}))
+ AND NOT EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=l.league_id AND q.season_id=l.season_id AND q.week=l.week)`;
+export const PERSONAL_PICK_GUARD="AND NOT EXISTS(SELECT 1 FROM lamina_pickem_personal_locks l WHERE l.league_id=s.league_id AND l.season_id=s.id AND l.user_id=? AND l.week=?)";
 async function ensureRoundLocks(db,league,season){
- const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('lamina_pickem_round_locks','lamina_pickem_lock_league_replays_0','lamina_pickem_lock_league_replays_1','lamina_pickem_lock_replays_0','lamina_pickem_lock_replays_1','lamina_pickem_manual_locks','lamina_pickem_lock_manual','lamina_pickem_result_locks','lamina_pickem_result_lock_league_replays_0','lamina_pickem_result_lock_league_replays_1','lamina_pickem_result_lock_replays_0','lamina_pickem_result_lock_replays_1','lamina_pickem_unlock_manual')").first();
- if(Number(found?.n)!==13)await db.batch([db.prepare(ROUND_LOCK_SCHEMA),...ROUND_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_LOCK_SCHEMA),db.prepare(MANUAL_LOCK_TRIGGER),db.prepare(RESULT_LOCK_SCHEMA),...RESULT_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_UNLOCK_TRIGGER)]);
+ const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('lamina_pickem_round_locks','lamina_pickem_lock_league_replays_0','lamina_pickem_lock_league_replays_1','lamina_pickem_lock_replays_0','lamina_pickem_lock_replays_1','lamina_pickem_manual_locks','lamina_pickem_lock_manual','lamina_pickem_result_locks','lamina_pickem_result_lock_league_replays_0','lamina_pickem_result_lock_league_replays_1','lamina_pickem_result_lock_replays_0','lamina_pickem_result_lock_replays_1','lamina_pickem_unlock_manual','lamina_pickem_personal_locks')").first();
+ if(Number(found?.n)!==14)await db.batch([db.prepare(ROUND_LOCK_SCHEMA),...ROUND_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_LOCK_SCHEMA),db.prepare(MANUAL_LOCK_TRIGGER),db.prepare(RESULT_LOCK_SCHEMA),...RESULT_LOCK_TRIGGERS.map(sql=>db.prepare(sql)),db.prepare(MANUAL_UNLOCK_TRIGGER),db.prepare(PERSONAL_LOCK_SCHEMA)]);
  // Backfill existing imports before evaluating eligibility. The triggers
  // persist new locks atomically, even if a replay is subsequently deleted.
  await db.batch([...ROUND_LOCK_BACKFILL,...RESULT_LOCK_BACKFILL].map(sql=>db.prepare(sql).bind(league,season)));
@@ -58,12 +70,12 @@ async function ensureRoundLocks(db,league,season){
 const WEEK=604800000;
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});
 const key=(w,h,a)=>JSON.stringify([w,h,a]);
-export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Date.now(),roundLocks=[],{admin=false}={}){
+export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Date.now(),roundLocks=[],{admin=false,personalLocks=[]}={}){
  const raw=snapshot?.settings?.seasonStartDate;
  const start=typeof raw==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw)?Date.parse(raw+'T00:00:00Z'):NaN;
  const calendar=Number.isFinite(start)&&new Date(start).toISOString().slice(0,10)===raw;
  const verified=ladder?.status==='verified_fixture_based'&&!ladder.partialReplayIndex&&Array.isArray(ladder.matchResults);
- const directory=new Map(coaches.map(x=>[x.userId,x.franchise]));
+ const directory=new Map(coaches.map(x=>[x.userId,x.franchise])),myLocks=new Set(personalLocks.map(x=>x.week));
  const fixtures=new Map(),results=new Map(),duplicates=new Set(),closedWeeks=new Set(),resultWeeks=new Set(),deadlines=new Map();
  for(const round of fixture.rounds||[]){const week=eloWeek(round.week);if(week===null)continue;for(const m of round.matches){const k=key(week,m.home,m.away);if(fixtures.has(k))duplicates.add(k);fixtures.set(k,{week,home:m.home,away:m.away});}}
  if(verified)for(const r of ladder.matchResults){const week=eloWeek(r.week);if(week===null)continue;closedWeeks.add(week);resultWeeks.add(week);const k=key(week,r.home,r.away);if(results.has(k))duplicates.add(k);else if([r.home,r.away].includes(r.winner))results.set(k,r.winner);}
@@ -85,9 +97,9 @@ export function projectPickem(snapshot,fixture,ladder,rows,coaches,userId,now=Da
   const stored=deadlines.get(m.week)??Infinity,legacy=stored===begins;
   const naturalDeadline=calendar?Math.min(begins+WEEK,legacy?Infinity:stored):null;
   const deadline=calendar?Math.min(naturalDeadline,recordedLocks.get(m.week)??Infinity):null;
-  const started=closedWeeks.has(m.week);
+  const started=closedWeeks.has(m.week),roundOpen=!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),personalLocked=myLocks.has(m.week);
   const showAll=admin===true,showCorrect=settledWeeks.has(m.week);const visible=(predictions.get(k)||[]).filter(x=>showAll||showCorrect&&x.status==='correct').sort((a,b)=>a.participant.localeCompare(b.participant));
-  return {...m,opensAt:begins,locksAt:deadline,open:!!(calendar&&verified&&directory.has(userId)&&now<deadline&&!started),lockReason:started?(resultWeeks.has(m.week)?'first-result':lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,canUnlock:!!(calendar&&verified&&lockReasons.get(m.week)==='manual'&&!resultWeeks.has(m.week)&&now<naturalDeadline),naturalDeadline,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'site-admin':'settled-correct',roundSettled:showCorrect}:{})};
+  return {...m,opensAt:begins,locksAt:deadline,open:roundOpen&&!personalLocked,roundOpen,personalLocked,lockReason:started?(resultWeeks.has(m.week)?'first-result':lockReasons.get(m.week)||'first-result'):deadline!==null&&now>=deadline?'week-ended':null,canUnlock:!!(calendar&&verified&&lockReasons.get(m.week)==='manual'&&!resultWeeks.has(m.week)&&now<naturalDeadline),naturalDeadline,pick:mine.get(k)||null,pickCounted:mineCounted.get(k)??null,winner:results.get(k)||null,...(showAll||showCorrect?{revealedPicks:visible,revealMode:showAll?'site-admin':'settled-correct',roundSettled:showCorrect}:{})};
  });
  return {calendar,verified,eligible:directory.has(userId),matches:rounds,leaderboard:[...board.values()].sort((a,b)=>b.points-a.points||b.settled-a.settled||a.franchise.localeCompare(b.franchise))};
 }
@@ -110,8 +122,9 @@ async function context(db,user,league){
  const roundLocks=await ensureRoundLocks(db,league,season.id);
  const rows=(await db.prepare("SELECT user_id AS userId,week,home_team AS home,away_team AS away,winner,locks_at AS locksAt,updated_at AS updatedAt FROM lamina_pickem WHERE league_id=? AND season_id=? LIMIT 50001").bind(league,season.id).all()).results||[];
  if(rows.length>50000)return {status:503,body:{error:'Pick’em data limit exceeded'}};
+ const personalLocks=(await db.prepare('SELECT week FROM lamina_pickem_personal_locks WHERE league_id=? AND season_id=? AND user_id=?').bind(league,season.id,user.id).all()).results||[];
  const siteAdmin=administrators.some(a=>a.userId===user.id)&&(await siteAdminFor(db,user.id)).isSiteAdmin===true;
- return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks,{admin:siteAdmin})},season};
+ return {status:200,body:{...scope,ready:true,readOnly:true,canLockRound:administrators.some(a=>a.userId===user.id),...projectPickem(snapshot,fixture,ladder.body,rows,participants,user.id,Date.now(),roundLocks,{admin:siteAdmin,personalLocks})},season};
 }
 export async function handlePickem(request,env,ctx,getSession){
  const url=new URL(request.url),league=url.pathname.match(/^\/api\/pilot\/pickem\/([a-f0-9-]{36})$/i)?.[1];
@@ -136,7 +149,7 @@ export async function handlePickem(request,env,ctx,getSession){
    const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);
    if(!x.body.canLockRound)return reply(403,{error:'League administrator access required'});
    if(!x.body.ready||p.seasonId!==x.season?.id)return reply(409,{error:'Season changed or Pick’em unavailable'});
-   const match=x.body.matches.find(m=>m.week===p.week&&m.open);
+   const match=x.body.matches.find(m=>m.week===p.week&&m.roundOpen);
    if(!match)return reply(409,{error:'Round is already locked or unavailable'});
    const write=await env.AUTH_DB.prepare(MANUAL_LOCK_SQL).bind(p.week,user.id,league,x.season.id,x.season.snapshot,match.locksAt,p.week,user.id).run();
    if(write.meta?.changes!==1)return reply(409,{error:'Round, season or administrator access changed'});
@@ -153,14 +166,25 @@ export async function handlePickem(request,env,ctx,getSession){
    if(write.meta?.changes!==1)return reply(409,{error:'Round, season, result or administrator access changed'});
    return reply(200,{saved:true});
   }
+  if(p?.action==='lock-mine'||p?.action==='unlock-mine'){
+   if(p.confirm!==true||!Number.isSafeInteger(p.week)||p.week<1||typeof p.seasonId!=='string')return reply(400,{error:'Confirm a published fixture week'});
+   const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);
+   if(!x.body.ready||!x.body.eligible||p.seasonId!==x.season?.id)return reply(409,{error:'Season changed or Pick’em unavailable'});
+   const m=x.body.matches.find(m=>m.week===p.week&&m.roundOpen);if(!m)return reply(409,{error:'Round is closed'});
+   const unlocking=p.action==='unlock-mine';if(unlocking!==m.personalLocked)return reply(409,{error:'Your lock state changed'});
+   if(!unlocking&&!x.body.matches.some(m=>m.week===p.week&&m.pick))return reply(409,{error:'Save at least one pick first'});
+   const write=unlocking?await env.AUTH_DB.prepare(PERSONAL_UNLOCK_SQL).bind(league,x.season.id,user.id,p.week,m.locksAt,x.season.snapshot).run():await env.AUTH_DB.prepare(PERSONAL_LOCK_SQL).bind(user.id,p.week,league,x.season.id,x.season.snapshot,m.locksAt,p.week,user.id,user.id,p.week).run();
+   if(write.meta?.changes!==1)return reply(409,{error:'Round or personal lock state changed'});
+   return reply(200,{saved:true});
+  }
   if(p?.action!=='pick'||!Number.isSafeInteger(p.week)||typeof p.home!=='string'||typeof p.away!=='string'||![p.home,p.away].includes(p.winner))return reply(400,{error:'Choose a published fixture winner'});
   const x=await context(env.AUTH_DB,user,league);if(x.status!==200)return reply(x.status,x.body);
   const m=x.body.matches?.find(m=>m.week===p.week&&m.home===p.home&&m.away===p.away);
   if(!x.body.ready||!x.body.eligible||p.seasonId!==x.season?.id||!m?.open)return reply(409,{error:'Picks are locked or unavailable'});
   // Atomic clock, snapshot, membership and earliest recorded round deadline
   // checks prevent a stale client or an imported result from reopening picks.
-  const sql=`INSERT INTO lamina_pickem(league_id,season_id,user_id,week,home_team,away_team,winner,locks_at,updated_at) SELECT s.league_id,s.id,?,?,?,?,?,?,CAST(unixepoch('now') AS INTEGER)*1000 FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? AND CAST(unixepoch('now') AS INTEGER)*1000<? AND NOT EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=s.league_id AND q.season_id=s.id AND q.week=?) AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND ${PICKEM_ELIGIBLE_SQL.replace('SEASON_REF','s.id')}) ON CONFLICT(league_id,season_id,user_id,week,home_team,away_team) DO UPDATE SET winner=excluded.winner,locks_at=excluded.locks_at,updated_at=excluded.updated_at`;
-  const write=await env.AUTH_DB.prepare(sql).bind(user.id,m.week,m.home,m.away,p.winner,m.locksAt,league,x.season.id,x.season.snapshot,m.locksAt,m.week,user.id).run();
+  const sql=`INSERT INTO lamina_pickem(league_id,season_id,user_id,week,home_team,away_team,winner,locks_at,updated_at) SELECT s.league_id,s.id,?,?,?,?,?,?,CAST(unixepoch('now') AS INTEGER)*1000 FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? AND CAST(unixepoch('now') AS INTEGER)*1000<? AND NOT EXISTS(SELECT 1 FROM lamina_pickem_round_locks q WHERE q.league_id=s.league_id AND q.season_id=s.id AND q.week=?) ${PERSONAL_PICK_GUARD} AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND ${PICKEM_ELIGIBLE_SQL.replace('SEASON_REF','s.id')}) ON CONFLICT(league_id,season_id,user_id,week,home_team,away_team) DO UPDATE SET winner=excluded.winner,locks_at=excluded.locks_at,updated_at=excluded.updated_at`;
+  const write=await env.AUTH_DB.prepare(sql).bind(user.id,m.week,m.home,m.away,p.winner,m.locksAt,league,x.season.id,x.season.snapshot,m.locksAt,m.week,user.id,m.week,user.id).run();
   if(write.meta?.changes!==1)return reply(409,{error:'Pick deadline or season changed'});
   return reply(200,{saved:true});
  }catch(e){console.warn('[Lamina pickem]',e?.message||'unknown');return reply(503,{error:'Pick’em unavailable'});}
