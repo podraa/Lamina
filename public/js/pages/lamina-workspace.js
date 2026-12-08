@@ -1801,7 +1801,7 @@ function renderBroadcastDesk(root){
    if(!valid())return;
    if(data.readOnly!==true||data.siteAdmin!==true||data.league?.leagueId!==league)throw Error('Broadcast desk scope check failed');
    root.replaceChildren();
-   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon,heading,childrenEmpty,valid});
+   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon,heading,childrenEmpty,valid,accountId:s.profile?.accountId});
  }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
 }
 function renderSiteElo(root,data){

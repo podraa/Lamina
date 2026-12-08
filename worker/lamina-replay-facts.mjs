@@ -33,6 +33,11 @@ export function formId(name){
  if(primal)id=primal[1]+'-primal';
  const ending=id.match(/^(.+)-mega([xyz])$/);
  if(ending)id=ending[1]+'-mega-'+ending[2];
+ // These family-size/segment variants are cosmetic roster aliases, not
+ // alternate competitive forms. Do not use catalogue learnset inheritance
+ // to infer roster equivalence: that would merge distinct Megas and forms.
+ if(/^maushold-(?:four|three)$/.test(id))return 'maushold';
+ if(/^dudunsparce-(?:two|three)-segment$/.test(id))return 'dudunsparce';
  return id;
 }
 function permanentBase(id){
@@ -109,7 +114,10 @@ const weekNumber=w=>{const m=String(w??'').trim().match(/^(?:week\s*)?(\d+)$/i);
 export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
  const published=projectRosters(readSeasonSnapshot(snapshot)),teams=new Map(),blocked=new Set(),w=weekNumber(week);
  if(published.status!=='published')return {available:false,teams,blocked,unknownAll:true};
- for(const t of published.teams)teams.set(norm(t.franchiseName),new Map(t.pokemon.map(m=>[formId(m.name),m.name])));
+ for(const t of published.teams){
+  const slots=new Map();for(const m of t.pokemon){const id=formId(m.name);if(slots.has(id))blocked.add(rosterFamily(t.franchiseName,id));else slots.set(id,m.name);}
+  teams.set(norm(t.franchiseName),slots);
+ }
  let unknownAll=!historyComplete;const later=[];
  const mark=ops=>{for(const o of ops)for(const n of [...o.remove,...o.add])blocked.add(rosterFamily(o.franchise,formId(n)));};
  const opsValid=o=>Array.isArray(o)&&o.length>0&&o.every(x=>typeof x.franchise==='string'&&Array.isArray(x.remove)&&Array.isArray(x.add)&&[...x.remove,...x.add].every(n=>typeof n==='string'&&formId(n)));
