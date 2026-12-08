@@ -191,6 +191,7 @@ function animateIn(node){
  node.animate([{opacity:.88},{opacity:1}],{duration:130,easing:'ease-out'});
 }
 function renderShell(){
+ syncPresenceControl();void pulsePresence();
  $('sideSeason').textContent=seasonText();
  document.querySelectorAll('button[data-view]').forEach(b=>{
    if(b.dataset.view===s.view||(b.dataset.view==='settings'&&s.view==='my-team'&&s.subview==='account'))b.setAttribute('aria-current','page');
@@ -1294,7 +1295,40 @@ function renderMvpOverview(root,data,{settings=false}={}){
  if(!list.children.length)list.append(el('p','small muted','No matches for this filter.'));}
  week.addEventListener('change',paint);filter.addEventListener('change',paint);paint();
 }
-function renderSettings(root){
+// Voluntary, coarse presence. Never collect private contents or inputs.
+ let presenceBusy=false,presencePending=false,lastPresence='',lastPulse=0,presenceTimer=null;
+ const sharingPresence=()=>!!s.profile?.accountId&&store.get(accountKey('presence-sharing'),'off')==='on';
+ function syncPresenceControl(){
+ const control=$('presenceSharing');if(!control)return;
+ control.hidden=!s.profile?.accountId;control.textContent=sharingPresence()?'Activity sharing: On':'Share online activity';control.setAttribute('aria-pressed',String(sharingPresence()));
+ }
+ async function pulsePresence(force=false){
+ if(!s.profile?.accountId||!s.leagueId||!sharingPresence()||document.visibilityState!=='visible')return;
+ if(presenceBusy){presencePending=true;return;}
+ const league=s.leagueId,section=['home','my-team','rosters','draft','free-agency','season','stats','trades','prep','admin','site-admin'].includes(s.view)?s.view:'private';
+ const key=league+'|'+section;if(!force&&key===lastPresence&&Date.now()-lastPulse<45000)return;
+ presenceBusy=true;try{
+ const r=await fetch('/api/pilot/presence/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'heartbeat',share:true,section})});
+ if(r.ok){lastPresence=key;lastPulse=Date.now();}
+ }catch{}finally{presenceBusy=false;if(presencePending){presencePending=false;void pulsePresence();}}
+ }
+ async function togglePresence(){
+ if(!s.profile?.accountId||!s.leagueId)return;
+ const on=sharingPresence();
+ if(!on&&!confirm('Share your online status and current general Lamina section with site admins? No private content is shared. You can turn this off anytime.'))return;
+ store.set(accountKey('presence-sharing'),on?'off':'on');syncPresenceControl();
+ if(!on){lastPresence='';lastPulse=0;void pulsePresence(true);return;}
+ while(presenceBusy)await new Promise(r=>setTimeout(r,50));
+ if(sharingPresence())return;
+ try{await fetch('/api/pilot/presence/'+encodeURIComponent(s.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'stop'})});}catch{}
+ }
+ function installPresence(){
+ $('presenceSharing')?.addEventListener('click',()=>void togglePresence());
+ if(presenceTimer===null)presenceTimer=setInterval(()=>void pulsePresence(),45000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void pulsePresence(true);});
+ window.addEventListener('storage',e=>{if(s.profile?.accountId&&e.key===accountKey('presence-sharing')){syncPresenceControl();if(sharingPresence())void pulsePresence(true);}});
+ }
+ function renderSettings(root){
  root.replaceChildren();
  const shell=el('div','account-layout'),identity=card('Your account'),sprite=card('Pokémon sprites','Choose the sprite style used throughout Lamina.');
  identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',s.userPreview?'Coach preview':activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
@@ -1825,7 +1859,7 @@ function renderParserTestingHub(root,data){
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
@@ -1835,10 +1869,29 @@ function renderSiteAdmin(root,data){
    else if(tab==='mvp-setup')renderSiteMvpSetup(body,data);
    else if(tab==='elo')renderSiteElo(body,data);
    else if(tab==='broadcast-desk')renderBroadcastDesk(body);
+   else if(tab==='live-activity')renderLiveActivity(body);
    else renderSiteAdminOverview(body,data);
  });
 }
-function renderBroadcastDesk(root){
+function renderLiveActivity(root){
+ if(!canSiteAdmin())return;
+ const scope=currentScope(),league=s.leagueId,id=s.renderId;
+ const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&root.isConnected&&!root.hidden;
+ const panel=card('Live activity','Members who voluntarily share their online status in this league. A visible tab checking in within two minutes counts as online; hidden or opted-out users may not appear.');
+ const status=el('p','small muted','Loading…'),list=el('div','live-activity-list');
+ let busy=false;
+ async function refresh(){if(busy||!valid())return;busy=true;try{
+ const data=await request('/api/pilot/admin/presence/'+encodeURIComponent(league));if(!valid())return;if(data.leagueId!==league||!Array.isArray(data.people))throw Error('Activity scope check failed');
+ list.replaceChildren();status.textContent=data.people.length+' sharing online now'+(data.partial?' (partial list)':'')+' · Refreshes every 15 seconds';
+ for(const p of data.people){const row=el('div','live-activity-row'),identity=el('div');identity.append(el('strong','',p.name),el('small','muted',p.franchise||'Unassigned'));row.append(el('span','live-activity-dot'),identity,el('span','',p.section),el('small','muted',p.secondsAgo+'s ago'));list.append(row);}
+ if(!data.people.length)list.append(el('p','muted','No opted-in members are currently online.'));
+ }catch(e){if(valid()){list.replaceChildren();status.textContent=safeMsg(e);}}finally{busy=false;}}
+ panel.head.append(btn('Refresh',()=>void refresh(),'small-button'));panel.panel.append(status,list);root.append(panel.panel);
+ const timer=setInterval(()=>{if(!root.isConnected||!canSiteAdmin()||currentScope()!==scope||s.renderId!==id){clearInterval(timer);list.replaceChildren();return;}if(valid()&&document.visibilityState==='visible')void refresh();},15000);
+ // The pane is attached just after the tab renderer returns.
+ queueMicrotask(()=>void refresh());
+ }
+ function renderBroadcastDesk(root){
  if(!canSiteAdmin())return;
  const scope=currentScope(),league=s.leagueId,id=s.renderId;
  const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&root.isConnected;
@@ -1958,7 +2011,7 @@ async function initialise(){
  for(const p of themeList())themeSelect.append(new Option(p.name,p.id));
  setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);
  document.querySelectorAll('button[data-view]').forEach(button=>{button.addEventListener('click',()=>setView(button.dataset.view));let intent;button.addEventListener('pointerenter',()=>{intent=setTimeout(()=>prefetch(button.dataset.view),100);});button.addEventListener('pointerleave',()=>clearTimeout(intent));button.addEventListener('focus',()=>prefetch(button.dataset.view));});
- installMobileNavigation();installWorkspaceSearch();
+ installMobileNavigation();installWorkspaceSearch();installPresence();
  $('themePickerButton').addEventListener('click',()=>{const d=$('themePickerDialog'),body=$('themePickerBody');body.replaceChildren();renderPaletteLibrary(body);d.showModal();});
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
