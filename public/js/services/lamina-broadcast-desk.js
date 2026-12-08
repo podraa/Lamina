@@ -271,7 +271,29 @@ function render(root,data,u){
  const clean=btn('Hide controls (H)',()=>setClean(!cleanRecording),'small-button bd-clean-toggle');
  clean.setAttribute('aria-keyshortcuts','H');
  function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
- actions.append(full,clean,copy);desk.append(controls,saveStatus,message);
+ const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
+ thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
+ const thumbnail=btn('Create thumbnail',()=>{
+  if(!valid()||presentation)return;
+  const [a,b]=[teams.find(t=>t.name===teamA.value),teams.find(t=>t.name===teamB.value)];
+  if(!a||!b||a.name===b.name){message.textContent='Select two different teams first.';return;}
+  const api=window.LaminaThumbnail;if(!api){message.textContent='Thumbnail creator unavailable; refresh the page.';return;}
+  const selected=fixture.value==='custom'?null:matches[Number(fixture.value)];
+  thumbnailDialog.replaceChildren();
+  const shell=el('div','bd-thumbnail-shell'),bar=el('div','bd-thumbnail-head'),canvas=el('canvas','bd-thumbnail-canvas'),settings=el('div','bd-thumbnail-settings'),status=el('p','muted small','1280 × 720 · PNG · 16:9');
+  canvas.setAttribute('aria-label',a.name+' versus '+b.name+' thumbnail preview');
+  bar.append(el('h3','','YouTube thumbnail'),btn('Close ×',()=>thumbnailDialog.close(),'small-button'));
+  const subtitle=el('input');subtitle.type='text';subtitle.maxLength=60;subtitle.value='Pre-game';subtitle.setAttribute('aria-label','Thumbnail subtitle');
+  const field=el('label','filter-field','Subtitle');field.append(subtitle);
+  const check=(name,on)=>{const label=el('label','bd-thumbnail-check'),input=el('input');input.type='checkbox';input.checked=on;label.append(input,el('span','',name));settings.append(label);return input;};
+  settings.append(field);const showSubtitle=check('Show subtitle',true),showWeek=check('Show fixture week',!!selected);showWeek.disabled=!selected;
+  let currentModel=null;
+  function draw(){currentModel=api.model(a,b,data.league?.leagueName,selected?.week,{subtitle:subtitle.value,showSubtitle:showSubtitle.checked,showWeek:showWeek.checked});if(!api.paint(canvas,currentModel))status.textContent='Unable to render the thumbnail.';}
+  for(const input of [subtitle,showSubtitle,showWeek])input.addEventListener('input',draw);
+  const download=btn('Export PNG',()=>{if(!valid()||!thumbnailDialog.open||!currentModel)return;const file=api.filename(currentModel);canvas.toBlob(blob=>{if(!blob||!valid()||!thumbnailDialog.open){status.textContent='Export unavailable.';return;}const url=URL.createObjectURL(blob),link=el('a');link.href=url;link.download=file;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');},'primary-action');
+  shell.append(bar,canvas,settings,download,status);thumbnailDialog.append(shell);draw();thumbnailDialog.showModal();
+ },'small-button bd-edit');
+ actions.append(full,clean,thumbnail,copy);desk.append(controls,saveStatus,message);
  desk.append(el('p','bd-recording-help muted','Presentation: ← / → change scenes or players; ↑ / ↓ change performance metric; H hides or restores controls; Q exits.'));
  const warning=el('p','bd-warning',data.coverage?.partial?'Some historical roster records still need review. Unresolved performance is excluded.':data.coverage?.observedTimingRecoveries?'Recorded fixture performance includes documented roster identities with unverified transaction timing.':'Past selections are recorded history, not predictions.');
  desk.append(warning);
