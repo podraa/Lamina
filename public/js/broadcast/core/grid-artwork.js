@@ -36,5 +36,46 @@ function prepare(img,name){
 function placeholder(){return {image:null,w:340,h:420,mass:80000,anchor:.5,hover:false,sourceHeight:420,missing:true};}
 function load(url,name){if(cache.has(url))return cache.get(url);const work=new Promise((resolve,reject)=>{const img=new Image();if(!url.startsWith('data:')&&!url.startsWith('blob:'))img.crossOrigin='anonymous';const timer=setTimeout(()=>{img.onload=img.onerror=null;reject(Error('Artwork timeout'));},3500);img.onload=()=>{clearTimeout(timer);try{resolve(prepare(img,name));}catch(e){reject(e);}};img.onerror=()=>{clearTimeout(timer);reject(Error('Artwork unavailable'));};img.src=url;});cache.set(url,work);work.catch(()=>{if(cache.get(url)===work)cache.delete(url);});if(cache.size>LIMIT)cache.delete(cache.keys().next().value);return work;}
 async function acquire(urls,name){for(const url of [...new Set(urls||[])].filter(Boolean).slice(0,4)){try{return await load(url,name);}catch{}}return placeholder();}
-window.LaminaGridArtwork={analyseAlpha,appearance,acquire,placeholder};
+// Animated sources are optional. Decode a bounded sequence once, then
+// sample by timeline time. Canvas drawImage(HTMLImageElement) does not
+// reliably expose GIF animation frames.
+const motionCache=new Map(),MOTION_LIMIT=8;
+async function decodeMotion(bytes){
+ if(typeof ImageDecoder!=='function'||bytes.byteLength>4*1024*1024)return null;
+ const decoder=new ImageDecoder({data:bytes,type:'image/gif',preferAnimation:true});
+ try{
+  await decoder.tracks.ready;const track=decoder.tracks.selectedTrack,n=track?.frameCount||0;
+  if(n<2||n>120)return null;
+  const frames=[],step=Math.ceil(n/40);let duration=0,union=null;
+  for(let i=0;i<n;i++){
+   const result=await decoder.decode({frameIndex:i}),f=result.image;
+   try{
+    const ms=Math.max(20,Math.min(1000,(f.duration||100000)/1000));
+    if(i%step===0){
+     const scale=Math.min(1,256/Math.max(f.displayWidth,f.displayHeight)),im=canvas(f.displayWidth*scale,f.displayHeight*scale),ctx=im.getContext('2d',{willReadFrequently:true});
+     ctx.drawImage(f,0,0,im.width,im.height);const a=analyseAlpha(ctx.getImageData(0,0,im.width,im.height).data,im.width,im.height);
+     if(a){const b={x:a.x,y:a.y,r:a.x+a.w,d:a.y+a.h};union=union?{x:Math.min(union.x,b.x),y:Math.min(union.y,b.y),r:Math.max(union.r,b.r),d:Math.max(union.d,b.d)}:b;}
+     frames.push({image:im,start:duration});
+    }
+    duration+=ms;
+   }finally{f.close();}
+  }
+  if(!union||frames.length<2||!duration)return null;
+  const bounds={x:union.x,y:union.y,w:union.r-union.x,h:union.d-union.y};
+  for(const frame of frames){const im=frame.image,back=canvas(im.width,im.height),r=back.getContext('2d');r.filter='brightness(.83) saturate(.16) contrast(.88)';r.drawImage(im,0,0);r.filter='none';r.globalCompositeOperation='destination-in';const veil=r.createLinearGradient(0,bounds.y,0,bounds.y+bounds.h);veil.addColorStop(0,'rgba(255,255,255,.84)');veil.addColorStop(.35,'rgba(255,255,255,.76)');veil.addColorStop(.68,'rgba(255,255,255,.42)');veil.addColorStop(1,'rgba(255,255,255,0)');r.fillStyle=veil;r.fillRect(0,0,back.width,back.height);frame.rear=back;}
+  return {frames,duration,bounds};
+ }finally{decoder.close();}
+}
+function loadMotion(url){
+ if(motionCache.has(url))return motionCache.get(url);
+ const work=(async()=>{const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2200);try{const response=await fetch(url,{signal:abort.signal,credentials:'omit'});if(!response.ok||Number(response.headers.get('content-length'))>4*1024*1024)return null;return await decodeMotion(await response.arrayBuffer());}catch{return null;}finally{clearTimeout(timer);}})();
+ motionCache.set(url,work);if(motionCache.size>MOTION_LIMIT)motionCache.delete(motionCache.keys().next().value);return work;
+}
+async function acquireMotion(urls){
+ if(typeof ImageDecoder!=='function')return null;
+ for(const url of [...new Set(urls||[])].slice(0,2)){const result=await loadMotion(url);if(result)return result;}return null;
+}
+function motionFrame(motion,seconds){if(!motion?.frames?.length)return null;const ms=((seconds*1000)%motion.duration+motion.duration)%motion.duration;let frame=motion.frames[0];for(const f of motion.frames){if(f.start>ms)break;frame=f;}return frame;}
+function drawMotion(ctx,motion,seconds,x,y,w,h,rear=false){const frame=motionFrame(motion,seconds);if(!frame)return false;const b=motion.bounds,scale=Math.min(w/b.w,h/b.h),dw=b.w*scale,dh=b.h*scale;ctx.drawImage(rear?frame.rear:frame.image,b.x,b.y,b.w,b.h,x+(w-dw)/2,y+h-dh,dw,dh);return true;}
+window.LaminaGridArtwork={analyseAlpha,appearance,acquire,placeholder,decodeMotion,acquireMotion,motionFrame,drawMotion};
 })();
