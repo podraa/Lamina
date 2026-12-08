@@ -1,6 +1,6 @@
-/* Limited, explicitly opted-in asset evaluation. No media is copied,
- * proxied or hosted by Lamina. Source permission is not established for
- * general redistribution. Do not enable this experiment by default. */
+/* Broadcast spotlight motion uses direct source links only. No media is
+ * copied, proxied or hosted by Lamina. General redistribution permission
+ * remains unresolved. Motion Off and reduced motion always take precedence. */
 (function(){
 'use strict';
 const sources=Object.freeze({
@@ -15,7 +15,7 @@ function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
  const key=id==='mega-lopunny'?'lopunny-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
 }
-function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')==='1'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
+function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')!=='0'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
 let active=null;
 function stop(){
  if(!active)return;const a=active;active=null;clearTimeout(a.timer);a.observer?.disconnect();a.mediaQuery?.removeEventListener?.('change',a.change);document.removeEventListener('visibilitychange',a.visibility);
@@ -24,22 +24,23 @@ function stop(){
 function attach(node,name,{motion=true}={}){
  // This service belongs exclusively to Broadcast Hub spotlight portraits.
  if(!node?.closest('.bd-desk .bd-spotlight-dialog .bd-spot-art'))return false;
- stop();if(!motion||!enabled()||!node.querySelector('img'))return false;
- const source=sourceFor(name);if(!source)return false;
+ stop();node.dataset.hdMotion='still';if(!motion||!enabled()){node.dataset.hdMotion='disabled';return false;}
+ if(!node.querySelector('img')){node.dataset.hdMotion='no-still';return false;}
+ const source=sourceFor(name);if(!source){node.dataset.hdMotion='unsupported';return false;}
  const video=document.createElement('video');
- if(!video.canPlayType('video/webm; codecs="vp9"'))return false;
+ if(!video.canPlayType('video/webm; codecs="vp9"')){node.dataset.hdMotion='unsupported-codec';return false;}
  video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.setAttribute('tabindex','-1');
  const a={node,video,timer:0,observer:null,mediaQuery:window.matchMedia?.('(prefers-reduced-motion: reduce)')};active=a;node.classList.add('lm-hd-portrait');node.dataset.hdMotion='loading';
  const current=()=>active===a;
- const fail=()=>{if(current()){stop();node.dataset.hdMotion='unavailable';}};
- const playing=()=>{if(!current())return;if(video.videoWidth!==source.width||video.videoHeight!==source.height||Math.max(video.videoWidth,video.videoHeight)<512){fail();return;}clearTimeout(a.timer);node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';};
+ const fail=(reason='playback')=>{if(current()){stop();node.dataset.hdMotion='unavailable';node.dataset.hdMotionReason=typeof reason==='string'?reason:'media-error';}};
+ const playing=()=>{if(!current())return;if(video.videoWidth!==source.width||video.videoHeight!==source.height||Math.max(video.videoWidth,video.videoHeight)<512){fail('dimensions');return;}clearTimeout(a.timer);delete node.dataset.hdMotionReason;node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';};
  video.addEventListener('error',fail);video.addEventListener('playing',playing);
  a.change=()=>{if(a.mediaQuery?.matches)stop();};a.mediaQuery?.addEventListener?.('change',a.change);
  a.visibility=()=>{if(!current())return;if(document.hidden){video.pause();}else video.play().catch(fail);};document.addEventListener('visibilitychange',a.visibility);
  // One decoder only. Release its source when the portrait is detached,
  // including navigation away from Broadcast Hub.
  a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stop();});a.observer.observe(document.body,{childList:true,subtree:true});
- node.append(video);a.timer=setTimeout(fail,5000);video.src=source.url;video.play().catch(fail);return true;
+ node.append(video);a.timer=setTimeout(()=>fail('timeout'),8000);video.src=source.url;video.play().catch(fail);return true;
 }
 window.LaminaHdMotion={sourceFor,enabled,attach,stop};
 })();
