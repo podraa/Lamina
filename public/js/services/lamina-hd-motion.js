@@ -18,7 +18,9 @@ function stop(){
  a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';a.video.pause();a.video.removeAttribute('src');a.video.load();a.video.remove();
 }
 function attach(node,name,{motion=true}={}){
- stop();if(!motion||!enabled()||!node?.querySelector('img'))return false;
+ // This service belongs exclusively to Broadcast Hub spotlight portraits.
+ if(!node?.closest('.bd-desk .bd-spotlight-dialog .bd-spot-art'))return false;
+ stop();if(!motion||!enabled()||!node.querySelector('img'))return false;
  const source=sourceFor(name);if(!source)return false;
  const video=document.createElement('video');
  if(!video.canPlayType('video/webm; codecs="vp9"'))return false;
@@ -31,7 +33,7 @@ function attach(node,name,{motion=true}={}){
  a.change=()=>{if(a.mediaQuery?.matches)stop();};a.mediaQuery?.addEventListener?.('change',a.change);
  a.visibility=()=>{if(!current())return;if(document.hidden){video.pause();}else video.play().catch(fail);};document.addEventListener('visibilitychange',a.visibility);
  // One decoder only. Release its source when the portrait is detached,
- // including navigation away from the statistics drawer.
+ // including navigation away from Broadcast Hub.
  a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stop();});a.observer.observe(document.body,{childList:true,subtree:true});
  node.append(video);a.timer=setTimeout(fail,5000);video.src=source.url;video.play().catch(fail);return true;
 }
