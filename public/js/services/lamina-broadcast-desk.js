@@ -296,9 +296,9 @@ function render(root,data,u){
  if(savedSelection){fixture.value=savedSelection.fixture;teamA.value=savedSelection.a;teamB.value=savedSelection.b;}
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
  let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0;
- spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
+ spotlight.addEventListener('close',()=>{if(spotlight.open)return;window.LaminaHdMotion?.stop();activeSpotlight=null;clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
  spotlight.addEventListener('click',e=>{if(e.target===spotlight)closeSpotlight();});
- function closeSpotlight(){if(!spotlight.open)return;spotlight.close();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;}
+ function closeSpotlight(){if(!spotlight.open)return;window.LaminaHdMotion?.stop();spotlight.close();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;}
  function openSpotlight(t,m,edit=false){
   if(!valid()||!m||!t)return;
   const switching=spotlight.open;if(!switching){returnFocus=document.activeElement;spotlightDeck=scenePlayers();suspendedGrid=grid;grid?.suspend();}
@@ -324,6 +324,7 @@ function render(root,data,u){
   const button=btn('',()=>openSpotlight(t,m),cls);button.setAttribute('aria-label','Player spotlight: '+m.name);if(child)button.append(child);return markPlayer(button,t,m);
  }
  function renderSpotlight(t,m,edit){
+  window.LaminaHdMotion?.stop();
   const switching=spotlight.open;
   const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'+(switching?' bd-spot-switch':'')),t);shell.tabIndex=-1;
   const toolbar=el('div','bd-spot-toolbar');toolbar.append(el('span','bd-eyebrow','LAMINA · PLAYER SPOTLIGHT'));
@@ -357,7 +358,7 @@ function render(root,data,u){
    form.addEventListener('submit',e=>{e.preventDefault();if(!valid()||presentation)return;const value=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));value.hideStats=check.checked;const ok=cards.save(t.name,m.id,value);renderSpotlight(t,m,false);if(!ok)spotlight.firstElementChild?.append(el('p','bd-spot-source','Browser storage unavailable; changes last for this session.'));});
    shell.append(form);
   }else if(!presentation){const editButton=btn('Edit spotlight',()=>renderSpotlight(t,m,true),'bd-spot-control');shell.append(editButton);}
-  spotlight.replaceChildren(shell);
+  spotlight.replaceChildren(shell);if(!edit)window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),m.name,{motion:motionEnabled&&!reduced()});
  }
 
  const key=()=>briefingKey(fixture.value==='custom'?null:matches[Number(fixture.value)],teamA.value,teamB.value);
@@ -396,7 +397,7 @@ function render(root,data,u){
  clean.setAttribute('aria-keyshortcuts','H');
  function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));queueFit();if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
  const replay=btn('Replay intro (R)',replayIntro,'small-button bd-motion-replay');replay.setAttribute('aria-keyshortcuts','R');
- const motion=btn('Motion: On',()=>{motionEnabled=!motionEnabled;desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else grid?.setHoldMode('ambient');},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed','true');
+ const motion=btn('Motion: On',()=>{motionEnabled=!motionEnabled;desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else grid?.setHoldMode('ambient');},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed','true');
  const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
  thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
  const thumbnail=btn('Create thumbnail',()=>{
