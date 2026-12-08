@@ -25,17 +25,6 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  // user gesture for native fullscreen in an unattended browser.
  HTMLElement.prototype.requestFullscreen=async function(){};
  window.LaminaBroadcastDesk.render(document.getElementById('root'),{teams,matches:[{week:3,home:teams[0].name,away:teams[1].name}],season:{id:'smoke',name:'Season'},league:{leagueId:'smoke'}},{el,btn,icon,heading:(a,b)=>el('h2','view-header',a),childrenEmpty:()=>{},valid:()=>true,accountId:'smoke'});
- // Exercise real multi-frame GIF decoding independently of HOME review artwork.
- const gif='data:image/gif;base64,R0lGODlhKAAoAIEAAAAAANxkMgAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQJDwAAACwAAAAAKAAoAAAIgAABCBxIsKDBgwgTKlzIsKHDhxAjShwYoGKAiRAtWsTYUKNGjgo9egR5UKRIkgVNjkQpUOVJli5Xooz5ESbNijZv4iSpcyPPnhd/9pwJlOhQoTqNJkV6MydNlgCOKo0JVepUk1BbPs0a1SVXili/gq0pdmzQsmjTql3Ltq1blAEBACH5BAkPAAAALAwABAAQAB0AgQAAANxkMgAAAAAAAAhPAAEIHBigYICBCBEaNJhQ4UKGDR8+TChRosOKEAFgtKhx40KBHj92DHmQpMmTKFOqXMmy5ciQIE3GJDkTZk2MFzdS1BmxYkOCE38CLdgwIAAh+QQJDwAAACwQAAQAEAAdAIEAAADcZDIAAAAAAAAITwABCBwYoGCAgQgRGjSYUOFChg0fPkwoUaLDihABYLSoceNCgR4/dgx5kKTJkyhTqlzJsuXIkCBNxiQ5E2ZNjBc3UtQZsWJDghN/Ai3YMCAAIfkECQ8AAAAsDAAEABAAHQCBAAAA3GQyAAAAAAAACE8AAQgcGKBggIEIERo0mFDhQoYNHz5MKFGiw4oQAWC0qHHjQoEeP3YMeZCkyZMoU6pcybLlyJAgTcYkORNmTYwXN1LUGbFiQ4ITfwIt2DAgADs=',artwork=window.LaminaGridArtwork;
- {
-   const motion=await artwork.acquireMotion([gif]);assert(motion&&motion.frames.length===4,'GIF did not decode into four frames');if(window.__gridSmokeIdle){const upstream=await artwork.acquireMotion([window.__gridSmokeIdle]);assert(upstream&&upstream.frames.length>1,'upstream sprite could not be animated');}
-   const probe=document.createElement('canvas');probe.width=120;probe.height=120;const pc=probe.getContext('2d');
-   const paint=(t,rear=false)=>{pc.clearRect(0,0,120,120);assert(artwork.drawMotion(pc,motion,t,0,0,120,120,rear),'animated draw failed');return Array.from(pc.getImageData(0,0,120,120).data).join(',');};
-   assert(paint(0)!==paint(.16),'animated sprite pixels did not change');assert(paint(0)===paint(motion.duration/1000),'GIF loop not deterministic');assert(paint(0)!==paint(0,true),'supporting grade not applied');
-   const mount=document.createElement('div'),testStage=window.LaminaHighlightMatch.createHighlightMatchStage({container:mount,data:{home:{name:'Animation test',featured:[{key:'test',species:'Test',urls:[gif],animatedUrls:[gif]}]}},autoplay:false});
-   assert(await testStage.ready,'animated test stage failed');assert(testStage.metrics.animated.length===1,'stage did not attach animation');
-   testStage.seek(10);const before=testStage.canvas.getContext('2d').getImageData(0,0,1920,1080).data;testStage.seek(10);const after=testStage.canvas.getContext('2d').getImageData(0,0,1920,1080).data;assert(before.every((v,i)=>v===after[i]),'locked frame is not deterministic');testStage.dispose();
- }
  const desk=document.querySelector('.bd-desk'),stage=desk.querySelector('.bd-stage');
  const button=text=>[...desk.querySelectorAll('button')].find(b=>b.textContent===text);
  const key=k=>window.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
@@ -78,9 +67,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert(!stage.firstElementChild.classList.contains('bd-intro-wait'),'intro remained hidden');for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);assert(window.__broadcast?.metrics?.ready,'replay grid not ready');window.__broadcast.seek(HOLD);
  key('h');assert(desk.classList.contains('bd-clean-recording'),'hide controls');
  const player=stage.firstElementChild.querySelector('.lg-caption-hit');player.click();await sleep(50);
- const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent;
- key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');
- key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');
+ const dialog=desk.querySelector('.bd-spotlight-dialog');assert(dialog.open,'player modal missing');const before=dialog.querySelector('h2').textContent,portrait=dialog.querySelector('.bd-spot-art img');assert(window.__broadcast.metrics.suspended===true,'background canvas not suspended');
+ key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');assert(dialog.querySelector('.bd-spot-switch'),'card entrance replayed');key('ArrowLeft');assert(dialog.querySelector('h2').textContent===before,'reverse cycling failed');assert(dialog.querySelector('.bd-spot-art img')===portrait,'portrait image not reused');
+ key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');assert(window.__broadcast.metrics.suspended===false,'background canvas did not resume');
  key('q');await sleep(20);assert(!desk.classList.contains('bd-presenting'),'exit failed');
  if(!failed){document.getElementById('root').remove();result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight+' · '+Object.keys(window.__gridSmokeArtwork||{}).length+' real assets';}
 }catch(e){fail(e);}})();

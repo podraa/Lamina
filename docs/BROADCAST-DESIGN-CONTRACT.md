@@ -22,8 +22,13 @@ The Highlight Match final hold is an editorial poster, not a roster view. Preser
 - CP4.360: larger ace and automated visual selection improved prominence but four widely spread supporting figures still looked like individual stickers; bottom support names and repeated text remained cluttered. Do not restore these.
 - CP4.361: strict maximum two atmospheric wings, compact partial overlap, no support-name rail, lighter typography, fit-aware selection.
 
-## CP4.362 approved motion enhancement
+## CP4.362 rejected low-resolution motion experiment
 The user accepted CP4.361's static composition. Preserve it without visual redesign. Optional exact-form 3D idle animation may run inside the existing art bounds; retain the ace hierarchy and graded supporting silhouettes. Do not animate roster grids by default. Player-card hero artwork may animate. Missing animated artwork, unavailable decoding, motion-off and reduced-motion settings must retain a usable still or frozen frame. Never substitute another Pokémon form. Animation quality and availability vary by source; no claim of universal animated coverage.
+
+## CP4.363 sharp portraits and responsive switching
+The user rejected enlarged Showdown animated battle sprites as blurry and reported lag while switching spotlight cards. Restore CP4.361 high-resolution HOME artwork; do not upscale small animated sprites in hero contexts. Keep the approved composition and timings. Cache only a bounded number of sharp portraits, warm neighbouring cards, suspend the hidden stage while the spotlight is open, and do not replay the full card entrance on every swap.
+
+Future animation research: compare Scavio Scarlet/Violet GIFs, PkParaíso HD assets, and exact-form animated GLB models from Pokémon 3D API. Verify source terms, form identity (especially new Mega forms), actual native resolution and appearance at broadcast scale, bandwidth, decoder cost and frame time before enabling anything. Prefer clean 512px-class or larger native renders, with static HOME fallback. Do not claim that the alternative sources are already integrated or that every form is supported.
 
 ## Outstanding roadmap
 After the static composition is accepted, return to performance instrumentation, directional motion blur, GPU rendering/lighting, 60 FPS benchmarking, consistent slide identity and native video export. These are not complete and are not part of this visual patch.
