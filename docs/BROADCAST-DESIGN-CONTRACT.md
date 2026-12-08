@@ -37,6 +37,9 @@ Native video is confined to the original portrait box; keep the sharp still visi
 ## CP4.365 Broadcast Hub only
 The user confirmed that both Clefable and Mega Lopunny HD animation previews worked, and clarified that animations belong exclusively inside Broadcast Hub. Ordinary player profiles, statistics, rosters, and every other workspace section remain static. Enforce this at the media service boundary, not only at call sites. Keep the existing opt-in preview and single-decoder lifecycle until source rights and expanded coverage are established. Do not confuse two visually working portraits with catalogue-wide coverage. Preserve the approved Highlight Match composition; no low-resolution GIFs or unvalidated animation overlays.
 
+## CP4.367 broader HD spotlight preview
+Source metadata and original file links verified for Glimmora, Corviknight, Genesect and Sylveon. These four are candidates, not playback-verified by the user; Clefable and Mega Lopunny remain the visually confirmed pair. Same opt-in, exact form, one-decoder and still-fallback requirements. No animation elsewhere, no changes to Highlight Match and no rehosting. General reuse permission remains unresolved.
+
 ## Outstanding roadmap
 After the static composition is accepted, return to performance instrumentation, directional motion blur, GPU rendering/lighting, 60 FPS benchmarking, consistent slide identity and native video export. These are not complete and are not part of this visual patch.
 
