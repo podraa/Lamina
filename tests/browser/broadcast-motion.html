@@ -33,7 +33,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  assert(desk.classList.contains('bd-presenting'),'not presenting');
  const scene=stage.firstElementChild;assert(scene.dataset.chapter==='opening','opening missing');
  assert(window.__broadcast?.metrics?.ready,'grid not ready');
- const grid=window.__broadcast,canvas=scene.querySelector('.lg-canvas');assert(canvas&&canvas.width===1920&&canvas.height===1080,'fixed stage missing');assert(scene.querySelector('.bd-matchday').hidden,'legacy fallback unexpectedly visible');
+ const grid=window.__broadcast,canvas=scene.querySelector('.lg-canvas');assert(canvas&&canvas.width===2880&&canvas.height===1620,'fixed stage missing');assert(scene.querySelector('.bd-matchday').hidden,'legacy fallback unexpectedly visible');
+ assert(grid.metrics.wordmarks.every(m=>m.size>20&&m.rows.length>0),'wordmark sizing');
  assert(grid.metrics.missing.length===0,'missing artwork '+grid.metrics.missing.join(','));
  for(const m of grid.metrics.formations){assert(m.maxOverlap<=.18001,'overlap exceeds limit: '+JSON.stringify(m));assert(m.faceOverlap<1,'face occlusion');}
  const stamps=[.6,1.8,3.6,5,7,8.9,9.2,10.5],captures=[];
