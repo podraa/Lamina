@@ -1,12 +1,13 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Broadcast motion smoke</title>
 <link rel="stylesheet" href="../../public/css/pages/lamina-workspace.css">
 <link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-desk.css">
+<link rel="stylesheet" href="../../public/css/pages/lamina-hd-motion.css">
 <link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-slides.css">
 <link rel="stylesheet" href="../../public/css/pages/lamina-broadcast-motion.css">
 <link rel="stylesheet" href="../../public/css/pages/lamina-grid.css">
 <style>@font-face{font-family:Manrope;src:url("../../public/assets/fonts/manrope-variable.ttf");font-weight:200 800;}</style>
 <style>:root{--bg:#0c1017;--surface:#1a2029;--surface-2:#242b35;--ink:#f4f6fb;--muted:#b6c0cf;--line:#404956;--accent:#a5a8ff;--chip:#313741;--amber-soft:#303030;--amber:#fff}body{margin:0;font:16px Arial,sans-serif;background:var(--bg);color:var(--ink)}#root{padding:10px}#result{position:fixed;bottom:0;left:0;z-index:99999}</style>
-<script src="../../public/js/services/pokemon-types.js"></script><script src="../../public/js/broadcast/core/grid-tokens.js"></script><script src="../../public/js/broadcast/core/grid-artwork.js"></script><script src="../../public/js/broadcast/core/grid-layout.js"></script><script src="../../public/js/broadcast/stage/highlight-match-stage.js"></script><script src="artwork-fixture.js"></script><script src="../../public/js/services/lamina-broadcast-desk.js"></script></head>
+<script src="../../public/js/services/pokemon-types.js"></script><script src="../../public/js/broadcast/core/grid-tokens.js"></script><script src="../../public/js/broadcast/core/grid-artwork.js"></script><script src="../../public/js/broadcast/core/grid-layout.js"></script><script src="../../public/js/broadcast/stage/highlight-match-stage.js"></script><script src="artwork-fixture.js"></script><script src="../../public/js/services/lamina-hd-motion.js"></script><script src="../../public/js/services/lamina-broadcast-desk.js"></script></head>
 <body><div id="root"></div><output id="result" data-smoke="pending"></output><script>
 const result=document.getElementById('result');let failed=false;
 function fail(e){failed=true;result.dataset.smoke='fail';result.textContent=String(e?.stack||e);}
@@ -71,6 +72,42 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  key('ArrowRight');assert(dialog.querySelector('h2').textContent!==before,'player cycling failed');assert(dialog.querySelector('.bd-spot-switch'),'card entrance replayed');key('ArrowLeft');assert(dialog.querySelector('h2').textContent===before,'reverse cycling failed');assert(dialog.querySelector('.bd-spot-art img')===portrait,'portrait image not reused');
  key('Escape');await sleep(20);assert(!dialog.open,'player modal did not close');assert(window.__broadcast.metrics.suspended===false,'background canvas did not resume');
  key('q');await sleep(20);assert(!desk.classList.contains('bd-presenting'),'exit failed');
+ // Actual card wiring and CSS on an ordinary URL. Mock only native playback,
+ // not the portrait service, DOM or renderer; external CDN availability is
+ // deliberately separate from this deterministic browser regression.
+ const realCreate=document.createElement.bind(document);
+ const videos=[];
+ document.createElement=function(tag,...args){
+   const node=realCreate(tag,...args);
+   if(String(tag).toLowerCase()==='video'){
+     let src='';Object.defineProperty(node,'src',{get:()=>src,set:v=>{src=v;}});
+     node.canPlayType=()=> 'probably';node.pause=()=>{};node.load=()=>{};
+     node.play=()=>{const source=window.LaminaHdMotion.sourceFor(dialog.querySelector('h2').textContent);
+       Object.defineProperty(node,'videoWidth',{configurable:true,value:source.width});
+       Object.defineProperty(node,'videoHeight',{configurable:true,value:source.height});
+       node.dispatchEvent(new Event('playing'));return Promise.resolve();};
+     videos.push(node);
+   }return node;
+ };
+ try{
+   if(desk.classList.contains('bd-motion-off'))button('Motion: Off').click();
+   button('Presentation mode').click();
+   for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);
+   window.__broadcast.seek(HOLD);
+   key('ArrowRight');
+   const supported=[...stage.firstElementChild.querySelectorAll('[data-bd-player]')].find(n=>n.getClientRects().length&&/clefable/i.test(n.dataset.bdPlayer));
+   assert(supported,'supported Clefable card unavailable in overview');supported.click();
+   assert(dialog.open,'supported spotlight not open');
+   const portraitNode=dialog.querySelector('.bd-spot-art .mon-glyph'),video=portraitNode?.querySelector('video');
+   assert(video&&portraitNode.dataset.hdMotion==='playing','normal URL did not activate supported portrait: '+portraitNode?.dataset.hdMotion);
+   assert(getComputedStyle(video).opacity==='1','video overlay not visible');
+   assert(getComputedStyle(portraitNode.querySelector('img')).visibility==='hidden','still not hidden after playback');
+   assert(desk.querySelectorAll('video').length===1,'extra decoder attached');
+   key('ArrowRight');assert(!video.isConnected,'old video still connected after card swap');
+   assert(desk.querySelectorAll('video').length<=1,'multiple card videos');
+   key('Escape');await sleep(20);assert(!desk.querySelector('video'),'video remained after dismissal');
+   key('q');await sleep(20);
+ }finally{document.createElement=realCreate;}
  if(!failed){document.getElementById('root').remove();result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight+' · '+Object.keys(window.__gridSmokeArtwork||{}).length+' real assets';}
 }catch(e){fail(e);}})();
 </script></body></html>
