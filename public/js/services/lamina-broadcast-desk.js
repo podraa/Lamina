@@ -8,7 +8,7 @@ const bringCount=m=>m.observedBrings??m.brings??0;
 const bringLabel=m=>{const count=bringCount(m),reviewed=m.reviewedGames??m.bringGames??0,exact=m.bringExact??!!m.bringGames;if(!reviewed)return 'No games yet';if(!count)return exact?'Not brought yet':'Not confirmed yet';return 'Brought '+(exact?'':'at least ')+count+' '+(count===1?'time':'times');};
 const freq=m=>bringLabel(m);
 const lineupNote=t=>!t.recordedGames?'No games yet':t.partialLineups>0||t.completeLineups<t.recordedGames?'Some past lineups are incomplete. Confirmed appearances still count.':'';
-const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['moves','Revealed moves'],['story','Storylines']];
+const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['story','Storylines'],['moves','Revealed moves'],['prediction','Predicted six']];
 const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt','100% = one health bar','%'],['healing','Healing provided','100% = one health bar','%']];
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
@@ -121,12 +121,12 @@ function bindPresentationKeys(target,handler){
 // list (which changes when a completed game disappears).
 const weekKey=w=>String(w??'').trim().toLowerCase().replace(/^week\s*/,'');
 function briefingKey(match,a,b){return JSON.stringify(match?['fixture',weekKey(match.week),match.home,match.away]:['custom',a,b||'']);}
-const storyTypes={regulars:'The Regulars',versus:'Player versus player',feature:'Player feature',movement:'Roster changes',custom:'Custom graphic'};
+const storyTypes={regulars:'The Regulars',versus:'Head-to-head',feature:'Spotlight',question:'Big question',movement:'Roster moves',custom:'Custom graphic'};
 const storyMetrics={none:'No statistic',kills:'KOs',damage:'Damage dealt',healing:'Healing provided',assists:'Assists',deaths:'Deaths',brings:'Brought'};
 const storyText=(x,max)=>typeof x==='string'?x.slice(0,max):'';
 function cleanStories(value){
  const source=Array.isArray(value)?value:[{type:'regulars',headline:'The Regulars'}];
- return source.slice(0,24).filter(x=>x&&Object.hasOwn(storyTypes,x.type)).map(x=>({type:x.type,headline:storyText(x.headline,100),body:storyText(x.body,420),players:(Array.isArray(x.players)?x.players:[]).slice(0,2).map(p=>({team:storyText(p?.team,160),id:storyText(p?.id,120),name:storyText(p?.name,120)})),metric:Object.hasOwn(storyMetrics,x.metric)?x.metric:'none',movement:storyText(x.movement,2000)}));
+ return source.slice(0,24).filter(x=>x&&Object.hasOwn(storyTypes,x.type)).map(x=>({type:x.type,headline:storyText(x.headline,100),body:storyText(x.body,420),players:(Array.isArray(x.players)?x.players:[]).slice(0,2).map(p=>({team:storyText(p?.team,160),id:storyText(p?.id,120),name:storyText(p?.name,120)})),metric:Object.hasOwn(storyMetrics,x.metric)?x.metric:'none',tone:['team','neutral','light','dark'].includes(x.tone)?x.tone:'team',movement:storyText(x.movement,2000)}));
 }
 function storyStat(m,key){
  if(!m||key==='none')return null;
@@ -146,14 +146,22 @@ function storySuggestions(teams,movements){
 }
 function storyStep(index,count,delta){const next=index+delta;return next>=0&&next<count?next:null;}
 const prepMemory=new Map();
+function featuredPlayers(team,pins=[],predicted=[]){
+ const roster=team.roster||[],byId=new Map(roster.map(m=>[m.id,m])),slots=Array(Math.min(5,roster.length)).fill(null),seen=new Set();
+ for(let i=0;i<slots.length;i++)if(byId.has(pins[i])&&!seen.has(pins[i])){slots[i]=byId.get(pins[i]);seen.add(pins[i]);}
+ const ranked=[...roster].sort((a,b)=>Number(predicted.includes(b.id))-Number(predicted.includes(a.id))||bringCount(b)-bringCount(a)||(num(b.kills)??-1)-(num(a.kills)??-1));
+ for(let i=0;i<slots.length;i++)if(!slots[i]){const m=ranked.find(x=>!seen.has(x.id));if(m){slots[i]=m;seen.add(m.id);}}
+ return slots.filter(Boolean);
+}
 function cleanBriefing(value,teams=[]){
  const picks=new Map(),allowed=new Map(teams.map(t=>[t.name,new Set(t.roster.map(m=>m.id))]));
  for(const entry of Array.isArray(value?.picks)?value.picks:[]){
   if(!Array.isArray(entry)||entry.length!==2||!allowed.has(entry[0])||!Array.isArray(entry[1]))continue;
   picks.set(entry[0],new Set([...new Set(entry[1].filter(id=>allowed.get(entry[0]).has(id)))].slice(0,6)));
  }
+ const openingPins=new Map();for(const entry of Array.isArray(value?.openingPins)?value.openingPins:[]){if(Array.isArray(entry)&&allowed.has(entry[0])&&Array.isArray(entry[1]))openingPins.set(entry[0],entry[1].slice(0,5).map(id=>allowed.get(entry[0]).has(id)?id:null));}
  const stories=cleanStories(value?.stories);
- return {picks,stories,storyIndex:Math.max(0,Math.min(stories.length-1,Number.isInteger(value?.storyIndex)?value.storyIndex:0)),notes:typeof value?.notes==='string'?value.notes.slice(0,20000):'',chapter:chapters.some(c=>c[0]===value?.chapter)?value.chapter:'overview',metric:metricsList.some(m=>m[0]===value?.metric)?value.metric:'kills'};
+ return {picks,openingPins,stories,storyIndex:Math.max(0,Math.min(stories.length-1,Number.isInteger(value?.storyIndex)?value.storyIndex:0)),notes:typeof value?.notes==='string'?value.notes.slice(0,20000):'',chapter:chapters.some(c=>c[0]===value?.chapter)?value.chapter:'overview',metric:metricsList.some(m=>m[0]===value?.metric)?value.metric:'kills'};
 }
 function briefingStore(storage,scope){
  const enabled=scope.length===3&&scope.every(x=>typeof x==='string'&&x.length>0);
@@ -171,7 +179,7 @@ function briefingStore(storage,scope){
  };
  return {last:()=>read('last'),select:key=>write('last',key),
  get:(key,teams)=>cleanBriefing(read('fixture:'+key),teams),
- save:(key,state)=>write('fixture:'+key,{picks:[...state.picks].map(([t,ids])=>[t,[...ids]]),notes:state.notes.slice(0,20000),chapter:state.chapter,metric:state.metric,stories:cleanStories(state.stories),storyIndex:state.storyIndex})};
+ save:(key,state)=>write('fixture:'+key,{picks:[...state.picks].map(([t,ids])=>[t,[...ids]]),openingPins:[...(state.openingPins||new Map())],notes:state.notes.slice(0,20000),chapter:state.chapter,metric:state.metric,stories:cleanStories(state.stories),storyIndex:state.storyIndex})};
 }
 function restoreSelection(saved,matches,teams){
  if(typeof saved!=='string')return null;
@@ -342,7 +350,7 @@ function render(root,data,u){
  const go=id=>{if(spotlight.open||!chapters.some(c=>c[0]===id))return;chapter=id;if(presentation&&id==='story')storyIndex=0;savePreparation();paint();};
  const step=delta=>{
  if(chapter==='story'&&presentation){const i=storyStep(storyIndex,current().stories.length,delta);if(i!==null){storyIndex=i;paint();return;}}
- const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index])go(chapters[index][0]);
+ const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index]){go(chapters[index][0]);if(presentation&&chapter==='story'&&delta<0){storyIndex=Math.max(0,current().stories.length-1);paint();}}
  };
  const prev=btn('‹ Back',()=>step(-1),'bd-nav-arrow'),next=btn('Next ›',()=>step(1),'bd-nav-arrow');
  for(const [id,label] of chapters){const b=btn(label,()=>go(id),'bd-chapter');navButtons.set(id,b);navStrip.append(b);}
@@ -440,24 +448,33 @@ function render(root,data,u){
   for(const m of observed){const row=el('details','bd-moves'),summary=el('summary',''),identity=el('span','bd-move-identity');identity.append(icon('taken',m.name),el('strong','',m.name));summary.append(identity,el('span','bd-small muted','Seen in '+m.enteredGames+' '+(m.enteredGames===1?'game':'games')));row.append(summary);const list=el('div','bd-move-list');for(const v of m.observedMoves){const entry=el('div','bd-move-entry');entry.append(el('span','',v.name),el('strong','',v.games+' '+(v.games===1?'game':'games')));list.append(entry);}row.append(list);moves.append(row);}
  }
  function matchupOpening(parent,sides){
-  const hero=el('div','bd-opening bd-match-poster'+(sides.length===2?' bd-opening-two':''));
+  const hero=el('div','bd-matchday'+(sides.length===2?' bd-matchday-pair':'')),state=current();
   for(const [i,t] of sides.entries()){
-   if(i===1){const middle=el('div','bd-poster-centre');middle.append(el('span','bd-versus','VS'));hero.append(middle);}
-   const side=tint(el('article','bd-opening-side'),t),name=el('div','bd-opening-name');
-   name.append(el('h2','',t.name));if(t.lastRecordedCoach)name.append(el('p','',t.lastRecordedCoach));side.append(name);
-   const showcase=el('div','bd-opening-showcase'),label=el('div','bd-poster-roster-label'),stars=el('div','bd-opening-stars');
-   label.append(el('span','bd-eyebrow','Roster'),el('span','bd-poster-count',String(t.roster.length)+' players'));showcase.append(label);
-   // The opening introduces every roster member. It is not a predicted lineup.
-   stars.style.setProperty('--bd-opening-cols',String(Math.min(6,Math.max(1,Math.ceil(t.roster.length/2)))));
-   for(const m of t.roster){const player=spotlightButton(t,m,null,'bd-star-trigger');player.append(icon('taken',m.name),el('span','bd-opening-player-name',m.name));stars.append(player);}
-   if(!t.roster.length)stars.append(el('p','muted','No roster available'));
-   showcase.append(stars);side.append(showcase);
-   const foot=el('div','bd-opening-foot');
-   metric(foot,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');
-   metric(foot,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');
-   metric(foot,'Games analysed',String(t.recordedGames));side.append(foot);hero.append(side);
+   const side=tint(el('article','bd-matchday-team bd-matchday-'+(i===0?'left':'right')),t),names=el('header','bd-matchday-name');
+   names.append(el('h3','',t.name));if(t.lastRecordedCoach)names.append(el('p','bd-matchday-coach',t.lastRecordedCoach));side.append(names);
+   const players=featuredPlayers(t,state.openingPins.get(t.name)||[],[...picked(t)]),composition=el('div','bd-matchday-players');
+   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;composition.append(node);}
+   if(!players.length)composition.append(el('p','muted','No roster available'));
+   side.append(composition);
+   const score=el('footer','bd-matchday-score');metric(score,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');metric(score,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');side.append(score);hero.append(side);
   }
+  if(sides.length===2)hero.append(el('span','bd-matchday-vs','VS'));
   parent.append(hero);
+  if(!presentation){
+   const editor=el('section','bd-opening-editor bd-panel');editor.append(el('h3','','Featured players'),el('p','muted','Choose up to five per team. The first slot is the centrepiece. Auto fills remaining slots.'));
+   const columns=el('div','bd-opening-editor-columns');
+   for(const t of sides){
+    const group=el('div','bd-opening-pins');group.append(el('h4','',t.name));
+    const pins=state.openingPins.get(t.name)||[],players=featuredPlayers(t,pins,[...picked(t)]);
+    for(let i=0;i<Math.min(5,t.roster.length);i++){
+     const label=el('label','filter-field',i===0?'Centrepiece':'Supporting player '+i),select=el('select');
+     select.append(new Option('Auto: '+(players[i]?.name||''),''));
+     for(const m of t.roster){const option=new Option(m.name,m.id);option.disabled=pins.some((id,k)=>id===m.id&&k!==i);select.append(option);}
+     select.value=pins[i]||'';select.addEventListener('change',()=>{if(!valid()||presentation)return;const next=Array.from({length:5},(_,k)=>pins[k]||null);next[i]=select.value||null;state.openingPins.set(t.name,next);savePreparation();paint();});label.append(select);group.append(label);
+    }
+    group.append(btn('Reset automatic selection',()=>{if(!valid()||presentation)return;state.openingPins.delete(t.name);savePreparation();paint();},'small-button'));columns.append(group);
+   }editor.append(columns);parent.append(editor);
+  }
  }
  function storyPanel(box,t){
   const {games,regulars,unseen}=lineupStory(t);
@@ -480,21 +497,30 @@ function render(root,data,u){
  }
  function renderStoryGraphic(parent,story,sides){
  if(!story){parent.append(el('p','bd-empty muted','No storylines selected.'));return;}
- const graphic=el('article','bd-editorial-graphic bd-editorial-'+story.type),head=el('header','bd-editorial-head');
+ const graphic=el('article','bd-editorial-graphic bd-editorial-'+story.type+' bd-story-slide'),head=el('header','bd-editorial-head');graphic.dataset.tone=story.tone||'team';
  for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bd-story-left':'--bd-story-right',t.colour);
  graphic.classList.toggle('bd-editorial-has-copy',!!story.body);
- if(story.headline&&story.headline!==storyTypes[story.type])head.append(el('span','bd-eyebrow',storyTypes[story.type]));head.append(el('h3','',story.headline||storyTypes[story.type]));graphic.append(head);
+ head.append(el('h3','',story.headline||storyTypes[story.type]));graphic.append(head);
  if(story.type==='regulars'){band(graphic,'Selection patterns',null,sides,storyPanel);}
  else if(story.type==='movement'){
  const movement=fixtureMovements(sides).find(m=>m.key===story.movement);
  if(!movement)graphic.append(el('p','muted','Recorded movement unavailable.'));
  else{
- graphic.append(el('p','bd-editorial-caption','Week '+movement.week+' · '+(movement.kind==='manual_trade'?'Trade':'Free Agency')));
- const row=el('div','bd-editorial-players');
- for(const f of movement.franchises.filter(f=>sides.some(t=>t.name===f.franchise))){
- const team=sides.find(t=>t.name===f.franchise),panel=tint(el('section','bd-editorial-player'),team);panel.append(el('h4','',f.franchise));
- for(const [label,items] of [['Arrivals',f.received],['Departures',f.sent]]){if(!items.length)continue;const group=el('div','bd-editorial-movement '+(label==='Arrivals'?'bd-arrivals':'bd-departures'));group.append(el('span','bd-eyebrow',label==='Arrivals'?'↓ Arrivals':'↑ Departures'));for(const name of items){const mon=team.roster.find(m=>m.name===name),item=mon?spotlightButton(team,mon,null,'bd-core-player'):el('div','bd-core-player');item.append(icon('taken',name),el('span','',name));group.append(item);}panel.append(group);}
- row.append(panel);
+ const source=el('p','bd-transfer-source','Week '+movement.week+' · '+(movement.kind==='manual_trade'?'Trade':'Free Agency'));graphic.append(source);
+ const row=el('div','bd-transfer-board');
+ for(const f of movement.franchises){
+  const team=sides.find(t=>t.name===f.franchise)||teams.find(t=>t.name===f.franchise);
+  const panel=el('section','bd-transfer-team');if(team)tint(panel,team);
+  panel.append(el('h4','',f.franchise));
+  const lanes=el('div','bd-transfer-lanes');
+  for(const [label,items,cls,arrow] of [['Arrivals',f.received,'in','↓'],['Departures',f.sent,'out','↑']]){
+   const lane=el('section','bd-transfer-lane bd-transfer-'+cls),heading=el('div','bd-transfer-label');
+   heading.append(el('span','bd-transfer-arrow',arrow),el('span','',label));lane.append(heading);
+   const players=el('div','bd-transfer-players');
+   for(const name of items||[]){const mon=team?.roster.find(m=>m.name===name),item=mon?spotlightButton(team,mon,null,'bd-transfer-player'):el('div','bd-transfer-player');item.append(icon('taken',name),el('strong','',name));players.append(item);}
+   if(!items?.length)players.append(el('p','bd-transfer-empty','None'));
+   lane.append(players);lanes.append(lane);
+  }panel.append(lanes);row.append(panel);
  }graphic.append(row);
  }
  }else{
@@ -507,7 +533,7 @@ function render(root,data,u){
  if(mon){const identity=el('div','bd-editorial-identity');identity.append(el('p','bd-eyebrow',team.name),el('h4','',mon.name));panel.append(spotlightButton(team,mon,icon('taken',mon.name),'bd-editorial-art'),identity);const stat=storyStat(mon,story.metric);if(stat){const value=el('div','bd-editorial-stat');value.append(el('strong','',stat.value),el('span','',stat.label));identity.append(value);}else if(story.metric!=='none')identity.append(el('p','muted','Statistic unavailable'));}
  else panel.append(el('h4','',p.name||'Player unavailable'),el('p','muted',p.team+' · No longer in current roster'));
  row.append(panel);
- }if(row.children.length){row.classList.toggle('bd-editorial-solo',row.children.length===1);graphic.append(row);}else if(story.type==='custom')graphic.classList.add('bd-editorial-text-only');
+ }if(row.children.length){row.classList.toggle('bd-editorial-solo',row.children.length===1);graphic.append(row);}else if(story.type==='custom'||story.type==='question')graphic.classList.add('bd-editorial-text-only');
  }
  if(story.body){const lower=el('footer','bd-editorial-lower');lower.append(el('p','bd-editorial-copy',story.body));graphic.append(lower);}parent.append(graphic);
  }
@@ -532,8 +558,9 @@ function render(root,data,u){
  const update=()=>{if(!valid()||presentation)return;savePreparation();preview.replaceChildren();renderStoryGraphic(preview,story,sides);if(strip.children[storyIndex])strip.children[storyIndex].textContent=(storyIndex+1)+'. '+(story.headline||storyTypes[story.type]);};
  function field(label,node){const wrap=el('label','filter-field',label);wrap.append(node);form.append(wrap);}
  const headline=el('input');headline.type='text';headline.maxLength=100;headline.value=story.headline;headline.addEventListener('input',()=>{story.headline=headline.value;update();});field('Headline',headline);
- const body=el('textarea');body.maxLength=420;body.rows=3;body.value=story.body;body.placeholder='Optional on-air text';body.addEventListener('input',()=>{story.body=body.value;update();});field('On-air text',body);
- if(['versus','feature','custom'].includes(story.type)){
+ const body=el('textarea');body.maxLength=420;body.rows=3;body.value=story.body;body.placeholder='Optional on-air text';body.addEventListener('input',()=>{story.body=body.value;update();});field('Supporting line (optional)',body);
+ const tone=el('select');for(const [v,label] of [['team','Team colours'],['neutral','Neutral'],['light','Light'],['dark','Dark']])tone.append(new Option(label,v));tone.value=story.tone||'team';tone.addEventListener('change',()=>{story.tone=tone.value;update();});field('Graphic tone',tone);
+ if(['versus','feature','custom','question'].includes(story.type)){
  const count=story.type==='feature'?1:2;
  for(let i=0;i<count;i++){
  const pick=el('select'),options=new Map(),available=story.type==='versus'?[sides[i]].filter(Boolean):sides;pick.append(new Option('Select player',''));
@@ -582,5 +609,5 @@ function render(root,data,u){
  if(!savedSelection)savePreparation();
  paint();
 }
-window.LaminaBroadcastDesk={render,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
+window.LaminaBroadcastDesk={render,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
 })();
