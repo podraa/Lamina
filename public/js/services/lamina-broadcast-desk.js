@@ -296,7 +296,7 @@ function render(root,data,u){
  if(savedSelection){fixture.value=savedSelection.fixture;teamA.value=savedSelection.a;teamB.value=savedSelection.b;}
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
  let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0;
- spotlight.addEventListener('close',()=>{if(spotlight.open)return;clearTimeout(warmTimer);warmTimer=0;activeSpotlight=null;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
+ spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
  spotlight.addEventListener('click',e=>{if(e.target===spotlight)spotlight.close();});
  function closeSpotlight(){if(spotlight.open)spotlight.close();}
  function openSpotlight(t,m,edit=false){
