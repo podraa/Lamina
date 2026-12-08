@@ -9,7 +9,7 @@ const sources=Object.freeze({
 });
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
- return sources[id==='mega-lopunny'?'lopunny-mega':id]||null;
+ const key=id==='mega-lopunny'?'lopunny-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
 }
 function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')==='1'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
 let active=null;
