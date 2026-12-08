@@ -93,6 +93,8 @@ function fitScale(availableHeight,naturalHeight,min=.72){
 function fitSceneToStage(stage,scene){
  const width=stage.clientWidth,height=stage.clientHeight;
  if(width<1||height<1||!scene)return null;
+ // Give the children a stable budget from the actual stage, not outer viewport.
+ scene.style.setProperty?.('--bd-stage-height',height+'px');
  const min=width<700?.88:.72;
  let scale=1;
  // Reflow to the logical width at each scale, instead of shrinking a
@@ -365,7 +367,7 @@ function render(root,data,u){
  // Every category owns one common row. Different roster lengths, history or
  // performer counts can never shift the other team's next section vertically.
  function band(parent,title,description,selected,renderSide){
-  const section=el('section','bd-band'),head=el('header','bd-band-head');head.append(el('h3','',title));if(description)head.append(el('p','muted',description));section.append(head);
+  const section=el('section','bd-band'),head=el('header','bd-band-head');head.append(el('h3','',title));if(description&&!presentation)head.append(el('p','muted',description));section.append(head);
   const row=el('div','bd-comparison'+(selected.length===2?' bd-two':''));for(const t of selected)renderSide(panel(row,t),t);
   section.append(row);parent.append(section);return section;
  }
@@ -422,17 +424,19 @@ function render(root,data,u){
   if(!presentation)box.append(btn('Edit predicted six',()=>go('overview'),'small-button bd-edit'));
  }
  function historyPanel(box,t){
-  if(!t.recent.length)box.append(el('p','muted bd-empty','No analysed matches yet.'));
+  if(!t.recent.length){box.append(el('p','muted bd-empty','No analysed matches yet.'));return;}
+  const history=el('div','bd-history-grid');history.style.setProperty('--bd-games',String(t.recent.length));box.append(history);
   for(const g of t.recent){
    const row=el('div','bd-recent'),head=el('div','bd-recent-head'),result=g.winner==='W'?'Win':g.winner==='L'?'Loss':'Result unavailable';
-   head.append(el('strong','','Week '+String(g.week).replace(/^week\s*/i,'')+' · '+g.opponent),el('span','bd-result',result));row.append(head,el('p','bd-small muted',g.complete?'':g.lineupSource==='observed'?'Replay lineup · roster match incomplete':'Some lineup slots unknown'));
-   const mons=el('div','bd-recent-mons');for(const name of g.lineup){const matched=t.roster.find(m=>m.name===name||m.id===name.toLowerCase().replace(/\s+/g,'-'));const mon=matched?spotlightButton(t,matched,null,'bd-recent-mon'):el('span','bd-recent-mon');mon.append(icon('taken',name),el('small','',name));mons.append(mon);}for(let i=g.lineup.length;i<6;i++){const unknown=el('span','bd-recent-mon bd-recent-unknown');unknown.append(el('span','bd-slot-empty','?'),el('small','','Unknown'));mons.append(unknown);}row.append(mons);box.append(row);
+   head.append(el('strong','','Week '+String(g.week).replace(/^week\s*/i,'')+' · '+g.opponent),el('span','bd-result'+(g.winner==='W'?' bd-win':g.winner==='L'?' bd-loss':''),result));row.append(head);if(!g.complete)row.append(el('p','bd-small muted',g.lineupSource==='observed'?'Replay lineup · roster match incomplete':'Some lineup slots unknown'));
+   const mons=el('div','bd-recent-mons');for(const name of g.lineup){const matched=t.roster.find(m=>m.name===name||m.id===name.toLowerCase().replace(/\s+/g,'-'));const mon=matched?spotlightButton(t,matched,null,'bd-recent-mon'):el('span','bd-recent-mon');mon.append(icon('taken',name),el('small','',name));mons.append(mon);}for(let i=g.lineup.length;i<6;i++){const unknown=el('span','bd-recent-mon bd-recent-unknown');unknown.append(el('span','bd-slot-empty','?'),el('small','','Unknown'));mons.append(unknown);}row.append(mons);history.append(row);
   }
  }
  function movesPanel(box,t){
   const observed=t.roster.filter(m=>m.observedMoves.length);
-  if(!observed.length)box.append(el('p','muted bd-empty','No recorded moves.'));
-  for(const m of observed){const row=el('details','bd-moves'),summary=el('summary',''),identity=el('span','bd-move-identity');identity.append(icon('taken',m.name),el('strong','',m.name));summary.append(identity,el('span','bd-small muted','Seen in '+m.enteredGames+' '+(m.enteredGames===1?'game':'games')));row.append(summary);const list=el('div','bd-move-list');for(const v of m.observedMoves){const entry=el('div','bd-move-entry');entry.append(el('span','',v.name),el('strong','',v.games+' '+(v.games===1?'game':'games')));list.append(entry);}row.append(list);box.append(row);}
+  if(!observed.length){box.append(el('p','muted bd-empty','No recorded moves.'));return;}
+  const moves=el('div','bd-moves-grid');box.append(moves);
+  for(const m of observed){const row=el('details','bd-moves'),summary=el('summary',''),identity=el('span','bd-move-identity');identity.append(icon('taken',m.name),el('strong','',m.name));summary.append(identity,el('span','bd-small muted','Seen in '+m.enteredGames+' '+(m.enteredGames===1?'game':'games')));row.append(summary);const list=el('div','bd-move-list');for(const v of m.observedMoves){const entry=el('div','bd-move-entry');entry.append(el('span','',v.name),el('strong','',v.games+' '+(v.games===1?'game':'games')));list.append(entry);}row.append(list);moves.append(row);}
  }
  function matchupOpening(parent,sides){
   const hero=el('div','bd-opening'+(sides.length===2?' bd-opening-two':''));
@@ -451,7 +455,7 @@ function render(root,data,u){
  function storyPanel(box,t){
   const {games,regulars,unseen}=lineupStory(t);
   const group=(label,detail,players)=>{
-   const section=el('section','bd-core-story'),head=el('div','bd-story-group-head');
+   const section=el('section','bd-core-story'+(label==='The Regulars'?' bd-regulars-group':' bd-unseen-group')),head=el('div','bd-story-group-head');
    head.append(el('h4','',label),el('span','bd-story-sample',detail));section.append(head);
    const grid=el('div','bd-core-icons');
    for(const mon of players){
@@ -469,9 +473,9 @@ function render(root,data,u){
  }
  function renderStoryGraphic(parent,story,sides){
  if(!story){parent.append(el('p','bd-empty muted','No storylines selected.'));return;}
- const graphic=el('article','bd-editorial-graphic'),head=el('header','bd-editorial-head');
- head.append(el('span','bd-eyebrow',storyTypes[story.type]),el('h3','',story.headline||storyTypes[story.type]));graphic.append(head);
- if(story.type==='regulars')band(graphic,'Selection patterns',null,sides,storyPanel);
+ const graphic=el('article','bd-editorial-graphic bd-editorial-'+story.type),head=el('header','bd-editorial-head');
+ if(story.headline&&story.headline!==storyTypes[story.type])head.append(el('span','bd-eyebrow',storyTypes[story.type]));head.append(el('h3','',story.headline||storyTypes[story.type]));graphic.append(head);
+ if(story.type==='regulars'){band(graphic,'Selection patterns',null,sides,storyPanel);}
  else if(story.type==='movement'){
  const movement=fixtureMovements(sides).find(m=>m.key===story.movement);
  if(!movement)graphic.append(el('p','muted','Recorded movement unavailable.'));
@@ -491,10 +495,10 @@ function render(root,data,u){
  const team=sides.find(t=>t.name===p.team),mon=team?.roster.find(m=>m.id===p.id);
  if(i===1&&story.type==='versus'&&row.children.length)row.append(el('span','bd-versus','VS'));
  const panel=team?tint(el('section','bd-editorial-player'),team):el('section','bd-editorial-player');
- if(mon){panel.append(spotlightButton(team,mon,icon('taken',mon.name),'bd-editorial-art'),el('h4','',mon.name),el('p','muted',team.name));const stat=storyStat(mon,story.metric);if(stat){const value=el('div','bd-editorial-stat');value.append(el('strong','',stat.value),el('span','',stat.label));panel.append(value);}else if(story.metric!=='none')panel.append(el('p','muted','Statistic unavailable'));}
+ if(mon){const identity=el('div','bd-editorial-identity');identity.append(el('p','bd-eyebrow',team.name),el('h4','',mon.name));panel.append(spotlightButton(team,mon,icon('taken',mon.name),'bd-editorial-art'),identity);const stat=storyStat(mon,story.metric);if(stat){const value=el('div','bd-editorial-stat');value.append(el('strong','',stat.value),el('span','',stat.label));identity.append(value);}else if(story.metric!=='none')identity.append(el('p','muted','Statistic unavailable'));}
  else panel.append(el('h4','',p.name||'Player unavailable'),el('p','muted',p.team+' · No longer in current roster'));
  row.append(panel);
- }if(row.children.length)graphic.append(row);
+ }if(row.children.length){row.classList.toggle('bd-editorial-solo',row.children.length===1);graphic.append(row);}else if(story.type==='custom')graphic.classList.add('bd-editorial-text-only');
  }
  if(story.body)graphic.append(el('p','bd-editorial-copy',story.body));parent.append(graphic);
  }
@@ -543,15 +547,15 @@ function render(root,data,u){
   if(!a)return;const selected=matches[Number(fixture.value)],sides=[a,b].filter(Boolean),index=chapters.findIndex(c=>c[0]===chapter);
   for(const [id,button] of navButtons)button.setAttribute('aria-pressed',String(chapter===id));
   navStep.textContent=(index+1)+' / '+chapters.length+(presentation&&chapter==='story'&&current().stories.length?' · '+(storyIndex+1)+'/'+current().stories.length:'');prev.disabled=index===0;next.disabled=index===chapters.length-1&&!(presentation&&chapter==='story'&&storyIndex<current().stories.length-1);
-  const scene=el('div','bd-scene');scene.dataset.chapter=chapter;
+  const scene=el('div','bd-scene');scene.dataset.chapter=chapter;const rosterRows=Math.max(1,...sides.map(t=>Math.ceil(t.roster.length/4)));scene.style.setProperty('--bd-roster-rows',String(rosterRows));
   const top=el('header','bd-match-head'),kicker=el('span','bd-eyebrow',fixture.value!=='custom'&&selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW');
-  top.append(kicker,el('h2','',chapter==='opening'?'Highlight Match':chapters[index]?.[1]||'Team overview'));
+  top.append(kicker,el('h2','',chapter==='opening'?'Highlight Match':chapters[index]?.[1]||'Team overview'));if(presentation&&chapter==='story')top.classList.add('bd-story-on-air-head');
   if(chapter!=='opening'){const context=el('div','bd-match-context');for(const [i,t] of sides.entries()){if(i)context.append(el('span','bd-context-vs','vs'));const tag=tint(el('span','bd-context-team'),t);tag.append(el('span','bd-team-dot'),el('strong','',t.name),el('span','',t.record?t.record.wins+'–'+t.record.losses:'N/A'));context.append(tag);}top.append(context);}
   scene.append(top);
   if(chapter==='opening')matchupOpening(scene,sides);
   else if(chapter==='overview'){
    if(!presentation){const summary=el('div','bd-comparison'+(b?' bd-two':''));for(const t of sides)teamHeader(summary,t);scene.append(summary);}
-   band(scene,'The rosters',presentation?'Click a Pokémon for its player spotlight.':'Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);
+   band(scene,'The rosters','Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);
   }else if(chapter==='prediction')band(scene,'My predicted lineups','My picks, not confirmed teams.',sides,predictionPanel);
   else if(chapter==='history')band(scene,'Last four games','Recorded lineups, newest first.',sides,historyPanel);
   else if(chapter==='moves')band(scene,'What they have shown','Moves actually used in recorded games.',sides,movesPanel);
