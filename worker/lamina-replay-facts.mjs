@@ -36,6 +36,7 @@ export function formId(name){
  // These family-size/segment variants are cosmetic roster aliases, not
  // alternate competitive forms. Do not use catalogue learnset inheritance
  // to infer roster equivalence: that would merge distinct Megas and forms.
+ if(id==='squawkabillyb'||id==='squawkabillyblue')return 'squawkabilly-blue';
  if(/^maushold-(?:four|three)$/.test(id))return 'maushold';
  if(/^dudunsparce-(?:two|three)-segment$/.test(id))return 'dudunsparce';
  return id;
@@ -112,14 +113,18 @@ const family=id=>permanentBase(id)||id;
 const rosterFamily=(team,id)=>JSON.stringify([norm(team),family(id)]);
 const weekNumber=w=>{const m=String(w??'').trim().match(/^(?:week\s*)?(\d+)$/i);return m?Number(m[1]):null;};
 export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
- const published=projectRosters(readSeasonSnapshot(snapshot)),teams=new Map(),blocked=new Set(),w=weekNumber(week);
+ const published=projectRosters(readSeasonSnapshot(snapshot)),teams=new Map(),blocked=new Set(),hardBlocked=new Map(),timingCandidates=new Map(),w=weekNumber(week);
  if(published.status!=='published')return {available:false,teams,blocked,unknownAll:true};
  for(const t of published.teams){
-  const slots=new Map();for(const m of t.pokemon){const id=formId(m.name);if(slots.has(id))blocked.add(rosterFamily(t.franchiseName,id));else slots.set(id,m.name);}
+  const slots=new Map();for(const m of t.pokemon){const id=formId(m.name);if(slots.has(id)){const k=rosterFamily(t.franchiseName,id);blocked.add(k);hardBlocked.set(k,'Duplicate roster slots');}else slots.set(id,m.name);}
   teams.set(norm(t.franchiseName),slots);
  }
  let unknownAll=!historyComplete;const later=[];
- const mark=ops=>{for(const o of ops)for(const n of [...o.remove,...o.add])blocked.add(rosterFamily(o.franchise,formId(n)));};
+ const mark=(ops,reason='Conflicting or revised roster transaction',timingOnly=false)=>{for(const o of ops)for(const n of [...o.remove,...o.add]){
+   const id=formId(n),k=rosterFamily(o.franchise,id);blocked.add(k);
+   if(timingOnly){if(!timingCandidates.has(k))timingCandidates.set(k,new Map());timingCandidates.get(k).set(id,n);}
+   else hardBlocked.set(k,reason);
+ }};
  const opsValid=o=>Array.isArray(o)&&o.length>0&&o.every(x=>typeof x.franchise==='string'&&Array.isArray(x.remove)&&Array.isArray(x.add)&&[...x.remove,...x.add].every(n=>typeof n==='string'&&formId(n)));
  for(const row of movements||[]){
   try{
@@ -130,10 +135,11 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
    const status=meta.status||'effective';
    if(status==='queued'||status==='cancelled')continue;
    const n=weekNumber(meta.effectiveWeek);
-   if(status!=='effective'||n===null||w===null){mark(ops);continue;}
+   if(status!=='effective'||w===null){mark(ops,'Unrecognized transaction status or fixture week');continue;}
+   if(n===null){mark(ops,'Effective week missing',true);continue;}
    // Manually applied mid-week transactions may not describe the roster for
    // a match played earlier in that same fixture week.
-   if(n===w&&meta.appliedManually===true){mark(ops);continue;}
+   if(n===w&&meta.appliedManually===true){mark(ops,'Manual transaction in fixture week',true);continue;}
    if(n>w)later.push({ops,n,stamp:String(meta.appliedAt||meta.effectiveAt||row.createdAt||''),id:String(row.id||'')});
   }catch{unknownAll=true;}
  }
@@ -141,20 +147,40 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true}={}){
  for(const {ops} of later){
   // Reverse each transaction atomically. If the snapshot cannot be
   // reconciled, quarantine just the affected families.
-  if(ops.some(o=>{const t=teams.get(norm(o.franchise));return !t||o.add.some(x=>!t.has(formId(x)))||o.remove.some(x=>t.has(formId(x))&&!o.add.some(y=>formId(y)===formId(x)));})){mark(ops);continue;}
+  if(ops.some(o=>{const t=teams.get(norm(o.franchise));return !t||o.add.some(x=>!t.has(formId(x)))||o.remove.some(x=>t.has(formId(x))&&!o.add.some(y=>formId(y)===formId(x)));})){mark(ops,'Later transaction cannot be reversed against roster snapshot');continue;}
   for(const o of ops){const t=teams.get(norm(o.franchise));for(const x of o.add)t.delete(formId(x));for(const x of o.remove)t.set(formId(x),x);}
  }
- const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team){blocked.add(rosterFamily(team,id));blocked.add(rosterFamily(owners.get(id),id));}else owners.set(id,team);}
- return {available:true,teams,blocked,unknownAll};
+ const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team){for(const owner of [team,owners.get(id)]){const k=rosterFamily(owner,id);blocked.add(k);hardBlocked.set(k,'Duplicate ownership across franchises');}}else owners.set(id,team);}
+ return {available:true,teams,blocked,hardBlocked,timingCandidates,unknownAll};
 }
-export function resolveRosterForms(roster,team,mons,brought){
+export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming=false,opponentIds=new Set()}={}){
  const owned=roster.teams.get(norm(team)),mapping=new Map();
  const names=[...new Set([...mons.map(m=>m.species),...(Array.isArray(brought)?brought.map(x=>typeof x==='string'?x:x?.species||x?.name):[])].filter(x=>typeof x==='string'&&formId(x)))];
  const observed=new Set(mons.map(m=>formId(m.species)));
  const broughtIds=new Set((Array.isArray(brought)?brought:[]).map(x=>formId(typeof x==='string'?x:x?.species||x?.name)).filter(Boolean));
  for(const name of names){
   const id=formId(name),f=family(id);let selected=null;
-  if(!owned||roster.unknownAll||roster.blocked.has(rosterFamily(team,id))){mapping.set(id,null);continue;}
+  const k=rosterFamily(team,id);
+  if(!owned||roster.unknownAll){mapping.set(id,null);continue;}
+  if(roster.blocked.has(k)){
+   // A fixture-verified replay establishes actual participation, not legal
+   // roster timing. Recover only an explicitly observed, same-side form with
+   // a locally documented roster identity. Never override duplicate ownership,
+   // failed reversals, edited transactions or conflicting competitive forms.
+   const possible=new Map([...owned].filter(([x])=>family(x)===f));
+   for(const [x,label] of roster.timingCandidates?.get(k)||[])if(!possible.has(x))possible.set(x,label);
+   if(allowObservedTiming&&!roster.hardBlocked?.has(k)&&roster.timingCandidates?.has(k)){
+    let choice=null;
+    const conflicting=[...observed,...broughtIds].filter(x=>family(x)===f&&permanentBase(x));
+    if(possible.has(id)&&permanentBase(id)&&conflicting.every(x=>x===id))choice=id;
+    else if(possible.size===1){const only=[...possible.keys()][0];
+      if(only===id&&conflicting.every(x=>x===only))choice=only;
+      else if(permanentBase(only)===id&&observed.has(only)&&conflicting.every(x=>x===only))choice=only;
+    }
+    if(choice&&!opponentIds.has(choice)&&(observed.has(id)||broughtIds.has(id))){mapping.set(id,{id:choice,label:possible.get(choice),timingUnverified:true});continue;}
+   }
+   mapping.set(id,null);continue;
+  }
   const candidates=[...owned.keys()].filter(x=>family(x)===f);
   // Exact permanent evolution is never redirected to another Mega or base.
   if(permanentBase(id)){if(owned.has(id))selected=id;}
@@ -169,9 +195,9 @@ export function resolveRosterForms(roster,team,mons,brought){
  return mapping;
 }
 
-export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false}={}){
+export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false,allowObservedTiming=false}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
- let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0;const history=[],observations=new Map(),identityMap={},unresolvedDetails=[];
+ let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0,observedTimingRecoveries=0;const history=[],observations=new Map(),identityMap={},unresolvedDetails=[];
  for(const raw of replayRows||[]){
   const id=String(raw.replayId||raw.replay_id||'');
   if(!id||id.startsWith('__')||seen.has(id))continue;
@@ -192,10 +218,14 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    for(const base of ambiguous)specials.delete(base);
    const brought=r?.teamRoster?.[side];
    const roster=battleObserved?null:rosterForWeek?.(r.week),strict=!!roster;
-   const mapped=strict?resolveRosterForms(roster,franchise.franchiseName,mons,brought):null;
+   const other=side==='p1'?'p2':'p1';
+   const opponentIds=new Set([...Object.values(r.mons).filter(m=>m?.side===other).map(m=>formId(m.species)),...(Array.isArray(r.teamRoster?.[other])?r.teamRoster[other].map(x=>formId(typeof x==='string'?x:x?.species||x?.name)):[])].filter(Boolean));
+   const mapped=strict?resolveRosterForms(roster,franchise.franchiseName,mons,brought,{allowObservedTiming,opponentIds}):null;
+   const mappedLabels=new Map([...(mapped?.values()||[])].filter(Boolean).map(x=>[x.id,x.label]));
+   const timingIds=new Set([...(mapped?.values()||[])].filter(x=>x?.timingUnverified).map(x=>x.id));observedTimingRecoveries+=timingIds.size;
    const actual=key=>strict?mapped.get(key)?.id||null:specials.get(key)||key;
-   const labelFor=(key,fallback)=>strict?roster.teams.get(norm(franchise.franchiseName))?.get(key)||fallback:labels.get(key)||fallback;
-   if(strict&&includeIdentityMap){identityMap[side]=Object.fromEntries(mapped);for(const [observed,match] of mapped)if(!match){const owned=roster.teams.get(norm(franchise.franchiseName));unresolvedDetails.push({team:franchise.franchiseName,observed,candidates:[...(owned?.keys()||[])].filter(x=>family(x)===family(observed)),reason:!roster.available?'Roster unavailable':roster.unknownAll?'Incomplete roster history':!owned?'Franchise roster missing':roster.blocked.has(rosterFamily(franchise.franchiseName,observed))?'Uncertain roster transaction or duplicate ownership':'No unambiguous matching roster form'});}}
+   const labelFor=(key,fallback)=>strict?mappedLabels.get(key)||roster.teams.get(norm(franchise.franchiseName))?.get(key)||fallback:labels.get(key)||fallback;
+   if(strict&&includeIdentityMap){identityMap[side]=Object.fromEntries(mapped);for(const [observed,match] of mapped)if(!match){const owned=roster.teams.get(norm(franchise.franchiseName));unresolvedDetails.push({team:franchise.franchiseName,observed,candidates:[...new Set([...(owned?.keys()||[]),...(roster.timingCandidates?.get(rosterFamily(franchise.franchiseName,observed))?.keys()||[])])].filter(x=>family(x)===family(observed)),reason:!roster.available?'Roster unavailable':roster.unknownAll?'Incomplete roster history':!owned?'Franchise roster missing':roster.hardBlocked?.get(rosterFamily(franchise.franchiseName,observed))||(roster.blocked.has(rosterFamily(franchise.franchiseName,observed))?'Unverified transaction timing; replay form not uniquely supported':'No unambiguous matching roster form')});}}
    const hasBrought=Array.isArray(brought)&&brought.length>0&&brought.length<=6;
    const seenBrought=new Set(),seenSent=new Set(),seenFallback=new Set();
    const add=(key,label,stats={},games=0)=>{
@@ -207,6 +237,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
          formId:key,species:label,games:0,sentInGames:0,sentOut:0,kills:0,deaths:0,damageDealt:0,damageTaken:0,assists:0,directDamage:0,indirectDamage:0,damageSplitKnown:true};
        output.set(compound,entry);
      }
+     if(timingIds.has(key))entry.rosterTimingUnverified=true;
      entry.games+=games;entry.sentOut+=integer(stats.sentOut);if(stats.sentInGames)entry.sentInGames+=1;
      for(const col of ['kills','deaths','damageDealt','damageTaken','assists'])
        entry[col]+=integer(stats[col]);
@@ -252,7 +283,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    kdRatio:row.deaths===0?null:Math.round(row.kills/row.deaths*100)/100
  })).sort((a,b)=>b.games-a.games||b.kills-a.kills||a.franchiseName.localeCompare(b.franchiseName)||a.formId.localeCompare(b.formId));
  return {status:seen.size===0?'no_replays':skipped||partialRows||unresolvedRosterForms?'partial':'projected',
-   replaysInspected:seen.size,replaysAttributed:attributed,unattributedReplays:skipped,partialSideRosters:partialRows,unresolvedRosterForms,...(includeIdentityMap?{identityMap,unresolvedDetails}:{}),
+   replaysInspected:seen.size,replaysAttributed:attributed,unattributedReplays:skipped,partialSideRosters:partialRows,unresolvedRosterForms,observedTimingRecoveries,...(includeIdentityMap?{identityMap,unresolvedDetails}:{}),
    pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500)}:{}),
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
@@ -272,7 +303,8 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  const rows=fixtureStatRows(canonical,raw.aliases,row.seasonData);
  const movements=(await db.prepare('SELECT id,operations,metadata,created_at AS createdAt FROM admin_roster_transactions WHERE league_id=? AND season_id=? ORDER BY created_at DESC,id DESC LIMIT 1001').bind(leagueId,row.seasonId).all()).results||[];
  const rosterCache=new Map();const rosterForWeek=week=>{const key=String(week??'');if(!rosterCache.has(key))rosterCache.set(key,rosterAtWeek(row.seasonData,movements,week,{historyComplete:movements.length<=1000}));return rosterCache.get(key);};
- const project=(r,a,o={})=>projectReplayFacts(r,a,{...o,rosterForWeek});
+ // Only canonical, uniquely fixture-matched rows reach this projection.
+ const project=(r,a,o={})=>projectReplayFacts(r,a,{...o,rosterForWeek,allowObservedTiming:true});
  const facts=project(rows,raw.aliases,{scouting});
  return {status:200,body:{league,readOnly:true,season:{id:row.seasonId,name:row.seasonName},
    ...facts,...(detail?{detail:publicStatsDetail(buildStatsDetail(rows,raw.aliases,project,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),excludedNonFixtureReplays:canonical.length-rows.length,excludedLegacyOnlyReplays:raw.rows.length-canonical.length,partialImport:raw.partial||raw.rows.length!==canonical.length,source:'cloudflare-d1-staging'}};

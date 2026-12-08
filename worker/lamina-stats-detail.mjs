@@ -145,7 +145,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId,{battleObse
    }));
    const battleView=!battleObserved&&projected.unresolvedRosterForms?buildStatsDetail([raw],aliases,project,resolve,formId,{battleObserved:true}).games[0]:null;
    games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],coaches:[str(a.coachName,80)||null,str(b.coachName,80)||null],winner:winnerSide?teams[winnerSide]:null,winnerCoach:winnerSide?str((winnerSide==='p1'?a:b).coachName,80)||null:null,
-     pokemon,previewCoverage,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,partialSideRosters:projected.partialSideRosters,...(projected.unresolvedDetails?.length?{rosterDiagnostics:projected.unresolvedDetails}:{}),...(battleView?{battleView}: {})});
+     pokemon,previewCoverage,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,observedTimingRecoveries:projected.observedTimingRecoveries||0,partialSideRosters:projected.partialSideRosters,...(projected.unresolvedDetails?.length?{rosterDiagnostics:projected.unresolvedDetails}:{}),...(battleView?{battleView}: {})});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
  return {games,excluded,limited,limit:300};
