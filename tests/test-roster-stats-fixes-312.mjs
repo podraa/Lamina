@@ -34,3 +34,36 @@ test('timing recovery never overrides duplicates, revised transactions, ambiguou
  assert.equal(resolve(good,[{...exact[0],metadata:{status:'effective',edits:[{status:'effective',operations:exact[0].operations}]}}],'Glimmora'),null);
 });
 test('catalogue blue Squawkabilly alias is exact and not a blanket colour merge',()=>{assert.equal(formId('squawkabillyb'),formId('Squawkabilly-Blue'));assert.equal(formId('squawkabillyblue'),formId('Squawkabilly-Blue'));assert.notEqual(formId('Squawkabilly-Yellow'),formId('Squawkabilly-Blue'));const s={settings:{rosters:{A:['squawkabillyb'],B:['Mew']}}};const p=projectReplayFacts([replay('gen9-bird','A','B','1','Squawkabilly-Blue','Mew')],aliases,{rosterForWeek:w=>rosterAtWeek(s,[],w)});assert.equal(p.unresolvedRosterForms,0);assert.equal(p.pokemon.find(x=>x.franchiseName==='A').formId,'squawkabilly-blue');});
+
+test('effective roster reconstruction handles acquisitions, departures and repeated ownership changes in chronological order',()=>{
+ const s={settings:{seasonStartDate:'2026-11-23',rosters:{A:['Mew'],B:['Scizor-Mega'],C:['Ditto']}}};
+ const moves=[
+  {id:'t2',operations:[{franchise:'B',remove:['Ditto'],add:['Scizor-Mega']},{franchise:'C',remove:['Scizor-Mega'],add:['Ditto']}],metadata:{kind:'manual_trade',status:'effective',effectiveWeek:3}},
+  {id:'t1',operations:[{franchise:'A',remove:['Scizor-Mega'],add:['Mew']},{franchise:'C',remove:['Mew'],add:['Scizor-Mega']}],metadata:{kind:'manual_trade',status:'effective',effectiveAt:'2026-11-30T00:00:00Z'}},
+  {id:'q',operations:[{franchise:'B',remove:['Scizor-Mega'],add:['Mew']}],metadata:{status:'queued',effectiveWeek:4}}
+ ];
+ for(const [week,owner] of [[1,'A'],[2,'C'],[3,'B'],[4,'B']]){
+  const r=rosterAtWeek(s,moves,week);assert.equal(resolveRosterForms(r,owner,[{species:'Scizor'}],['Scizor']).get('scizor').id,'scizor-mega');
+  for(const team of ['A','B','C'].filter(x=>x!==owner))assert.equal(resolveRosterForms(r,team,[{species:'Scizor'}],[]).get('scizor'),null);
+ }
+});
+test('unique historical Mega does not require evolution in battle; simultaneous base and Mega stay ambiguous',()=>{
+ const s={settings:{rosters:{A:['Scizor-Mega'],B:['Mew']}}},moves=[{operations:[{franchise:'A',remove:['Ditto'],add:['Scizor-Mega']}],metadata:{status:'effective'}}];
+ const r=rosterAtWeek(s,moves,2);assert.equal(resolveRosterForms(r,'A',[{species:'Scizor'}],['Scizor'],{allowObservedTiming:true}).get('scizor').id,'scizor-mega');
+ const both={settings:{rosters:{A:['Scizor','Scizor-Mega'],B:['Mew']}}};assert.equal(resolveRosterForms(rosterAtWeek(both,moves,2),'A',[{species:'Scizor'}],['Scizor'],{allowObservedTiming:true}).get('scizor'),null);
+ const conflicting=resolveRosterForms(r,'A',[{species:'Scizor'},{species:'Scizor-Mega-Z'}],['Scizor'],{allowObservedTiming:true});assert.equal(conflicting.get('scizor'),null);
+});
+test('form-only corrections use the single corrected slot rather than simultaneous historical candidates; undated trades stay ambiguous',()=>{
+ const s={settings:{rosters:{A:['Glimmora-Mega'],B:['Mew']}}};
+ const ops=[{franchise:'A',remove:['Glimmora'],add:['Glimmora-Mega']}];
+ const get=meta=>resolveRosterForms(rosterAtWeek(s,[{operations:ops,metadata:meta}],1),'A',[{species:'Glimmora'}],['Glimmora'],{allowObservedTiming:true}).get('glimmora');
+ assert.equal(get({kind:'correction',status:'effective'}).id,'glimmora-mega');assert.equal(get({kind:'correction',status:'effective'}).timingUnverified,true);assert.equal(get({kind:'manual_trade',status:'effective'}),null);
+ const base={settings:{rosters:{A:['Glimmora'],B:['Mew']}}};assert.equal(resolveRosterForms(rosterAtWeek(base,[{operations:[{franchise:'A',remove:['Glimmora-Mega'],add:['Glimmora']}],metadata:{kind:'correction'}}],1),'A',[{species:'Glimmora'}],['Glimmora'],{allowObservedTiming:true}).get('glimmora').id,'glimmora');
+});
+test('manual same-week movement after replay upload reconstructs the earlier roster; later upload is not proof',()=>{
+ const s={settings:{rosters:{A:['Glimmora-Mega'],B:['Mew']}}};
+ const m=[{operations:[{franchise:'A',remove:['Glimmora'],add:['Glimmora-Mega']}],metadata:{kind:'manual_trade',status:'effective',effectiveWeek:1,appliedManually:true,appliedAt:'2026-11-26T00:00:00Z'}}];
+ const before=rosterAtWeek(s,m,1,{replayUploadTime:'2026-11-25T00:00:00Z'});assert.equal(resolveRosterForms(before,'A',[{species:'Glimmora'}],[]).get('glimmora').id,'glimmora');
+ const after=rosterAtWeek(s,m,1,{replayUploadTime:'2026-11-27T00:00:00Z'});assert.equal(resolveRosterForms(after,'A',[{species:'Glimmora'}],[],{allowObservedTiming:true}).get('glimmora'),null);
+});
+test('legacy colour names are exact aliases, not equivalent different colours',()=>{for(const s of ['Squawkabilly-B','Squawkabilly Blue Plumage','squawkabillyblueplumage'])assert.equal(formId(s),'squawkabilly-blue');assert.equal(formId('Squawkabilly Green Plumage'),'squawkabilly');assert.notEqual(formId('Squawkabilly White Plumage'),formId('Squawkabilly Blue Plumage'));const p=projectReplayFacts([replay('gen9-plumage','A','B','1','Squawkabilly-Blue','Mew')],aliases,{rosterForWeek:w=>rosterAtWeek({settings:{rosters:{A:['Squawkabilly Blue Plumage'],B:['Mew']}}},[],w)});assert.equal(p.unresolvedRosterForms,0);});

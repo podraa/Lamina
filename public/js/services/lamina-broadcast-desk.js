@@ -200,7 +200,7 @@ function render(root,data,u){
  if(data.rosterReview?.length){
   const review=el('details','bd-roster-review');review.append(el('summary','','Roster review · '+data.rosterReview.length+' unresolved records'));
   review.append(el('p','muted','Private diagnostic list for all teams. This does not change historical ownership or official statistics.'));
-  const lines=data.rosterReview.map(d=>'Week '+String(d.week).replace(/^week\s*/i,'')+' · '+d.team+' · '+d.observed+' · '+d.reason+(d.candidates?.length?' · roster candidates: '+d.candidates.join(', '):''));
+  const lines=data.rosterReview.map(d=>'Week '+String(d.week).replace(/^week\s*/i,'')+' · '+d.team+' · '+d.observed+' · '+d.reason+(d.candidates?.length?' · roster candidates: '+d.candidates.join(', '):'')+(d.movementEvidence?.length?' · movements: '+d.movementEvidence.map(m=>m.kind+(m.week!==null?' Week '+m.week:' (no effective week)')+(m.effectiveAt?' '+m.effectiveAt:'')).join('; '):''));
   const output=el('div','bd-review-lines');for(const line of lines)output.append(el('p','',line));
   review.append(btn('Copy roster review',async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));message.textContent='Roster review copied.';}catch{message.textContent='Select and copy the review text.';}},'small-button'),output);desk.append(review);
  }
