@@ -1,5 +1,5 @@
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
-import {projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
+import {projectRosters,projectFreeAgency,readSeasonSnapshot} from './lamina-ownership.mjs';
 import {readReplayIndex} from './lamina-replay-index.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
@@ -133,6 +133,17 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true,repla
   const slots=new Map();for(const m of t.pokemon){const id=formId(m.name);if(slots.has(id)){const k=rosterFamily(t.franchiseName,id);blocked.add(k);hardBlocked.set(k,'Duplicate roster slots');}else slots.set(id,m.name);}
   teams.set(norm(t.franchiseName),slots);
  }
+ // Free Agency is corroborating present-day evidence only, not a dated
+ // roster record. Use the same published projection as the FA page and
+ // reject canonical alias collisions or any form still owned by a franchise.
+ const currentTeams=new Map([...teams].map(([name,slots])=>[name,new Map(slots)]));
+ const currentOwned=new Set([...currentTeams.values()].flatMap(slots=>[...slots.keys()]));
+ const freeForms=new Set();
+ try{
+  const pool=projectFreeAgency(data,published),counts=new Map();
+  for(const p of pool.pokemon){const id=formId(p.name);counts.set(id,(counts.get(id)||0)+1);}
+  if(pool.status==='published')for(const p of pool.pokemon){const id=formId(p.name);if(p.availability==='available'&&counts.get(id)===1&&!currentOwned.has(id))freeForms.add(id);}
+ }catch{/* Invalid or unavailable FA data must not affect historical stats. */}
  let unknownAll=!historyComplete;const later=[];
  const mark=(ops,reason='Conflicting or revised roster transaction',timingOnly=false,context=null)=>{for(const o of ops)for(const n of [...o.remove,...o.add]){
    const id=formId(n),k=rosterFamily(o.franchise,id);blocked.add(k);
@@ -185,7 +196,8 @@ export function rosterAtWeek(snapshot,movements,week,{historyComplete=true,repla
   for(const o of ops){const t=teams.get(norm(o.franchise));for(const x of o.remove)t.set(formId(x),x);}
  }
  const owners=new Map();for(const [team,owned] of teams)for(const id of owned.keys()){if(owners.has(id)&&owners.get(id)!==team){for(const owner of [team,owners.get(id)]){const k=rosterFamily(owner,id);blocked.add(k);hardBlocked.set(k,'Duplicate ownership across franchises');}}else owners.set(id,team);}
- return {available:true,teams,blocked,hardBlocked,timingCandidates,timingDetails,correctionOnly,otherUncertainty,unknownAll};
+ const historicalOwned=new Set([...teams.values()].flatMap(slots=>[...slots.keys()]));
+ return {available:true,teams,blocked,hardBlocked,timingCandidates,timingDetails,correctionOnly,otherUncertainty,currentTeams,freeForms,historicalOwned,unknownAll};
 }
 export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming=false,opponentIds=new Set()}={}){
  const owned=roster.teams.get(norm(team)),mapping=new Map();
@@ -213,7 +225,17 @@ export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming
      // undated trades, mixed uncertainties or simultaneous base/Mega slots.
      const effective=[...owned.keys()].filter(x=>family(x)===f);
      const corrected=roster.correctionOnly?.has(k)&&!roster.otherUncertainty?.has(k)&&effective.length===1;
-     const only=possible.size===1?[...possible.keys()][0]:corrected?effective[0]:null;
+     // Legacy undated, untyped movement records can retain an old
+     // form label even when the sole owned slot matches the replay and every
+     // alternative is explicitly in FA. This is a qualified inference, not
+     // a claim that present availability proves historical availability.
+     const current=[...(roster.currentTeams?.get(norm(team))?.keys()||[])].filter(x=>family(x)===f);
+     const details=[...(roster.timingDetails?.get(k)?.values()||[])];
+     const alternatives=[...possible.keys()].filter(x=>x!==effective[0]);
+     const freeAlternative=effective.length===1&&effective[0]===id&&current.length===1&&current[0]===id&&
+       alternatives.length>0&&alternatives.every(x=>roster.freeForms?.has(x)&&!roster.historicalOwned?.has(x))&&
+       details.length>0&&details.every(x=>x.kind==='unknown'&&x.week===null&&!x.effectiveAt&&x.reason==='Effective week missing');
+     const only=possible.size===1?[...possible.keys()][0]:corrected||freeAlternative?effective[0]:null;
      if(only&&(only===id||permanentBase(only)===id)&&conflicting.every(x=>x===only))choice=only;
     }
     if(choice&&!opponentIds.has(choice)&&(observed.has(id)||broughtIds.has(id))){mapping.set(id,{id:choice,label:possible.get(choice),timingUnverified:true});continue;}

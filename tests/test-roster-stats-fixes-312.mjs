@@ -67,3 +67,23 @@ test('manual same-week movement after replay upload reconstructs the earlier ros
  const after=rosterAtWeek(s,m,1,{replayUploadTime:'2026-11-27T00:00:00Z'});assert.equal(resolveRosterForms(after,'A',[{species:'Glimmora'}],[],{allowObservedTiming:true}).get('glimmora'),null);
 });
 test('legacy colour names are exact aliases, not equivalent different colours',()=>{for(const s of ['Squawkabilly-B','Squawkabilly Blue Plumage','squawkabillyblueplumage'])assert.equal(formId(s),'squawkabilly-blue');assert.equal(formId('Squawkabilly Green Plumage'),'squawkabilly');assert.notEqual(formId('Squawkabilly White Plumage'),formId('Squawkabilly Blue Plumage'));const p=projectReplayFacts([replay('gen9-plumage','A','B','1','Squawkabilly-Blue','Mew')],aliases,{rosterForWeek:w=>rosterAtWeek({settings:{rosters:{A:['Squawkabilly Blue Plumage'],B:['Mew']}}},[],w)});assert.equal(p.unresolvedRosterForms,0);});
+
+test('legacy undated Glimmora candidate in Free Agency does not suppress the sole exact roster form',()=>{
+ const snapshot={settings:{rosters:{'Re:uniclus':['Glimmora'],B:['Mew']},freeAgency:{mons:[{name:'Glimmora-Mega',points:15}]}}};
+ const moves=[{transactionType:'roster_edit',operations:[{franchise:'Re:uniclus',remove:['Glimmora-Mega'],add:['Glimmora']}],metadata:{status:'effective'}}];
+ const a=[{showdownUsername:'Reuniclus',franchiseId:'a',franchiseName:'Re:uniclus'},aliases[1]],row=replay('gen9-glimmora-fa','Reuniclus','B','1','Glimmora','Mew'),raw=JSON.parse(row.replayData);
+ raw.mons.a.sentOut=1;raw.mons.a.killLog=[{turn:1,victim:'Mew',cause:'Power Gem'}];raw.hpFlow={version:1,unit:'max-hp-percent',unknownEvents:0,rows:[{direction:'damage',category:'Move',effect:'Power Gem',sourceSide:'p1',targetSide:'p2',source:'Glimmora',target:'Mew',amount:20,events:1}]};row.replayData=JSON.stringify(raw);
+ const project=(rows,as,o)=>projectReplayFacts(rows,as,{...o,rosterForWeek:w=>rosterAtWeek(snapshot,moves,w),allowObservedTiming:true});
+ const p=project([row],a,{});assert.equal(p.unresolvedRosterForms,0);assert.equal(p.observedTimingRecoveries,1);const mon=p.pokemon.find(x=>x.franchiseName==='Re:uniclus');assert.equal(mon.formId,'glimmora');assert.equal(mon.kills,1);assert.equal(mon.damageDealt,20);assert.equal(mon.rosterTimingUnverified,true);assert.ok(!p.pokemon.some(x=>x.formId==='glimmora-mega'));
+ const g=buildStatsDetail([row],a,project,as=>new Map(as.map(x=>[x.showdownUsername.toLowerCase(),x])),formId).games[0];assert.equal(g.events.find(x=>x.kind==='kill').formId,'glimmora');assert.equal(g.hpFlow.rows[0].sourceFormId,'glimmora');
+ const check=(s,m=moves,mons=[{species:'Glimmora'}],opts={})=>resolveRosterForms(rosterAtWeek(s,m,1,opts),'Re:uniclus',mons,['Glimmora'],{allowObservedTiming:true}).get('glimmora');
+ assert.equal(check({...snapshot,settings:{...snapshot.settings,freeAgency:{mons:[]}}}),null);
+ assert.equal(check({...snapshot,settings:{...snapshot.settings,rosters:{...snapshot.settings.rosters,B:['Mew','Glimmora-Mega']}}}),null);
+ assert.equal(check({...snapshot,settings:{...snapshot.settings,rosters:{...snapshot.settings.rosters,'Re:uniclus':['Glimmora','Glimmora-Mega']}}}),null);
+ assert.equal(check(snapshot,[{...moves[0],metadata:{kind:'manual_trade',status:'effective'}}]),null);
+ assert.equal(check(snapshot,[{...moves[0],metadata:{kind:'free_agency',status:'effective'}}]),null);
+ assert.equal(check(snapshot,moves,[{species:'Glimmora'},{species:'Glimmora-Mega'}]),null);
+ assert.equal(check(snapshot,moves,[{species:'Glimmora'}],{historyComplete:false}),null);
+ const dated=[{...moves[0],metadata:{kind:'free_agency',status:'effective',effectiveWeek:2}}];
+ assert.equal(check(snapshot,dated).id,'glimmora-mega');
+});
