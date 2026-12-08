@@ -1,0 +1,7 @@
+/* No animation or layout changes until a validated video actually plays. */
+.lm-hd-portrait{position:relative}
+.lm-hd-portrait>.lm-hd-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;pointer-events:none}
+.lm-hd-portrait.lm-hd-playing>.lm-hd-video{opacity:1}
+.lm-hd-portrait.lm-hd-playing>img{visibility:hidden}
+.bd-spot-art .lm-hd-video{filter:drop-shadow(0 15px 18px #0006)}
+@media(prefers-reduced-motion:reduce){.lm-hd-portrait.lm-hd-playing>.lm-hd-video{display:none}.lm-hd-portrait.lm-hd-playing>img{visibility:visible}}
