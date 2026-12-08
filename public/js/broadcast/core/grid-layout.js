@@ -12,15 +12,16 @@ function formation(items,side=0,single=false){
  const frontPitch=span/frontCount,backPitch=span/Math.max(1,backCount);
  const out=items.map((item,i)=>{const front=i<frontCount,k=front?i:i-frontCount,pitch=front?frontPitch:backPitch,target=front?(N===1?560:N===2?445:400):285,available=front?pitch*.93:Math.min(backPitch*.85,frontPitch*1.04);let centre=left+(k+.5)*pitch;
  if(!front&&frontCount>1)centre=left+(k+1)*frontPitch;
- const d=size(item.art,target,available),anchor=side?1-item.art.anchor:item.art.anchor;
+ const d=size(item.art,target,available),anchor=item.art.anchor;
  const feet=front?838:628,lift=item.art.hover?d.h*.09:0;return {item,i,front,cx:mirror(centre),feet,lift,anchor,...d};});
+ for(const p of out){const l=single?70:side?1105:70,r=single?1850:side?1850:815;p.cx=Math.max(l+p.w*p.anchor,Math.min(r-p.w*(1-p.anchor),p.cx));}
  const fronts=out.filter(p=>p.front);
  for(const p of out.filter(p=>!p.front)){
   const orig={cx:p.cx,w:p.w,h:p.h,lift:p.lift};let found=false;
-  for(const factor of [1,.95,.9,.85,.78,.7]){for(const delta of [0,-35,35,-70,70,-105,105]){p.w=orig.w*factor;p.h=orig.h*factor;p.lift=orig.lift*factor;p.cx=orig.cx+delta;const b=box(p),l=side?1105:left,r=side?1850:right;if(b.x<l||b.x+b.w>r)continue;if(validRear(p,fronts)){found=true;break;}}if(found)break;}
+  for(const factor of [1,.95,.9,.85,.78,.7]){for(const delta of [0,-35,35,-70,70,-105,105]){p.w=orig.w*factor;p.h=orig.h*factor;p.lift=orig.lift*factor;p.cx=orig.cx+delta;const b=box(p),l=single?70:side?1105:left,r=single?1850:side?1850:right;if(b.x<l||b.x+b.w>r)continue;if(validRear(p,fronts)){found=true;break;}}if(found)break;}
   // A very wide/awkward artwork can require a higher rear baseline. Preserve
   // front-row scale and all faces rather than forcing the image into a pile.
-  if(!found){p.cx=orig.cx;p.w=orig.w*.78;p.h=orig.h*.78;p.lift=orig.lift*.78;p.feet=Math.min(p.feet,...fronts.map(q=>box(q).y))-12;}
+  if(!found){p.cx=orig.cx;p.w=orig.w*.78;p.h=orig.h*.78;p.lift=orig.lift*.78;p.feet=Math.min(p.feet,...fronts.map(q=>box(q).y))-12;if(p.feet-p.h-p.lift<155){const factor=Math.max(.2,(p.feet-155)/(p.h+p.lift));p.w*=factor;p.h*=factor;p.lift*=factor;}}
  }
  return out;
 }

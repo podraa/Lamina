@@ -25,7 +25,7 @@ function prepare(img,name){
  const silhouette=canvas(a.w,a.h),s=silhouette.getContext('2d');s.drawImage(cropped,0,0);s.globalCompositeOperation='source-in';s.fillStyle='#05070b';s.fillRect(0,0,a.w,a.h);
  const rear=canvas(a.w,a.h),r=rear.getContext('2d');r.filter='brightness(.86) saturate(.89)';r.drawImage(cropped,0,0);r.filter='none';
  // Reflections are prepared once, not recomposited per frame.
- const reflection=canvas(a.w,a.h),rc=reflection.getContext('2d');rc.translate(0,a.h);rc.scale(1,-1);rc.drawImage(cropped,0,0);rc.setTransform(1,0,0,1,0,0);rc.globalCompositeOperation='destination-in';const fade=rc.createLinearGradient(0,0,0,a.h);fade.addColorStop(0,.9===1?'#fff':'rgba(255,255,255,.9)');fade.addColorStop(.7,'rgba(255,255,255,0)');rc.fillStyle=fade;rc.fillRect(0,0,a.w,a.h);
+ const reflection=canvas(a.w,a.h),rc=reflection.getContext('2d');rc.translate(0,a.h);rc.scale(1,-1);rc.drawImage(cropped,0,0);rc.setTransform(1,0,0,1,0,0);rc.globalCompositeOperation='destination-in';const fade=rc.createLinearGradient(0,0,0,a.h);fade.addColorStop(0,'rgba(255,255,255,.9)');fade.addColorStop(.7,'rgba(255,255,255,0)');rc.fillStyle=fade;rc.fillRect(0,0,a.w,a.h);
  const hoverOverride=/tornadus|landorus|thundurus|rotom|magnemite|magneton|magnezone|genesect.*drive/i.test(name);
  return {image:cropped,rear,silhouette,reflection,w:a.w,h:a.h,mass:a.mass,anchor:a.anchor,hover:a.hover||hoverOverride,sourceHeight:img.naturalHeight*(a.h/full.height),missing:false};
 }
