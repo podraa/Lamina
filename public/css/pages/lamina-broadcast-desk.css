@@ -223,3 +223,15 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 .bd-spot-editorial-kicker{font-size:.7rem;font-weight:750;letter-spacing:.11em;color:var(--muted)}
 .bd-spot-editorial-text{margin:0;font-size:clamp(1.05rem,1.9vw,1.5rem);line-height:1.4;font-weight:600;letter-spacing:-.012em;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:620px){.bd-spot-editorial-content.bd-spot-editorial-pair{grid-template-columns:minmax(0,1fr)}.bd-spot-editorial-pair .bd-spot-editorial-fact{border-left:0;border-top:1px solid var(--line)}}
+
+/* CP4.334: recording controls can disappear without disabling keyboard navigation. */
+.bd-clean-toggle{display:none}
+.bd-presenting .bd-clean-toggle{display:inline-flex}
+.bd-recording-help{font-size:.82rem;margin:0}
+.bd-presenting>.bd-recording-help{display:none}
+.bd-presenting.bd-clean-recording>.bd-controls,.bd-presenting.bd-clean-recording>.bd-chapters,.bd-presenting.bd-clean-recording .bd-metric-switch,.bd-presenting.bd-clean-recording .bd-spot-actions{display:none}
+.bd-presenting.bd-clean-recording .bd-stage{scrollbar-width:none}
+.bd-presenting.bd-clean-recording .bd-stage::-webkit-scrollbar{display:none}
+.bd-spot-actions{display:flex;align-items:center;gap:8px}
+.bd-spotlight:focus{outline:none}
+.bd-mon-stats .bd-partial-label{flex-basis:100%;font-size:.7rem;color:var(--muted)}
