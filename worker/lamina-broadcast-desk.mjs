@@ -70,7 +70,7 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
  });
  const names=new Set(teams.map(t=>t.name)),completed=new Set(list(ladder.matchResults).map(r=>fixtureKey(r.week,r.home,r.away)));
  const matches=list(fixtures.rounds).flatMap(r=>list(r.matches).map(m=>({week:r.week,home:m.home,away:m.away}))).filter(m=>m.home!==m.away&&names.has(m.home)&&names.has(m.away)&&!completed.has(fixtureKey(m.week,m.home,m.away)));
- const rosterReview=games.flatMap(g=>list(g.rosterDiagnostics).map(d=>({week:g.week,team:safeLabel(d.team),observed:safeLabel(d.observed),candidates:list(d.candidates).map(safeLabel),reason:safeLabel(d.reason)}))).slice(0,600);
+ const rosterReview=games.flatMap(g=>list(g.rosterDiagnostics).map(d=>({week:g.week,team:safeLabel(d.team),observed:safeLabel(d.observed),candidates:list(d.candidates).map(safeLabel),reason:safeLabel(d.reason),movementEvidence:list(d.movementEvidence).slice(0,8).map(m=>({kind:safeLabel(m.kind),week:Number.isInteger(m.week)?m.week:null,effectiveAt:safeLabel(m.effectiveAt),reason:safeLabel(m.reason)}))}))).slice(0,600);
  return {teams,matches,rosterReview,coverage:{observedTimingRecoveries:facts.observedTimingRecoveries||0,recordedGames:games.length,partial:!!(facts.partialImport||facts.detail?.limited||facts.detail?.excluded||facts.unresolvedRosterForms||facts.partialSideRosters||facts.excludedNonFixtureReplays||ladder.partialReplayIndex||roster.reconciliationStatus!=='reconciled'),rosterStatus:roster.reconciliationStatus||'unknown',resultIndexPartial:!!ladder.partialReplayIndex}};
 }
 export async function loadBroadcastDesk(db,userId,email,leagueId,loaders={roster:loadReadSection,facts:loadPilotReplayFacts,ladder:loadLadder,fixtures:loadPilotFixtures}){
