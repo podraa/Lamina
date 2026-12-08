@@ -8,7 +8,7 @@ const bringCount=m=>m.observedBrings??m.brings??0;
 const bringLabel=m=>{const count=bringCount(m),reviewed=m.reviewedGames??m.bringGames??0,exact=m.bringExact??!!m.bringGames;if(!reviewed)return 'No games yet';if(!count)return exact?'Not brought yet':'Not confirmed yet';return 'Brought '+(exact?'':'at least ')+count+' '+(count===1?'time':'times');};
 const freq=m=>bringLabel(m);
 const lineupNote=t=>!t.recordedGames?'No games yet':t.partialLineups>0||t.completeLineups<t.recordedGames?'Some past lineups are incomplete. Confirmed appearances still count.':'';
-const chapters=[['opening','Matchup'],['overview','Team overview'],['prediction','Predicted six'],['performance','Key performers'],['history','Recent lineups'],['moves','Revealed moves'],['story','Storylines']];
+const chapters=[['opening','Highlight Match'],['overview','Team overview'],['prediction','Predicted six'],['performance','Key performers'],['history','Recent lineups'],['moves','Revealed moves'],['story','Storylines']];
 const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt','100% = one health bar','%'],['healing','Healing provided','100% = one health bar','%']];
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
@@ -96,7 +96,7 @@ function cleanBriefing(value,teams=[]){
  const picks=new Map(),allowed=new Map(teams.map(t=>[t.name,new Set(t.roster.map(m=>m.id))]));
  for(const entry of Array.isArray(value?.picks)?value.picks:[]){
   if(!Array.isArray(entry)||entry.length!==2||!allowed.has(entry[0])||!Array.isArray(entry[1]))continue;
-  picks.set(entry[0],new Set(entry[1].filter(id=>allowed.get(entry[0]).has(id)).slice(0,6)));
+  picks.set(entry[0],new Set([...new Set(entry[1].filter(id=>allowed.get(entry[0]).has(id)))].slice(0,6)));
  }
  return {picks,notes:typeof value?.notes==='string'?value.notes.slice(0,20000):'',chapter:chapters.some(c=>c[0]===value?.chapter)?value.chapter:'overview',metric:metricsList.some(m=>m[0]===value?.metric)?value.metric:'kills'};
 }
@@ -226,11 +226,11 @@ function render(root,data,u){
  saveStatus.textContent=savedSelection?'Saved preparation restored.':'Preparation saves automatically on this browser.';
  const full=btn('Presentation mode',async()=>{
   if(!valid())return;
-  closeSpotlight();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';startKeys();}else{chapter=editChapter;stopKeys();}desk.classList.toggle('bd-presenting',presentation);setClean(false);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
+  closeSpotlight();if(!presentation)savePreparation();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';startKeys();}else{restorePreparation();stopKeys();}desk.classList.toggle('bd-presenting',presentation);setClean(false);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
   if(presentation){try{if(desk.requestFullscreen)await desk.requestFullscreen();}catch{/* readable in-page presentation still works */}if(presentation&&valid()&&!spotlight.open)desk.focus({preventScroll:true});}
   else if(document.fullscreenElement===desk){try{await document.exitFullscreen();}catch{}}
  },'small-button');
- desk.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&presentation){closeSpotlight();presentation=false;stopKeys();chapter=editChapter;desk.classList.remove('bd-presenting');setClean(false);full.textContent='Presentation mode';paint();}});
+ desk.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&presentation){closeSpotlight();presentation=false;stopKeys();chapter=editChapter;restorePreparation();desk.classList.remove('bd-presenting');setClean(false);full.textContent='Presentation mode';paint();}});
  const copy=btn('Copy video outline',async()=>{
   if(!valid())return;
   const a=teams.find(t=>t.name===teamA.value),b=teams.find(t=>t.name===teamB.value&&t.name!==a?.name);
@@ -371,10 +371,12 @@ function render(root,data,u){
   for(const [i,t] of sides.entries()){
    if(i===1)hero.append(el('div','bd-versus','VS'));
    const side=tint(el('article','bd-opening-side'),t),name=el('div','bd-opening-name');
-   name.append(el('span','bd-eyebrow',i===0?'TEAM A':'TEAM B'),el('h2','',t.name),el('p','',t.lastRecordedCoach||'Coach not listed'));side.append(name);
+   name.append(el('h2','',t.name));if(t.lastRecordedCoach)name.append(el('p','',t.lastRecordedCoach));side.append(name);
    const stars=el('div','bd-opening-stars');for(const m of t.roster.slice(0,3))stars.append(spotlightButton(t,m,icon('taken',m.name),'bd-star-trigger'));side.append(stars);
-   const record=el('div','bd-opening-record');record.append(el('strong','',t.record?t.record.wins+'–'+t.record.losses:'N/A'),el('span','','Season record'));side.append(record);
-   const foot=el('div','bd-opening-foot');metric(foot,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');metric(foot,'Games analysed',String(t.recordedGames));side.append(foot);hero.append(side);
+   const foot=el('div','bd-opening-foot');
+   metric(foot,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');
+   metric(foot,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');
+   metric(foot,'Games analysed',String(t.recordedGames));side.append(foot);hero.append(side);
   }
   parent.append(hero);
  }
@@ -397,7 +399,7 @@ function render(root,data,u){
   navStep.textContent=(index+1)+' / '+chapters.length;prev.disabled=index===0;next.disabled=index===chapters.length-1;
   const scene=el('div','bd-scene');scene.dataset.chapter=chapter;
   const top=el('header','bd-match-head'),kicker=el('span','bd-eyebrow',fixture.value!=='custom'&&selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW');
-  top.append(kicker,el('h2','',chapter==='opening'?'The matchup':chapters[index]?.[1]||'Team overview'));
+  top.append(kicker,el('h2','',chapter==='opening'?'Highlight Match':chapters[index]?.[1]||'Team overview'));
   if(chapter!=='opening'){const context=el('div','bd-match-context');for(const [i,t] of sides.entries()){if(i)context.append(el('span','bd-context-vs','vs'));const tag=tint(el('span','bd-context-team'),t);tag.append(el('span','bd-team-dot'),el('strong','',t.name),el('span','',t.record?t.record.wins+'–'+t.record.losses:'N/A'));context.append(tag);}top.append(context);}
   scene.append(top);
   if(chapter==='opening')matchupOpening(scene,sides);
@@ -422,6 +424,7 @@ function render(root,data,u){
  }
  fixture.addEventListener('change',()=>{if(!valid()||presentation)return;if(fixture.value!=='custom'){const m=matches[Number(fixture.value)];if(m){teamA.value=m.home;teamB.value=m.away;}}restorePreparation();savePreparation();paint();});
  for(const select of [teamA,teamB])select.addEventListener('change',()=>{if(!valid()||presentation)return;fixture.value='custom';if(teamA.value===teamB.value)teamB.value='';restorePreparation();savePreparation();paint();});
+ if(!savedSelection)savePreparation();
  paint();
 }
 window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};

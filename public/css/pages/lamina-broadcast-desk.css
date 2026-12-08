@@ -239,3 +239,19 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 /* CP4.339: save feedback and administrative evidence stay off air. */
 .bd-save-status{font-size:.82rem;margin:0}
 .bd-presenting>.bd-save-status,.bd-presenting .bd-replay-note{display:none}
+
+/* CP4.339: restrained, symmetrical highlight match opening. */
+.bd-opening{gap:18px}
+.bd-opening-two{grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr)}
+.bd-opening-side{grid-template-rows:auto 1fr auto;gap:clamp(18px,2.4vw,30px);padding:clamp(18px,2.8vw,38px);border-top:3px solid var(--bd-team);border-radius:14px;background:linear-gradient(155deg,color-mix(in srgb,var(--surface) 91%,var(--bd-team)),var(--surface) 68%);text-align:center}
+.bd-opening-side::before{display:none}
+.bd-opening-name h2{font-size:clamp(1.5rem,2.8vw,2.9rem);line-height:1.15;margin:0 0 7px}
+.bd-opening-name p{font-size:1rem}
+.bd-opening-stars{gap:clamp(4px,1vw,12px);min-height:90px}
+.bd-opening-stars .mon-glyph,.bd-opening-stars .workspace-sprite{width:clamp(54px,8vw,120px);height:clamp(54px,8vw,116px);filter:none}
+.bd-opening-foot{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid var(--line);padding-top:16px}
+.bd-opening-foot .bd-metric{border:0;padding:0;flex-direction:column-reverse;align-items:center;gap:5px}
+.bd-opening-foot .bd-metric strong{font-size:clamp(1.35rem,2.7vw,2.5rem);letter-spacing:-.03em}
+.bd-opening-foot .bd-metric span{font-size:clamp(.72rem,1vw,.9rem);line-height:1.25}
+.bd-versus{font-size:1rem;letter-spacing:.08em}
+@media(max-width:850px){.bd-opening-two{grid-template-columns:minmax(0,1fr)}.bd-opening-stars{min-height:65px}}
