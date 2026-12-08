@@ -55,7 +55,7 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  assert.equal((await applyRosterTransaction(db,user,email,league,{...weekly,pokemon:['Gengar']})).status,409);
  assert.equal((await applyRosterTransaction(db,user,email,league,{...weekly,pokemon:['Pikachu','Pikachu']})).status,400);
  const before=d.prepare('SELECT data FROM league_seasons').get().data;
- const saved=await applyRosterTransaction(db,user,email,league,weekly);assert.equal(saved.status,200,JSON.stringify(saved.body));
+ const weeklySaved=await applyRosterTransaction(db,user,email,league,weekly);assert.equal(weeklySaved.status,200,JSON.stringify(weeklySaved.body));
  const after=JSON.parse(d.prepare('SELECT data FROM league_seasons').get().data);
  assert.deepEqual(after.settings.rosters,snapshot.settings.rosters);
  assert.deepEqual(after.settings.laminaWeeklyRosters['1'].Alpha.pokemon,['Pikachu']);

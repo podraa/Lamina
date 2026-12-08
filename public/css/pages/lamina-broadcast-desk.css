@@ -235,3 +235,7 @@ button.bd-recent-mon{background:transparent;border:0;padding:4px}
 .bd-spot-actions{display:flex;align-items:center;gap:8px}
 .bd-spotlight:focus{outline:none}
 .bd-mon-stats .bd-partial-label{flex-basis:100%;font-size:.7rem;color:var(--muted)}
+
+/* CP4.339: save feedback and administrative evidence stay off air. */
+.bd-save-status{font-size:.82rem;margin:0}
+.bd-presenting>.bd-save-status,.bd-presenting .bd-replay-note{display:none}
