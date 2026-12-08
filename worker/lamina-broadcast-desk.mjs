@@ -6,6 +6,7 @@ import {loadReadSection} from './lamina-read.mjs';
 import {loadPilotReplayFacts,formId} from './lamina-replay-facts.mjs';
 import {loadLadder} from './lamina-ladder.mjs';
 import {loadPilotFixtures} from './lamina-fixtures.mjs';
+import {projectTradeHistory} from './lamina-trade-history.mjs';
 const res=(status,body)=>({status,body});
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff','x-robots-tag':'noindex, nofollow'}});
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
@@ -73,6 +74,7 @@ export function buildBroadcastDesk(roster,facts,ladder,fixtures){
  const rosterReview=games.flatMap(g=>list(g.rosterDiagnostics).map(d=>({week:g.week,team:safeLabel(d.team),observed:safeLabel(d.observed),candidates:list(d.candidates).map(safeLabel),reason:safeLabel(d.reason),movementEvidence:list(d.movementEvidence).slice(0,8).map(m=>({kind:safeLabel(m.kind),week:Number.isInteger(m.week)?m.week:null,effectiveAt:safeLabel(m.effectiveAt),reason:safeLabel(m.reason)}))}))).slice(0,600);
  return {teams,matches,rosterReview,coverage:{observedTimingRecoveries:facts.observedTimingRecoveries||0,recordedGames:games.length,partial:!!(facts.partialImport||facts.detail?.limited||facts.detail?.excluded||facts.unresolvedRosterForms||facts.partialSideRosters||facts.excludedNonFixtureReplays||ladder.partialReplayIndex||roster.reconciliationStatus!=='reconciled'),rosterStatus:roster.reconciliationStatus||'unknown',resultIndexPartial:!!ladder.partialReplayIndex}};
 }
+export function broadcastMovements(rows){return projectTradeHistory(rows).trades.filter(t=>t.status==='effective'&&Number.isInteger(t.effectiveWeek)&&t.effectiveWeek>0).map(t=>({key:JSON.stringify([t.effectiveWeek,t.kind,t.franchises]),week:t.effectiveWeek,kind:t.kind,franchises:t.franchises})).slice(0,100);}
 export async function loadBroadcastDesk(db,userId,email,leagueId,loaders={roster:loadReadSection,facts:loadPilotReplayFacts,ladder:loadLadder,fixtures:loadPilotFixtures}){
  if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Site admin access required'});
  // Existing loaders independently verify league membership and identity.
@@ -82,9 +84,10 @@ export async function loadBroadcastDesk(db,userId,email,leagueId,loaders={roster
  const season=roster.season,league=roster.league;
  if(!season){if(parts.some(x=>x.body.league?.leagueId!==leagueId||x.body.season))return res(409,{error:'Season changed while building briefing; refresh'});if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Site admin access required'});return res(200,{league,season:null,readOnly:true,siteAdmin:true,teams:[],matches:[],coverage:{recordedGames:0,partial:true}});}
  if(parts.some(x=>x.body.league?.leagueId!==leagueId||x.body.season?.id!==season.id))return res(409,{error:'Season changed while building briefing; refresh'});
+ const movementRows=(await db.prepare("SELECT season_name AS seasonName,created_at AS createdAt,transaction_type AS transactionType,operations,metadata FROM admin_roster_transactions WHERE league_id=? AND season_id=? AND transaction_type IN ('manual_trade','roster_edit') ORDER BY created_at DESC,id DESC LIMIT 201").bind(leagueId,season.id).all()).results||[];
  // Recheck role after asynchronous reads and before emitting private briefing.
  if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Site admin access required'});
- return res(200,{league,season:{id:season.id,name:season.name},readOnly:true,siteAdmin:true,...buildBroadcastDesk(roster,facts,ladder,fixtures)});
+ return res(200,{league,season:{id:season.id,name:season.name},readOnly:true,siteAdmin:true,...buildBroadcastDesk(roster,facts,ladder,fixtures),movements:broadcastMovements(movementRows)});
 }
 export async function handleBroadcastDesk(request,env,ctx,getSession){
  if(request.method!=='GET')return reply(405,{error:'Method not allowed'});
