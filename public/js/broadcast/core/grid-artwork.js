@@ -1,7 +1,7 @@
 /* Alpha-normalised source artwork. No cross-origin canvas reads without CORS. */
 (function(){
 'use strict';
-const cache=new Map(),LIMIT=48,MAX=1024;
+const cache=new Map(),LIMIT=48,MAX=1536;
 function canvas(w,h){const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(w));c.height=Math.max(1,Math.ceil(h));return c;}
 function analyseAlpha(bytes,w,h){
  let minX=w,minY=h,maxX=-1,maxY=-1,mass=0;
