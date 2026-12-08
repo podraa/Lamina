@@ -8,7 +8,7 @@ const bringCount=m=>m.observedBrings??m.brings??0;
 const bringLabel=m=>{const count=bringCount(m),reviewed=m.reviewedGames??m.bringGames??0,exact=m.bringExact??!!m.bringGames;if(!reviewed)return 'No games yet';if(!count)return exact?'Not brought yet':'Not confirmed yet';return 'Brought '+(exact?'':'at least ')+count+' '+(count===1?'time':'times');};
 const freq=m=>bringLabel(m);
 const lineupNote=t=>!t.recordedGames?'No games yet':t.partialLineups>0||t.completeLineups<t.recordedGames?'Some past lineups are incomplete. Confirmed appearances still count.':'';
-const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['story','Storylines'],['moves','Revealed moves'],['prediction','Predicted six']];
+const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['moves','Revealed moves'],['story','Storylines']];
 const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt','100% = one health bar','%'],['healing','Healing provided','100% = one health bar','%']];
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
@@ -131,14 +131,14 @@ function fittedNameSize(base,width,measured){
  return Math.max(8,Math.min(base,Math.floor(base*(width-1)/measured*10)/10));
 }
 function fitPlayerNames(root){
- const selector='.bd-mon-top strong,.bd-six-slot strong,.bd-recent-mon small,.bd-core-player span:not(.mon-glyph),.bd-transfer-player strong,.bd-move-identity strong,.bd-editorial-identity h4';
+ const selector='.bd-mon-top strong,.bd-six-slot strong,.bd-recent-mon small,.bd-core-player span:not(.mon-glyph),.bd-transfer-player strong,.bd-move-identity strong,.bd-editorial-identity h4,.bs-player-name,.bs-regular-name';
  for(const node of root.querySelectorAll(selector)){
   if(node.closest('.mon-glyph'))continue;
   node.classList.add('bd-fit-name');node.title=node.textContent;
   node.style.removeProperty('font-size');
   const base=parseFloat(getComputedStyle(node).fontSize),width=node.clientWidth,measured=node.scrollWidth;
   const size=fittedNameSize(base,width,measured);
-  if(size<base)node.style.fontSize=size+'px';
+  if(size<base){node.style.fontSize=size+'px';for(let i=0;i<3&&node.scrollWidth>node.clientWidth&&parseFloat(node.style.fontSize)>8;i++)node.style.fontSize=Math.max(8,parseFloat(node.style.fontSize)-.5)+'px';}
  }
 }
 function briefingKey(match,a,b){return JSON.stringify(match?['fixture',weekKey(match.week),match.home,match.away]:['custom',a,b||'']);}
@@ -212,6 +212,8 @@ function restoreSelection(saved,matches,teams){
 function render(root,data,u){
  const {el,btn,icon:workspaceIcon,heading,childrenEmpty,valid,accountId}=u;
  const icon=(availability,name)=>workspaceIcon(availability,name,'broadcast');
+ const haloPalette={normal:'#b4b8bf',fire:'#ff8a43',water:'#56aaff',electric:'#ffda59',grass:'#83ce6e',ice:'#9de8f7',fighting:'#e77b68',poison:'#bd83e9',ground:'#d2ac75',flying:'#9abdf7',psychic:'#f986b3',bug:'#a8c85b',rock:'#c9b574',ghost:'#a293e9',dragon:'#8f9aff',dark:'#9a849f',steel:'#a8c7d8',fairy:'#efa3d4'};
+ function halo(node,name){const types=window.SBL?.pokemonTypes?.lookupTypes(name)||[];node.style.setProperty('--bd-halo',haloPalette[types[0]]||'#a7b9d0');node.classList.add('bd-type-halo');return node;}
  const desk=el('section','bd-desk');desk.tabIndex=-1;root.append(desk);
  const teams=data.teams||[],matches=data.matches||[];
  if(!teams.length){childrenEmpty(desk,'No published team overviews','Select a league with an active season and published rosters.');return;}
@@ -483,7 +485,7 @@ function render(root,data,u){
    const side=tint(el('article','bd-matchday-team bd-matchday-'+(i===0?'left':'right')),t),names=el('header','bd-matchday-name');
    names.append(el('h3','',t.name));if(t.lastRecordedCoach)names.append(el('p','bd-matchday-coach',t.lastRecordedCoach));side.append(names);
    const players=featuredPlayers(t,state.openingPins.get(t.name)||[],[...picked(t)]),composition=el('div','bd-matchday-players');
-   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;composition.append(node);}
+   for(const [slot,m] of players.entries()){const node=spotlightButton(t,m,icon('taken',m.name),'bd-matchday-model bd-matchday-slot-'+slot);node.title=m.name;halo(node,m.name);composition.append(node);}
    if(!players.length)composition.append(el('p','muted','No roster available'));
    side.append(composition);
    const score=el('footer','bd-matchday-score');metric(score,'Season record',t.record?t.record.wins+'–'+t.record.losses:'N/A');metric(score,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');side.append(score);hero.append(side);
@@ -527,12 +529,19 @@ function render(root,data,u){
  }
  function renderStoryGraphic(parent,story,sides){
  if(!story){parent.append(el('p','bd-empty muted','No storylines selected.'));return;}
- const graphic=el('article','bd-editorial-graphic bd-editorial-'+story.type+' bd-story-slide'),head=el('header','bd-editorial-head');graphic.dataset.tone=story.tone||'team';
- for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bd-story-left':'--bd-story-right',t.colour);
- graphic.classList.toggle('bd-editorial-has-copy',!!story.body);
- head.append(el('h3','',story.headline||storyTypes[story.type]));graphic.append(head);
- if(story.type==='regulars'){band(graphic,'Selection patterns',null,sides,storyPanel);}
- else if(story.type==='movement'){
+ const graphic=el('article','bs-slide bs-'+story.type);graphic.dataset.tone=story.tone||'team';
+ for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bs-left':'--bs-right',t.colour);
+ const resolved=story.players.filter(p=>p.team&&p.id).map(p=>{const team=sides.find(t=>t.name===p.team);return {p,team,mon:team?.roster.find(m=>m.id===p.id)};});
+ const playerArt=(team,mon,cls)=>halo(spotlightButton(team,mon,icon('taken',mon.name),cls),mon.name);
+ const art=(entry,cls)=>entry?.mon?playerArt(entry.team,entry.mon,cls):el('div',cls+' bs-missing',entry?.p?.name?'Player no longer on roster':'Select a player');
+ const name=(entry)=>entry?.mon?.name||entry?.p?.name||'Player not selected';
+ const headline=()=>el('h3','bs-headline',story.headline||storyTypes[story.type]);
+ const copy=()=>el('p','bs-copy',story.body);
+ const stat=(entry)=>{const data=storyStat(entry?.mon,story.metric);if(!data)return null;const node=el('div','bs-stat');node.append(el('strong','',data.value),el('span','',data.label));return node;};
+ const identity=(entry)=>{const node=el('div','bs-identity');node.append(el('span','bs-kicker',entry?.team?.name||entry?.p?.team||''),el('h4','bs-player-name',name(entry)));const value=stat(entry);if(value)node.append(value);return node;};
+ if(story.type==='movement'){
+  // The transfer format is intentionally retained, not converted to a player comparison.
+  graphic.append(headline());
  const movement=fixtureMovements(sides).find(m=>m.key===story.movement);
  if(!movement)graphic.append(el('p','muted','Recorded movement unavailable.'));
  else{
@@ -553,19 +562,34 @@ function render(root,data,u){
   }panel.append(lanes);row.append(panel);
  }graphic.append(row);
  }
+  if(story.body)graphic.append(copy());
+ }else if(story.type==='versus'){
+  // Independent face-off layout. Keep saved player positions even with an empty slot.
+  const entries=[0,1].map(i=>{const p=story.players[i];return resolved.find(x=>x.p===p);});
+  const top=el('header','bs-face-head');top.append(headline());graphic.append(top);
+  const field=el('div','bs-face-field');for(const [i,entry] of entries.entries()){const side=el('section','bs-face-side bs-face-'+i);if(entry?.team)tint(side,entry.team);side.append(art(entry,'bs-face-art'),identity(entry));field.append(side);}field.append(el('span','bs-face-vs','VS'));graphic.append(field);
+  if(story.body)graphic.append(copy());
+ }else if(story.type==='feature'){
+  const entry=resolved[0],portrait=el('div','bs-feature-portrait');if(entry?.team)tint(portrait,entry.team);portrait.append(art(entry,'bs-feature-art'));
+  const editorial=el('div','bs-feature-editorial');editorial.append(el('span','bs-kicker',entry?.team?.name||entry?.p?.team||'Player spotlight'),headline(),el('h4','bs-player-name',name(entry)));const value=stat(entry);if(value)editorial.append(value);if(story.body)editorial.append(copy());graphic.append(portrait,editorial);
+ }else if(story.type==='question'){
+  const text=el('div','bs-question-text');text.append(el('span','bs-kicker','The big question'),headline());if(story.body)text.append(copy());graphic.append(text);
+  if(resolved.length){const row=el('div','bs-question-strip');for(const entry of resolved){const item=el('div','bs-question-player');item.append(art(entry,'bs-question-art'),identity(entry));row.append(item);}graphic.append(row);}
+ }else if(story.type==='regulars'){
+  graphic.append(headline());const field=el('div','bs-regular-field');
+  for(const t of sides){const {games,regulars,unseen}=lineupStory(t),side=tint(el('section','bs-regular-team'),t);side.append(el('h4','bs-regular-team-name',t.name));
+   const group=(label,players,cls)=>{const row=el('section','bs-regular-group '+cls);row.append(el('span','bs-kicker',label));const strip=el('div','bs-regular-strip');for(const m of players){const item=el('div','bs-regular-player');item.append(playerArt(t,m,'bs-regular-art'),el('span','bs-regular-name',m.name));strip.append(item);}row.append(strip);side.append(row);};
+   if(regulars.length)group('Every recorded game · '+games+'/'+games,regulars,'bs-regular-main');
+   if(unseen.length)group('Not seen in '+games+' reviewed games',unseen,'bs-regular-secondary');
+   if(!regulars.length&&!unseen.length)side.append(el('p','bs-copy',games<2?'Too early to tell.':'No clear selection pattern yet.'));
+   field.append(side);
+  }graphic.append(field);if(story.body)graphic.append(copy());
  }else{
- const row=el('div','bd-editorial-players'+(story.type==='versus'?' bd-editorial-versus':''));
- for(const [i,p] of story.players.entries()){
- if(!p.team||!p.id)continue;
- const team=sides.find(t=>t.name===p.team),mon=team?.roster.find(m=>m.id===p.id);
- if(i===1&&story.type==='versus'&&row.children.length)row.append(el('span','bd-versus','VS'));
- const panel=team?tint(el('section','bd-editorial-player'),team):el('section','bd-editorial-player');
- if(mon){const identity=el('div','bd-editorial-identity');identity.append(el('p','bd-eyebrow',team.name),el('h4','',mon.name));panel.append(spotlightButton(team,mon,icon('taken',mon.name),'bd-editorial-art'),identity);const stat=storyStat(mon,story.metric);if(stat){const value=el('div','bd-editorial-stat');value.append(el('strong','',stat.value),el('span','',stat.label));identity.append(value);}else if(story.metric!=='none')identity.append(el('p','muted','Statistic unavailable'));}
- else panel.append(el('h4','',p.name||'Player unavailable'),el('p','muted',p.team+' · No longer in current roster'));
- row.append(panel);
- }if(row.children.length){row.classList.toggle('bd-editorial-solo',row.children.length===1);graphic.append(row);}else if(story.type==='custom'||story.type==='question')graphic.classList.add('bd-editorial-text-only');
+  // Custom editorial uses a headline-led spread, not the face-off component.
+  const text=el('div','bs-custom-text');text.append(headline());if(story.body)text.append(copy());graphic.append(text);
+  if(resolved.length){const visual=el('div','bs-custom-visual');for(const entry of resolved){const item=el('section','bs-custom-player');item.append(art(entry,'bs-custom-art'),identity(entry));visual.append(item);}graphic.append(visual);}else graphic.classList.add('bs-custom-textonly');
  }
- if(story.body){const lower=el('footer','bd-editorial-lower');lower.append(el('p','bd-editorial-copy',story.body));graphic.append(lower);}parent.append(graphic);
+ parent.append(graphic);
  }
  function renderStoryEditor(scene,sides){
  const state=current(),deck=state.stories;storyIndex=Math.max(0,Math.min(deck.length-1,storyIndex));
