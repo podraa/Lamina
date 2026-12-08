@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,readdirSync} from 'node:fs';
+const root=new URL('../public/',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8');
+test('all public HTML entry points load the shared typography layer',()=>{for(const p of readdirSync(root).filter(p=>p.endsWith('.html'))){assert.match(read(p),/<link rel="stylesheet" href="\/css\/lamina-typography\.css\?v=CP4\.350">/,p);}});
+test('Manrope is self-hosted variable font with license and sensible fallback',()=>{const css=read('css/lamina-typography.css'),font=readFileSync(new URL('assets/fonts/manrope-variable.ttf',root));assert.equal(font.readUInt32BE(0),0x00010000);assert.ok(font.length>100000);assert.match(read('assets/fonts/manrope-OFL.txt'),/SIL OPEN FONT LICENSE/i);assert.match(css,/font-weight:200 800;font-display:swap/);assert.match(css,/--lamina-type:Manrope/);assert.match(css,/\.bd-desk \.bd-spot-identity h2\{font-weight:650/);});
