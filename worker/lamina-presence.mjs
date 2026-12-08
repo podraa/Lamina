@@ -39,7 +39,7 @@ export async function handlePresence(request,env,ctx,getSession){
  if(await exists(db))await db.prepare('DELETE FROM lamina_live_presence WHERE user_id=?').bind(user.id).run();
  return reply(200,{saved:true});
  }
- if(p?.action!=='heartbeat'||p.share!==true||typeof p.section!=='string'||!Object.hasOwn(PRESENCE_SECTIONS,p.section))return reply(400,{error:'Explicit presence sharing required'});
+ if(p?.action!=='heartbeat'||p.share!==true||typeof p.section!=='string'||!Object.hasOwn(PRESENCE_SECTIONS,p.section))return reply(400,{error:'Invalid presence heartbeat'});
  if(!await exists(db))await db.prepare(PRESENCE_SCHEMA).run();
  await expirePresence(db,now);
  const result=await db.prepare(PRESENCE_UPSERT).bind(user.id,league,p.section,now,user.id,league).run();
