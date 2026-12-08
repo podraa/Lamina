@@ -5,6 +5,9 @@ const chrome=process.env.CHROME_BIN||'google-chrome',page=new URL('../tests/brow
 const fixture=fileURLToPath(new URL('../tests/browser/artwork-fixture.js',import.meta.url)),output=fileURLToPath(new URL('../artifacts/broadcast-grid/',import.meta.url));
 mkdirSync(output,{recursive:true});
 const ids={'Mega Garchomp Z':10309,'Slowking':199,'Clefable':36,'Mega Crabominable':10315,'Corviknight':823,'Dugtrio':51,'Mega Lopunny':10088,'Slowbro':80,'Tornadus-Therian':10019,'Genesect':649,'Glimmora':970,'Sylveon':700};
+// Read-only candidate audit: log dimensions, alpha and motion; do not publish video bytes.
+const audit=spawnSync(process.execPath,[fileURLToPath(new URL('./audit-hd-motion.mjs',import.meta.url))],{encoding:'utf8',timeout:50000,maxBuffer:100000});
+console.log(audit.stdout||'HD_MOTION_AUDIT unavailable');if(audit.error)console.log('HD motion audit blocked:',audit.error.message);
 const artwork={};
 await Promise.all(Object.entries(ids).map(async([name,id])=>{for(const url of ['https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/home/'+id+'.png','https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/'+id+'.png']){try{const r=await fetch(url,{signal:AbortSignal.timeout(5000)});if(!r.ok)continue;const bytes=Buffer.from(await r.arrayBuffer());if(bytes.length<1000||bytes.length>3000000||bytes[0]!==137||bytes[1]!==80)continue;artwork[name]='data:image/png;base64,'+bytes.toString('base64');break;}catch{}}}));
 console.log('Real HOME fixtures available:',Object.keys(artwork).length,'of',Object.keys(ids).length);
