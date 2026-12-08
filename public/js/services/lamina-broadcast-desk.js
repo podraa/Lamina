@@ -32,8 +32,21 @@ function talkingPoints(a,b){
  if(a&&b&&a.record&&b.record)lines.unshift(a.name+' ('+a.record.wins+'-'+a.record.losses+') meets '+b.name+' ('+b.record.wins+'-'+b.record.losses+'). What is at stake in the standings?');
  return lines;
 }
+// Card customisations are entertainment/editorial material, never parser facts.
+const cardFields={nickname:50,tagline:100,funFact:220,customLabel:32,customValue:64};
+function cleanCard(value){
+ const out={};for(const [key,max] of Object.entries(cardFields))out[key]=typeof value?.[key]==='string'?value[key].trim().slice(0,max):'';
+ out.hideStats=value?.hideStats===true;return out;
+}
+const cardKey=(account,league,season,team,id)=>'lamina:broadcast-card:'+JSON.stringify([account,league,season,team,id]);
+function cardStore(storage,scope){
+ const memory=new Map();
+ return {get(team,id){const k=cardKey(...scope,team,id);if(memory.has(k))return cleanCard(memory.get(k));try{return cleanCard(JSON.parse(storage?.getItem(k)||'null'));}catch{return cleanCard(null);}},
+ save(team,id,value){const k=cardKey(...scope,team,id),clean=cleanCard(value);memory.set(k,clean);try{if(!storage)throw Error('unavailable');storage.setItem(k,JSON.stringify(clean));return true;}catch{return false;}},
+ reset(team,id){const k=cardKey(...scope,team,id);memory.set(k,cleanCard(null));try{if(!storage)throw Error('unavailable');storage.removeItem(k);return true;}catch{return false;}}};
+}
 function render(root,data,u){
- const {el,btn,icon,heading,childrenEmpty,valid}=u;
+ const {el,btn,icon,heading,childrenEmpty,valid,accountId}=u;
  const desk=el('section','bd-desk');desk.tabIndex=-1;root.append(desk);
  const teams=data.teams||[],matches=data.matches||[];
  if(!teams.length){childrenEmpty(desk,'No published team overviews','Select a league with an active season and published rosters.');return;}
@@ -46,16 +59,69 @@ function render(root,data,u){
  const teamB=makeSelect('Team B',[['','Team overview only'],...teams.map(t=>[t.name,t.name])],matches[0]?.away||'');
  const actions=el('div','bd-actions');controls.append(actions);
  const states=new Map();let presentation=false,chapter='overview',metricKey='kills',editChapter='overview';
+ let storage=null;try{if(accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
+ const cards=cardStore(storage,[accountId||'session',data.league?.leagueId||'',data.season?.id||'']);
+ const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
+ let activeSpotlight=null;
+ spotlight.addEventListener('close',()=>{activeSpotlight=null;spotlight.replaceChildren();});
+ spotlight.addEventListener('click',e=>{if(e.target===spotlight)spotlight.close();});
+ function closeSpotlight(){if(spotlight.open)spotlight.close();}
+ function openSpotlight(t,m,edit=false){
+  if(!valid()||!m||!t)return;
+  activeSpotlight={t,m};renderSpotlight(t,m,edit&&!presentation);
+  if(!spotlight.open){try{spotlight.showModal();}catch{message.textContent='Unable to open the player card.';}}
+ }
+ function spotlightButton(t,m,child,cls='bd-spot-trigger'){
+  const button=btn('',()=>openSpotlight(t,m),cls);button.setAttribute('aria-label','Player spotlight: '+m.name);if(child)button.append(child);return button;
+ }
+ function renderSpotlight(t,m,edit){
+  spotlight.replaceChildren();
+  const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'),t);
+  const toolbar=el('div','bd-spot-toolbar');toolbar.append(el('span','bd-eyebrow','LAMINA · PLAYER SPOTLIGHT'));
+  const close=btn('Close ×',()=>closeSpotlight(),'bd-spot-control');toolbar.append(close);shell.append(toolbar);
+  const hero=el('div','bd-spot-hero'),art=el('div','bd-spot-art'),identity=el('div','bd-spot-identity');
+  art.append(el('span','bd-spot-number',m.points==null?'':String(m.points)),icon('taken',m.name));
+  identity.append(el('span','bd-eyebrow',t.name),el('h2','',m.name));
+  if(saved.nickname)identity.append(el('p','bd-spot-nickname','“'+saved.nickname+'”'));
+  if(saved.tagline)identity.append(el('p','bd-spot-tagline',saved.tagline));
+  if(t.lastRecordedCoach)identity.append(el('p','bd-spot-coach',t.lastRecordedCoach));
+  hero.append(art,identity);shell.append(hero);
+  if(!saved.hideStats){
+   const facts=el('div','bd-spot-facts');
+   const entries=[['Brought',m.reviewedGames>0?(m.bringExact?'':'≥')+bringCount(m):'N/A'],['KOs',fmt(m.kills)],['Damage',m.damage==null?'N/A':fmt(m.damage)+'%'],['Healing',m.healing==null?'N/A':fmt(m.healing)+'%']];
+   for(const [label,value] of entries){const item=el('div','bd-spot-fact');item.append(el('span','',label),el('strong','',value));facts.append(item);}shell.append(facts);
+   shell.append(el('p','bd-spot-source','Recorded season statistics'));
+  }
+  if(saved.funFact||saved.customLabel&&saved.customValue){
+   const extra=el('div','bd-spot-extra');extra.append(el('span','bd-eyebrow','CASTER’S TAKE'));
+   if(saved.customLabel&&saved.customValue){const custom=el('div','bd-spot-custom');custom.append(el('span','',saved.customLabel),el('strong','',saved.customValue));extra.append(custom);}
+   if(saved.funFact)extra.append(el('p','bd-spot-fun',saved.funFact));shell.append(extra);
+  }
+  if(edit){
+   const form=el('form','bd-spot-form'),fields={};
+   const labels={nickname:'Nickname',tagline:'Tagline / introduction',funFact:'Fun fact or personal take',customLabel:'Custom stat label',customValue:'Custom stat value'};
+   for(const [key,max] of Object.entries(cardFields)){const label=el('label','filter-field',labels[key]),input=el(key==='funFact'?'textarea':'input');if(key!=='funFact')input.type='text';input.maxLength=max;input.value=saved[key];input.placeholder=key==='nickname'?'e.g. The Swiss Army Mouse':key==='customLabel'?'e.g. Cheese stolen':key==='customValue'?'e.g. 47 wheels':'';label.append(input);form.append(label);fields[key]=input;}
+   const toggle=el('label','bd-spot-toggle'),check=el('input');check.type='checkbox';check.checked=saved.hideStats;toggle.append(check,el('span','','Hide recorded stats on this card'));form.append(toggle);
+   const buttons=el('div','bd-spot-buttons'),save=el('button','bd-spot-control bd-spot-save','Save card');save.type='submit';
+   const cancel=btn('Cancel',()=>renderSpotlight(t,m,false),'bd-spot-control');cancel.type='button';
+   const reset=btn('Reset custom text',()=>{const ok=cards.reset(t.name,m.id);renderSpotlight(t,m,false);if(!ok)message.textContent='Reset for this session only.';},'bd-spot-control');reset.type='button';
+   buttons.append(save,cancel,reset);form.append(buttons,el('p','bd-spot-source','Custom text stays on this browser, scoped to your account, league, season and Pokémon. It is not an official statistic.'));
+   form.addEventListener('submit',e=>{e.preventDefault();if(!valid()||presentation)return;const value=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));value.hideStats=check.checked;const ok=cards.save(t.name,m.id,value);renderSpotlight(t,m,false);if(!ok)spotlight.firstElementChild?.append(el('p','bd-spot-source','Browser storage unavailable; changes last for this session.'));});
+   shell.append(form);
+  }else if(!presentation){const editButton=btn('Edit spotlight',()=>renderSpotlight(t,m,true),'bd-spot-control');shell.append(editButton);}
+  spotlight.append(shell);
+ }
+
  const key=()=>JSON.stringify([fixture.value,teamA.value,teamB.value]);
  const current=()=>{const k=key();if(!states.has(k))states.set(k,{picks:new Map(),notes:''});return states.get(k);};
  const picked=t=>{const s=current();if(!s.picks.has(t.name))s.picks.set(t.name,new Set());return s.picks.get(t.name);};
  const full=btn('Presentation mode',async()=>{
   if(!valid())return;
-  presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';}else chapter=editChapter;desk.classList.toggle('bd-presenting',presentation);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
+  closeSpotlight();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';}else chapter=editChapter;desk.classList.toggle('bd-presenting',presentation);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
   if(presentation){try{if(desk.requestFullscreen)await desk.requestFullscreen();}catch{/* readable in-page presentation still works */}}
   else if(document.fullscreenElement===desk){try{await document.exitFullscreen();}catch{}}
  },'small-button');
- desk.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&presentation){presentation=false;chapter=editChapter;desk.classList.remove('bd-presenting');full.textContent='Presentation mode';paint();}});
+ desk.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&presentation){closeSpotlight();presentation=false;chapter=editChapter;desk.classList.remove('bd-presenting');full.textContent='Presentation mode';paint();}});
  const copy=btn('Copy video outline',async()=>{
   if(!valid())return;
   const a=teams.find(t=>t.name===teamA.value),b=teams.find(t=>t.name===teamB.value&&t.name!==a?.name);
@@ -71,12 +137,12 @@ function render(root,data,u){
  const warning=el('p','bd-warning',data.coverage?.partial?'Some past lineups are incomplete. Known appearances still count; missing Pokémon are not guessed.':'Past selections are recorded history, not predictions.');
  desk.append(warning,stage);
  const nav=el('nav','bd-chapters');nav.setAttribute('aria-label','Broadcast chapters');const navButtons=new Map(),navStrip=el('div','bd-nav-strip'),navStep=el('span','bd-nav-step');
- const go=id=>{if(!chapters.some(c=>c[0]===id))return;chapter=id;paint();};
+ const go=id=>{if(spotlight.open||!chapters.some(c=>c[0]===id))return;chapter=id;paint();};
  const step=delta=>{const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index])go(chapters[index][0]);};
  const prev=btn('‹ Back',()=>step(-1),'bd-nav-arrow'),next=btn('Next ›',()=>step(1),'bd-nav-arrow');
  for(const [id,label] of chapters){const b=btn(label,()=>go(id),'bd-chapter');navButtons.set(id,b);navStrip.append(b);}
  nav.append(prev,navStrip,navStep,next);desk.insertBefore(nav,stage);
- desk.addEventListener('keydown',e=>{if(!presentation||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||''))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}else if(e.key==='Escape'&&!document.fullscreenElement){e.preventDefault();full.click();}});
+ desk.addEventListener('keydown',e=>{if(spotlight.open||!presentation||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||''))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1);}else if(e.key==='Escape'&&!document.fullscreenElement){e.preventDefault();full.click();}});
  function metric(parent,label,value){const box=el('div','bd-metric');box.append(el('span','',label),el('strong','',value));parent.append(box);}
  function tint(node,t){if(t.colour)node.style.setProperty('--bd-team',t.colour);return node;}
  function panel(parent,t){
@@ -103,7 +169,7 @@ function render(root,data,u){
   const grid=el('div','bd-roster'),buttons=new Map();
   for(const m of t.roster){
    const tile=btn('',()=>{
-    if(presentation)return;
+    if(presentation){openSpotlight(t,m);return;}
     if(picks.has(m.id))picks.delete(m.id);else if(picks.size<6)picks.add(m.id);else{message.textContent='Choose at most six for '+t.name+'.';return;}
     message.textContent='';sync();
    },'bd-mon');
@@ -113,14 +179,16 @@ function render(root,data,u){
    else tile.append(el('span','bd-usage-empty'));
    const metrics=el('div','bd-mon-stats');
    metrics.append(el('span','',m.kills===null?'KOs: N/A':fmt(m.kills)+(m.kills===1?' KO':' KOs')),el('span','',m.damage===null?'Damage: N/A':fmt(m.damage)+'% damage'));tile.append(metrics);
-   buttons.set(m.id,{tile,m});grid.append(tile);
+   const cell=el('div','bd-mon-cell');cell.append(tile);
+   if(!presentation){const cardBtn=btn('Player card',()=>openSpotlight(t,m),'bd-card-edit');cardBtn.setAttribute('aria-label','Open player card for '+m.name);cell.append(cardBtn);}
+   buttons.set(m.id,{tile,m});grid.append(cell);
   }
   box.append(grid);
   function sync(){
    count.textContent='My predicted six · '+picks.size+'/6';clear.disabled=!picks.size;
    selection.replaceChildren();
    drawSix(selection,t,false);
-   for(const [id,{tile,m}] of buttons){tile.setAttribute('aria-pressed',String(picks.has(id)));tile.setAttribute('aria-label',m.name+'; '+bringLabel(m)+(picks.has(id)?'; selected':''));tile.disabled=presentation;}
+   for(const [id,{tile,m}] of buttons){tile.setAttribute('aria-pressed',String(picks.has(id)));tile.setAttribute('aria-label',m.name+'; '+bringLabel(m)+(picks.has(id)?'; selected':''));tile.disabled=false;if(presentation){tile.removeAttribute('aria-pressed');tile.setAttribute('aria-label','Player spotlight: '+m.name);}}
   }
   sync();
  }
@@ -128,7 +196,7 @@ function render(root,data,u){
   const selected=[...picked(t)].map(id=>t.roster.find(m=>m.id===id)).filter(Boolean);
   parent.classList.add('bd-six');if(showcase)parent.classList.add('bd-six-show');
   for(let i=0;i<6;i++){
-   const m=selected[i],slot=el('div','bd-six-slot'+(m?' bd-six-filled':''));slot.style.setProperty('--bd-index',String(i));
+   const m=selected[i],slot=m?spotlightButton(t,m,null,'bd-six-slot bd-six-filled'):el('div','bd-six-slot');slot.style.setProperty('--bd-index',String(i));
    slot.append(el('span','bd-slot-number',String(i+1).padStart(2,'0')));
    if(m){slot.append(icon('taken',m.name),el('strong','',m.name));if(showcase)slot.append(el('small','',bringLabel(m)));}
    else slot.append(el('span','bd-slot-empty','?'),el('small','','Open slot'));
@@ -145,7 +213,7 @@ function render(root,data,u){
   if(!rows.length){box.append(el('p','muted bd-empty','No positive recorded total.'));return;}
   const list=el('div','bd-leader-list');
   for(const [i,m] of rows.entries()){
-   const row=el('div','bd-leader'+(i===0?' bd-leader-feature':'')),identity=el('div','bd-leader-identity');
+   const row=spotlightButton(t,m,null,'bd-leader'+(i===0?' bd-leader-feature':'')),identity=el('div','bd-leader-identity');
    identity.append(icon('taken',m.name),el('span','',m.name));
    row.append(el('span','bd-place',String(i+1)),identity,el('strong','bd-leader-value',fmt(m[key])+unit));
    const track=el('div','bd-perf-track'),fill=el('span','bd-perf-fill');fill.style.width=(max>0?100*m[key]/max:0)+'%';track.append(fill);row.append(track);list.append(row);
@@ -157,7 +225,7 @@ function render(root,data,u){
   for(const g of t.recent){
    const row=el('div','bd-recent'),head=el('div','bd-recent-head'),result=g.winner==='W'?'Win':g.winner==='L'?'Loss':'Result unavailable';
    head.append(el('strong','','Week '+String(g.week).replace(/^week\s*/i,'')+' · '+g.opponent),el('span','bd-result',result));row.append(head,el('p','bd-small muted',g.complete?'':g.lineupSource==='observed'?'Replay lineup · roster match incomplete':'Some lineup slots unknown'));
-   const mons=el('div','bd-recent-mons');for(const name of g.lineup){const mon=el('span','bd-recent-mon');mon.append(icon('taken',name),el('small','',name));mons.append(mon);}for(let i=g.lineup.length;i<6;i++){const unknown=el('span','bd-recent-mon bd-recent-unknown');unknown.append(el('span','bd-slot-empty','?'),el('small','','Unknown'));mons.append(unknown);}row.append(mons);box.append(row);
+   const mons=el('div','bd-recent-mons');for(const name of g.lineup){const matched=t.roster.find(m=>m.name===name||m.id===name.toLowerCase().replace(/\s+/g,'-'));const mon=matched?spotlightButton(t,matched,null,'bd-recent-mon'):el('span','bd-recent-mon');mon.append(icon('taken',name),el('small','',name));mons.append(mon);}for(let i=g.lineup.length;i<6;i++){const unknown=el('span','bd-recent-mon bd-recent-unknown');unknown.append(el('span','bd-slot-empty','?'),el('small','','Unknown'));mons.append(unknown);}row.append(mons);box.append(row);
   }
  }
  function movesPanel(box,t){
@@ -171,7 +239,7 @@ function render(root,data,u){
    if(i===1)hero.append(el('div','bd-versus','VS'));
    const side=tint(el('article','bd-opening-side'),t),name=el('div','bd-opening-name');
    name.append(el('span','bd-eyebrow',i===0?'TEAM A':'TEAM B'),el('h2','',t.name),el('p','',t.lastRecordedCoach||'Coach not listed'));side.append(name);
-   const stars=el('div','bd-opening-stars');for(const m of t.roster.slice(0,3))stars.append(icon('taken',m.name));side.append(stars);
+   const stars=el('div','bd-opening-stars');for(const m of t.roster.slice(0,3))stars.append(spotlightButton(t,m,icon('taken',m.name),'bd-star-trigger'));side.append(stars);
    const record=el('div','bd-opening-record');record.append(el('strong','',t.record?t.record.wins+'–'+t.record.losses:'N/A'),el('span','','Season record'));side.append(record);
    const foot=el('div','bd-opening-foot');metric(foot,'Differential',t.record?(t.record.differential>0?'+':'')+fmt(t.record.differential):'N/A');metric(foot,'Games analysed',String(t.recordedGames));side.append(foot);hero.append(side);
   }
@@ -182,10 +250,10 @@ function render(root,data,u){
   let count=0;
   for(const [label,key,unit,prompt] of highlights){
    const mon=leaders(t,key)[0];if(!mon)continue;
-   const card=el('article','bd-story-card'),art=el('div','bd-story-art'),copy=el('div','bd-story-copy');art.append(icon('taken',mon.name));copy.append(el('span','bd-eyebrow',label),el('strong','',mon.name),el('p','bd-story-value',fmt(mon[key])+(unit.startsWith('%')?'':' ')+unit),el('p','bd-story-question',prompt));card.append(art,copy);box.append(card);count++;
+   const card=spotlightButton(t,mon,null,'bd-story-card'),art=el('div','bd-story-art'),copy=el('div','bd-story-copy');art.append(icon('taken',mon.name));copy.append(el('span','bd-eyebrow',label),el('strong','',mon.name),el('p','bd-story-value',fmt(mon[key])+(unit.startsWith('%')?'':' ')+unit),el('p','bd-story-question',prompt));card.append(art,copy);box.append(card);count++;
   }
   const regulars=t.roster.filter(m=>t.recordedGames>=2&&bringCount(m)===t.recordedGames);
-  if(regulars.length){const core=el('article','bd-core-story'),icons=el('div','bd-core-icons');for(const mon of regulars.slice(0,6))icons.append(icon('taken',mon.name));core.append(el('span','bd-eyebrow','THE REGULARS'),icons,el('strong','','Seen in every analysed game'),el('p','bd-story-question','Will the coach stick with the same core?'));box.append(core);count++;}
+  if(regulars.length){const core=el('article','bd-core-story'),icons=el('div','bd-core-icons');for(const mon of regulars.slice(0,6))icons.append(spotlightButton(t,mon,icon('taken',mon.name),'bd-spot-trigger'));core.append(el('span','bd-eyebrow','THE REGULARS'),icons,el('strong','','Seen in every analysed game'),el('p','bd-story-question','Will the coach stick with the same core?'));box.append(core);count++;}
   if(!count)box.append(el('p','muted bd-empty','Not enough recorded performance to highlight a player yet.'));
  }
  function paint(){
@@ -202,7 +270,7 @@ function render(root,data,u){
   if(chapter==='opening')matchupOpening(scene,sides);
   else if(chapter==='overview'){
    if(!presentation){const summary=el('div','bd-comparison'+(b?' bd-two':''));for(const t of sides)teamHeader(summary,t);scene.append(summary);}
-   band(scene,'The rosters',presentation?'Recorded appearances this season.':'Click a Pokémon to select your predicted six.',sides,rosterPanel);
+   band(scene,'The rosters',presentation?'Click a Pokémon for its player spotlight.':'Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);
   }else if(chapter==='prediction')band(scene,'My predicted lineups','My picks, not confirmed teams.',sides,predictionPanel);
   else if(chapter==='performance'){
    const picker=el('div','bd-metric-switch');for(const [key,label] of metricsList){const btnMetric=btn(label,()=>{metricKey=key;paint();},'bd-chapter');btnMetric.setAttribute('aria-pressed',String(metricKey===key));picker.append(btnMetric);}scene.append(picker);
@@ -220,5 +288,5 @@ function render(root,data,u){
  for(const select of [teamA,teamB])select.addEventListener('change',()=>{fixture.value='custom';if(teamA.value===teamB.value)teamB.value='';paint();});
  paint();
 }
-window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote};
+window.LaminaBroadcastDesk={render,talkingPoints,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore};
 })();
