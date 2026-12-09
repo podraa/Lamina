@@ -350,19 +350,19 @@ function render(root,data,u){
  if(savedSelection){fixture.value=savedSelection.fixture;teamA.value=savedSelection.a;teamB.value=savedSelection.b;}
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
  let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0,sceneWarmTimer=0;
- spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;window.LaminaHdMotion?.stop('spotlight');clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
+ spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;window.LaminaHdMotion?.stop('spotlight');clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){if(presentation){activateScouts(stage.firstElementChild);activateStory(stage.firstElementChild);}const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
  spotlight.addEventListener('click',e=>{if(e.target===spotlight)closeSpotlight();});
  function closeSpotlight(){if(!spotlight.open)return;window.LaminaHdMotion?.stop('spotlight');spotlight.close();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;}
  function openSpotlight(t,m,edit=false){
   if(!valid()||!m||!t)return;
-  const switching=spotlight.open;if(!switching){returnFocus=document.activeElement;spotlightDeck=scenePlayers();suspendedGrid=grid;grid?.suspend();}
+  const switching=spotlight.open;if(!switching){returnFocus=document.activeElement;spotlightDeck=scenePlayers();suspendedGrid=grid;grid?.suspend();window.LaminaHdMotion?.stopScene();}
   activeSpotlight={t,m};renderSpotlight(t,m,edit&&!presentation);
   if(!spotlight.open){try{spotlight.showModal();}catch{activeSpotlight=null;if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;message.textContent='Unable to open the player card.';return;}}
   if(presentation)spotlight.firstElementChild?.focus({preventScroll:true});
   spotlight.scrollTop=0;queuePortraitWarmup(t,m);
  }
  function portrait(name){if(portraitCache.has(name)){const node=portraitCache.get(name);portraitCache.delete(name);portraitCache.set(name,node);return node;}const node=workspaceIcon('taken',name,'broadcast'),img=node.querySelector('img');if(img)img.loading='eager';portraitCache.set(name,node);while(portraitCache.size>PORTRAIT_LIMIT)portraitCache.delete(portraitCache.keys().next().value);return node;}
- function queuePortraitWarmup(t,m){clearTimeout(warmTimer);clearTimeout(sceneWarmTimer);const deck=spotlightDeck.length?spotlightDeck:t.roster.map(m=>({t,m}));warmTimer=setTimeout(()=>{if(!spotlight.open||!valid()||!activeSpotlight||!desk.isConnected)return;const names=[];for(const delta of [1,-1]){const p=nextPlayer(deck,{t,m},delta);if(p){portrait(p.m.name);names.push(p.m.name);}}window.LaminaHdMotion?.warm(names,{motion:motionEnabled&&!reduced()});},180);}
+ function queuePortraitWarmup(t,m){clearTimeout(warmTimer);clearTimeout(sceneWarmTimer);const deck=spotlightDeck.length?spotlightDeck:t.roster.map(m=>({t,m}));warmTimer=setTimeout(()=>{if(!spotlight.open||!valid()||!activeSpotlight||!desk.isConnected)return;const names=[];for(const delta of [1,-1]){const p=nextPlayer(deck,{t,m},delta);if(p){portrait(p.m.name);names.push(p.m.name);}}window.LaminaHdMotion?.warm(names,{motion:motionEnabled&&!reduced(),recording:presentation});},180);}
  function warmScene(sides){
   clearTimeout(sceneWarmTimer);sceneWarmTimer=setTimeout(()=>{
    if(!valid()||!desk.isConnected||spotlight.open||!motionEnabled||reduced())return;
@@ -374,7 +374,7 @@ function render(root,data,u){
    const upcoming=state.stories.slice(chapter==='story'?storyIndex+1:0).find(s=>['feature','versus','question','custom'].includes(s.type));
    const storyNames=(upcoming?.players||[]).map(p=>sides.find(t=>t.name===p.team)?.roster.find(m=>m.id===p.id)?.name).filter(Boolean);
    const names=chapter==='opening'?[...aces,...scouts]:chapter==='moves'?[...nextScouts,...storyNames,...scouts]:chapter==='story'?[...storyNames,...featured]:chapter==='prediction'?[...scouts,...storyNames,...aces]:[...aces,...scouts,...storyNames];
-   window.LaminaHdMotion?.warm(names,{motion:true});
+   if(presentation&&chapter==='opening')return;window.LaminaHdMotion?.warm(names,{motion:true,recording:presentation});
   },350);
  }
  function activateScouts(root){for(const art of root?.querySelectorAll('[data-scout-motion]')||[]){window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),art.dataset.scoutMotion,{slot:art.dataset.scoutSlot,motion:motionEnabled&&!reduced()});}}
@@ -653,7 +653,7 @@ function render(root,data,u){
   });
   // Start with a clean loading frame, never a flash of the old poster.
   legacy.hidden=true;scene.classList.add('bd-grid-active');scene.classList.remove('bd-intro-wait','bd-intro-run');
-  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='record'?'record':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),previewFrame:t=>api.previewFrame(t),setHoldMode:mode=>api.setHoldMode(mode),get holdMode(){return api.holdMode;},get time(){return api.time;},markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
+  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='ultra'?'ultra':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;if(presentation)window.LaminaHdMotion?.recordingReady();queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),previewFrame:t=>api.previewFrame(t),setHoldMode:mode=>api.setHoldMode(mode),get holdMode(){return api.holdMode;},get time(){return api.time;},markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
   try{grid=factory(config);}catch(e){fallback(e);}
  }
  function matchupOpening(parent,sides){

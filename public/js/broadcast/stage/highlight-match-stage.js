@@ -9,12 +9,18 @@ const {W,H,LEAN,INK,PAPER,HOLD,SCENE_END,PACE,clamp,mix,progress,expoOut,glide,m
 let stageSerial=0;
 function createHighlightMatchStage({container,data,quality='live',autoplay=true,onPick=()=>{},onReady=()=>{},onFailure=()=>{}}){
  const canvas=document.createElement('canvas'),back=canvas.getContext('2d',{alpha:false,desynchronized:true}),foreground=document.createElement('canvas'),fg=foreground.getContext('2d');let ctx=back;if(!ctx||!fg)throw Error('Canvas unavailable');
- const scale=quality==='record'?2:1;canvas.width=W*scale;canvas.height=H*scale;canvas.className='lg-canvas';canvas.setAttribute('role','img');canvas.setAttribute('aria-label',(data.home?.name||'Home')+' versus '+(data.away?.name||'')+' highlight match');
+ // Recording does not require two 4K backing buffers. Keep the 1920x1080
+ const scale=quality==='ultra'?2:1;canvas.width=W*scale;canvas.height=H*scale;canvas.className='lg-canvas';canvas.setAttribute('role','img');canvas.setAttribute('aria-label',(data.home?.name||'Home')+' versus '+(data.away?.name||'')+' highlight match');
  const hits=document.createElement('div');hits.className='lg-hit-layer';const motionLayer=document.createElement('div');motionLayer.className='lg-motion-layer';motionLayer.setAttribute('aria-hidden','true');foreground.className='lg-foreground';foreground.width=W*scale;foreground.height=H*scale;foreground.setAttribute('aria-hidden','true');container.append(canvas,motionLayer,foreground,hits);
  const teams=[data.home,data.away].filter(Boolean).map((t,i)=>({...t,index:i,featured:(t.featured||[]).map(p=>({...p}))})),colors=palette(teams[0]?.color,teams[1]?.color);
  let disposed=false,raf=0,start=0,readyFlag=false,holdLocked=!autoplay,time=0,positions=[],lastFrame=0,frameMs=0,frameCount=0,skipPending=false,suspended=false,resumeAfterSuspend=false,frozenElapsed=0;
  const params=new URLSearchParams(location.search),debug=params.get('perf')==='1',showMarkers=params.get('markers')==='1';
- const stats={missing:[],formations:[],frameMs:0,frames:0,ready:false};
+ const stats={missing:[],formations:[],frameMs:0,frames:0,ready:false,draws:0,holdRedraws:0,renderMs:0,targetFps:60,pixels:2*canvas.width*canvas.height};
+ const efficient=quality!=='ultra';let lastDraw=-Infinity,slowFrames=0,healthyFrames=0,holdSignature=null;
+ const motionSignature=()=>[...moving.values()].map(e=>e.node.dataset.hdMotion).join('|');
+ function resetPacing(){lastDraw=-Infinity;slowFrames=0;healthyFrames=0;holdSignature=null;stats.targetFps=60;}
+ function pace(cost,delta){if(!efficient)return;const slow=cost>13||delta>26;if(slow){slowFrames++;healthyFrames=0;}else{slowFrames=Math.max(0,slowFrames-1);healthyFrames++;}if(stats.targetFps===60&&slowFrames>=8){stats.targetFps=30;slowFrames=0;healthyFrames=0;}else if(stats.targetFps===30&&healthyFrames>=90){stats.targetFps=60;healthyFrames=0;}}
+ function timedDraw(t,ambient=0){const before=performance.now();draw(t,ambient);stats.renderMs=performance.now()-before;return stats.renderMs;}
  // Preload both ace portraits before the 12-second timeline starts.
  const moving=new Map(),serial=++stageSerial,svgNS='http://www.w3.org/2000/svg',defsSvg=document.createElementNS(svgNS,'svg'),defs=document.createElementNS(svgNS,'defs');
  defsSvg.setAttribute('width','0');defsSvg.setAttribute('height','0');defsSvg.classList.add('lg-motion-defs');defsSvg.append(defs);motionLayer.append(defsSvg);
@@ -30,8 +36,8 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
    clip.id='lg-ace-clip-'+serial+'-'+i;clip.setAttribute('clipPathUnits','objectBoundingBox');clip.append(path);defs.append(clip);
    node.className='lg-motion-ace';node.dataset.slot='highlight-'+i;node.dataset.species=item.species;node.dataset.onstage='false';
    const placeholder=document.createElement('img');placeholder.alt='';placeholder.hidden=true;node.append(placeholder);motionLayer.append(node);
-   moving.set(item,{node,clip,path,source:api.sourceFor(item.species),geometry:null});
-   api.attach(node,item.species,{slot:node.dataset.slot});
+   const entry={node,clip,path,source:api.sourceFor(item.species),geometry:null,media:null,layoutKey:'',transformKey:'',clipKey:'',lightKey:''};moving.set(item,entry);
+   api.attach(node,item.species,{slot:node.dataset.slot});entry.media=node.querySelector('.lm-hd-webp,.lm-hd-video');
   }
  }
  function measureMotion(item,entry){
@@ -76,17 +82,19 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  function placeAce(item,box,{lit=1,local=null}={}){
   const e=moving.get(item);if(!frameMotion||e?.node.dataset.hdMotion!=='playing')return false;
   if(!e.geometry)e.geometry=measureMotion(item,e);
-  const g=e.geometry,b=L.contain(g,box),m=ctx.getTransform(),node=e.node,media=node.querySelector('.lm-hd-webp,.lm-hd-video');
+  const g=e.geometry,b=L.contain(g,box),m=ctx.getTransform(),node=e.node,media=e.media;
   const x=(m.a*b.x+m.e)/scale,y=(m.d*b.y+m.f)/scale,w=b.w*m.a/scale,h=b.h*m.d/scale;
   if(!media||w<=0||h<=0)return false;
-  node.style.left=x/W*100+'%';node.style.top=y/H*100+'%';node.style.width=w/W*100+'%';node.style.height=h/H*100+'%';
-  // The intrinsic video/image aspect stays unchanged. Crop only transparent
-  // padding measured before playback; never stretch the actual Pokémon.
-  media.style.left=-g.crop.x/g.crop.w*100+'%';media.style.top=-g.crop.y/g.crop.h*100+'%';media.style.width=g.nativeW/g.crop.w*100+'%';media.style.height=g.nativeH/g.crop.h*100+'%';
-  node.style.filter=lit<1?'brightness('+lit.toFixed(3)+')':'none';
+  // Reserve one fixed-size layer. Move and scale it with compositor transforms
+  // rather than changing left/top/width/height and invalidating layout each frame.
+  const layoutKey=[g.w,g.h,g.crop.x,g.crop.y,g.nativeW,g.nativeH].join(':');
+  if(e.layoutKey!==layoutKey){e.layoutKey=layoutKey;node.style.left='0';node.style.top='0';node.style.width=g.w/W*100+'%';node.style.height=g.h/H*100+'%';media.style.left=-g.crop.x/g.crop.w*100+'%';media.style.top=-g.crop.y/g.crop.h*100+'%';media.style.width=g.nativeW/g.crop.w*100+'%';media.style.height=g.nativeH/g.crop.h*100+'%';}
+  const transform='translate3d('+(x/g.w*100).toFixed(3)+'%,'+(y/g.h*100).toFixed(3)+'%,0) scale('+(w/g.w).toFixed(5)+','+(h/g.h).toFixed(5)+')';
+  if(e.transformKey!==transform){e.transformKey=transform;node.style.transform=transform;}
+  const light=lit<1?'brightness('+lit.toFixed(3)+')':'none';if(e.lightKey!==light){e.lightKey=light;node.style.filter=light;}
   if(local!==null&&local<1.1){const shear=LEAN*b.h/b.w/2;let d='';for(let k=0;k<12;k++){const q=expoOut(progress(local,.16+Math.abs(k-5.5)*.04,.86+Math.abs(k-5.5)*.04));if(q<=0)continue;
    const l=k===0?-shear-.05:k/12,r=k===11&&q>=1?1+shear+.05:(k+q)/12;d+='M '+(l+shear)+' 0 L '+(r+shear)+' 0 L '+(r-shear)+' 1 L '+(l-shear)+' 1 Z ';
-  }e.path.setAttribute('d',d);node.style.clipPath='url(#'+e.clip.id+')';}else node.style.clipPath='none';
+  }if(e.clipKey!==d){e.clipKey=d;e.path.setAttribute('d',d);node.style.clipPath='url(#'+e.clip.id+')';}}else if(e.clipKey!=='none'){e.clipKey='none';node.style.clipPath='none';}
   frameVisible.add(item);return true;
  }
  function syncAceMotion(){
@@ -140,7 +148,7 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  }else{plate(i?1050:260,410,480,250,'#1b222c',c.accent);text('ACE ART UNAVAILABLE',i?1290:500,550,24,PAPER,'center',430);}
  ctx.restore();front(()=>{const tx=i?1840:80;const q=expoOut(progress(local,.45,1.05));ctx.save();ctx.beginPath();ctx.rect(i?W-760:0,480,760,420);ctx.clip();plate(i?1110:65,506,740,272,'#080c13ed',c.accent);kicker('01 / '+String(team.featured.length).padStart(2,'0')+' · ACE',tx,557,c.accent,align);maskText(p?.species||'FEATURED PLAYER',tx,656,70,q,align,PAPER,670);maskText(team.name,tx,717,40,q,align,PAPER,670);kicker(team.manager||'COACH NOT RECORDED',tx,754,'#a0a9b7',align,16);ctx.restore();stageSlate(t);});}
  function shutter(t,a,b,closing=false){const p=glide(progress(t,a,b));for(let k=-2;k<27;k++){const q=clamp(p*1.32-k*.012,0,1);const travel=(closing?1-q:q)*(k%2?1:-1)*1250;ctx.save();ctx.translate(-LEAN*travel,travel);poly(slatPath(k*80,82),INK);ctx.restore();}}
- function draw(t,ambient=0){reset();time=clamp(t,0,HOLD);syncAceMotion();const sceneTime=time/PACE;if(!readyFlag){text('LAMINA / GRID',960,505,60,PAPER,'center',900,true);kicker('PREPARING MATCH ARTWORK',960,552,'#a1aab8','center');return;}
+ function draw(t,ambient=0){stats.draws++;if(t>=HOLD)stats.holdRedraws++;reset();time=clamp(t,0,HOLD);syncAceMotion();const sceneTime=time/PACE;if(!readyFlag){text('LAMINA / GRID',960,505,60,PAPER,'center',900,true);kicker('PREPARING MATCH ARTWORK',960,552,'#a1aab8','center');return;}
  if(sceneTime<.85){stageSlate(sceneTime);seamLine(sceneTime,false);}
  else if(sceneTime<3.4){hero(teams[0],sceneTime,sceneTime-.85);if(sceneTime<1.55)front(()=>shutter(sceneTime,.85,1.55));}
  else if(sceneTime<3.9){const p=glide(progress(sceneTime,3.4,3.9));ctx.save();ctx.translate(-W*p,0);hero(teams[0],sceneTime,2.55);ctx.restore();ctx.save();ctx.translate(W*(1-p),0);hero(teams[1]||teams[0],sceneTime,sceneTime-3.4);ctx.restore();const x=W*(1-p);front(()=>{poly([[x-LEAN*H*.5-20,0],[x-LEAN*H*.5+20,0],[x+LEAN*H*.5+20,H],[x+LEAN*H*.5-20,H]],INK);line(x-LEAN*H*.5,0,x+LEAN*H*.5,H,'#ced8e7',3);});}
@@ -156,14 +164,19 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  function updateHits(){const hidden=!(readyFlag&&time>=HOLD);if(hits.hidden!==hidden)hits.hidden=hidden;}
  function cancel(){if(raf)cancelAnimationFrame(raf);raf=0;}
  function tick(now){if(disposed||suspended)return;frameMs=lastFrame?now-lastFrame:0;lastFrame=now;stats.frameMs=frameMs;stats.frames=++frameCount;// RAF timestamps may precede performance.now() at an explicit hold unlock.
- const elapsed=Math.max(frozenElapsed,(now-start)/1000);frozenElapsed=elapsed;draw(Math.min(HOLD,elapsed),elapsed>HOLD&&!holdLocked?elapsed-HOLD:0);if(elapsed<HOLD||!holdLocked)raf=requestAnimationFrame(tick);else raf=0;}
- function begin(){if(disposed||holdLocked||suspended)return;cancel();frozenElapsed=0;time=0;lastFrame=0;start=performance.now();draw(0);raf=requestAnimationFrame(tick);}
+ const elapsed=Math.max(frozenElapsed,(now-start)/1000);frozenElapsed=elapsed;
+ // Native sprites continue at their own cadence. Once the poster settles,
+ // redraw only if playback/fallback state changes, not every display refresh.
+ if(efficient&&elapsed>=HOLD&&!holdLocked){const sig=motionSignature()+'|'+String(motionAllowed());if(time<HOLD||holdSignature!==sig){timedDraw(HOLD);holdSignature=motionSignature()+'|'+String(motionAllowed());}lastDraw=now;}
+ else if(now-lastDraw>=1000/stats.targetFps-1||time<HOLD&&elapsed>=HOLD){lastDraw=now;pace(timedDraw(Math.min(HOLD,elapsed),elapsed>HOLD&&!holdLocked?elapsed-HOLD:0),frameMs);}
+ if(elapsed<HOLD||!holdLocked)raf=requestAnimationFrame(tick);else raf=0;}
+ function begin(){if(disposed||holdLocked||suspended)return;cancel();resetPacing();frozenElapsed=0;time=0;lastFrame=0;start=performance.now();draw(0);raf=requestAnimationFrame(tick);}
  function play(){if(disposed||!readyFlag)return;cancel();suspended=false;resumeAfterSuspend=false;skipPending=false;holdLocked=false;if(!motionAllowed()||moving.size){begin();return;}draw(0);const epoch=prepareEpoch;prepareAceMotion().then(ok=>{if(ok&&epoch===prepareEpoch){rebuildFormation();begin();}else if(epoch===prepareEpoch&&!disposed&&!holdLocked)begin();});}
- function seek(t){if(disposed||!readyFlag)return;cancel();resumeAfterSuspend=false;frozenElapsed=clamp(t,0,HOLD);holdLocked=true;clearAceMotion();draw(clamp(t,0,HOLD));}
+ function seek(t){if(disposed||!readyFlag)return;cancel();resetPacing();resumeAfterSuspend=false;frozenElapsed=clamp(t,0,HOLD);holdLocked=true;clearAceMotion();draw(clamp(t,0,HOLD));}
  function skipToHold(){if(disposed)return;if(!readyFlag){skipPending=true;return;}seek(HOLD);}
- function setHoldMode(mode){holdLocked=mode==='locked';if(!readyFlag||disposed)return;if(holdLocked&&time>=HOLD)seek(HOLD);else if(!holdLocked&&time>=HOLD){cancel();startAceMotion();frozenElapsed=HOLD;start=performance.now()-HOLD*1000;lastFrame=0;draw(HOLD);raf=requestAnimationFrame(tick);}}
+ function setHoldMode(mode){holdLocked=mode==='locked';if(!readyFlag||disposed)return;if(holdLocked&&time>=HOLD)seek(HOLD);else if(!holdLocked&&time>=HOLD){cancel();resetPacing();startAceMotion();frozenElapsed=HOLD;start=performance.now()-HOLD*1000;lastFrame=0;draw(HOLD);raf=requestAnimationFrame(tick);}}
  function suspend(){if(disposed||suspended)return;suspended=true;resumeAfterSuspend=!!raf;cancel();clearAceMotion();draw(time);stats.suspended=true;}
- function resume(){if(disposed||!suspended)return;suspended=false;stats.suspended=false;if(resumeAfterSuspend&&readyFlag){startAceMotion();start=performance.now()-frozenElapsed*1000;lastFrame=0;raf=requestAnimationFrame(tick);}resumeAfterSuspend=false;}
+ function resume(){if(disposed||!suspended)return;resetPacing();suspended=false;stats.suspended=false;if(resumeAfterSuspend&&readyFlag){startAceMotion();start=performance.now()-frozenElapsed*1000;lastFrame=0;raf=requestAnimationFrame(tick);}resumeAfterSuspend=false;}
  function dispose(){disposed=true;cancel();clearAceMotion();if(readyFlag)draw(time);motionLayer.remove();foreground.remove();hits.remove();} // outgoing canvas retains its last frame until its shell is removed
  draw(0);
  const ready=(async()=>{try{await Promise.all([document.fonts?.load?.('800 72px Manrope'),document.fonts?.load?.('700 20px Manrope'),...teams.flatMap(team=>team.featured.map(async p=>{p.art=await A.acquire(p.urls,p.species);}))]);if(disposed)return false;for(const team of teams){team.featured=L.chooseEnsemble(team.featured,team.pins,3);for(const p of team.featured)if(p.front&&p.art.missing)stats.missing.push(p.species);}if(autoplay&&!skipPending)await prepareAceMotion();if(disposed)return false;rebuildFormation();readyFlag=true;stats.ready=true;draw(autoplay?0:HOLD);onReady(api);if(autoplay&&!skipPending&&!holdLocked)begin();else seek(HOLD);return true;}catch(e){if(!disposed)onFailure(e);return false;}})();

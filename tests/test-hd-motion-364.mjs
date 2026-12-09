@@ -71,3 +71,11 @@ test('story and highlight slots are scoped and replace previous scene media, not
  assert.equal(api.attach(highlight,'Slowbro',{slot:'story-1'}),false);
  api.stop();assert.equal(images[1].removed,true);assert.equal(videos[0].removed,true);
 });
+
+test('recording warmup never decodes hidden WebP and keeps only one paused video',()=>{
+ const {api,node,images,videos}=setup();
+ api.warm(['Mega Garchomp Z','Clefable','Mega Lopunny']);assert.equal(images.length,1);assert.equal(videos.length,2);
+ api.recordingReady();assert.equal(images[0].removed,true);
+ api.warm(['Slowbro','Mega Lopunny','Clefable'],{recording:true});assert.equal(images.length,1);assert.equal(videos[0].removed,true);assert.equal(videos.length,2);
+ api.attach(node,'Mega Lopunny');assert.equal(videos.length,2);api.stopScene();assert.equal(videos[1].removed,undefined);api.stop();
+});
