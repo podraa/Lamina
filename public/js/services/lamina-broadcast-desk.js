@@ -174,20 +174,31 @@ function storySuggestions(teams,movements){
 }
 // Optional preparation prompts, not automatic conclusions or changes to the saved deck.
 function editorialStarters(sides,deck=[]){
+ const teams=sides.slice(0,2);
  const eligible=t=>(t?.roster||[]).filter(m=>!m.performancePartial&&!m.rosterTimingUnverified&&Number.isInteger(m.kills)&&m.kills>0).sort((a,b)=>b.kills-a.kills||a.name.localeCompare(b.name));
- const chosen=sides.slice(0,2).map(t=>({t,m:eligible(t)[0]})).filter(x=>x.m);
+ const chosen=teams.map(t=>({t,m:eligible(t)[0]})).filter(x=>x.m);
  const player=x=>({team:x.t.name,id:x.m.id,name:x.m.name});
  const pair=chosen.length===2?chosen.map(player):[];
  const lead=[...chosen].sort((a,b)=>b.m.kills-a.m.kills||a.m.name.localeCompare(b.m.name))[0];
- const candidates=[
-  {type:'versus',headline:'The knockout comparison',players:pair,metric:'kills'},
-  {type:'feature',headline:lead?'A player to watch: '+lead.m.name:'A player to watch',players:lead?[player(lead)]:[],metric:'kills'},
-  {type:'question',headline:'What will decide this matchup?',players:[],metric:'none'},
-  {type:'regulars',headline:'The Regulars'}
- ];
- if(pair.length!==2)candidates[0].headline='The head-to-head';
+ const compare=pair.length===2?{type:'versus',headline:chosen[0].m.name+' vs '+chosen[1].m.name,body:'Recorded knockouts so far. Who will make the bigger impact in this matchup?',players:pair,metric:'kills'}:{type:'versus',headline:'The head-to-head',players:[],metric:'none'};
+ const feature={type:'feature',headline:lead?'A player to watch: '+lead.m.name:'A player to watch',body:lead?'Can '+lead.m.name+' convert its recorded knockout output into another strong performance?':'',players:lead?[player(lead)]:[],metric:lead?'kills':'none'};
+ const regulars=teams.map(t=>({t,...lineupStory(t)}));
+ // Ask about an actual revealed move when available. A revealed move is evidence
+ // of past usage, never a prediction of the next set or a tactical conclusion.
+ const knownMoves=teams.flatMap(t=>t.roster.filter(m=>!m.rosterTimingUnverified).flatMap(m=>(m.observedMoves||[]).filter(v=>typeof v.name==='string'&&v.name&&Number.isInteger(v.games)&&v.games>0).map(v=>({t,m,v}))));
+ knownMoves.sort((a,b)=>b.v.games-a.v.games||a.m.name.localeCompare(b.m.name)||a.v.name.localeCompare(b.v.name));
+ const move=knownMoves.find(x=>!lead||x.m.id!==lead.m.id||x.t.name!==lead.t.name)||knownMoves[0];
+ const core=regulars.find(x=>x.regulars.length>0);
+ let question={type:'question',headline:'What will decide this matchup?',players:[],metric:'none'};
+ if(move){
+  question={type:'question',headline:'Will '+move.m.name+' reveal something new?',body:move.v.name+' has been observed in '+move.v.games+' recorded '+(move.v.games===1?'game':'games')+'. Will the same approach return, or will the set change?',players:[player(move)],metric:'none'};
+ }else if(core){
+  const m=core.regulars[0];
+  question={type:'question',headline:'Stick with '+m.name+', or change the plan?',body:m.name+' appeared in all '+core.games+' recorded games. Will '+core.t.name+' keep its regular selection?',players:[player({t:core.t,m})],metric:'none'};
+ }
+ const candidates=[compare,feature,question,{type:'regulars',headline:'The Regulars'}];
  const seen=new Set(deck.map(s=>s.type));
- return cleanStories(candidates.filter(s=>(s.type!=='versus'||sides.length===2)&&!seen.has(s.type)));
+ return cleanStories(candidates.filter(s=>(s.type!=='versus'||teams.length===2)&&!seen.has(s.type)));
 }
 function storyStep(index,count,delta){const next=index+delta;return next>=0&&next<count?next:null;}
 const prepMemory=new Map();
