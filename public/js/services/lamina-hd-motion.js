@@ -9,7 +9,9 @@ const sources=Object.freeze({
  glimmora:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/3/3f/latest/20240103103946/Glimmora_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Glimmora_HOME.webm',width:596,height:677}),
  corviknight:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/b/b3/latest/20240103111528/Corviknight_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Corviknight_HOME.webm',width:989,height:841}),
  genesect:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/a/a8/latest/20240103105805/Genesect_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Genesect_HOME.webm',width:546,height:733}),
- sylveon:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/12/latest/20240103105800/Sylveon_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Sylveon_HOME.webm',width:384,height:579})
+ sylveon:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/12/latest/20240103105800/Sylveon_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Sylveon_HOME.webm',width:384,height:579}),
+ 'kommo-o':Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/7/7b/latest/20240103110832/Kommo-o_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Kommo-o_HOME.webm',width:721,height:856}),
+ 'tornadus-therian':Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/1d/latest/20240103110105/Tornadus_t%C3%B3tem_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Tornadus_t%C3%B3tem_HOME.webm',width:916,height:738})
 });
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
