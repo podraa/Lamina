@@ -286,6 +286,7 @@ function render(root,data,u){
  function disposeGrid(){if(grid){grid.dispose();grid=null;delete window.__broadcast;}}
  function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;stage.firstElementChild?.classList.remove('bd-scene-arrive');stage.classList.remove('bd-stage-transitioning');}
  function departScene(transition){
+  for(const slot of ['scout-0','scout-1','story-0','story-1'])window.LaminaHdMotion?.stop(slot);
   removeLeaving();const previous=stage.firstElementChild;disposeGrid();
   if(!motionOn()||transition==='cut'||!previous||previous.dataset.onAir!=='true')return null;
   // Preserve the actual outgoing frame without interactive/focusable copies.
@@ -337,7 +338,7 @@ function render(root,data,u){
   nameObserver.observe(stage);
  }
  document.fonts?.ready?.then(()=>{if(desk.isConnected&&valid()){queueNames();queueFit();}});
- function stopKeys(preserveWarm=false){introGeneration++;if(preserveWarm){for(const slot of ['spotlight','scout-0','scout-1'])window.LaminaHdMotion?.stop(slot);}else window.LaminaHdMotion?.stop();clearTimeout(sceneWarmTimer);clearTimeout(warmTimer);disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
+ function stopKeys(preserveWarm=false){introGeneration++;if(preserveWarm){for(const slot of ['spotlight','scout-0','scout-1','story-0','story-1','highlight-0','highlight-1'])window.LaminaHdMotion?.stop(slot);}else window.LaminaHdMotion?.stop();clearTimeout(sceneWarmTimer);clearTimeout(warmTimer);disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
  // Artwork has reserved dimensions; late loads must not rescale a whole on-air scene.
  function startKeys(){stopKeys(true);releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
  let storage=sync||null;try{if(!storage&&accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
@@ -369,11 +370,15 @@ function render(root,data,u){
    const visible=[...stage.firstElementChild?.querySelectorAll('[data-scout-motion]')||[]].map(n=>n.dataset.scoutMotion);
    const featured=sides.flatMap(t=>featuredPlayers(t,posterPins(state.openingPins.get(t.name)||[]),[...(state.picks.get(t.name)||[])]).map(m=>m.name));
    const nextScouts=visible.flatMap(name=>{const t=sides.find(t=>t.roster.some(m=>m.name===name));const roster=scoutingCandidates(t),i=roster.findIndex(m=>m.name===name);return roster.length>1?[roster[(i+1)%roster.length].name]:[];});
-   const names=chapter==='moves'?[...nextScouts,...scouts,...featured]:[...scouts,...featured];
+   const aces=sides.flatMap(t=>featuredPlayers(t,posterPins(state.openingPins.get(t.name)||[]),[...(state.picks.get(t.name)||[])]).slice(0,1).map(m=>m.name));
+   const upcoming=state.stories.slice(chapter==='story'?storyIndex+1:0).find(s=>['feature','versus','question','custom'].includes(s.type));
+   const storyNames=(upcoming?.players||[]).map(p=>sides.find(t=>t.name===p.team)?.roster.find(m=>m.id===p.id)?.name).filter(Boolean);
+   const names=chapter==='opening'?[...aces,...scouts]:chapter==='moves'?[...nextScouts,...storyNames,...scouts]:chapter==='story'?[...storyNames,...featured]:chapter==='prediction'?[...scouts,...storyNames,...aces]:[...aces,...scouts,...storyNames];
    window.LaminaHdMotion?.warm(names,{motion:true});
   },350);
  }
  function activateScouts(root){for(const art of root?.querySelectorAll('[data-scout-motion]')||[]){window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),art.dataset.scoutMotion,{slot:art.dataset.scoutSlot,motion:motionEnabled&&!reduced()});}}
+ function activateStory(root){if(!presentation)return;for(const [i,art] of [...root?.querySelectorAll('[data-story-motion]')||[]].slice(0,2).entries()){window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),art.dataset.storyMotion,{slot:'story-'+i,motion:motionEnabled&&!reduced()});}}
  function markPlayer(button,t,m){button.dataset.bdPlayer=playerKey(t.name,m.id);return button;}
  function scenePlayers(){
   const players=new Map(teams.flatMap(t=>t.roster.map(m=>[playerKey(t.name,m.id),{t,m}])));
@@ -464,7 +469,7 @@ function render(root,data,u){
  clean.setAttribute('aria-keyshortcuts','H');
  function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));queueFit();if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
  const replay=btn('Replay intro (R)',replayIntro,'small-button bd-motion-replay');replay.setAttribute('aria-keyshortcuts','R');
- const motion=btn(motionEnabled?'Motion: On':'Motion: Off',()=>{motionEnabled=!motionEnabled;try{storage?.setItem(motionKey,JSON.stringify(motionEnabled));}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else{grid?.setHoldMode('ambient');activateScouts(stage.firstElementChild);warmScene(selectedTeams());}},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed',String(motionEnabled));
+ const motion=btn(motionEnabled?'Motion: On':'Motion: Off',()=>{motionEnabled=!motionEnabled;try{storage?.setItem(motionKey,JSON.stringify(motionEnabled));}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else{grid?.setHoldMode('ambient');activateScouts(stage.firstElementChild);activateStory(stage.firstElementChild);warmScene(selectedTeams());}},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed',String(motionEnabled));
  const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
  thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
  const thumbnail=btn('Create thumbnail',()=>{
@@ -648,7 +653,7 @@ function render(root,data,u){
   });
   // Start with a clean loading frame, never a flash of the old poster.
   legacy.hidden=true;scene.classList.add('bd-grid-active');scene.classList.remove('bd-intro-wait','bd-intro-run');
-  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='record'?'record':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
+  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='record'?'record':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),setHoldMode:mode=>api.setHoldMode(mode),get holdMode(){return api.holdMode;},get time(){return api.time;},markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
   try{grid=factory(config);}catch(e){fallback(e);}
  }
  function matchupOpening(parent,sides){
@@ -707,7 +712,7 @@ function render(root,data,u){
  for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bs-left':'--bs-right',t.colour);
   const folio=el('div','bs-editorial-folio');folio.append(el('span','','LAMINA / MATCH PREVIEW'),el('span','',storyTypes[story.type]));graphic.append(folio);
  const resolved=story.players.filter(p=>p.team&&p.id).map(p=>{const team=sides.find(t=>t.name===p.team);return {p,team,mon:team?.roster.find(m=>m.id===p.id)};});
- const playerArt=(team,mon,cls)=>tint(spotlightButton(team,mon,icon('taken',mon.name),cls),team);
+ const playerArt=(team,mon,cls)=>{const node=tint(spotlightButton(team,mon,icon('taken',mon.name),cls),team);if(cls!=='bs-regular-art'){node.dataset.storyMotion=mon.name;if(presentation)node.classList.add('bd-spot-atomic');}return node;};
  const art=(entry,cls)=>entry?.mon?playerArt(entry.team,entry.mon,cls):el('div',cls+' bs-missing',entry?.p?.name?'Player no longer on roster':'Select a player');
  const name=(entry)=>entry?.mon?.name||entry?.p?.name||'Player not selected';
  const headline=()=>el('h3','bs-headline',story.headline||storyTypes[story.type]);
@@ -835,7 +840,7 @@ function render(root,data,u){
    renderStoryEditor(scene,sides);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture to your account when sync is available.'));scene.append(notes);
   }
-  stage.append(scene);fitNow(true);fitPlayerNames(scene);activateScouts(scene);warmScene(sides);if(motionOn()&&outgoing&&chapter!=='opening')scene.classList.add('bd-scene-arrive');finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
+  stage.append(scene);fitNow(true);fitPlayerNames(scene);activateScouts(scene);activateStory(scene);warmScene(sides);if(motionOn()&&outgoing&&chapter!=='opening')scene.classList.add('bd-scene-arrive');finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
   // Scene redraws replace the focused element. Keep keyboard
   // navigation available after every on-air redraw, not just arrow presses.
   if(presentation&&!spotlight.open)desk.focus({preventScroll:true});

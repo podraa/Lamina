@@ -33,7 +33,7 @@ function sourceFor(name){
  const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id==='mega-garchomp-z'?'garchomp-mega-z':id==='mega-crabominable'?'crabominable-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
 }
 function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')!=='0'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
-// Three visible slots maximum: the two selected scouting portraits and
+// Three visible slots maximum: two featured portraits in the current scene and
 // one player card. A small native preload pool reuses media elements without
 // proxying or copying third-party assets. Never preload the whole roster.
 const active=new Map(),warmPool=new Map(),WARM_LIMIT=3;
@@ -68,9 +68,12 @@ function stopSlot(slot){
 }
 function stop(slot){if(slot){stopSlot(slot);return;}for(const k of [...active.keys()])stopSlot(k);clearWarm();}
 function attach(node,name,{motion=true,slot='spotlight'}={}){
- const scout=slot==='scout-0'||slot==='scout-1';
- if(!node||(slot!=='spotlight'&&!scout))return false;
- if(scout?!node.closest('.bd-desk .bd-scout-art'):!node.closest('.bd-desk .bd-spotlight-dialog .bd-spot-art'))return false;
+ const scout=slot==='scout-0'||slot==='scout-1',story=slot==='story-0'||slot==='story-1',highlight=slot==='highlight-0'||slot==='highlight-1';
+ if(!node||(slot!=='spotlight'&&!scout&&!story&&!highlight))return false;
+ const selector=scout?'.bd-desk .bd-scout-art':story?'.bd-desk .bs-slide [data-story-motion]':highlight?'.bd-desk .lg-motion-ace':'.bd-desk .bd-spotlight-dialog .bd-spot-art';
+ if(!node.closest(selector))return false;
+ // Scene slots are mutually exclusive: at most two scene portraits plus a card.
+ if(slot!=='spotlight'){const family=slot.split('-')[0];for(const k of [...active.keys()])if(k!=='spotlight'&&!k.startsWith(family+'-'))stopSlot(k);}
  const source=sourceFor(name),prior=active.get(slot);
  if(prior?.node===node&&prior.source===source&&motion&&enabled())return true;
  stopSlot(slot);node.dataset.hdMotion='still';

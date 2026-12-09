@@ -16,3 +16,10 @@
 .bd-motion-outgoing:has(.bd-grid-active){animation:lg-shutter-close .36s cubic-bezier(.76,0,.24,1) both}
 @keyframes lg-shutter-close{0%{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}100%{clip-path:polygon(0 0,0 0,0 100%,0 100%)}}
 @media(prefers-reduced-motion:reduce){.bd-motion-outgoing:has(.bd-grid-active){animation:none!important}}
+
+/* Final poster ace media shares the canvas formation coordinates. */
+.bd-desk .lg-motion-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
+.bd-desk .lg-hit-layer{z-index:2}
+.bd-desk .lg-motion-ace{position:absolute;overflow:hidden;visibility:hidden;pointer-events:none}
+.bd-desk .lg-motion-ace[data-onstage="true"]{visibility:visible}
+.bd-desk .lg-motion-ace>.lm-hd-video,.bd-desk .lg-motion-ace>.lm-hd-webp{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
