@@ -84,7 +84,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    if(String(tag).toLowerCase()==='video'){
      let src='';Object.defineProperty(node,'src',{get:()=>src,set:v=>{src=v;}});
      node.canPlayType=()=> 'probably';node.pause=()=>{};node.load=()=>{};
-     node.play=()=>{const source=window.LaminaHdMotion.sourceFor(node.closest('.bd-scout-art')?.dataset.scoutMotion||dialog.querySelector('h2').textContent);
+     node.play=()=>{const source=window.LaminaHdMotion.sourceFor(node.closest('.bd-scout-art')?.dataset.scoutMotion||node.closest('[data-story-motion]')?.dataset.storyMotion||node.closest('.lg-motion-ace')?.dataset.species||dialog.querySelector('h2').textContent);
        Object.defineProperty(node,'videoWidth',{configurable:true,value:source.width});
        Object.defineProperty(node,'videoHeight',{configurable:true,value:source.height});
        delayedPlayback=()=>node.dispatchEvent(new Event('playing'));return Promise.resolve();};
@@ -99,6 +99,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    button('Presentation mode').click();
    for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);
    window.__broadcast.seek(HOLD);
+   assert(!stage.querySelector('.lg-motion-ace'),'locked poster must stay static');key('f');await sleep(80);const aces=[...stage.querySelectorAll('.lg-motion-ace')];assert(aces.length===2,'ambient poster ace slots missing');delayedPlayback();await sleep(80);assert(aces.every(n=>n.dataset.onstage==='true'),'ambient poster animation not active');key('f');await sleep(40);assert(!stage.querySelector('.lg-motion-ace'),'locking poster did not release ace animations');
    key('ArrowRight');
    const supported=[...stage.firstElementChild.querySelectorAll('[data-bd-player]')].find(n=>n.getClientRects().length&&/clefable/i.test(n.dataset.bdPlayer));
    assert(supported,'supported Clefable card unavailable in overview');supported.click();
