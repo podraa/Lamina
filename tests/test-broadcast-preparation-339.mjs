@@ -21,4 +21,4 @@ test('preparation updates save immediately, presentation leaves preparation unto
 });
 test('highlight opening uses one consistent metric row and drops redundant team labels',()=>{const opening=js.slice(js.indexOf(' function matchupOpening'),js.indexOf(' function storyPanel'));assert.match(js,/\['opening','Highlight Match'\]/);assert.match(js,/chapter==='opening'\?'Highlight Match'/);assert.doesNotMatch(opening,/TEAM A|TEAM B|Games analysed/);assert.match(opening,/metric\(score,'Season record'/);assert.match(opening,/metric\(score,'Differential'/);assert.match(css,/\.bd-opening-side::before\{display:none\}/);});
 
-test('recent lineup evidence precedes predicted six in the shared chapter order',()=>{assert.match(js,/\['overview','Team overview'\],\['history','Recent lineups'\],\['prediction','Predicted six'\],\['moves','Revealed moves'\],\['story','Storylines'\]/);});
+test('recent lineup evidence precedes predicted six in the shared chapter order',()=>{assert.match(js,/\['overview','Team overview'\],\['history','Recent lineups'\],\['prediction','Predicted six'\],\['moves','Scouting Report'\],\['story','Storylines'\]/);});
