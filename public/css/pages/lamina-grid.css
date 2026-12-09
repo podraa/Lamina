@@ -31,3 +31,6 @@
 .bd-desk .lg-hit-layer{z-index:3}
 .bd-desk .lg-motion-defs{position:absolute;width:0;height:0;pointer-events:none}
 .bd-desk .lg-motion-ace>.lm-hd-video,.bd-desk .lg-motion-ace>.lm-hd-webp{max-width:none;max-height:none;object-fit:fill;object-position:initial;transform:none;right:auto;bottom:auto}
+
+/* CP4.379: fixed media geometry and compositor-only camera movement. */
+.bd-desk .lg-motion-ace{transform-origin:0 0;will-change:transform;contain:layout paint}
