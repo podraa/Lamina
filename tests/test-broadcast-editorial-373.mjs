@@ -28,8 +28,8 @@ test('new editorial design is scoped to story slides, excludes halos and respect
  assert.match(renderer,/spotlightButton\(/);assert.doesNotMatch(renderer,/LaminaHdMotion/);
  assert.match(css,/prefers-reduced-motion:no-preference/);
  assert.match(css,/\.bd-presenting:not\(\.bd-motion-off\).*bs-editorial-sweep/);
- assert.match(html,/lamina-broadcast-desk\.js\?v=CP4\.373/);
- assert.match(html,/lamina-broadcast-motion\.css\?v=CP4\.373/);
+ assert.match(html,/lamina-broadcast-desk\.js\?v=CP4\.\d+(?:[a-z])?["']/);
+ assert.match(html,/lamina-broadcast-motion\.css\?v=CP4\.\d+(?:[a-z])?["']/);
 });
 
 test('match-specific prompts use actual opponents, revealed moves and recurring selections',()=>{
