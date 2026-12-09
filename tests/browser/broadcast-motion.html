@@ -87,6 +87,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
        Object.defineProperty(node,'videoHeight',{configurable:true,value:source.height});
        node.dispatchEvent(new Event('playing'));return Promise.resolve();};
      videos.push(node);
+   }else if(String(tag).toLowerCase()==='img'){
+     const original=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');let overlaySrc='';
+     Object.defineProperty(node,'src',{get(){return node.classList.contains('lm-hd-webp')?overlaySrc:original.get.call(node);},set(v){if(!node.classList.contains('lm-hd-webp')){original.set.call(node,v);return;}overlaySrc=v;Object.defineProperty(node,'naturalWidth',{configurable:true,value:512});Object.defineProperty(node,'naturalHeight',{configurable:true,value:512});node.dispatchEvent(new Event('load'));}});
    }return node;
  };
  try{
@@ -106,6 +109,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    key('ArrowRight');assert(!video.isConnected,'old video still connected after card swap');
    assert(desk.querySelectorAll('video').length<=1,'multiple card videos');
    key('Escape');await sleep(20);assert(!desk.querySelector('video'),'video remained after dismissal');
+   const mega=[...stage.firstElementChild.querySelectorAll('[data-bd-player]')].find(n=>n.getClientRects().length&&/mega.garchomp.z/i.test(n.dataset.bdPlayer));
+   assert(mega,'Mega Garchomp Z spotlight unavailable');mega.click();
+   const megaPortrait=dialog.querySelector('.bd-spot-art .mon-glyph'),animated=megaPortrait?.querySelector('.lm-hd-webp');
+   assert(animated&&megaPortrait.dataset.hdMotion==='playing','WebP spotlight not attached');
+   assert(getComputedStyle(animated).opacity==='1'&&getComputedStyle(animated).visibility==='visible','WebP overlay hidden');
+   assert(getComputedStyle(megaPortrait.querySelector('img:not(.lm-hd-webp)')).visibility==='hidden','static artwork still visible');
+   key('Escape');await sleep(20);assert(!animated.isConnected&&!desk.querySelector('.lm-hd-webp'),'WebP remained after dismissal');
    key('q');await sleep(20);
  }finally{document.createElement=realCreate;}
  if(!failed){document.getElementById('root').remove();result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight+' · '+Object.keys(window.__gridSmokeArtwork||{}).length+' real assets';}
