@@ -172,6 +172,23 @@ function storySuggestions(teams,movements){
  for(const movement of movements.slice(0,8))out.push({type:'movement',headline:'Roster changes',movement:movement.key});
  return cleanStories(out);
 }
+// Optional preparation prompts, not automatic conclusions or changes to the saved deck.
+function editorialStarters(sides,deck=[]){
+ const eligible=t=>(t?.roster||[]).filter(m=>!m.performancePartial&&!m.rosterTimingUnverified&&Number.isInteger(m.kills)&&m.kills>0).sort((a,b)=>b.kills-a.kills||a.name.localeCompare(b.name));
+ const chosen=sides.slice(0,2).map(t=>({t,m:eligible(t)[0]})).filter(x=>x.m);
+ const player=x=>({team:x.t.name,id:x.m.id,name:x.m.name});
+ const pair=chosen.length===2?chosen.map(player):[];
+ const lead=[...chosen].sort((a,b)=>b.m.kills-a.m.kills||a.m.name.localeCompare(b.m.name))[0];
+ const candidates=[
+  {type:'versus',headline:'The knockout comparison',players:pair,metric:'kills'},
+  {type:'feature',headline:lead?'A player to watch: '+lead.m.name:'A player to watch',players:lead?[player(lead)]:[],metric:'kills'},
+  {type:'question',headline:'What will decide this matchup?',players:[],metric:'none'},
+  {type:'regulars',headline:'The Regulars'}
+ ];
+ if(pair.length!==2)candidates[0].headline='The head-to-head';
+ const seen=new Set(deck.map(s=>s.type));
+ return cleanStories(candidates.filter(s=>(s.type!=='versus'||sides.length===2)&&!seen.has(s.type)));
+}
 function storyStep(index,count,delta){const next=index+delta;return next>=0&&next<count?next:null;}
 const prepMemory=new Map();
 function featuredPlayers(team,pins=[],predicted=[]){
@@ -619,8 +636,9 @@ function render(root,data,u){
  if(!story){parent.append(el('p','bd-empty muted','No storylines selected.'));return;}
  const graphic=el('article','bs-slide bs-'+story.type+' bs-motion-stage');graphic.dataset.tone=story.tone||'team';
  for(const [i,t] of sides.entries())if(t.colour)graphic.style.setProperty(i===0?'--bs-left':'--bs-right',t.colour);
+  const folio=el('div','bs-editorial-folio');folio.append(el('span','','LAMINA / MATCH PREVIEW'),el('span','',storyTypes[story.type]));graphic.append(folio);
  const resolved=story.players.filter(p=>p.team&&p.id).map(p=>{const team=sides.find(t=>t.name===p.team);return {p,team,mon:team?.roster.find(m=>m.id===p.id)};});
- const playerArt=(team,mon,cls)=>halo(spotlightButton(team,mon,icon('taken',mon.name),cls),mon.name);
+ const playerArt=(team,mon,cls)=>tint(spotlightButton(team,mon,icon('taken',mon.name),cls),team);
  const art=(entry,cls)=>entry?.mon?playerArt(entry.team,entry.mon,cls):el('div',cls+' bs-missing',entry?.p?.name?'Player no longer on roster':'Select a player');
  const name=(entry)=>entry?.mon?.name||entry?.p?.name||'Player not selected';
  const headline=()=>el('h3','bs-headline',story.headline||storyTypes[story.type]);
@@ -687,7 +705,14 @@ function render(root,data,u){
  function commit(){if(!valid()||presentation)return;savePreparation();paint();}
  function add(story){if(!valid()||presentation||deck.length>=24)return;deck.push(cleanStories([story])[0]);storyIndex=deck.length-1;commit();}
  const addButton=btn('Add graphic',()=>add({type:select.value,headline:storyTypes[select.value],metric:select.value==='feature'||select.value==='versus'?'kills':'none'}),'small-button');addButton.disabled=deck.length>=24;
- bar.append(select,addButton);controls.append(el('h3','','Storyline editor'),bar);
+ bar.append(select,addButton);controls.append(el('h3','','Storyline editor'),el('p','muted bs-editorial-help','Build a short editorial segment: a comparison, a featured player, a question for the match, and The Regulars. Headlines and commentary are yours; the selected statistics are recorded data.'),bar);
+  const starters=editorialStarters(sides,deck);
+  if(starters.length){
+   const prompts=el('div','bs-editorial-starters');
+   prompts.append(el('span','bd-eyebrow','Start with a story'));
+   for(const suggestion of starters){const label=storyTypes[suggestion.type];prompts.append(btn('+ '+label,()=>add(suggestion),'small-button'));}
+   const fill=btn('Add missing story formats',()=>{if(!valid()||presentation)return;const additions=editorialStarters(sides,deck).slice(0,24-deck.length);if(!additions.length)return;const first=deck.length;deck.push(...additions);storyIndex=first;commit();},'small-button');fill.disabled=deck.length>=24;prompts.append(fill);controls.append(prompts);
+  }
  const movements=fixtureMovements(sides),suggestions=storySuggestions(sides,movements).slice(0,12);
  if(suggestions.length){const group=el('div','bd-editorial-suggestions');group.append(el('span','bd-eyebrow','Suggestions'));for(const suggestion of suggestions){const move=movements.find(m=>m.key===suggestion.movement);const label=suggestion.type==='movement'?'Week '+move?.week+' · '+move?.franchises.map(f=>f.franchise).join(' / '):suggestion.headline+' · '+suggestion.players[0].name;group.append(btn('+ '+label,()=>add(suggestion),'small-button'));}controls.append(group);}
  const strip=el('div','bd-editorial-strip');for(const [i,s] of deck.entries()){const b=btn((i+1)+'. '+(s.headline||storyTypes[s.type]),()=>{storyIndex=i;commit();},'bd-chapter');b.setAttribute('aria-pressed',String(i===storyIndex));strip.append(b);}controls.append(strip);
@@ -751,5 +776,5 @@ function render(root,data,u){
  if(!savedSelection)savePreparation();
  paint();
 }
-window.LaminaBroadcastDesk={render,recentWeekWindow,fittedNameSize,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
+window.LaminaBroadcastDesk={render,recentWeekWindow,fittedNameSize,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,editorialStarters,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
 })();
