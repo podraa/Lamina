@@ -374,7 +374,7 @@ function render(root,data,u){
    const upcoming=state.stories.slice(chapter==='story'?storyIndex+1:0).find(s=>['feature','versus','question','custom'].includes(s.type));
    const storyNames=(upcoming?.players||[]).map(p=>sides.find(t=>t.name===p.team)?.roster.find(m=>m.id===p.id)?.name).filter(Boolean);
    const names=chapter==='opening'?[...aces,...scouts]:chapter==='moves'?[...nextScouts,...storyNames,...scouts]:chapter==='story'?[...storyNames,...featured]:chapter==='prediction'?[...scouts,...storyNames,...aces]:[...aces,...scouts,...storyNames];
-   if(presentation&&chapter==='opening'){window.LaminaHdMotion?.recordingReady();return;}window.LaminaHdMotion?.warm(names,{motion:true,recording:presentation});
+   if(presentation&&chapter==='opening')return;window.LaminaHdMotion?.warm(names,{motion:true,recording:presentation});
   },350);
  }
  function activateScouts(root){for(const art of root?.querySelectorAll('[data-scout-motion]')||[]){window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),art.dataset.scoutMotion,{slot:art.dataset.scoutSlot,motion:motionEnabled&&!reduced()});}}
@@ -653,7 +653,7 @@ function render(root,data,u){
   });
   // Start with a clean loading frame, never a flash of the old poster.
   legacy.hidden=true;scene.classList.add('bd-grid-active');scene.classList.remove('bd-intro-wait','bd-intro-run');
-  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='ultra'?'ultra':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),previewFrame:t=>api.previewFrame(t),setHoldMode:mode=>api.setHoldMode(mode),get holdMode(){return api.holdMode;},get time(){return api.time;},markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
+  const config={container:mount,data:{kicker:selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW',title:'Highlight Match',home:sidesData[0],away:sidesData[1]},autoplay:motionOn(),quality:new URLSearchParams(location.search).get('quality')==='ultra'?'ultra':'live',onPick:key=>{const p=lookup.get(key);if(p&&valid())openSpotlight(p.t,p.m);},onReady:api=>{if(!valid()||grid!==api)return;if(presentation)window.LaminaHdMotion?.recordingReady();queueFit();if(new URLSearchParams(location.search).has('markers')||new URLSearchParams(location.search).has('perf')||new URLSearchParams(location.search).has('gridtest'))window.__broadcast={seek:t=>api.seek(t),previewFrame:t=>api.previewFrame(t),setHoldMode:mode=>api.setHoldMode(mode),get holdMode(){return api.holdMode;},get time(){return api.time;},markers:api.markers,metrics:api.metrics};},onFailure:e=>{if(!scene.isConnected)return;disposeGrid();fallback(e);}};
   try{grid=factory(config);}catch(e){fallback(e);}
  }
  function matchupOpening(parent,sides){
