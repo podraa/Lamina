@@ -1,4 +1,4 @@
-/* Broadcast spotlight motion uses direct source links only. No media is
+/* Broadcast spotlight and selected scouting motion uses direct source links only. No media is
  * copied, proxied or hosted by Lamina. General redistribution permission
  * remains unresolved. Motion Off and reduced motion always take precedence. */
 (function(){
@@ -33,48 +33,67 @@ function sourceFor(name){
  const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id==='mega-garchomp-z'?'garchomp-mega-z':id==='mega-crabominable'?'crabominable-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
 }
 function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')!=='0'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
-let active=null;
-function stop(){
- if(!active)return;const a=active;active=null;clearTimeout(a.timer);a.observer?.disconnect();a.mediaQuery?.removeEventListener?.('change',a.change);document.removeEventListener('visibilitychange',a.visibility);
- a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';if(a.image){a.image.removeAttribute('src');a.image.remove();}else{a.video.pause();a.video.removeAttribute('src');a.video.load();a.video.remove();}
-}
-// PokéAPI's Switch-era WebP animations use the same portrait box and native
-// browser decoding. No JS frame decoding, preload of adjacent animations,
-// rehosting, or additional simultaneously active animated portraits.
-function attachWebp(node,source){
- const image=document.createElement('img');image.className='lm-hd-webp';image.alt='';image.decoding='async';image.setAttribute('aria-hidden','true');image.setAttribute('tabindex','-1');
- const a={node,image,timer:0,observer:null,mediaQuery:window.matchMedia?.('(prefers-reduced-motion: reduce)')};active=a;node.classList.add('lm-hd-portrait');node.dataset.hdMotion='loading';
- const current=()=>active===a;
- const fail=reason=>{if(current()){stop();node.dataset.hdMotion='unavailable';node.dataset.hdMotionReason=reason;}};
- const start=()=>{if(!current()||document.hidden)return;clearTimeout(a.timer);node.dataset.hdMotion='loading';a.timer=setTimeout(()=>fail('timeout'),12000);image.src=source.url;};
- image.addEventListener('load',()=>{if(!current()||document.hidden)return;if(image.naturalWidth!==source.width||image.naturalHeight!==source.height){fail('dimensions');return;}clearTimeout(a.timer);delete node.dataset.hdMotionReason;node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';});
- image.addEventListener('error',()=>{if(!document.hidden)fail('media-error');});
- a.change=()=>{if(a.mediaQuery?.matches)stop();};a.mediaQuery?.addEventListener?.('change',a.change);
- a.visibility=()=>{if(!current())return;if(document.hidden){clearTimeout(a.timer);node.classList.remove('lm-hd-playing');node.dataset.hdMotion='still';image.removeAttribute('src');}else start();};document.addEventListener('visibilitychange',a.visibility);
- a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stop();});a.observer.observe(document.body,{childList:true,subtree:true});
- node.append(image);start();return true;
-}
-function attach(node,name,{motion=true}={}){
- // This service belongs exclusively to Broadcast Hub spotlight portraits.
- if(!node?.closest('.bd-desk .bd-spotlight-dialog .bd-spot-art'))return false;
- stop();node.dataset.hdMotion='still';if(!motion||!enabled()){node.dataset.hdMotion='disabled';return false;}
- if(!node.querySelector('img')){node.dataset.hdMotion='no-still';return false;}
- const source=sourceFor(name);if(!source){node.dataset.hdMotion='unsupported';return false;}
- if(source.kind==='webp')return attachWebp(node,source);
+// Three visible slots maximum: the two selected scouting portraits and
+// one player card. A small native preload pool reuses media elements without
+// proxying or copying third-party assets. Never preload the whole roster.
+const active=new Map(),warmPool=new Map(),WARM_LIMIT=3;
+function releaseMedia(media){if(!media)return;if(media.tagName==='VIDEO'||typeof media.naturalWidth!=='number'){media.pause?.();media.removeAttribute('src');media.load?.();}else media.removeAttribute('src');media.remove();}
+function clearWarm(){for(const entry of warmPool.values()){clearTimeout(entry.timer);releaseMedia(entry.media);}warmPool.clear();}
+function createMedia(source){
+ if(source.kind==='webp'){const image=document.createElement('img');image.className='lm-hd-webp';image.alt='';image.decoding='async';return image;}
  const video=document.createElement('video');
- if(!video.canPlayType('video/webm; codecs="vp9"')){node.dataset.hdMotion='unsupported-codec';return false;}
- video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.setAttribute('tabindex','-1');
- const a={node,video,timer:0,observer:null,mediaQuery:window.matchMedia?.('(prefers-reduced-motion: reduce)')};active=a;node.classList.add('lm-hd-portrait');node.dataset.hdMotion='loading';
- const current=()=>active===a;
- const fail=(reason='playback')=>{if(current()){stop();node.dataset.hdMotion='unavailable';node.dataset.hdMotionReason=typeof reason==='string'?reason:'media-error';}};
- const playing=()=>{if(!current())return;if(video.videoWidth!==source.width||video.videoHeight!==source.height||Math.max(video.videoWidth,video.videoHeight)<512){fail('dimensions');return;}clearTimeout(a.timer);delete node.dataset.hdMotionReason;node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';};
- video.addEventListener('error',fail);video.addEventListener('playing',playing);
- a.change=()=>{if(a.mediaQuery?.matches)stop();};a.mediaQuery?.addEventListener?.('change',a.change);
- a.visibility=()=>{if(!current())return;if(document.hidden){video.pause();}else video.play().catch(fail);};document.addEventListener('visibilitychange',a.visibility);
- // One decoder only. Release its source when the portrait is detached,
- // including navigation away from Broadcast Hub.
- a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stop();});a.observer.observe(document.body,{childList:true,subtree:true});
- node.append(video);a.timer=setTimeout(()=>fail('timeout'),8000);video.src=source.url;video.play().catch(fail);return true;
+ if(!video.canPlayType('video/webm; codecs="vp9"'))return null;
+ video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;return video;
 }
-window.LaminaHdMotion={sourceFor,enabled,attach,stop};
+function warm(names,{motion=true}={}){
+ if(!motion||!enabled()||document.hidden||window.navigator?.connection?.saveData||new URLSearchParams(window.location.search).get('hdwarm')==='0')return 0;
+ const requested=[...new Set((names||[]).map(sourceFor).filter(Boolean).filter(source=>![...active.values()].some(a=>a.source===source)))].slice(0,WARM_LIMIT);
+ const wanted=new Set(requested.map(s=>s.url));
+ for(const [url,entry] of warmPool){if(!wanted.has(url)){warmPool.delete(url);clearTimeout(entry.timer);releaseMedia(entry.media);}}
+ let count=0;
+ for(const source of requested){
+  if(warmPool.has(source.url))continue;
+  if(warmPool.size>=WARM_LIMIT)break;
+  const media=createMedia(source);if(!media)continue;
+  const entry={media,timer:0};warmPool.set(source.url,entry);
+  const drop=()=>{if(warmPool.get(source.url)!==entry)return;warmPool.delete(source.url);clearTimeout(entry.timer);releaseMedia(media);};
+  media.addEventListener('error',drop);entry.timer=setTimeout(drop,45000);media.src=source.url;count++;
+ }
+ return count;
+}
+function takeMedia(source){const entry=warmPool.get(source.url);if(!entry)return {media:createMedia(source),warmed:false};warmPool.delete(source.url);clearTimeout(entry.timer);return {media:entry.media,warmed:true};}
+function stopSlot(slot){
+ const a=active.get(slot);if(!a)return;active.delete(slot);clearTimeout(a.timer);a.observer?.disconnect();a.mediaQuery?.removeEventListener?.('change',a.change);document.removeEventListener('visibilitychange',a.visibility);
+ a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';releaseMedia(a.media);
+}
+function stop(slot){if(slot){stopSlot(slot);return;}for(const k of [...active.keys()])stopSlot(k);clearWarm();}
+function attach(node,name,{motion=true,slot='spotlight'}={}){
+ const scout=slot==='scout-0'||slot==='scout-1';
+ if(!node||(slot!=='spotlight'&&!scout))return false;
+ if(scout?!node.closest('.bd-desk .bd-scout-art'):!node.closest('.bd-desk .bd-spotlight-dialog .bd-spot-art'))return false;
+ const source=sourceFor(name),prior=active.get(slot);
+ if(prior?.node===node&&prior.source===source&&motion&&enabled())return true;
+ stopSlot(slot);node.dataset.hdMotion='still';
+ if(!motion||!enabled()){node.dataset.hdMotion='disabled';return false;}
+ if(!node.querySelector('img')){node.dataset.hdMotion='no-still';return false;}
+ if(!source){node.dataset.hdMotion='unsupported';return false;}
+ const {media,warmed}=takeMedia(source);if(!media){node.dataset.hdMotion='unsupported-codec';return false;}
+ const webp=source.kind==='webp';media.setAttribute('aria-hidden','true');media.setAttribute('tabindex','-1');
+ const a={node,source,media,timer:0,observer:null,mediaQuery:window.matchMedia?.('(prefers-reduced-motion: reduce)')};active.set(slot,a);node.classList.add('lm-hd-portrait');node.dataset.hdMotion='loading';
+ const current=()=>active.get(slot)===a;
+ const fail=(reason='playback')=>{if(current()){stopSlot(slot);node.dataset.hdMotion='unavailable';node.dataset.hdMotionReason=typeof reason==='string'?reason:'media-error';}};
+ const playing=()=>{if(!current()||document.hidden)return;const w=webp?media.naturalWidth:media.videoWidth,h=webp?media.naturalHeight:media.videoHeight;if(w!==source.width||h!==source.height||Math.max(w,h)<512){fail('dimensions');return;}clearTimeout(a.timer);delete node.dataset.hdMotionReason;node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';};
+ function start(reuse=false){
+  if(!current()||document.hidden)return;clearTimeout(a.timer);node.dataset.hdMotion='loading';
+  a.timer=setTimeout(()=>fail('timeout'),webp?12000:8000);
+  if(!reuse)media.src=source.url;
+  if(webp){if(reuse&&media.complete&&media.naturalWidth)playing();}else media.play().catch(fail);
+ }
+ media.addEventListener('error',()=>{if(!document.hidden)fail('media-error');});media.addEventListener(webp?'load':'playing',playing);
+ a.change=()=>{if(a.mediaQuery?.matches){stopSlot(slot);clearWarm();}};a.mediaQuery?.addEventListener?.('change',a.change);
+ a.visibility=()=>{if(!current())return;if(document.hidden){clearTimeout(a.timer);if(webp){node.classList.remove('lm-hd-playing');node.dataset.hdMotion='still';media.removeAttribute('src');}else media.pause();}else start(!webp);};document.addEventListener('visibilitychange',a.visibility);
+ a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stopSlot(slot);});a.observer.observe(document.body,{childList:true,subtree:true});
+ node.append(media);start(warmed);return true;
+}
+window.LaminaHdMotion={sourceFor,enabled,attach,stop,warm,clearWarm};
 })();

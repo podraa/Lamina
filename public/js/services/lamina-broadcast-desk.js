@@ -337,9 +337,9 @@ function render(root,data,u){
   nameObserver.observe(stage);
  }
  document.fonts?.ready?.then(()=>{if(desk.isConnected&&valid()){queueNames();queueFit();}});
- function stopKeys(){introGeneration++;disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
+ function stopKeys(preserveWarm=false){introGeneration++;if(preserveWarm){for(const slot of ['spotlight','scout-0','scout-1'])window.LaminaHdMotion?.stop(slot);}else window.LaminaHdMotion?.stop();clearTimeout(sceneWarmTimer);clearTimeout(warmTimer);disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
  // Artwork has reserved dimensions; late loads must not rescale a whole on-air scene.
- function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
+ function startKeys(){stopKeys(true);releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
  let storage=sync||null;try{if(!storage&&accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
  const motionKey='lamina:broadcast-prep:'+JSON.stringify([accountId||'',data.league?.leagueId||'',data.season?.id||''])+':motion';
  try{motionEnabled=storage?.getItem(motionKey)!=='false';}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);
@@ -348,10 +348,10 @@ function render(root,data,u){
  const savedSelection=restoreSelection(prep.last(),matches,teams);
  if(savedSelection){fixture.value=savedSelection.fixture;teamA.value=savedSelection.a;teamB.value=savedSelection.b;}
  const spotlight=el('dialog','bd-spotlight-dialog');spotlight.setAttribute('aria-label','Player spotlight');desk.append(spotlight);
- let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0;
- spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;window.LaminaHdMotion?.stop();clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
+ let activeSpotlight=null,returnFocus=null,spotlightDeck=[],suspendedGrid=null;const portraitCache=new Map(),PORTRAIT_LIMIT=8;let warmTimer=0,sceneWarmTimer=0;
+ spotlight.addEventListener('close',()=>{if(spotlight.open)return;activeSpotlight=null;window.LaminaHdMotion?.stop('spotlight');clearTimeout(warmTimer);warmTimer=0;spotlightDeck=[];spotlight.replaceChildren();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;if(valid()){const target=returnFocus?.isConnected&&returnFocus.getClientRects().length?returnFocus:desk;target.focus({preventScroll:true});}returnFocus=null;});
  spotlight.addEventListener('click',e=>{if(e.target===spotlight)closeSpotlight();});
- function closeSpotlight(){if(!spotlight.open)return;window.LaminaHdMotion?.stop();spotlight.close();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;}
+ function closeSpotlight(){if(!spotlight.open)return;window.LaminaHdMotion?.stop('spotlight');spotlight.close();if(suspendedGrid===grid)grid?.resume();suspendedGrid=null;}
  function openSpotlight(t,m,edit=false){
   if(!valid()||!m||!t)return;
   const switching=spotlight.open;if(!switching){returnFocus=document.activeElement;spotlightDeck=scenePlayers();suspendedGrid=grid;grid?.suspend();}
@@ -361,7 +361,19 @@ function render(root,data,u){
   spotlight.scrollTop=0;queuePortraitWarmup(t,m);
  }
  function portrait(name){if(portraitCache.has(name)){const node=portraitCache.get(name);portraitCache.delete(name);portraitCache.set(name,node);return node;}const node=workspaceIcon('taken',name,'broadcast'),img=node.querySelector('img');if(img)img.loading='eager';portraitCache.set(name,node);while(portraitCache.size>PORTRAIT_LIMIT)portraitCache.delete(portraitCache.keys().next().value);return node;}
- function queuePortraitWarmup(t,m){clearTimeout(warmTimer);const deck=spotlightDeck.length?spotlightDeck:t.roster.map(m=>({t,m}));warmTimer=setTimeout(()=>{if(!spotlight.open||!valid()||!activeSpotlight)return;for(const delta of [-1,1]){const p=nextPlayer(deck,{t,m},delta);if(p)portrait(p.m.name);}},0);}
+ function queuePortraitWarmup(t,m){clearTimeout(warmTimer);clearTimeout(sceneWarmTimer);const deck=spotlightDeck.length?spotlightDeck:t.roster.map(m=>({t,m}));warmTimer=setTimeout(()=>{if(!spotlight.open||!valid()||!activeSpotlight||!desk.isConnected)return;const names=[];for(const delta of [1,-1]){const p=nextPlayer(deck,{t,m},delta);if(p){portrait(p.m.name);names.push(p.m.name);}}window.LaminaHdMotion?.warm(names,{motion:motionEnabled&&!reduced()});},180);}
+ function warmScene(sides){
+  clearTimeout(sceneWarmTimer);sceneWarmTimer=setTimeout(()=>{
+   if(!valid()||!desk.isConnected||spotlight.open||!motionEnabled||reduced())return;
+   const state=current(),scouts=sides.map(t=>scoutingPlayer(t,state.scoutingPins.get(t.name))).filter(Boolean).map(m=>m.name);
+   const visible=[...stage.firstElementChild?.querySelectorAll('[data-scout-motion]')||[]].map(n=>n.dataset.scoutMotion);
+   const featured=sides.flatMap(t=>featuredPlayers(t,posterPins(state.openingPins.get(t.name)||[]),[...(state.picks.get(t.name)||[])]).map(m=>m.name));
+   const nextScouts=visible.flatMap(name=>{const t=sides.find(t=>t.roster.some(m=>m.name===name));const roster=scoutingCandidates(t),i=roster.findIndex(m=>m.name===name);return roster.length>1?[roster[(i+1)%roster.length].name]:[];});
+   const names=chapter==='moves'?[...nextScouts,...scouts,...featured]:[...scouts,...featured];
+   window.LaminaHdMotion?.warm(names,{motion:true});
+  },350);
+ }
+ function activateScouts(root){for(const art of root?.querySelectorAll('[data-scout-motion]')||[]){window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),art.dataset.scoutMotion,{slot:art.dataset.scoutSlot,motion:motionEnabled&&!reduced()});}}
  function markPlayer(button,t,m){button.dataset.bdPlayer=playerKey(t.name,m.id);return button;}
  function scenePlayers(){
   const players=new Map(teams.flatMap(t=>t.roster.map(m=>[playerKey(t.name,m.id),{t,m}])));
@@ -377,7 +389,7 @@ function render(root,data,u){
   const button=btn('',()=>openSpotlight(t,m),cls);button.setAttribute('aria-label','Player spotlight: '+m.name);if(child)button.append(child);return markPlayer(button,t,m);
  }
  function renderSpotlight(t,m,edit){
-  window.LaminaHdMotion?.stop();
+  window.LaminaHdMotion?.stop('spotlight');
   const switching=spotlight.open;
   const saved=cards.get(t.name,m.id),shell=tint(el('article','bd-spotlight'+(switching?' bd-spot-switch':'')),t);shell.tabIndex=-1;
   const toolbar=el('div','bd-spot-toolbar');toolbar.append(el('span','bd-eyebrow','LAMINA · PLAYER SPOTLIGHT'));
@@ -452,7 +464,7 @@ function render(root,data,u){
  clean.setAttribute('aria-keyshortcuts','H');
  function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));queueFit();if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
  const replay=btn('Replay intro (R)',replayIntro,'small-button bd-motion-replay');replay.setAttribute('aria-keyshortcuts','R');
- const motion=btn(motionEnabled?'Motion: On':'Motion: Off',()=>{motionEnabled=!motionEnabled;try{storage?.setItem(motionKey,JSON.stringify(motionEnabled));}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else grid?.setHoldMode('ambient');},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed',String(motionEnabled));
+ const motion=btn(motionEnabled?'Motion: On':'Motion: Off',()=>{motionEnabled=!motionEnabled;try{storage?.setItem(motionKey,JSON.stringify(motionEnabled));}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else{grid?.setHoldMode('ambient');activateScouts(stage.firstElementChild);warmScene(selectedTeams());}},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed',String(motionEnabled));
  const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
  thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
  const thumbnail=btn('Create thumbnail',()=>{
@@ -586,7 +598,7 @@ function render(root,data,u){
    const mons=el('div','bd-recent-mons');for(const name of g.lineup){const matched=t.roster.find(m=>m.name===name||m.id===name.toLowerCase().replace(/\s+/g,'-'));const mon=matched?spotlightButton(t,matched,null,'bd-recent-mon'):el('span','bd-recent-mon');mon.append(icon('taken',name),el('small','',name));mons.append(mon);}for(let i=g.lineup.length;i<6;i++){const unknown=el('span','bd-recent-mon bd-recent-unknown');unknown.append(el('span','bd-slot-empty','?'),el('small','','Unknown'));mons.append(unknown);}row.append(mons);history.append(row);
   }
  }
- function movesPanel(box,t){
+ function movesPanel(box,t,sideIndex=0){
   const candidates=scoutingCandidates(t),state=current(),pins=state.scoutingPins;
   const select=el('select','bd-scout-select'),label=el('label','filter-field','Starting Pokémon');
   select.setAttribute('aria-label','Starting Pokémon for '+t.name);
@@ -601,17 +613,17 @@ function render(root,data,u){
   let active=scoutingPlayer(t,pins.get(t.name));
   const buttons=new Map();
   for(const m of candidates){
-   const choose=btn('',()=>{active=m;if(!presentation){pins.set(t.name,m.id);select.value=m.id;savePreparation();}draw();},'bd-scout-choice');
+   const choose=btn('',()=>{if(active===m)return;active=m;if(!presentation){pins.set(t.name,m.id);select.value=m.id;savePreparation();}draw();},'bd-scout-choice');
    choose.append(icon('taken',m.name),el('span','',m.name));choose.setAttribute('aria-label','Scout '+m.name);buttons.set(m.id,choose);rail.append(choose);
   }
   select.addEventListener('change',()=>{if(!valid()||presentation)return;if(select.value)pins.set(t.name,select.value);else pins.delete(t.name);active=scoutingPlayer(t,select.value);savePreparation();draw();});
   function draw(){
    for(const [id,button] of buttons)button.setAttribute('aria-pressed',String(id===active.id));
-   const header=el('div','bd-scout-header'),art=spotlightButton(t,active,icon('taken',active.name),'bd-scout-art'),info=el('div','bd-scout-info');
+   const header=el('div','bd-scout-header'),art=spotlightButton(t,active,icon('taken',active.name),'bd-scout-art'),info=el('div','bd-scout-info');art.classList.add('bd-spot-atomic');art.dataset.scoutMotion=active.name;art.dataset.scoutSlot='scout-'+sideIndex;
    info.append(el('span','bd-eyebrow','Observed moves'),el('h4','',active.name),el('span','bd-small muted','Seen in '+active.enteredGames+' '+(active.enteredGames===1?'game':'games')));header.append(art,info);
    const list=el('div','bd-scout-moves');
    for(let i=0;i<8;i++){const move=active.observedMoves[i],row=el('div','bd-scout-move'+(move?'':' bd-scout-empty'));row.append(el('span','',move?.name||''),el('strong','',move?move.games+' '+(move.games===1?'game':'games'):''));if(!move)row.setAttribute('aria-hidden','true');list.append(row);}
-   sheet.replaceChildren(header,list,el('p','bd-scout-source','Observed in recorded battles; unrevealed moves are not inferred.'));const selected=buttons.get(active.id);if(selected){const left=selected.offsetLeft-rail.offsetLeft;if(left<rail.scrollLeft)rail.scrollLeft=left;else if(left+selected.offsetWidth>rail.scrollLeft+rail.clientWidth)rail.scrollLeft=left+selected.offsetWidth-rail.clientWidth;}
+   sheet.replaceChildren(header,list,el('p','bd-scout-source','Observed in recorded battles; unrevealed moves are not inferred.'));if(sheet.isConnected){activateScouts(sheet);warmScene(selectedTeams());}const selected=buttons.get(active.id);if(selected){const left=selected.offsetLeft-rail.offsetLeft;if(left<rail.scrollLeft)rail.scrollLeft=left;else if(left+selected.offsetWidth>rail.scrollLeft+rail.clientWidth)rail.scrollLeft=left+selected.offsetWidth-rail.clientWidth;}
   }
   draw();
  }
@@ -818,12 +830,12 @@ function render(root,data,u){
    const rosterBand=band(scene,'The rosters','Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);if(presentation){rosterBand.classList.add('bs-roster-spread');for(const [i,t] of sides.entries())if(t.colour)rosterBand.style.setProperty(i===0?'--bs-left':'--bs-right',t.colour);}
   }else if(chapter==='prediction')band(scene,'My predicted lineups','My picks, not confirmed teams.',sides,predictionPanel);
   else if(chapter==='history'){const window=recentWeekWindow(sides,fixture.value==='custom'?null:selected?.week);band(scene,window.heading,'Recorded lineups, newest first.',sides,(box,t)=>historyPanel(box,t,window.forTeam(t)));}
-  else if(chapter==='moves'){const scouting=band(scene,'What they have shown','Select a starting Pokémon for each side before recording.',sides,movesPanel);scouting.classList.add('bd-scouting-spread');}
+  else if(chapter==='moves'){const scouting=band(scene,'What they have shown','Select a starting Pokémon for each side before recording.',sides,(box,t)=>movesPanel(box,t,sides.indexOf(t)));scouting.classList.add('bd-scouting-spread');}
   else if(chapter==='story'){
    renderStoryEditor(scene,sides);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture to your account when sync is available.'));scene.append(notes);
   }
-  stage.append(scene);fitNow(true);fitPlayerNames(scene);if(motionOn()&&outgoing&&chapter!=='opening')scene.classList.add('bd-scene-arrive');finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
+  stage.append(scene);fitNow(true);fitPlayerNames(scene);activateScouts(scene);warmScene(sides);if(motionOn()&&outgoing&&chapter!=='opening')scene.classList.add('bd-scene-arrive');finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
   // Scene redraws replace the focused element. Keep keyboard
   // navigation available after every on-air redraw, not just arrow presses.
   if(presentation&&!spotlight.open)desk.focus({preventScroll:true});

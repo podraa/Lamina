@@ -34,3 +34,28 @@ test('Scarlet/Violet candidates use exact normal forms and source-listed native 
 test('five final forms have exact verified WebP mappings, never aliases to base or other mega forms',()=>{const {api}=setup();for(const [name,id,game] of [['Mega Garchomp Z',10309,'champions'],['Mega Crabominable',10315,'champions'],['Dugtrio',51,'scarlet-violet'],['Weezing',110,'scarlet-violet'],['Slowbro',80,'champions']]){const s=api.sourceFor(name);assert.equal(s.kind,'webp');assert.equal(s.width,512);assert.equal(s.height,512);assert.ok(s.frames>1);assert.ok(s.bytes<5000000);assert.equal(s.url,'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/'+game+'/'+id+'.webp');}assert.equal(api.sourceFor('Mega Garchomp Z'),api.sourceFor('Garchomp-Mega-Z'));assert.equal(api.sourceFor('Mega Crabominable'),api.sourceFor('Crabominable-Mega'));for(const name of ['Mega Garchomp','Garchomp','Crabominable','Slowbro-Galar','Mega Slowbro','Dugtrio-Alola','Weezing-Galar'])assert.equal(api.sourceFor(name),null,name);});
 test('native WebP stays hidden until load, validates size, releases on swap and ignores stale callbacks',()=>{const {api,node,images,videos,classes}=setup();assert.equal(api.attach(node,'Mega Garchomp Z'),true);assert.equal(images.length,1);assert.equal(videos.length,0);assert.equal(node.dataset.hdMotion,'loading');images[0].fire('load');assert.equal(node.dataset.hdMotion,'playing');assert.equal(classes.has('lm-hd-playing'),true);assert.equal(api.attach(node,'Clefable'),true);assert.equal(images[0].removed,true);assert.equal(images[0].src,undefined);images[0].fire('load');assert.equal(node.dataset.hdMotion,'loading');videos[0].fire('playing');assert.equal(node.dataset.hdMotion,'playing');api.attach(node,'Weezing');assert.equal(videos[0].removed,true);images[1].naturalWidth=128;images[1].fire('load');assert.equal(node.dataset.hdMotion,'unavailable');assert.equal(images[1].removed,true);assert.equal(classes.has('lm-hd-playing'),false);});
 test('native WebP honours reduced motion, scope, hidden tab, and timeout',()=>{for(const options of [{search:'?hdmotion=0'},{reduced:true},{broadcast:false}]){const {api,node,images}=setup(options);assert.equal(api.attach(node,'Slowbro'),false);assert.equal(images.length,0);}const {api,node,images,document,listeners,timers}=setup();api.attach(node,'Slowbro');images[0].fire('load');document.hidden=true;listeners.get('visibilitychange')();assert.equal(images[0].src,undefined);assert.equal(node.dataset.hdMotion,'still');document.hidden=false;listeners.get('visibilitychange')();assert.ok(images[0].src);[...timers.values()][0]();assert.equal(node.dataset.hdMotion,'unavailable');assert.equal(images[0].removed,true);});
+
+test('bounded warm pool reuses the exact native element on first open',()=>{
+ const {api,node,videos,images}=setup();
+ assert.equal(api.warm(['Mega Garchomp Z','Clefable','Mega Lopunny','Slowbro']),3);
+ assert.equal(videos.length,2);assert.equal(images.length,1);
+ images[0].complete=true;
+ assert.equal(api.attach(node,'Mega Garchomp Z'),true);assert.equal(images.length,1);assert.equal(node.video,images[0]);assert.equal(node.dataset.hdMotion,'playing');
+ assert.equal(api.attach(node,'Clefable'),true);assert.equal(videos.length,2);assert.equal(node.video,videos[0]);videos[0].fire('playing');assert.equal(node.dataset.hdMotion,'playing');
+ api.stop();assert.ok(videos.every(v=>v.removed));assert.ok(images[0].removed);
+});
+test('new warm priority releases obsolete media, opt-outs never preload',()=>{
+ const {api,videos}=setup();api.warm(['Clefable','Mega Lopunny']);api.warm(['Glimmora']);assert.equal(videos[0].removed,true);assert.equal(videos[1].removed,true);assert.equal(videos.length,3);api.stop();
+ for(const options of [{search:'?hdmotion=0'},{search:'?hdwarm=0'},{reduced:true}]){const x=setup(options);assert.equal(x.api.warm(['Clefable']),0);assert.equal(x.videos.length,0);}
+});
+test('two scouting portraits and one card use isolated slots, arbitrary contexts rejected',()=>{
+ const {api,node,videos,images}=setup();
+ function scout(){return {...node,dataset:{},classList:{add(){},remove(){}},closest:s=>s==='.bd-desk .bd-scout-art'?{}:null};}
+ const a=scout(),b=scout();
+ assert.equal(api.attach(a,'Mega Garchomp Z',{slot:'scout-0'}),true);assert.equal(api.attach(b,'Slowbro',{slot:'scout-1'}),true);
+ images[0].fire('load');images[1].fire('load');assert.equal(a.dataset.hdMotion,'playing');assert.equal(b.dataset.hdMotion,'playing');
+ assert.equal(api.attach(node,'Clefable'),true);videos[0].fire('playing');
+ api.stop('spotlight');assert.equal(videos[0].removed,true);assert.equal(a.dataset.hdMotion,'playing');assert.equal(b.dataset.hdMotion,'playing');
+ assert.equal(api.attach(a,'Clefable',{slot:'scout-2'}),false);assert.equal(api.attach(node,'Clefable',{slot:'scout-0'}),false);
+ api.stop();assert.ok(images.every(x=>x.removed));
+});
