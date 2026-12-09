@@ -84,6 +84,7 @@ export default {
     if(url.pathname.startsWith('/api/pilot/presence/')||url.pathname.startsWith('/api/pilot/admin/presence/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handlePresence}=await import('./lamina-presence.mjs');return handlePresence(request,env,ctx,getPilotSession);}
     if(url.pathname.startsWith('/api/pilot/admin/broadcast-desk/')){
       const {getPilotSession}=await import('./lamina-auth.mjs');
+      if(url.pathname.endsWith('/state')){const {handleBroadcastState}=await import('./lamina-broadcast-state.mjs');return handleBroadcastState(request,env,ctx,getPilotSession);}
       const {handleBroadcastDesk}=await import('./lamina-broadcast-desk.mjs');
       return handleBroadcastDesk(request,env,ctx,getPilotSession);
     }
