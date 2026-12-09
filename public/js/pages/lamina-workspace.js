@@ -1913,11 +1913,15 @@ function renderLiveActivity(root){
  const scope=currentScope(),league=s.leagueId,id=s.renderId;
  const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&root.isConnected;
  const status=el('p','muted','Loading private broadcast desk…');root.append(status);
- void request('/api/pilot/admin/broadcast-desk/'+encodeURIComponent(league)).then(data=>{
+ void request('/api/pilot/admin/broadcast-desk/'+encodeURIComponent(league)).then(async data=>{
    if(!valid())return;
    if(data.readOnly!==true||data.siteAdmin!==true||data.league?.leagueId!==league)throw Error('Broadcast desk scope check failed');
+   const accountId=s.profile?.accountId;let sync=null,storage=null;
+   try{storage=window.localStorage;}catch{}
+   if(accountId&&data.season?.id&&window.LaminaBroadcastSync){status.textContent='Restoring your saved broadcast preparation…';sync=await window.LaminaBroadcastSync.open({accountId,leagueId:league,seasonId:data.season.id,storage});}
+   if(!valid())return;
    root.replaceChildren();
-   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon,heading,childrenEmpty,valid,accountId:s.profile?.accountId});
+   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon,heading,childrenEmpty,valid,accountId,sync});
  }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
 }
 function renderSiteElo(root,data){
