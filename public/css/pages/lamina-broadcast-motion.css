@@ -269,3 +269,9 @@
    Complementary clipping avoids the previous blank band between frames. */
 .bd-presenting:not(.bd-motion-off) .bd-stage-transitioning>.bd-scene-arrive[data-transition="vertical"]{animation:none!important}
 @media(max-width:760px){.bd-scout-header{grid-template-columns:82px minmax(0,1fr)}.bd-scout-info h4{font-size:1.2rem}}
+
+.bd-scout-rail{position:relative}
+.bd-scout-header{height:142px;box-sizing:border-box;min-height:0}
+.bd-presenting .bd-scout-header{height:clamp(100px,19vh,155px);min-height:0}
+.bd-scout-info h4{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.bd-presenting .bd-scout-art{height:clamp(70px,12vh,120px)}
