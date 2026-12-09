@@ -9,6 +9,7 @@ const obj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const parse=v=>{try{return JSON.parse(v);}catch{return null;}};
 const equalScope=(a,b)=>Array.isArray(a)&&b.every((v,i)=>a[i]===v);
 const fixture=v=>{const a=typeof v==='string'&&v.length<=600?parse(v):null;return Array.isArray(a)&&((a.length===4&&a[0]==='fixture'&&text(a[1],60)&&text(a[2],160)&&text(a[3],160))||(a.length===3&&a[0]==='custom'&&text(a[1],160)&&text(a[2],160)));};
+const transition=v=>v===undefined||['auto','shutter','push','vertical','zoom','cut'].includes(v);
 const cardFields={nickname:50,tagline:100,funFact:220,customLabel:32,customValue:64};
 export function validBroadcastEntry(key,value,scope){
  if(!text(key,900))return false;
@@ -23,10 +24,10 @@ export function validBroadcastEntry(key,value,scope){
  if(suffix==='motion')return typeof value==='boolean';
  if(!suffix.startsWith('fixture:')||!fixture(suffix.slice(8))||!obj(value))return false;
  const rows=(v,pins)=>Array.isArray(v)&&v.length<=2&&v.every(row=>Array.isArray(row)&&row.length===2&&text(row[0],160)&&Array.isArray(row[1])&&row[1].length<=(pins?5:6)&&row[1].every(id=>pins&&id===null||text(id,120)));
- return Object.keys(value).every(k=>['picks','openingPins','notes','chapter','metric','stories','storyIndex'].includes(k))
+ return Object.keys(value).every(k=>['picks','openingPins','notes','chapter','metric','stories','storyIndex','transition'].includes(k))&&transition(value.transition)
  &&rows(value.picks,false)&&rows(value.openingPins,true)&&text(value.notes,20000)&&text(value.chapter,60)&&text(value.metric,60)
  &&Number.isInteger(value.storyIndex)&&value.storyIndex>=0&&value.storyIndex<=24
- &&Array.isArray(value.stories)&&value.stories.length<=24&&value.stories.every(s=>obj(s)&&Object.keys(s).every(k=>['type','headline','body','players','metric','tone','movement'].includes(k))
+ &&Array.isArray(value.stories)&&value.stories.length<=24&&value.stories.every(s=>obj(s)&&Object.keys(s).every(k=>['type','headline','body','players','metric','tone','movement','transition'].includes(k))&&transition(s.transition)
  &&text(s.type,60)&&text(s.headline,100)&&text(s.body,420)&&text(s.metric,60)&&text(s.tone,60)&&text(s.movement,2000)
  &&Array.isArray(s.players)&&s.players.length<=2&&s.players.every(p=>obj(p)&&Object.keys(p).every(k=>['team','id','name'].includes(k))&&text(p.team,160)&&text(p.id,120)&&text(p.name,120)));
 }

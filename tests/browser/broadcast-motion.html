@@ -58,7 +58,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  grid.seek(HOLD);await sleep(60);
  const r=canvas.getBoundingClientRect();assert(Math.abs(r.width/r.height-16/9)<.035,'stage not 16:9');assert(r.bottom<=stage.getBoundingClientRect().bottom+3,'stage exceeds presentation');
  assert(scene.querySelectorAll('.lg-hit:not(.lg-caption-hit)').length===grid.metrics.selected.flat().length&&scene.querySelectorAll('.lg-caption-hit').length===2,'one caption per ace and clickable artwork');
- key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');
+ key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='overview','overview navigation');assert(stage.firstElementChild.querySelector('.bs-roster-spread'),'roster editorial layout missing');assert(stage.firstElementChild.dataset.transition===window.LaminaBroadcastDesk.resolveTransition('auto',3,1),'weekly transition missing');
  assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'multiple outgoing frames');
  key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='history','rapid navigation');
  assert(stage.querySelectorAll('.bd-motion-outgoing').length<=1,'outgoing frames accumulated');
@@ -76,7 +76,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  // not the portrait service, DOM or renderer; external CDN availability is
  // deliberately separate from this deterministic browser regression.
  const realCreate=document.createElement.bind(document);
- const videos=[];
+ const videos=[];let delayedPlayback=null;
  document.createElement=function(tag,...args){
    const node=realCreate(tag,...args);
    if(String(tag).toLowerCase()==='video'){
@@ -85,7 +85,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      node.play=()=>{const source=window.LaminaHdMotion.sourceFor(dialog.querySelector('h2').textContent);
        Object.defineProperty(node,'videoWidth',{configurable:true,value:source.width});
        Object.defineProperty(node,'videoHeight',{configurable:true,value:source.height});
-       node.dispatchEvent(new Event('playing'));return Promise.resolve();};
+       delayedPlayback=()=>node.dispatchEvent(new Event('playing'));return Promise.resolve();};
      videos.push(node);
    }else if(String(tag).toLowerCase()==='img'){
      const original=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');let overlaySrc='';
@@ -102,7 +102,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(supported,'supported Clefable card unavailable in overview');supported.click();
    assert(dialog.open,'supported spotlight not open');
    const portraitNode=dialog.querySelector('.bd-spot-art .mon-glyph'),video=portraitNode?.querySelector('video');
-   assert(video&&portraitNode.dataset.hdMotion==='playing','normal URL did not activate supported portrait: '+portraitNode?.dataset.hdMotion);
+   assert(video&&portraitNode.dataset.hdMotion==='loading','supported portrait did not enter pending state');assert(getComputedStyle(portraitNode.querySelector('img')).visibility==='hidden','static pose flashed while media was loading');delayedPlayback();assert(portraitNode.dataset.hdMotion==='playing','normal URL did not activate supported portrait: '+portraitNode?.dataset.hdMotion);
    assert(getComputedStyle(video).opacity==='1','video overlay not visible');
    assert(getComputedStyle(portraitNode.querySelector('img')).visibility==='hidden','still not hidden after playback');
    assert(desk.querySelectorAll('video').length===1,'extra decoder attached');
