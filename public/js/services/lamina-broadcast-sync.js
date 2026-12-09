@@ -14,19 +14,19 @@ const journalPrefix='lamina:broadcast-pending:';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function open({accountId,leagueId,seasonId,storage,fetcher=fetch}){
  const scope=[accountId,leagueId,seasonId],values=new Map(),versions=new Map(),pending=new Map(),conflicts=new Set(),errors=new Set(),inflight=new Set(),timers=new Map(),listeners=new Set();
- let ready=false,offline=false;
+ let ready=false,offline=false,durable=true;
  const url='/api/pilot/admin/broadcast-desk/'+encodeURIComponent(leagueId)+'/state?season='+encodeURIComponent(seasonId);
  const headers={'x-lamina-expected-account':accountId,'content-type':'application/json'};
  const read=k=>{try{return storage?.getItem(k)??null;}catch{return null;}};
  const write=(k,v)=>{try{if(!storage)return false;storage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
  const drop=k=>{try{storage?.removeItem(k);}catch{}};
- const status=()=>conflicts.size?'Sync conflict: another device changed this entry. Your local edits are retained.':offline?'Cloud unavailable. Changes are kept locally until you reopen Broadcast Desk.':errors.size?'Some changes are not synced. Retry sync.':pending.size?'Saving to your account…':'Saved to your account · available across devices.';
+ const status=()=>conflicts.size?'Sync conflict: another device changed this entry. Your local edits are retained.':offline?(durable?'Cloud unavailable. Changes are kept locally until you reopen Broadcast Desk.':'Cloud and browser storage unavailable. Changes may be lost if you leave.'):errors.size?'Some changes are not synced. Retry sync.':pending.size?(durable?'Saving to your account…':'Saving to your account… local recovery unavailable.'):'Saved to your account · available across devices.';
  const notify=()=>{for(const f of listeners)f(status());};
  const request=async(method,body)=>{const r=await fetcher(url,{method,headers,credentials:'same-origin',cache:'no-store',...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(12000)});if(!r.ok){const e=Error('Sync HTTP '+r.status);e.status=r.status;throw e;}return r.json();};
  const legacy=new Map(),journal=new Map();
  try{for(let i=0;i<(storage?.length||0);i++){const k=storage.key(i);if(typeof k!=='string')continue;if(belongs(k,scope)){const v=parse(read(k));if(v!==null)legacy.set(k,v);}else if(k.startsWith(journalPrefix)&&belongs(k.slice(journalPrefix.length),scope)){const v=parse(read(k));if(v&&Object.hasOwn(v,'value'))journal.set(k.slice(journalPrefix.length),v);}}}catch{}
  try{const r=await request('GET');if(!Array.isArray(r.entries))throw Error('Invalid cloud response');for(const e of r.entries){if(!belongs(e.key,scope)||!Number.isSafeInteger(e.revision)||e.revision<1)throw Error('Invalid cloud entry');values.set(e.key,e.value);versions.set(e.key,e.revision);}ready=true;}catch{offline=true;for(const [k,v] of legacy)values.set(k,v);}
- function queue(k,v,revision){const entry={value:v,revision};pending.set(k,entry);write(journalPrefix+k,entry);if(ready&&!conflicts.has(k))schedule(k);}
+ function queue(k,v,revision){const entry={value:v,revision};pending.set(k,entry);if(!write(journalPrefix+k,entry))durable=false;if(ready&&!conflicts.has(k))schedule(k);}
  function schedule(k,delay=350){clearTimeout(timers.get(k));timers.set(k,setTimeout(()=>{timers.delete(k);void flush(k);},delay));}
  async function flush(k){
   if(!ready||inflight.has(k)||conflicts.has(k)||!pending.has(k))return;
@@ -56,6 +56,7 @@ async function open({accountId,leagueId,seasonId,storage,fetcher=fetch}){
  function set(k,v){
   if(!belongs(k,scope))throw Error('Wrong broadcast storage scope');
   if(values.has(k)&&same(values.get(k),v))return;
+  if(conflicts.has(k))throw Error('Sync conflict; copy unsynced changes before continuing');
   values.set(k,v);if(v===null)drop(k);else write(k,v);
   const old=pending.get(k),revision=old?old.revision:ready?(versions.get(k)||0):null;
   queue(k,v,revision);notify();
