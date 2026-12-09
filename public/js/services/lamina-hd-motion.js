@@ -11,11 +11,18 @@ const sources=Object.freeze({
  genesect:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/a/a8/latest/20240103105805/Genesect_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Genesect_HOME.webm',width:546,height:733}),
  sylveon:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/12/latest/20240103105800/Sylveon_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Sylveon_HOME.webm',width:384,height:579}),
  'kommo-o':Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/7/7b/latest/20240103110832/Kommo-o_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Kommo-o_HOME.webm',width:721,height:856}),
- 'tornadus-therian':Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/1d/latest/20240103110105/Tornadus_t%C3%B3tem_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Tornadus_t%C3%B3tem_HOME.webm',width:916,height:738})
+ 'tornadus-therian':Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/1d/latest/20240103110105/Tornadus_t%C3%B3tem_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Tornadus_t%C3%B3tem_HOME.webm',width:916,height:738}),
+ cinccino:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/f/f0/latest/20240103105525/Cinccino_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Cinccino_HOME.webm',width:620,height:491}),
+ spidops:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/b/b3/latest/20240103110208/Spidops_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Spidops_HOME.webm',width:709,height:604}),
+ arctozolt:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/a/ad/latest/20240103102803/Arctozolt_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Arctozolt_HOME.webm',width:661,height:951}),
+ skeledirge:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/4/48/latest/20240103111115/Skeledirge_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Skeledirge_HOME.webm',width:713,height:462}),
+ komala:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/a/a3/latest/20240103111136/Komala_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Komala_HOME.webm',width:527,height:442}),
+ leavanny:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/c/c9/latest/20240103104345/Leavanny_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Leavanny_HOME.webm',width:595,height:1055}),
+ landorus:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/f/fe/latest/20240103103904/Landorus_avatar_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Landorus_avatar_HOME.webm',width:587,height:751})
 });
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
- const key=id==='mega-lopunny'?'lopunny-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
+ const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id;return Object.hasOwn(sources,key)?sources[key]:null;
 }
 function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')!=='0'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
 let active=null;
