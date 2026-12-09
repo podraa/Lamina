@@ -31,3 +31,16 @@ test('new editorial design is scoped to story slides, excludes halos and respect
  assert.match(html,/lamina-broadcast-desk\.js\?v=CP4\.373/);
  assert.match(html,/lamina-broadcast-motion\.css\?v=CP4\.373/);
 });
+
+test('match-specific prompts use actual opponents, revealed moves and recurring selections',()=>{
+ const a={name:'A',recordedGames:2,completeLineups:2,roster:[{id:'a',name:'Mew',kills:4,observedBrings:2,reviewedGames:2,bringExact:true}]};
+ const b={name:'B',recordedGames:2,completeLineups:2,roster:[{id:'b',name:'Pikachu',kills:3,observedMoves:[{name:'Volt Switch',games:2,uses:5}]}]};
+ const first=editorialStarters([a,b]);
+ assert.equal(first[0].headline,'Mew vs Pikachu');
+ assert.match(first[2].body,/Volt Switch has been observed in 2 recorded games/);
+ assert.equal(first[2].players[0].id,'b');
+ const withoutMoves=editorialStarters([a,{...b,roster:[{id:'b',name:'Pikachu',kills:3}]}]);
+ assert.match(withoutMoves[2].body,/Mew appeared in all 2 recorded games/);
+ const uncertain=editorialStarters([a,{...b,roster:[{...b.roster[0],rosterTimingUnverified:true}]}]);
+ assert.doesNotMatch(uncertain[2].body,/Volt Switch/);
+});
