@@ -71,7 +71,7 @@ function stopSlot(slot){
 }
 function stop(slot){if(slot){stopSlot(slot);return;}for(const k of [...active.keys()])stopSlot(k);clearWarm();}
 function stopScene(){for(const k of [...active.keys()])if(k!=='spotlight')stopSlot(k);}
-function recordingReady(){for(const [url,entry] of [...warmPool])if(entry.media.tagName!=='VIDEO'){warmPool.delete(url);clearTimeout(entry.timer);releaseMedia(entry.media);}}
+function recordingReady(){for(const [url,entry] of [...warmPool])if(entry.media.className==='lm-hd-webp'){warmPool.delete(url);clearTimeout(entry.timer);releaseMedia(entry.media);}}
 function attach(node,name,{motion=true,slot='spotlight'}={}){
  const scout=slot==='scout-0'||slot==='scout-1',story=slot==='story-0'||slot==='story-1',highlight=slot==='highlight-0'||slot==='highlight-1';
  if(!node||(slot!=='spotlight'&&!scout&&!story&&!highlight))return false;
