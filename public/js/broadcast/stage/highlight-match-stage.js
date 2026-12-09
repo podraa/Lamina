@@ -20,10 +20,10 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  function clearAceMotion(){for(const [p,node] of moving){window.LaminaHdMotion?.stop(node.dataset.slot);node.remove();}moving.clear();}
  function syncAceMotion(){
   const api=window.LaminaHdMotion;
-  if(disposed||suspended||holdLocked||!autoplay||time<HOLD||!api?.enabled()||container.closest('.bd-motion-off')){clearAceMotion();return;}
+  if(disposed||suspended||holdLocked||time<HOLD||!api?.enabled()||container.closest('.bd-motion-off')){clearAceMotion();return;}
   for(const [i,group] of positions.entries()){
    const p=group.find(x=>x.front);if(!p||p.item.art.missing||!api.sourceFor(p.item.species)||moving.has(p))continue;
-   const b=L.box(p),node=document.createElement('div');node.className='lg-motion-ace';node.dataset.slot='highlight-'+i;node.style.left=b.x/W*100+'%';node.style.top=b.y/H*100+'%';node.style.width=b.w/W*100+'%';node.style.height=b.h/H*100+'%';
+   const b=L.box(p),node=document.createElement('div');node.className='lg-motion-ace';node.dataset.slot='highlight-'+i;node.dataset.species=p.item.species;node.style.left=b.x/W*100+'%';node.style.top=b.y/H*100+'%';node.style.width=b.w/W*100+'%';node.style.height=b.h/H*100+'%';
    const placeholder=document.createElement('img');placeholder.alt='';placeholder.hidden=true;node.append(placeholder);motionLayer.append(node);moving.set(p,node);
    api.attach(node,p.item.species,{slot:node.dataset.slot});
   }
