@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const window={};vm.runInNewContext(readFileSync(new URL('../public/js/services/lamina-hd-motion.js',import.meta.url),'utf8'),{window});
 const dir=mkdtempSync(join(tmpdir(),'lamina-hd-audit-')),limit=2*1024*1024;
 try{
- for(const name of ['Clefable','Mega Lopunny']){
+ for(const name of ['Clefable','Mega Lopunny','Arcanine','Slowking','Zarude']){
   const source=window.LaminaHdMotion.sourceFor(name);
   try{
    const response=await fetch(source.url,{redirect:'error',signal:AbortSignal.timeout(6000)});
