@@ -18,7 +18,10 @@ const sources=Object.freeze({
  skeledirge:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/4/48/latest/20240103111115/Skeledirge_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Skeledirge_HOME.webm',width:713,height:462}),
  komala:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/a/a3/latest/20240103111136/Komala_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Komala_HOME.webm',width:527,height:442}),
  leavanny:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/c/c9/latest/20240103104345/Leavanny_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Leavanny_HOME.webm',width:595,height:1055}),
- landorus:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/f/fe/latest/20240103103904/Landorus_avatar_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Landorus_avatar_HOME.webm',width:587,height:751})
+ landorus:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/f/fe/latest/20240103103904/Landorus_avatar_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Landorus_avatar_HOME.webm',width:587,height:751}),
+ arcanine:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/3/30/latest/20240302160059/Arcanine_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Arcanine_EP.webm',width:1517,height:2082}),
+ slowking:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/1b/latest/20240120161555/Slowking_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Slowking_EP.webm',width:1362,height:2150}),
+ zarude:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/6/6f/latest/20250930131019/Zarude_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Zarude_EP.webm',width:1152,height:1212})
 });
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
