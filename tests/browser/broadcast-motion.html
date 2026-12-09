@@ -22,6 +22,7 @@ const teams=[makeTeam('Stealth Squadron','#e32636',names),makeTeam('Re:uniclus',
 const icon=(availability,name)=>{const node=el('span','mon-glyph '+availability),img=el('img','workspace-sprite');const i=[...names,...other].indexOf(name),width=[560,340,690,560,610,430][i%6],height=[520,690,330,510,450,560][i%6];img.src=window.__gridSmokeArtwork?.[name]||'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800"><g transform="translate('+((800-width)/2)+' '+((800-height)/2)+')"><ellipse cx="'+width/2+'" cy="'+height*.43+'" rx="'+width*.46+'" ry="'+height*.4+'" fill="#8ca4c8"/><path d="M'+width*.15+' '+height*.85+'L'+width*.5+' '+height*.12+' '+width*.85+' '+height*.85+'Z" fill="#e3c786"/><rect x="'+width*.23+'" y="'+height*.75+'" width="'+width*.19+'" height="'+height*.23+'" rx="12" fill="#586b83"/><rect x="'+width*.58+'" y="'+height*.75+'" width="'+width*.19+'" height="'+height*.23+'" rx="12" fill="#586b83"/></g></svg>');node.append(img);return node;};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{try{
+ const originalUrl=new URL(location.href);const initialUrl=new URL(originalUrl);initialUrl.searchParams.set('hdmotion','0');initialUrl.searchParams.set('hdwarm','0');history.replaceState(null,'',initialUrl); 
  // In-page fallback exercises the same presentation DOM without requiring a
  // user gesture for native fullscreen in an unattended browser.
  HTMLElement.prototype.requestFullscreen=async function(){};
@@ -76,14 +77,14 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  // Actual card wiring and CSS on an ordinary URL. Mock only native playback,
  // not the portrait service, DOM or renderer; external CDN availability is
  // deliberately separate from this deterministic browser regression.
- const realCreate=document.createElement.bind(document);
+ window.LaminaHdMotion.stop();const mockedUrl=new URL(originalUrl);mockedUrl.searchParams.set('hdwarm','0');history.replaceState(null,'',mockedUrl);const realCreate=document.createElement.bind(document);
  const videos=[];let delayedPlayback=null;
  document.createElement=function(tag,...args){
    const node=realCreate(tag,...args);
    if(String(tag).toLowerCase()==='video'){
      let src='';Object.defineProperty(node,'src',{get:()=>src,set:v=>{src=v;}});
      node.canPlayType=()=> 'probably';node.pause=()=>{};node.load=()=>{};
-     node.play=()=>{const source=window.LaminaHdMotion.sourceFor(dialog.querySelector('h2').textContent);
+     node.play=()=>{const source=window.LaminaHdMotion.sourceFor(node.closest('.bd-scout-art')?.dataset.scoutMotion||dialog.querySelector('h2').textContent);
        Object.defineProperty(node,'videoWidth',{configurable:true,value:source.width});
        Object.defineProperty(node,'videoHeight',{configurable:true,value:source.height});
        delayedPlayback=()=>node.dispatchEvent(new Event('playing'));return Promise.resolve();};
@@ -117,6 +118,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    assert(getComputedStyle(animated).opacity==='1'&&getComputedStyle(animated).visibility==='visible','WebP overlay hidden');
    assert(getComputedStyle(megaPortrait.querySelector('img:not(.lm-hd-webp)')).visibility==='hidden','static artwork still visible');
    key('Escape');await sleep(20);assert(!animated.isConnected&&!desk.querySelector('.lm-hd-webp'),'WebP remained after dismissal');
+   key('ArrowRight');key('ArrowRight');key('ArrowRight');assert(stage.firstElementChild.dataset.chapter==='moves','scouting scene unavailable');await sleep(750);const focus=[...stage.firstElementChild.querySelectorAll('.bd-scout-art')];assert(focus.length===2,'two focused scouting portraits required');assert(focus[0].querySelector('.lm-hd-webp')&&focus[1].querySelector('.lm-hd-video'),'scout native media missing');delayedPlayback();assert(focus.every(n=>n.querySelector('.mon-glyph').dataset.hdMotion==='playing'),'scouting portraits did not play');assert(!stage.querySelector('.bd-scout-rail :is(.lm-hd-video,.lm-hd-webp)'),'rail must remain static');for(const art of focus){const box=art.getBoundingClientRect(),media=art.querySelector('.lm-hd-webp,.lm-hd-video').getBoundingClientRect(),moves=art.closest('.bd-scout-sheet').querySelector('.bd-scout-moves').getBoundingClientRect();assert(media.bottom<=box.bottom+1&&media.right<=box.right+1&&media.bottom<=moves.top+1,'scouting media exceeds fixed header');}key('ArrowRight');await sleep(750);assert(!desk.querySelector('.bd-scout-art :is(.lm-hd-video,.lm-hd-webp)'),'scouting media remained after chapter exit');
    key('q');await sleep(20);
  }finally{document.createElement=realCreate;}
  if(!failed){document.getElementById('root').remove();result.dataset.smoke='pass';result.textContent='PASS '+innerWidth+'x'+innerHeight+' · '+Object.keys(window.__gridSmokeArtwork||{}).length+' real assets';}
