@@ -337,9 +337,9 @@ function render(root,data,u){
   nameObserver.observe(stage);
  }
  document.fonts?.ready?.then(()=>{if(desk.isConnected&&valid()){queueNames();queueFit();}});
- function stopKeys(){introGeneration++;window.LaminaHdMotion?.stop();clearTimeout(sceneWarmTimer);clearTimeout(warmTimer);disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
+ function stopKeys(preserveWarm=false){introGeneration++;if(preserveWarm){for(const slot of ['spotlight','scout-0','scout-1'])window.LaminaHdMotion?.stop(slot);}else window.LaminaHdMotion?.stop();clearTimeout(sceneWarmTimer);clearTimeout(warmTimer);disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
  // Artwork has reserved dimensions; late loads must not rescale a whole on-air scene.
- function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
+ function startKeys(){stopKeys(true);releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
  let storage=sync||null;try{if(!storage&&accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
  const motionKey='lamina:broadcast-prep:'+JSON.stringify([accountId||'',data.league?.leagueId||'',data.season?.id||''])+':motion';
  try{motionEnabled=storage?.getItem(motionKey)!=='false';}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);
