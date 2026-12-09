@@ -2,6 +2,15 @@
 (function(){
 'use strict';
 function size(art,target,maxWidth){const base=target/art.h,vis=.5*art.h+.5*Math.sqrt(art.mass*1.25);const scale=Math.min(maxWidth/art.w,base*1.3,Math.max(base*.75,target/vis));return {w:art.w*scale,h:art.h*scale};}
+// Match optical size (height plus visible alpha mass), not padded source boxes.
+// One common target is constrained by the most difficult shape in the pair.
+function opticalSize(art){return .60*art.h+.40*Math.sqrt(Math.max(1,art.mass||art.w*art.h*.65));}
+function pairedAceSizes(arts,{width=610,height=535,target=480}={}){
+ const valid=arts.filter(a=>a&&a.w>0&&a.h>0);
+ const common=Math.min(target,...valid.map(a=>opticalSize(a)*Math.min(width/a.w,height/a.h)));
+ return arts.map(a=>{const k=common/opticalSize(a);return {w:a.w*k,h:a.h*k,optical:common};});
+}
+function contain(art,b){const k=Math.min(b.w/art.w,b.h/art.h),w=art.w*k,h=art.h*k;return {x:b.x+(b.w-w)/2,y:b.y+b.h-h,w,h};}
 function overlap(a,b){return Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));}
 function box(p){return {x:p.cx-p.w*p.anchor,y:p.feet-p.lift-p.h,w:p.w,h:p.h};}
 function labelBox(p){return p.front?{x:p.labelX-p.labelWidth/2,y:p.labelY,w:p.labelWidth,h:52}:null;}
@@ -11,13 +20,13 @@ function occlusion(p,near){const b=box(p),face={x:b.x+b.w*.25,y:b.y,w:b.w*.5,h:b
 // Final poster contract: exactly one hero and at most two atmospheric
 // wings, within a single compact silhouette. No separate supporting row.
 const MAX_SUPPORT=2;
-function formation(items,side=0,single=false){
+function formation(items,side=0,single=false,aceSize=null){
  if(!items.length)return [];
  const left=single?460:70,right=single?1460:815,span=right-left,center=(left+right)/2;
  const reflect=x=>side?1920-x:x;
  function make(item,i,x,feet,target,maxWidth,maxHeight,depth,factor=1){
-  const d=size(item.art,target,maxWidth),hover=item.art.hover?.09:0,cap=Math.min(1,maxHeight/(d.h*(1+hover)),maxWidth/d.w)*factor;
-  d.w*=cap;d.h*=cap;const anchor=item.art.anchor,slotX=reflect(x);
+  const art=i===0?(item.stageArt||item.art):item.art,d=i===0&&aceSize?{...aceSize}:size(art,target,maxWidth),hover=art.hover?.09:0,cap=i===0&&aceSize?1:Math.min(1,maxHeight/(d.h*(1+hover)),maxWidth/d.w)*factor;
+  d.w*=cap;d.h*=cap;const anchor=(i===0&&aceSize?.optical!=null)? .5:art.anchor,slotX=reflect(x);
   return {item,i,front:i===0,depth,cx:slotX+(anchor-.5)*d.w,slotX,feet,lift:d.h*hover,anchor,...d};
  }
  const ace=make(items[0],0,center,824,540,Math.min(span*.82,650),535,10);
@@ -71,5 +80,5 @@ function metrics(positions){
  }
  const ace=positions.find(p=>p.front),supports=positions.filter(p=>!p.front);return {maxOverlap,faceOverlap,labelOverlap,artOverlap,minVisible,maxHeadOcclusion,supportCount:supports.length,captionCount:ace?1:0,maxWingDistance:ace?Math.max(0,...supports.map(p=>Math.abs(p.slotX-ace.slotX))):0};
 }
-window.LaminaGridLayout={formation,box,labelBox,metrics,size,chooseEnsemble,MAX_SUPPORT};
+window.LaminaGridLayout={formation,box,labelBox,metrics,size,pairedAceSizes,opticalSize,contain,chooseEnsemble,MAX_SUPPORT};
 })();
