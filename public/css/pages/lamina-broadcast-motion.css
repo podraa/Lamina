@@ -289,3 +289,9 @@
 .bd-presenting .bd-scout-header{height:clamp(112px,19vh,155px)}
 .bd-presenting .bd-scout-art{height:calc(clamp(112px,19vh,155px) - 14px)}
 @media(max-width:760px){.bd-desk .bd-scout-header{grid-template-columns:minmax(0,30%) minmax(0,1fr)}}
+
+/* Freeze decorative ambient sweeps and nested animations in presentation;
+   native subjects and the chosen full-scene transition remain animated. */
+.bd-desk.bd-presenting .bs-motion-stage::before,.bd-desk.bd-presenting .bd-cinema::before,.bd-desk.bd-presenting .bd-type-halo::before{animation:none!important}
+.bd-desk.bd-presenting .bd-spot-art>.mon-glyph{animation:none!important}
+.bd-desk.bd-presenting .bd-motion-outgoing,.bd-desk.bd-presenting .bd-stage-transitioning>.bd-scene-arrive{will-change:transform,opacity}
