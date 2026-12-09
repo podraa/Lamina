@@ -21,17 +21,38 @@ const sources=Object.freeze({
  landorus:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/f/fe/latest/20240103103904/Landorus_avatar_HOME.webm',source:'https://www.wikidex.net/wiki/Archivo:Landorus_avatar_HOME.webm',width:587,height:751}),
  arcanine:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/3/30/latest/20240302160059/Arcanine_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Arcanine_EP.webm',width:1517,height:2082}),
  slowking:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/1/1b/latest/20240120161555/Slowking_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Slowking_EP.webm',width:1362,height:2150}),
- zarude:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/6/6f/latest/20250930131019/Zarude_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Zarude_EP.webm',width:1152,height:1212})
+ zarude:Object.freeze({url:'https://images.wikidexcdn.net/mwuploads/wikidex/6/6f/latest/20250930131019/Zarude_EP.webm',source:'https://www.wikidex.net/wiki/Archivo:Zarude_EP.webm',width:1152,height:1212}),
+ 'garchomp-mega-z':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/champions/10309.webp',source:'https://pokeapi.co/api/v2/pokemon/10309/',width:512,height:512,bytes:4094996,frames:125}),
+ 'crabominable-mega':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/champions/10315.webp',source:'https://pokeapi.co/api/v2/pokemon/10315/',width:512,height:512,bytes:2410442,frames:60}),
+ 'dugtrio':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/scarlet-violet/51.webp',source:'https://pokeapi.co/api/v2/pokemon/51/',width:512,height:512,bytes:1467578,frames:60}),
+ 'weezing':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/scarlet-violet/110.webp',source:'https://pokeapi.co/api/v2/pokemon/110/',width:512,height:512,bytes:4424462,frames:240}),
+ 'slowbro':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/champions/80.webp',source:'https://pokeapi.co/api/v2/pokemon/80/',width:512,height:512,bytes:1530776,frames:60})
 });
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
- const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id;return Object.hasOwn(sources,key)?sources[key]:null;
+ const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id==='mega-garchomp-z'?'garchomp-mega-z':id==='mega-crabominable'?'crabominable-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
 }
 function enabled(){return new URLSearchParams(window.location.search).get('hdmotion')!=='0'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;}
 let active=null;
 function stop(){
  if(!active)return;const a=active;active=null;clearTimeout(a.timer);a.observer?.disconnect();a.mediaQuery?.removeEventListener?.('change',a.change);document.removeEventListener('visibilitychange',a.visibility);
- a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';a.video.pause();a.video.removeAttribute('src');a.video.load();a.video.remove();
+ a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';if(a.image){a.image.removeAttribute('src');a.image.remove();}else{a.video.pause();a.video.removeAttribute('src');a.video.load();a.video.remove();}
+}
+// PokéAPI's Switch-era WebP animations use the same portrait box and native
+// browser decoding. No JS frame decoding, preload of adjacent animations,
+// rehosting, or additional simultaneously active animated portraits.
+function attachWebp(node,source){
+ const image=document.createElement('img');image.className='lm-hd-webp';image.alt='';image.decoding='async';image.setAttribute('aria-hidden','true');image.setAttribute('tabindex','-1');
+ const a={node,image,timer:0,observer:null,mediaQuery:window.matchMedia?.('(prefers-reduced-motion: reduce)')};active=a;node.classList.add('lm-hd-portrait');node.dataset.hdMotion='loading';
+ const current=()=>active===a;
+ const fail=reason=>{if(current()){stop();node.dataset.hdMotion='unavailable';node.dataset.hdMotionReason=reason;}};
+ const start=()=>{if(!current()||document.hidden)return;clearTimeout(a.timer);node.dataset.hdMotion='loading';a.timer=setTimeout(()=>fail('timeout'),12000);image.src=source.url;};
+ image.addEventListener('load',()=>{if(!current()||document.hidden)return;if(image.naturalWidth!==source.width||image.naturalHeight!==source.height){fail('dimensions');return;}clearTimeout(a.timer);delete node.dataset.hdMotionReason;node.classList.add('lm-hd-playing');node.dataset.hdMotion='playing';});
+ image.addEventListener('error',()=>{if(!document.hidden)fail('media-error');});
+ a.change=()=>{if(a.mediaQuery?.matches)stop();};a.mediaQuery?.addEventListener?.('change',a.change);
+ a.visibility=()=>{if(!current())return;if(document.hidden){clearTimeout(a.timer);node.classList.remove('lm-hd-playing');node.dataset.hdMotion='still';image.removeAttribute('src');}else start();};document.addEventListener('visibilitychange',a.visibility);
+ a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stop();});a.observer.observe(document.body,{childList:true,subtree:true});
+ node.append(image);start();return true;
 }
 function attach(node,name,{motion=true}={}){
  // This service belongs exclusively to Broadcast Hub spotlight portraits.
@@ -39,6 +60,7 @@ function attach(node,name,{motion=true}={}){
  stop();node.dataset.hdMotion='still';if(!motion||!enabled()){node.dataset.hdMotion='disabled';return false;}
  if(!node.querySelector('img')){node.dataset.hdMotion='no-still';return false;}
  const source=sourceFor(name);if(!source){node.dataset.hdMotion='unsupported';return false;}
+ if(source.kind==='webp')return attachWebp(node,source);
  const video=document.createElement('video');
  if(!video.canPlayType('video/webm; codecs="vp9"')){node.dataset.hdMotion='unsupported-codec';return false;}
  video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.setAttribute('tabindex','-1');
