@@ -40,7 +40,7 @@ const active=new Map(),warmPool=new Map(),WARM_LIMIT=3;
 function releaseMedia(media){if(!media)return;if(media.tagName==='VIDEO'||typeof media.naturalWidth!=='number'){media.pause?.();media.removeAttribute('src');media.load?.();}else media.removeAttribute('src');media.remove();}
 function clearWarm(){for(const entry of warmPool.values()){clearTimeout(entry.timer);releaseMedia(entry.media);}warmPool.clear();}
 function createMedia(source){
- if(source.kind==='webp'){const image=document.createElement('img');image.className='lm-hd-webp';image.alt='';image.decoding='async';return image;}
+ if(source.kind==='webp'){const image=document.createElement('img');image.className='lm-hd-webp';image.alt='';image.decoding='async';if(source.url.startsWith('https://raw.githubusercontent.com/'))image.crossOrigin='anonymous';return image;}
  const video=document.createElement('video');
  if(!video.canPlayType('video/webm; codecs="vp9"'))return null;
  video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;return video;
