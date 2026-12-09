@@ -45,9 +45,12 @@ function createMedia(source){
  if(!video.canPlayType('video/webm; codecs="vp9"'))return null;
  video.className='lm-hd-video';video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.preload='auto';video.disablePictureInPicture=true;return video;
 }
-function warm(names,{motion=true}={}){
+function warm(names,{motion=true,recording=false}={}){
  if(!motion||!enabled()||document.hidden||window.navigator?.connection?.saveData||new URLSearchParams(window.location.search).get('hdwarm')==='0')return 0;
- const requested=[...new Set((names||[]).map(sourceFor).filter(Boolean).filter(source=>![...active.values()].some(a=>a.source===source)))].slice(0,WARM_LIMIT);
+ // Animated WebP decoders cannot be paused, even for off-screen warmup.
+ // While recording, retain at most one paused video preload and never start
+ // a hidden animated image. Preparation can still prewarm both intro aces.
+ const requested=[...new Set((names||[]).map(sourceFor).filter(Boolean).filter(source=>!recording||source.kind!=='webp').filter(source=>![...active.values()].some(a=>a.source===source)))].slice(0,recording?1:WARM_LIMIT);
  const wanted=new Set(requested.map(s=>s.url));
  for(const [url,entry] of warmPool){if(!wanted.has(url)){warmPool.delete(url);clearTimeout(entry.timer);releaseMedia(entry.media);}}
  let count=0;
@@ -67,6 +70,8 @@ function stopSlot(slot){
  a.node.classList.remove('lm-hd-playing');a.node.dataset.hdMotion='still';releaseMedia(a.media);
 }
 function stop(slot){if(slot){stopSlot(slot);return;}for(const k of [...active.keys()])stopSlot(k);clearWarm();}
+function stopScene(){for(const k of [...active.keys()])if(k!=='spotlight')stopSlot(k);}
+function recordingReady(){for(const [url,entry] of [...warmPool])if(entry.media.tagName!=='VIDEO'){warmPool.delete(url);clearTimeout(entry.timer);releaseMedia(entry.media);}}
 function attach(node,name,{motion=true,slot='spotlight'}={}){
  const scout=slot==='scout-0'||slot==='scout-1',story=slot==='story-0'||slot==='story-1',highlight=slot==='highlight-0'||slot==='highlight-1';
  if(!node||(slot!=='spotlight'&&!scout&&!story&&!highlight))return false;
@@ -98,5 +103,5 @@ function attach(node,name,{motion=true,slot='spotlight'}={}){
  a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stopSlot(slot);});a.observer.observe(document.body,{childList:true,subtree:true});
  node.append(media);start(warmed);return true;
 }
-window.LaminaHdMotion={sourceFor,enabled,attach,stop,warm,clearWarm};
+window.LaminaHdMotion={sourceFor,enabled,attach,stop,stopScene,warm,clearWarm,recordingReady};
 })();
