@@ -284,7 +284,7 @@ function render(root,data,u){
  let motionEnabled=true;
  const motionOn=()=>presentation&&motionEnabled&&!reduced();
  function disposeGrid(){if(grid){grid.dispose();grid=null;delete window.__broadcast;}}
- function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;stage.classList.remove('bd-stage-transitioning');}
+ function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;stage.firstElementChild?.classList.remove('bd-scene-arrive');stage.classList.remove('bd-stage-transitioning');}
  function departScene(transition){
   removeLeaving();const previous=stage.firstElementChild;disposeGrid();
   if(!motionOn()||transition==='cut'||!previous||previous.dataset.onAir!=='true')return null;
@@ -611,7 +611,7 @@ function render(root,data,u){
    info.append(el('span','bd-eyebrow','Observed moves'),el('h4','',active.name),el('span','bd-small muted','Seen in '+active.enteredGames+' '+(active.enteredGames===1?'game':'games')));header.append(art,info);
    const list=el('div','bd-scout-moves');
    for(let i=0;i<8;i++){const move=active.observedMoves[i],row=el('div','bd-scout-move'+(move?'':' bd-scout-empty'));row.append(el('span','',move?.name||''),el('strong','',move?move.games+' '+(move.games===1?'game':'games'):''));if(!move)row.setAttribute('aria-hidden','true');list.append(row);}
-   sheet.replaceChildren(header,list,el('p','bd-scout-source','Observed in recorded battles; unrevealed moves are not inferred.'));
+   sheet.replaceChildren(header,list,el('p','bd-scout-source','Observed in recorded battles; unrevealed moves are not inferred.'));const selected=buttons.get(active.id);if(selected){const left=selected.offsetLeft-rail.offsetLeft;if(left<rail.scrollLeft)rail.scrollLeft=left;else if(left+selected.offsetWidth>rail.scrollLeft+rail.clientWidth)rail.scrollLeft=left+selected.offsetWidth-rail.clientWidth;}
   }
   draw();
  }
