@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {validBroadcastEntry} from '../worker/lamina-broadcast-state.mjs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const js=read('public/js/services/lamina-broadcast-desk.js'),css=read('public/css/pages/lamina-broadcast-motion.css');
+const window={};vm.runInNewContext(js,{window});const {scoutingCandidates,scoutingPlayer,cleanBriefing,briefingStore}=window.LaminaBroadcastDesk;
+const teams=[{name:'A',roster:[{id:'x',observedMoves:[]},{id:'y',observedMoves:[{name:'Move',games:2}]},{id:'z',observedMoves:[{name:'Another',games:1}]}]}];
+test('scouting presets select only recorded players, fall back if stale, and persist privately',()=>{
+ assert.equal(scoutingCandidates(teams[0]).length,2);
+ assert.equal(scoutingPlayer(teams[0],'z').id,'z');
+ assert.equal(scoutingPlayer(teams[0],'x').id,'y');
+ assert.equal(scoutingPlayer({roster:[]},'x'),null);
+ const state=cleanBriefing({scoutingPins:[['A','z'],['Unknown','x']]},teams);assert.equal(state.scoutingPins.size,1);
+ const memory=new Map(),scope=['u','l','s'],key=JSON.stringify(['fixture','3','A','B']),store=briefingStore({getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)},scope);
+ assert.equal(store.save(key,state),true);assert.equal(store.get(key,teams).scoutingPins.get('A'),'z');
+ const full='lamina:broadcast-prep:'+JSON.stringify(scope)+':fixture:'+key,value=JSON.parse(memory.get(full));assert.ok(validBroadcastEntry(full,value,scope));
+ assert.equal(validBroadcastEntry(full,{...value,scoutingPins:[['A',123]]},scope),false);
+});
+test('scouting uses fixed rows and transition fitting happens before the swap',()=>{
+ assert.match(js,/\['moves','Scouting Report'\]/);
+ const panel=js.slice(js.indexOf(' function movesPanel'),js.indexOf(' function mountGrid'));
+ assert.doesNotMatch(panel,/el\('details'|queueFit\(/);
+ assert.match(panel,/for\(let i=0;i<8;i\+\+\)/);
+ assert.match(css,/grid-template-rows:repeat\(8,/);
+ assert.match(js,/stage.append\(scene\);fitNow\(true\);fitPlayerNames\(scene\);/);
+ assert.doesNotMatch(js,/stage.addEventListener\('toggle',queueFit/);
+ assert.match(js,/stage.firstElementChild\?\.classList.remove\('bd-scene-arrive'\)/);
+});
