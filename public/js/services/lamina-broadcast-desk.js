@@ -8,7 +8,7 @@ const bringCount=m=>m.observedBrings??m.brings??0;
 const bringLabel=m=>{const count=bringCount(m),reviewed=m.reviewedGames??m.bringGames??0,exact=m.bringExact??!!m.bringGames;if(!reviewed)return 'No games yet';if(!count)return exact?'Not brought yet':'Not confirmed yet';return 'Brought '+(exact?'':'at least ')+count+' '+(count===1?'time':'times');};
 const freq=m=>bringLabel(m);
 const lineupNote=t=>!t.recordedGames?'No games yet':t.partialLineups>0||t.completeLineups<t.recordedGames?'Some past lineups are incomplete. Confirmed appearances still count.':'';
-const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['moves','Revealed moves'],['story','Storylines']];
+const chapters=[['opening','Highlight Match'],['overview','Team overview'],['history','Recent lineups'],['prediction','Predicted six'],['moves','Scouting Report'],['story','Storylines']];
 const metricsList=[['kills','Knockouts','Season KOs',''],['damage','Damage dealt','100% = one health bar','%'],['healing','Healing provided','100% = one health bar','%']];
 function leaders(team,key){
  return team.roster.filter(m=>num(m[key])!==null&&m[key]>0).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name)).slice(0,3);
@@ -220,6 +220,12 @@ function featuredPlayers(team,pins=[],predicted=[]){
 // Poster uses at most two wings. Migrate older five-slot choices in
 // priority order without changing the stored preferences until edited.
 function posterPins(pins=[]){const result=[pins[0]||null,pins[1]||null,pins[2]||null];for(const id of pins.slice(3)){if(!id||result.includes(id))continue;const i=result.findIndex((v,k)=>k>0&&!v);if(i>0)result[i]=id;}return result;}
+function scoutingCandidates(team){
+ return (team?.roster||[]).filter(m=>Array.isArray(m.observedMoves)&&m.observedMoves.length>0);
+}
+function scoutingPlayer(team,preset){
+ const candidates=scoutingCandidates(team);return candidates.find(m=>m.id===preset)||candidates[0]||null;
+}
 function cleanBriefing(value,teams=[]){
  const picks=new Map(),allowed=new Map(teams.map(t=>[t.name,new Set(t.roster.map(m=>m.id))]));
  for(const entry of Array.isArray(value?.picks)?value.picks:[]){
@@ -227,8 +233,9 @@ function cleanBriefing(value,teams=[]){
   picks.set(entry[0],new Set([...new Set(entry[1].filter(id=>allowed.get(entry[0]).has(id)))].slice(0,6)));
  }
  const openingPins=new Map();for(const entry of Array.isArray(value?.openingPins)?value.openingPins:[]){if(Array.isArray(entry)&&allowed.has(entry[0])&&Array.isArray(entry[1]))openingPins.set(entry[0],entry[1].slice(0,5).map(id=>allowed.get(entry[0]).has(id)?id:null));}
+ const scoutingPins=new Map();for(const row of Array.isArray(value?.scoutingPins)?value.scoutingPins:[]){if(Array.isArray(row)&&row.length===2&&allowed.get(row[0])?.has(row[1]))scoutingPins.set(row[0],row[1]);}
  const stories=cleanStories(value?.stories);
- return {picks,openingPins,stories,transition:cleanTransition(value?.transition),storyIndex:Math.max(0,Math.min(stories.length-1,Number.isInteger(value?.storyIndex)?value.storyIndex:0)),notes:typeof value?.notes==='string'?value.notes.slice(0,20000):'',chapter:chapters.some(c=>c[0]===value?.chapter)?value.chapter:'overview',metric:metricsList.some(m=>m[0]===value?.metric)?value.metric:'kills'};
+ return {picks,openingPins,scoutingPins,stories,transition:cleanTransition(value?.transition),storyIndex:Math.max(0,Math.min(stories.length-1,Number.isInteger(value?.storyIndex)?value.storyIndex:0)),notes:typeof value?.notes==='string'?value.notes.slice(0,20000):'',chapter:chapters.some(c=>c[0]===value?.chapter)?value.chapter:'overview',metric:metricsList.some(m=>m[0]===value?.metric)?value.metric:'kills'};
 }
 function briefingStore(storage,scope){
  const enabled=scope.length===3&&scope.every(x=>typeof x==='string'&&x.length>0);
@@ -246,7 +253,7 @@ function briefingStore(storage,scope){
  };
  return {last:()=>read('last'),select:key=>write('last',key),
  get:(key,teams)=>cleanBriefing(read('fixture:'+key),teams),
- save:(key,state)=>write('fixture:'+key,{picks:[...state.picks].map(([t,ids])=>[t,[...ids]]),openingPins:[...(state.openingPins||new Map())],notes:state.notes.slice(0,20000),chapter:state.chapter,metric:state.metric,stories:cleanStories(state.stories),transition:cleanTransition(state.transition),storyIndex:state.storyIndex})};
+ save:(key,state)=>write('fixture:'+key,{picks:[...state.picks].map(([t,ids])=>[t,[...ids]]),openingPins:[...(state.openingPins||new Map())],scoutingPins:[...(state.scoutingPins||new Map())],notes:state.notes.slice(0,20000),chapter:state.chapter,metric:state.metric,stories:cleanStories(state.stories),transition:cleanTransition(state.transition),storyIndex:state.storyIndex})};
 }
 function restoreSelection(saved,matches,teams){
  if(typeof saved!=='string')return null;
@@ -272,12 +279,12 @@ function render(root,data,u){
  const teamB=makeSelect('Team B',[['','Team overview only'],...teams.map(t=>[t.name,t.name])],matches[0]?.away||'');
  const actions=el('div','bd-actions');controls.append(actions);
  const states=new Map();let storyIndex=0,presentation=false,cleanRecording=false,chapter='overview',metricKey='kills',editChapter='overview',releaseKeys=null,lifeObserver=null;
- let fitObserver=null,fitFrame=0,leaving=null,leaveTimer=0,introGeneration=0,slideDirection=1,grid=null;
+ let fitObserver=null,fitFrame=0,leaving=null,leaveTimer=0,fitStamp=null,introGeneration=0,slideDirection=1,grid=null;
  const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
  let motionEnabled=true;
  const motionOn=()=>presentation&&motionEnabled&&!reduced();
  function disposeGrid(){if(grid){grid.dispose();grid=null;delete window.__broadcast;}}
- function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;}
+ function removeLeaving(){if(leaveTimer)clearTimeout(leaveTimer);leaveTimer=0;leaving?.remove();leaving=null;stage.classList.remove('bd-stage-transitioning');}
  function departScene(transition){
   removeLeaving();const previous=stage.firstElementChild;disposeGrid();
   if(!motionOn()||transition==='cut'||!previous||previous.dataset.onAir!=='true')return null;
@@ -286,13 +293,13 @@ function render(root,data,u){
   // never target the fading frame. No layout or scroll geometry is animated.
   const overlay=el('div','bd-motion-outgoing');overlay.inert=true;overlay.setAttribute('aria-hidden','true');overlay.dataset.transition=transition;overlay.dataset.direction=slideDirection<0?'back':'next';
   overlay.style.height=stage.clientHeight+'px';overlay.style.top='0px';
-  previous.style.marginTop=(-stage.scrollTop)+'px';overlay.append(previous);return overlay;
+  previous.classList.remove('bd-scene-arrive');previous.style.marginTop=(-stage.scrollTop/(Number(previous.style.zoom)||1))+'px';overlay.append(previous);return overlay;
  }
  function finishSwap(scene,outgoing){
   if(!outgoing)return;
-  leaving=outgoing;stage.append(outgoing);
+  leaving=outgoing;stage.classList.add('bd-stage-transitioning');stage.append(outgoing);
   outgoing.addEventListener('animationend',e=>{if(e.target===outgoing&&leaving===outgoing)removeLeaving();});
-  leaveTimer=setTimeout(()=>{if(leaving===outgoing)removeLeaving();},650);
+  leaveTimer=setTimeout(()=>{if(leaving===outgoing)removeLeaving();},700);
  }
  function waitForIntro(scene){
   if(grid)return;
@@ -312,7 +319,15 @@ function render(root,data,u){
   if(grid&&chapter==='opening'){if(motionOn())grid.play();else grid.skipToHold();return;}
   chapter='opening';slideDirection=1;paint();
  }
- function queueFit(){if(!presentation||!valid())return;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=requestAnimationFrame(()=>{fitFrame=0;if(presentation&&valid()){const scene=stage.firstElementChild;if(scene?.classList.contains('bd-grid-active')){scene.style.setProperty('--bd-stage-height',stage.clientHeight+'px');scene.style.width='100%';scene.style.height=stage.clientHeight+'px';scene.style.minHeight='0px';scene.style.zoom='1';}else fitSceneToStage(stage,scene);}queueNames();});}
+ function fitNow(force=false){
+  if(!presentation||!valid())return;
+  const scene=stage.firstElementChild;if(!scene)return;
+  const w=stage.clientWidth,h=stage.clientHeight;if(w<1||h<1)return;
+  if(!force&&fitStamp?.scene===scene&&fitStamp.w===w&&fitStamp.h===h)return;
+  fitStamp={scene,w,h};
+  if(scene.classList.contains('bd-grid-active')){scene.style.setProperty('--bd-stage-height',h+'px');scene.style.width='100%';scene.style.height=h+'px';scene.style.minHeight='0px';scene.style.zoom='1';}else fitSceneToStage(stage,scene);
+ }
+ function queueFit(force=false){if(!presentation||!valid())return;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitNow(force===true);queueNames();});}
  let nameFrame=0;
  function queueNames(){if(nameFrame)cancelAnimationFrame(nameFrame);nameFrame=requestAnimationFrame(()=>{nameFrame=0;if(valid()&&desk.isConnected)fitPlayerNames(stage.firstElementChild||stage);});}
  // Observe the stage in both preparation and presentation, including zoom.
@@ -323,7 +338,7 @@ function render(root,data,u){
  }
  document.fonts?.ready?.then(()=>{if(desk.isConnected&&valid()){queueNames();queueFit();}});
  function stopKeys(){introGeneration++;disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
- stage.addEventListener('toggle',queueFit,true);stage.addEventListener('load',queueFit,true);
+ // Artwork has reserved dimensions; late loads must not rescale a whole on-air scene.
  function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
  let storage=sync||null;try{if(!storage&&accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
  const motionKey='lamina:broadcast-prep:'+JSON.stringify([accountId||'',data.league?.leagueId||'',data.season?.id||''])+':motion';
@@ -473,11 +488,11 @@ function render(root,data,u){
  }
  desk.append(stage);
  const nav=el('nav','bd-chapters');nav.setAttribute('aria-label','Broadcast chapters');const navButtons=new Map(),navStrip=el('div','bd-nav-strip'),navStep=el('span','bd-nav-step');
- const go=id=>{if(spotlight.open||!chapters.some(c=>c[0]===id))return;slideDirection=chapters.findIndex(c=>c[0]===id)>=chapters.findIndex(c=>c[0]===chapter)?1:-1;chapter=id;if(presentation&&id==='story')storyIndex=0;savePreparation();paint();};
+ const go=(id,lastStory=false)=>{if(spotlight.open||!chapters.some(c=>c[0]===id)||id===chapter)return;slideDirection=chapters.findIndex(c=>c[0]===id)>=chapters.findIndex(c=>c[0]===chapter)?1:-1;chapter=id;if(presentation&&id==='story')storyIndex=lastStory?Math.max(0,current().stories.length-1):0;savePreparation();paint();};
  const step=delta=>{
  slideDirection=delta;
  if(chapter==='story'&&presentation){const i=storyStep(storyIndex,current().stories.length,delta);if(i!==null){storyIndex=i;paint();return;}}
- const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index]){go(chapters[index][0]);if(presentation&&chapter==='story'&&delta<0){storyIndex=Math.max(0,current().stories.length-1);paint();}}
+ const index=chapters.findIndex(c=>c[0]===chapter)+delta;if(chapters[index])go(chapters[index][0],delta<0);
  };
  const prev=btn('‹ Back',()=>step(-1),'bd-nav-arrow'),next=btn('Next ›',()=>step(1),'bd-nav-arrow');
  for(const [id,label] of chapters){const b=btn(label,()=>go(id),'bd-chapter');navButtons.set(id,b);navStrip.append(b);}
@@ -572,10 +587,33 @@ function render(root,data,u){
   }
  }
  function movesPanel(box,t){
-  const observed=t.roster.filter(m=>m.observedMoves.length);
-  if(!observed.length){box.append(el('p','muted bd-empty','No recorded moves.'));return;}
-  const moves=el('div','bd-moves-grid');box.append(moves);
-  for(const m of observed){const row=el('details','bd-moves'),summary=el('summary',''),identity=el('span','bd-move-identity');identity.append(icon('taken',m.name),el('strong','',m.name));summary.append(identity,el('span','bd-small muted','Seen in '+m.enteredGames+' '+(m.enteredGames===1?'game':'games')));row.append(summary);const list=el('div','bd-move-list');for(const v of m.observedMoves){const entry=el('div','bd-move-entry');entry.append(el('span','',v.name),el('strong','',v.games+' '+(v.games===1?'game':'games')));list.append(entry);}row.append(list);moves.append(row);}
+  const candidates=scoutingCandidates(t),state=current(),pins=state.scoutingPins;
+  const select=el('select','bd-scout-select'),label=el('label','filter-field','Starting Pokémon');
+  select.setAttribute('aria-label','Starting Pokémon for '+t.name);
+  label.append(select);
+  const auto=new Option('Automatic (first recorded player)','');select.append(auto);
+  for(const m of candidates)select.append(new Option(m.name,m.id));
+  select.value=candidates.some(m=>m.id===pins.get(t.name))?pins.get(t.name):'';
+  if(!presentation){box.append(label,el('p','muted bd-small','Choose the player shown first when recording. Changes save with this fixture.'));}
+  const body=el('div','bd-scout-body'),rail=el('div','bd-scout-rail'),sheet=el('section','bd-scout-sheet');
+  rail.setAttribute('aria-label','Scouted Pokémon for '+t.name);body.append(rail,sheet);box.append(body);
+  if(!candidates.length){sheet.append(el('p','bd-empty muted','No recorded moves.'));select.disabled=true;return;}
+  let active=scoutingPlayer(t,pins.get(t.name));
+  const buttons=new Map();
+  for(const m of candidates){
+   const choose=btn('',()=>{active=m;if(!presentation){pins.set(t.name,m.id);select.value=m.id;savePreparation();}draw();},'bd-scout-choice');
+   choose.append(icon('taken',m.name),el('span','',m.name));choose.setAttribute('aria-label','Scout '+m.name);buttons.set(m.id,choose);rail.append(choose);
+  }
+  select.addEventListener('change',()=>{if(!valid()||presentation)return;if(select.value)pins.set(t.name,select.value);else pins.delete(t.name);active=scoutingPlayer(t,select.value);savePreparation();draw();});
+  function draw(){
+   for(const [id,button] of buttons)button.setAttribute('aria-pressed',String(id===active.id));
+   const header=el('div','bd-scout-header'),art=spotlightButton(t,active,icon('taken',active.name),'bd-scout-art'),info=el('div','bd-scout-info');
+   info.append(el('span','bd-eyebrow','Observed moves'),el('h4','',active.name),el('span','bd-small muted','Seen in '+active.enteredGames+' '+(active.enteredGames===1?'game':'games')));header.append(art,info);
+   const list=el('div','bd-scout-moves');
+   for(let i=0;i<8;i++){const move=active.observedMoves[i],row=el('div','bd-scout-move'+(move?'':' bd-scout-empty'));row.append(el('span','',move?.name||''),el('strong','',move?move.games+' '+(move.games===1?'game':'games'):''));if(!move)row.setAttribute('aria-hidden','true');list.append(row);}
+   sheet.replaceChildren(header,list,el('p','bd-scout-source','Observed in recorded battles; unrevealed moves are not inferred.'));
+  }
+  draw();
  }
  function mountGrid(scene,legacy,sides){
   const factory=window.LaminaHighlightMatch?.createHighlightMatchStage;
@@ -769,7 +807,7 @@ function render(root,data,u){
   if(!a)return;const selected=matches[Number(fixture.value)],sides=[a,b].filter(Boolean),index=chapters.findIndex(c=>c[0]===chapter);
   for(const [id,button] of navButtons)button.setAttribute('aria-pressed',String(chapter===id));
   navStep.textContent=(index+1)+' / '+chapters.length+(presentation&&chapter==='story'&&current().stories.length?' · '+(storyIndex+1)+'/'+current().stories.length:'');prev.disabled=index===0;next.disabled=index===chapters.length-1&&!(presentation&&chapter==='story'&&storyIndex<current().stories.length-1);
-  const scene=el('div','bd-scene');scene.dataset.chapter=chapter;scene.dataset.onAir=String(presentation);scene.dataset.direction=slideDirection<0?'back':'next';scene.dataset.transition=transition;if(motionOn()&&(transition!=='cut'||chapter==='opening'))scene.classList.add(chapter==='opening'?'bd-intro-wait':'bd-scene-arrive');const rosterRows=Math.max(1,...sides.map(t=>Math.ceil(t.roster.length/4)));scene.style.setProperty('--bd-roster-rows',String(rosterRows));
+  const scene=el('div','bd-scene');scene.dataset.chapter=chapter;scene.dataset.onAir=String(presentation);scene.dataset.direction=slideDirection<0?'back':'next';scene.dataset.transition=transition;if(motionOn()&&chapter==='opening')scene.classList.add('bd-intro-wait');const rosterRows=Math.max(1,...sides.map(t=>Math.ceil(t.roster.length/4)));scene.style.setProperty('--bd-roster-rows',String(rosterRows));
   const top=el('header','bd-match-head'),kicker=el('span','bd-eyebrow',fixture.value!=='custom'&&selected?'WEEK '+String(selected.week).replace(/^week\s*/i,'')+' · PRE-GAME':'MATCHUP PREVIEW');
   top.append(kicker,el('h2','',chapter==='opening'?'Highlight Match':chapters[index]?.[1]||'Team overview'));if(presentation&&chapter==='story')top.classList.add('bd-story-on-air-head');
   if(chapter!=='opening'){const context=el('div','bd-match-context');for(const [i,t] of sides.entries()){if(i)context.append(el('span','bd-context-vs','vs'));const tag=tint(el('span','bd-context-team'),t);tag.append(el('span','bd-team-dot'),el('strong','',t.name),el('span','',t.record?t.record.wins+'–'+t.record.losses:'N/A'));context.append(tag);}top.append(context);}
@@ -780,12 +818,12 @@ function render(root,data,u){
    const rosterBand=band(scene,'The rosters','Click a Pokémon to select your predicted six, or open its player card.',sides,rosterPanel);if(presentation){rosterBand.classList.add('bs-roster-spread');for(const [i,t] of sides.entries())if(t.colour)rosterBand.style.setProperty(i===0?'--bs-left':'--bs-right',t.colour);}
   }else if(chapter==='prediction')band(scene,'My predicted lineups','My picks, not confirmed teams.',sides,predictionPanel);
   else if(chapter==='history'){const window=recentWeekWindow(sides,fixture.value==='custom'?null:selected?.week);band(scene,window.heading,'Recorded lineups, newest first.',sides,(box,t)=>historyPanel(box,t,window.forTeam(t)));}
-  else if(chapter==='moves')band(scene,'What they have shown','Moves actually used in recorded games.',sides,movesPanel);
+  else if(chapter==='moves'){const scouting=band(scene,'What they have shown','Select a starting Pokémon for each side before recording.',sides,movesPanel);scouting.classList.add('bd-scouting-spread');}
   else if(chapter==='story'){
    renderStoryEditor(scene,sides);
    const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture to your account when sync is available.'));scene.append(notes);
   }
-  stage.append(scene);queueFit();queueNames();finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
+  stage.append(scene);fitNow(true);fitPlayerNames(scene);if(motionOn()&&outgoing&&chapter!=='opening')scene.classList.add('bd-scene-arrive');finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
   // Scene redraws replace the focused element. Keep keyboard
   // navigation available after every on-air redraw, not just arrow presses.
   if(presentation&&!spotlight.open)desk.focus({preventScroll:true});
@@ -795,5 +833,5 @@ function render(root,data,u){
  if(!savedSelection)savePreparation();
  paint();
 }
-window.LaminaBroadcastDesk={render,recentWeekWindow,fittedNameSize,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,editorialStarters,cleanTransition,resolveTransition,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
+window.LaminaBroadcastDesk={render,recentWeekWindow,fittedNameSize,featuredPlayers,fitScale,fitSceneToStage,talkingPoints,lineupStory,cleanStories,storyStat,storySuggestions,editorialStarters,cleanTransition,resolveTransition,scoutingCandidates,scoutingPlayer,storyStep,leaders,bringLabel,lineupNote,cleanCard,cardKey,cardStore,playerTrivia,nextPlayer,presentationCommand,bindPresentationKeys,briefingKey,briefingStore,restoreSelection,cleanBriefing};
 })();
