@@ -95,7 +95,7 @@ function createHighlightMatchStage({container,data,quality='live',autoplay=true,
  function play(){if(disposed||!readyFlag)return;cancel();suspended=false;resumeAfterSuspend=false;frozenElapsed=0;skipPending=false;holdLocked=false;time=0;lastFrame=0;start=performance.now();draw(0);raf=requestAnimationFrame(tick);}
  function seek(t){if(disposed||!readyFlag)return;cancel();resumeAfterSuspend=false;frozenElapsed=clamp(t,0,HOLD);holdLocked=true;draw(clamp(t,0,HOLD));}
  function skipToHold(){if(disposed)return;if(!readyFlag){skipPending=true;return;}seek(HOLD);}
- function setHoldMode(mode){holdLocked=mode==='locked';if(!readyFlag||disposed)return;if(holdLocked&&time>=HOLD)seek(HOLD);else if(!holdLocked&&time>=HOLD){cancel();start=performance.now()-HOLD*1000;lastFrame=0;raf=requestAnimationFrame(tick);}}
+ function setHoldMode(mode){holdLocked=mode==='locked';if(!readyFlag||disposed)return;if(holdLocked&&time>=HOLD)seek(HOLD);else if(!holdLocked&&time>=HOLD){cancel();start=performance.now()-HOLD*1000;lastFrame=0;draw(HOLD);raf=requestAnimationFrame(tick);}}
  function suspend(){if(disposed||suspended)return;suspended=true;resumeAfterSuspend=!!raf;cancel();clearAceMotion();draw(time);stats.suspended=true;}
  function resume(){if(disposed||!suspended)return;suspended=false;stats.suspended=false;if(resumeAfterSuspend&&readyFlag){start=performance.now()-frozenElapsed*1000;lastFrame=0;raf=requestAnimationFrame(tick);}resumeAfterSuspend=false;}
  function dispose(){disposed=true;cancel();clearAceMotion();if(readyFlag)draw(time);motionLayer.remove();hits.remove();} // outgoing canvas retains its last frame until its shell is removed
