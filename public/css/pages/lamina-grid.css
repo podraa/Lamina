@@ -23,3 +23,11 @@
 .bd-desk .lg-motion-ace{position:absolute;overflow:hidden;visibility:hidden;pointer-events:none}
 .bd-desk .lg-motion-ace[data-onstage="true"]{visibility:visible}
 .bd-desk .lg-motion-ace>.lm-hd-video,.bd-desk .lg-motion-ace>.lm-hd-webp{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+
+/* CP4.378: one composited stage, native ace media between the artwork and
+   typography/shutters. The foreground is transparent and never interactive. */
+.bd-desk .lg-motion-layer{z-index:1;overflow:hidden}
+.bd-desk .lg-foreground{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;display:block}
+.bd-desk .lg-hit-layer{z-index:3}
+.bd-desk .lg-motion-defs{position:absolute;width:0;height:0;pointer-events:none}
+.bd-desk .lg-motion-ace>.lm-hd-video,.bd-desk .lg-motion-ace>.lm-hd-webp{max-width:none;max-height:none;object-fit:fill;object-position:initial;transform:none;right:auto;bottom:auto}
