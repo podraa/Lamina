@@ -87,7 +87,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
      node.play=()=>{const source=window.LaminaHdMotion.sourceFor(node.closest('.bd-scout-art')?.dataset.scoutMotion||node.closest('[data-story-motion]')?.dataset.storyMotion||node.closest('.lg-motion-ace')?.dataset.species||dialog.querySelector('h2').textContent);
        Object.defineProperty(node,'videoWidth',{configurable:true,value:source.width});
        Object.defineProperty(node,'videoHeight',{configurable:true,value:source.height});
-       delayedPlayback=()=>node.dispatchEvent(new Event('playing'));return Promise.resolve();};
+       delayedPlayback=()=>node.dispatchEvent(new Event('playing'));if(node.closest('.lg-motion-ace'))delayedPlayback();return Promise.resolve();};
      videos.push(node);
    }else if(String(tag).toLowerCase()==='img'){
      const original=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');let overlaySrc='';
@@ -98,7 +98,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    if(desk.classList.contains('bd-motion-off'))button('Motion: Off').click();
    button('Presentation mode').click();
    for(let i=0;i<80&&!window.__broadcast?.metrics?.ready;i++)await sleep(35);
-   window.__broadcast.seek(HOLD);
+   const intro=window.__broadcast;assert(intro?.metrics?.ready,'animated intro not ready');
+   const motionNodes=[...stage.firstElementChild.querySelectorAll('.lg-motion-ace')],mediaNodes=motionNodes.map(n=>n.querySelector('.lm-hd-webp,.lm-hd-video'));
+   assert(motionNodes.length===2&&motionNodes.every(n=>n.dataset.hdMotion==='playing'),'both animated aces must be ready before intro');
+   const dimensions=intro.metrics.aceSizes;assert(dimensions.length===2&&Math.abs(dimensions[0].optical-dimensions[1].optical)<.001&&Math.abs(dimensions[0].hero.optical-dimensions[1].hero.optical)<.001,'ace optical size mismatch');
+   for(const [time,visible] of [[.6,[false,false]],[1.8,[true,false]],[3.65,[true,true]],[5,[false,true]],[7,[true,true]],[10.5,[true,true]]]){
+    intro.previewFrame(time*PACE);
+    assert(motionNodes.every((n,i)=>n.isConnected&&n.querySelector('.lm-hd-webp,.lm-hd-video')===mediaNodes[i]&&(n.dataset.onstage==='true')===visible[i]),'native media not continuous at '+time);
+   }
+   intro.seek(HOLD);
+   assert(mediaNodes.every(n=>!n.isConnected),'locked seek did not release intro media');
    assert(!stage.querySelector('.lg-motion-ace'),'locked poster must stay static');
    const hold=window.__broadcast;assert(hold.holdMode==='locked','seek did not lock poster');assert(window.LaminaHdMotion.enabled(),'motion service disabled: '+location.search);assert(!desk.classList.contains('bd-motion-off'),'motion toggle did not restore');
    hold.setHoldMode('ambient');const aces=[...stage.querySelectorAll('.lg-motion-ace')];assert(aces.length===2,'ambient poster ace slots missing: '+JSON.stringify({hold:hold.holdMode,time:hold.time,selected:hold.metrics.selected,missing:hold.metrics.missing,enabled:window.LaminaHdMotion.enabled(),slots:aces.map(n=>n.dataset.species)}));
