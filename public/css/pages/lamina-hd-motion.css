@@ -5,3 +5,10 @@
 .lm-hd-portrait.lm-hd-playing>img:not(.lm-hd-webp){visibility:hidden}
 .bd-spot-art .lm-hd-video,.bd-spot-art .lm-hd-webp{filter:drop-shadow(0 15px 18px #0006)}
 @media(prefers-reduced-motion:reduce){.lm-hd-portrait.lm-hd-playing>.lm-hd-video,.lm-hd-portrait.lm-hd-playing>.lm-hd-webp{display:none}.lm-hd-portrait.lm-hd-playing>img:not(.lm-hd-webp){visibility:visible}}
+
+/* Atomic portrait handoff: do not flash a different static pose before media
+   readiness. The still becomes visible only for disabled/unsupported/failed media. */
+.bd-spot-atomic .lm-hd-portrait[data-hd-motion="loading"]>img:not(.lm-hd-webp){visibility:hidden}
+.bd-spot-atomic .lm-hd-portrait[data-hd-motion="loading"]::after{content:'Loading portrait';position:absolute;inset:auto 0 0;text-align:center;font-size:.72rem;letter-spacing:.06em;color:var(--muted);pointer-events:none}
+.bd-desk .bd-spot-switch .bd-spot-art>.mon-glyph{animation:none!important}
+@media(prefers-reduced-motion:reduce){.bd-spot-atomic .lm-hd-portrait[data-hd-motion="loading"]>img:not(.lm-hd-webp){visibility:visible}.bd-spot-atomic .lm-hd-portrait[data-hd-motion="loading"]::after{display:none}}
