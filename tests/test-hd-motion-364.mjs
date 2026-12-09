@@ -59,3 +59,15 @@ test('two scouting portraits and one card use isolated slots, arbitrary contexts
  assert.equal(api.attach(a,'Clefable',{slot:'scout-2'}),false);assert.equal(api.attach(node,'Clefable',{slot:'scout-0'}),false);
  api.stop();assert.ok(images.every(x=>x.removed));
 });
+
+test('story and highlight slots are scoped and replace previous scene media, not the player card',()=>{
+ const {api,node,images,videos}=setup();
+ const target=selector=>({...node,dataset:{},classList:{add(){},remove(){}},closest:s=>s===selector?{}:null});
+ const story=target('.bd-desk .bs-slide [data-story-motion]'),highlight=target('.bd-desk .lg-motion-ace');
+ assert.equal(api.attach(story,'Mega Garchomp Z',{slot:'story-0'}),true);images[0].fire('load');
+ assert.equal(api.attach(node,'Clefable'),true);videos[0].fire('playing');
+ assert.equal(api.attach(highlight,'Slowbro',{slot:'highlight-0'}),true);assert.equal(images[0].removed,true);assert.equal(story.dataset.hdMotion,'still');assert.equal(node.dataset.hdMotion,'playing');
+ images[1].fire('load');assert.equal(highlight.dataset.hdMotion,'playing');
+ assert.equal(api.attach(highlight,'Slowbro',{slot:'story-1'}),false);
+ api.stop();assert.equal(images[1].removed,true);assert.equal(videos[0].removed,true);
+});
