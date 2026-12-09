@@ -204,3 +204,14 @@
  .bd-presenting:not(.bd-motion-off) .bd-scene-arrive:is([data-transition="push"],[data-transition="vertical"],[data-transition="zoom"]) :is(.bs-face-art,.bs-feature-art,.bs-identity,.bs-feature-editorial,.bs-question-text,.bs-question-player,.bs-custom-text,.bs-custom-player,.bs-regular-team,.bd-transfer-team,.bd-transfer-player,.bd-side-panel){animation:none!important}
 }
 @media(max-width:760px){.bs-motion-stage.bs-feature .bs-feature-editorial{justify-items:center;text-align:center}.bs-motion-stage.bs-feature .bs-feature-editorial>.bs-player-name{text-align:center}.bs-motion-stage.bs-feature .bs-feature-art{height:220px}}
+
+/* Roster movements are part of the same editorial package, not dashboard
+   banners. Keep green/red as small directional accents rather than blocks. */
+.bs-motion-stage.bs-movement .bd-transfer-team{border:0;background:transparent;box-shadow:none;padding:0}
+.bs-motion-stage.bs-movement .bd-transfer-team h4{font-size:clamp(1.2rem,2.4vw,2.6rem);font-weight:700;letter-spacing:-.035em}
+.bs-motion-stage.bs-movement .bd-transfer-label{background:transparent;border:0;border-radius:0;border-bottom:2px solid currentColor;justify-content:center;letter-spacing:.09em;font-size:clamp(.8rem,1.2vw,1.2rem);padding:8px 0}
+.bs-motion-stage.bs-movement .bd-transfer-in .bd-transfer-label{color:color-mix(in srgb,#32bd83 80%,var(--bs-ink))}
+.bs-motion-stage.bs-movement .bd-transfer-out .bd-transfer-label{color:color-mix(in srgb,#e06d78 80%,var(--bs-ink))}
+.bs-motion-stage.bs-movement .bd-transfer-lane{background:transparent;border:0;box-shadow:none}
+.bs-motion-stage.bs-movement .bd-transfer-player{background:transparent;border:0;box-shadow:none}
+.bs-motion-stage.bs-movement .bd-transfer-player .mon-glyph,.bs-motion-stage.bs-movement .bd-transfer-player .workspace-sprite{background:none;border:0;object-fit:contain}
