@@ -197,7 +197,7 @@ function cleanBriefing(value,teams=[]){
 function briefingStore(storage,scope){
  const enabled=scope.length===3&&scope.every(x=>typeof x==='string'&&x.length>0);
  const prefix='lamina:broadcast-prep:'+JSON.stringify(scope)+':';
- const memory=enabled?prepMemory:new Map();
+ const memory=enabled&&!storage?.cloud?prepMemory:new Map();
  const read=key=>{
   const k=prefix+key;if(memory.has(k))return memory.get(k);
   if(!enabled)return null;
@@ -220,7 +220,7 @@ function restoreSelection(saved,matches,teams){
  return null;
 }
 function render(root,data,u){
- const {el,btn,icon:workspaceIcon,heading,childrenEmpty,valid,accountId}=u;
+ const {el,btn,icon:workspaceIcon,heading,childrenEmpty,valid,accountId,sync}=u;
  const icon=(availability,name)=>workspaceIcon(availability,name,'broadcast');
  const haloPalette={normal:'#b4b8bf',fire:'#ff8a43',water:'#56aaff',electric:'#ffda59',grass:'#83ce6e',ice:'#9de8f7',fighting:'#e77b68',poison:'#bd83e9',ground:'#d2ac75',flying:'#9abdf7',psychic:'#f986b3',bug:'#a8c85b',rock:'#c9b574',ghost:'#a293e9',dragon:'#8f9aff',dark:'#9a849f',steel:'#a8c7d8',fairy:'#efa3d4'};
  function halo(node,name){const types=window.SBL?.pokemonTypes?.lookupTypes(name)||[];node.style.setProperty('--bd-halo',haloPalette[types[0]]||'#a7b9d0');node.classList.add('bd-type-halo');return node;}
@@ -289,7 +289,9 @@ function render(root,data,u){
  function stopKeys(){introGeneration++;disposeGrid();removeLeaving();releaseKeys?.();releaseKeys=null;lifeObserver?.disconnect();lifeObserver=null;fitObserver?.disconnect();fitObserver=null;if(fitFrame)cancelAnimationFrame(fitFrame);fitFrame=0;window.removeEventListener('resize',queueFit);}
  stage.addEventListener('toggle',queueFit,true);stage.addEventListener('load',queueFit,true);
  function startKeys(){stopKeys();releaseKeys=bindPresentationKeys(window,onPresentationKey);lifeObserver=new MutationObserver(()=>{if(!desk.isConnected||!valid()){stopKeys();}});lifeObserver.observe(document.body,{childList:true,subtree:true});if(typeof ResizeObserver==='function'){fitObserver=new ResizeObserver(queueFit);fitObserver.observe(stage);}window.addEventListener('resize',queueFit);}
- let storage=null;try{if(accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
+ let storage=sync||null;try{if(!storage&&accountId&&data.league?.leagueId&&data.season?.id)storage=window.localStorage;}catch{}
+ const motionKey='lamina:broadcast-prep:'+JSON.stringify([accountId||'',data.league?.leagueId||'',data.season?.id||''])+':motion';
+ try{motionEnabled=storage?.getItem(motionKey)!=='false';}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);
  const cards=cardStore(storage,[accountId||'session',data.league?.leagueId||'',data.season?.id||'']);
  const prep=briefingStore(storage,[accountId||'',data.league?.leagueId||'',data.season?.id||'']);
  const savedSelection=restoreSelection(prep.last(),matches,teams);
@@ -353,9 +355,9 @@ function render(root,data,u){
    const toggle=el('label','bd-spot-toggle'),check=el('input');check.type='checkbox';check.checked=saved.hideStats;toggle.append(check,el('span','','Hide recorded stats on this card'));form.append(toggle);
    const buttons=el('div','bd-spot-buttons'),save=el('button','bd-spot-control bd-spot-save','Save card');save.type='submit';
    const cancel=btn('Cancel',()=>renderSpotlight(t,m,false),'bd-spot-control');cancel.type='button';
-   const reset=btn('Reset custom text',()=>{const ok=cards.reset(t.name,m.id);renderSpotlight(t,m,false);if(!ok)message.textContent='Reset for this session only.';},'bd-spot-control');reset.type='button';
-   buttons.append(save,cancel,reset);form.append(buttons,el('p','bd-spot-source','Custom text stays on this browser, scoped to your account, league, season and Pokémon. It is not an official statistic.'));
-   form.addEventListener('submit',e=>{e.preventDefault();if(!valid()||presentation)return;const value=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));value.hideStats=check.checked;const ok=cards.save(t.name,m.id,value);renderSpotlight(t,m,false);if(!ok)spotlight.firstElementChild?.append(el('p','bd-spot-source','Browser storage unavailable; changes last for this session.'));});
+   const reset=btn('Reset custom text',()=>{const ok=cards.reset(t.name,m.id);renderSpotlight(t,m,false);if(!ok)message.textContent='Reset could not be saved; check your sync status.';},'bd-spot-control');reset.type='button';
+   buttons.append(save,cancel,reset);form.append(buttons,el('p','bd-spot-source','Custom text is private to your account, league, season and Pokémon. It is not an official statistic.'));
+   form.addEventListener('submit',e=>{e.preventDefault();if(!valid()||presentation)return;const value=Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value]));value.hideStats=check.checked;const ok=cards.save(t.name,m.id,value);renderSpotlight(t,m,false);if(!ok)spotlight.firstElementChild?.append(el('p','bd-spot-source','Save unavailable; check your sync status.'));});
    shell.append(form);
   }else if(!presentation){const editButton=btn('Edit spotlight',()=>renderSpotlight(t,m,true),'bd-spot-control');shell.append(editButton);}
   spotlight.replaceChildren(shell);if(!edit)window.LaminaHdMotion?.attach(art.querySelector('.mon-glyph'),m.name,{motion:motionEnabled&&!reduced()});
@@ -370,11 +372,13 @@ function render(root,data,u){
   if(!valid()||presentation)return;
   const state=current();state.chapter=chapter;state.metric=metricKey;state.storyIndex=storyIndex;
   const saved=prep.save(key(),state),selected=prep.select(key());
-  saveStatus.textContent=saved&&selected?'Preparation saved on this browser.':'Browser storage unavailable. Preparation may not survive a refresh.';
+  if(!sync)saveStatus.textContent=saved&&selected?'Saved locally only. Cloud sync unavailable.':'Browser storage unavailable. Preparation may not survive a refresh.';
  }
  function restorePreparation(){const state=current();chapter=state.chapter;metricKey=state.metric;storyIndex=state.storyIndex;}
  restorePreparation();
- saveStatus.textContent=savedSelection?'Saved preparation restored.':'Preparation saves automatically on this browser.';
+ saveStatus.textContent=savedSelection?'Saved preparation restored locally.':'Local storage only; cloud sync unavailable.';
+ if(sync){const retry=btn('Retry sync',()=>sync.retry(),'small-button'),recover=btn('Copy unsynced changes',async()=>{try{await navigator.clipboard.writeText(sync.recovery());message.textContent='Unsynced changes copied for recovery.';}catch{message.textContent='Unable to copy recovery data.';}},'small-button');
+ const syncActions=el('div','bd-sync-actions');syncActions.append(retry,recover);sync.subscribe(value=>{if(!valid())return;saveStatus.textContent=value;syncActions.hidden=!sync.pendingCount;retry.hidden=!!sync.conflictCount||!sync.ready;recover.hidden=!sync.pendingCount;});desk.append(syncActions);}
  const full=btn('Presentation mode',async()=>{
   if(!valid())return;
   closeSpotlight();if(!presentation)savePreparation();presentation=!presentation;if(presentation){editChapter=chapter;chapter='opening';startKeys();}else{restorePreparation();stopKeys();}desk.classList.toggle('bd-presenting',presentation);desk.classList.toggle('bd-motion-off',!motionEnabled);setClean(false);full.textContent=presentation?'Exit presentation':'Presentation mode';paint();desk.focus({preventScroll:true});
@@ -397,7 +401,7 @@ function render(root,data,u){
  clean.setAttribute('aria-keyshortcuts','H');
  function setClean(value){cleanRecording=!!value&&presentation;desk.classList.toggle('bd-clean-recording',cleanRecording);clean.textContent=cleanRecording?'Show controls (H)':'Hide controls (H)';clean.setAttribute('aria-pressed',String(cleanRecording));queueFit();if(presentation&&!spotlight.open)desk.focus({preventScroll:true});}
  const replay=btn('Replay intro (R)',replayIntro,'small-button bd-motion-replay');replay.setAttribute('aria-keyshortcuts','R');
- const motion=btn('Motion: On',()=>{motionEnabled=!motionEnabled;desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else grid?.setHoldMode('ambient');},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed','true');
+ const motion=btn(motionEnabled?'Motion: On':'Motion: Off',()=>{motionEnabled=!motionEnabled;try{storage?.setItem(motionKey,JSON.stringify(motionEnabled));}catch{}desk.classList.toggle('bd-motion-off',!motionEnabled);motion.textContent=motionEnabled?'Motion: On':'Motion: Off';motion.setAttribute('aria-pressed',String(motionEnabled));if(!motionEnabled){window.LaminaHdMotion?.stop();introGeneration++;removeLeaving();grid?.skipToHold();stage.firstElementChild?.classList.remove('bd-intro-wait','bd-intro-run','bd-scene-arrive');}else grid?.setHoldMode('ambient');},'small-button bd-motion-toggle');motion.setAttribute('aria-pressed',String(motionEnabled));
  const thumbnailDialog=el('dialog','bd-thumbnail-dialog');thumbnailDialog.setAttribute('aria-label','YouTube thumbnail creator');desk.append(thumbnailDialog);
  thumbnailDialog.addEventListener('click',e=>{if(e.target===thumbnailDialog)thumbnailDialog.close();});
  const thumbnail=btn('Create thumbnail',()=>{
@@ -735,7 +739,7 @@ function render(root,data,u){
   else if(chapter==='moves')band(scene,'What they have shown','Moves actually used in recorded games.',sides,movesPanel);
   else if(chapter==='story'){
    renderStoryEditor(scene,sides);
-   const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture on this browser.'));scene.append(notes);
+   const notes=el('section','bd-panel bd-private-notes');notes.append(el('h3','','Your commentary notes'));const input=el('textarea');input.placeholder='Opening angle, expected six, possible surprises, key questions…';input.value=current().notes;input.maxLength=20000;input.setAttribute('aria-label','Saved commentary notes');input.addEventListener('input',()=>{if(!valid()||presentation)return;current().notes=input.value;savePreparation();});notes.append(input,el('p','muted bd-small','Notes save automatically with this fixture to your account when sync is available.'));scene.append(notes);
   }
   stage.append(scene);queueFit();queueNames();finishSwap(scene,outgoing);if(chapter==='opening')waitForIntro(scene);
   // Scene redraws replace the focused element. Keep keyboard
