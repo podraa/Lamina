@@ -24,7 +24,8 @@ export function validBroadcastEntry(key,value,scope){
  if(suffix==='motion')return typeof value==='boolean';
  if(!suffix.startsWith('fixture:')||!fixture(suffix.slice(8))||!obj(value))return false;
  const rows=(v,pins)=>Array.isArray(v)&&v.length<=2&&v.every(row=>Array.isArray(row)&&row.length===2&&text(row[0],160)&&Array.isArray(row[1])&&row[1].length<=(pins?5:6)&&row[1].every(id=>pins&&id===null||text(id,120)));
- return Object.keys(value).every(k=>['picks','openingPins','notes','chapter','metric','stories','storyIndex','transition'].includes(k))&&transition(value.transition)
+ return Object.keys(value).every(k=>['picks','openingPins','notes','chapter','metric','stories','storyIndex','transition','scoutingPins'].includes(k))&&transition(value.transition)
+ &&(value.scoutingPins===undefined||Array.isArray(value.scoutingPins)&&value.scoutingPins.length<=2&&value.scoutingPins.every(row=>Array.isArray(row)&&row.length===2&&text(row[0],160)&&text(row[1],120)))
  &&rows(value.picks,false)&&rows(value.openingPins,true)&&text(value.notes,20000)&&text(value.chapter,60)&&text(value.metric,60)
  &&Number.isInteger(value.storyIndex)&&value.storyIndex>=0&&value.storyIndex<=24
  &&Array.isArray(value.stories)&&value.stories.length<=24&&value.stories.every(s=>obj(s)&&Object.keys(s).every(k=>['type','headline','body','players','metric','tone','movement','transition'].includes(k))&&transition(s.transition)
