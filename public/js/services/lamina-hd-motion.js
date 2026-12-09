@@ -47,9 +47,11 @@ function createMedia(source){
 }
 function warm(names,{motion=true}={}){
  if(!motion||!enabled()||document.hidden||window.navigator?.connection?.saveData||new URLSearchParams(window.location.search).get('hdwarm')==='0')return 0;
+ const requested=[...new Set((names||[]).map(sourceFor).filter(Boolean).filter(source=>![...active.values()].some(a=>a.source===source)))].slice(0,WARM_LIMIT);
+ const wanted=new Set(requested.map(s=>s.url));
+ for(const [url,entry] of warmPool){if(!wanted.has(url)){warmPool.delete(url);clearTimeout(entry.timer);releaseMedia(entry.media);}}
  let count=0;
- for(const name of names||[]){
-  const source=sourceFor(name);if(!source||[...active.values()].some(a=>a.source===source))continue;
+ for(const source of requested){
   if(warmPool.has(source.url))continue;
   if(warmPool.size>=WARM_LIMIT)break;
   const media=createMedia(source);if(!media)continue;
