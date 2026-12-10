@@ -11,11 +11,12 @@ export async function ensureHistoricalEloSchema(db){
 }
 export const COACH_HISTORY_SCHEMA=[
  "CREATE TABLE IF NOT EXISTS historical_coach_elo (league_id TEXT NOT NULL,replay_id TEXT NOT NULL,played_at INTEGER NOT NULL,p1_coach TEXT NOT NULL,p2_coach TEXT NOT NULL,winner_side TEXT NOT NULL CHECK(winner_side IN ('p1','p2')),p1_name TEXT NOT NULL,p2_name TEXT NOT NULL,imported_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(league_id,replay_id),CHECK(p1_coach<>p2_coach),FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE)",
- "CREATE INDEX IF NOT EXISTS historical_coach_elo_order ON historical_coach_elo(league_id,played_at,replay_id)"
+ "CREATE INDEX IF NOT EXISTS historical_coach_elo_order ON historical_coach_elo(league_id,played_at,replay_id)",
+ "CREATE TABLE IF NOT EXISTS historical_coach_aliases (league_id TEXT NOT NULL,username_key TEXT NOT NULL,coach_id TEXT NOT NULL,actor_id TEXT NOT NULL,PRIMARY KEY(league_id,username_key),FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE)"
 ];
 export async function ensureCoachHistorySchema(db){
- const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('historical_coach_elo','historical_coach_elo_order')").first();
- if(Number(found?.n)!==2)await db.batch(COACH_HISTORY_SCHEMA.map(sql=>db.prepare(sql)));
+ const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('historical_coach_elo','historical_coach_elo_order','historical_coach_aliases')").first();
+ if(Number(found?.n)!==3)await db.batch(COACH_HISTORY_SCHEMA.map(sql=>db.prepare(sql)));
 }
 export const canonicalReplayId=id=>String(id||'').toLowerCase().replace(/(-\d+)-[a-z0-9]{31}pw$/,'$1');
 const cutoff=data=>{try{const d=JSON.parse(data).settings?.seasonStartDate;return validStartDate(d)?Date.parse(d)/1000:null;}catch{return null;}};
@@ -83,19 +84,35 @@ export async function handleHistoricalElo(req,env,ctx,getSession){
     const archive=await archiveIds(db,league),existing=new Set(rows.map(x=>x.replayId));
     return reply(200,{ids:archive.ids.filter(id=>!existing.has(canonicalReplayId(id))),limited:archive.limited});
    }
-   return reply(200,{coaches,rows,before});
+   const aliases=(await db.prepare('SELECT username_key AS key,coach_id AS coachId FROM historical_coach_aliases WHERE league_id=? LIMIT 2001').bind(league).all()).results||[];
+   if(aliases.length>2000)return reply(409,{error:'Historical alias capacity exceeded'});
+   return reply(200,{coaches,rows,before,aliases});
   }
   if(Number(req.headers.get('content-length'))>8192)return reply(413,{error:'Request too large'});
   const reader=req.body?.getReader();if(!reader)return reply(400,{error:'Missing body'});
   const decoder=new TextDecoder();let text='',size=0;
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();return reply(413,{error:'Request too large'});}text+=decoder.decode(value,{stream:true});}
   let p;try{p=JSON.parse(text+decoder.decode());}catch{return reply(400,{error:'Invalid JSON'});}
+  if(p.action==='save-mappings'){
+   if(!Array.isArray(p.mappings)||!p.mappings.length||p.mappings.length>50)return reply(400,{error:'Supply 1–50 username mappings'});
+   const valid=p.mappings.every(m=>typeof m?.key==='string'&&/^[a-z0-9]{1,80}$/.test(m.key)&&(coaches.some(c=>c.id===m.coachId)||m.coachId==='guest:'+m.key));
+   if(!valid||new Set(p.mappings.map(m=>m.key)).size!==p.mappings.length)return reply(400,{error:'Invalid or duplicate coach mapping'});
+   // Existing imported results stay immutable. Explicitly remove/reimport to change them.
+   const statements=p.mappings.map(m=>db.prepare('INSERT INTO historical_coach_aliases(league_id,username_key,coach_id,actor_id) VALUES(?,?,?,?) ON CONFLICT(league_id,username_key) DO UPDATE SET coach_id=excluded.coach_id,actor_id=excluded.actor_id').bind(league,m.key,m.coachId,u.id));
+   await db.batch(statements);return reply(200,{ok:true});
+  }
   if(p.action==='delete'){const id=replayId(p.replayId);if(!id)return reply(400,{error:'Invalid replay ID'});await db.prepare('DELETE FROM historical_coach_elo WHERE league_id=? AND replay_id=?').bind(league,canonicalReplayId(id)).run();return reply(200,{ok:true});}
   if(!['preview','import'].includes(p.action))return reply(400,{error:'Invalid action'});
   if(before===null)return reply(409,{error:'Set the current-season start date in replay import settings first'});
   const id=replayId(p.replayId);if(!id)return reply(400,{error:'Invalid Showdown replay link'});
   let outcome;try{outcome=historicalOutcome(await fetchReplay(id),id,before);}catch(e){return reply(422,{error:e.message||'Replay could not be verified'});}
-  if(p.action==='preview')return reply(200,{outcome,suggested:await archiveMapping(db,league,outcome.replayId,outcome)});
+  if(p.action==='preview'){
+   const suggested=await archiveMapping(db,league,outcome.replayId,outcome);
+   const saved=(await db.prepare('SELECT username_key AS key,coach_id AS coachId FROM historical_coach_aliases WHERE league_id=? AND username_key IN (?,?)').bind(league,userKey(outcome.p1),userKey(outcome.p2)).all()).results||[];
+   // Explicit saved choices override automatic suggestions.
+   for(const side of ['p1','p2']){const hit=saved.find(x=>x.key===userKey(outcome[side]));if(hit)suggested[side+'Id']=hit.coachId;}
+   return reply(200,{outcome,suggested,saved});
+  }
   const valid=(id,player)=>coaches.some(x=>x.id===id)||id===guestCoach(player);
   if(!valid(p.p1Id,outcome.p1)||!valid(p.p2Id,outcome.p2)||p.p1Id===p.p2Id)return reply(400,{error:'Map both players to distinct coach identities'});
   if(p.expectedP1!==outcome.p1||p.expectedP2!==outcome.p2)return reply(409,{error:'Preview the replay again'});
