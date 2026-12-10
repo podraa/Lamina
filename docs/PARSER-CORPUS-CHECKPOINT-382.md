@@ -1,0 +1,9 @@
+# CP4.382: v2.31 corpus acceptance and v2.32 candidate
+
+The two authorized browser audit exports compare v2.22 with v2.30 and v2.22 with v2.31 respectively. Both contain the same 139 unique replay IDs and raw-log hashes (121 historical, 18 current); parser pairs are internally consistent. The v2.31 candidate checksum is 7ebf89bee95ce120c525fb0c7543cd6c5808e085b290b4a65f8f492673b3ccfc. Matching candidate evidence directly by replay ID and hash shows 15 HP-flow-only changes: 13 Disguise rows and two Steel Beam rows (three Steel Beam events). No core changes, candidate summary differences, invalid HP events, consistency failures or luck-ledger differences. No other evidence changes except the new faint review diagnostic.
+
+Unknown-source HP damage groups fell from 26 to 11. Unknown-source recovery groups remain 36; unknown HP amounts remain zero. Faint review reports 25 supported self-faints and one unresolved same-team weather faint; separate prior weather provenance supports that case. No missing opposing KO is indicated; independent raw-log validation remains required.
+
+Seven remaining unknown damage groups have explicit orb activation provenance (six Flame Orb, one Toxic Orb). v2.32 candidate records that origin against physical identity, only for HP-flow attribution, clears it on replacement status, cure, team cure, faint or incompatible switch status, and does not alter opponent credit. Expected next comparison: seven source-only group corrections; four remaining unknown groups (three unlabelled burns and one same-side Toxic Spikes case). This is an expectation, not a completed corpus result. No automatic ability inference from recovery amounts, no production activation or reprocessing.
+
+Next: compare v2.31 against v2.32, reconcile candidate output against these acceptance criteria, then inspect remaining raw-log source cases and recovery provenance.
