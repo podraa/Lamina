@@ -2270,6 +2270,10 @@
             miscInc(misc.statusSuffered,statusCode,1);
             const sm=miscPokemon(ensureMon(slot)); if(sm) sm.statusesSuffered=(Number(sm.statusesSuffered)||0)+1;
           }
+          if(statusCode&&bulwarkBurn&&inflictorStats===bulwarkBurn){
+            miscInc(misc.statusInflicted,statusCode,1);
+            const im=miscPokemon(bulwarkBurn);if(im)im.statusesInflicted=(Number(im.statusesInflicted)||0)+1;
+          }
           if(statusCode && !nonMoveStatusSource && lastMove && lastMove.target === slot && sideOf(lastMove.source) !== sideOf(slot)){
             miscInc(misc.statusInflicted,statusCode,1);
             const im=miscPokemon(ensureMon(lastMove.source)); if(im) im.statusesInflicted=(Number(im.statusesInflicted)||0)+1;
