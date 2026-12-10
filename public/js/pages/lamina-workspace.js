@@ -1946,13 +1946,15 @@ function renderSiteElo(root,data){
   const r=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:payload?{'content-type':'application/json'}:{},body:payload?JSON.stringify(payload):undefined});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Historical Elo unavailable');return data;
  }
- const archiveLoad=el('button','table-action','Load historical replays'),archiveCommit=el('button','primary-action','Import selected battles'),archiveStop=el('button','table-action','Stop after current battle');
+ const archiveLoad=el('button','table-action','Load historical replays'),archiveCommit=el('button','primary-action','Import ready battles'),archiveStop=el('button','table-action','Stop after current battle');
  const archiveStatus=el('p','small muted'),archiveList=el('div','stats-scroll');
  archiveCommit.disabled=true;archiveStop.hidden=true;
- const toolbar=el('div','elo-toolbar'),archiveIntro=el('div','elo-intro');archiveIntro.append(el('h3','','Import from archive'),el('p','small muted','Load past battles, review coach mappings, then import selected results.'));toolbar.append(archiveLoad,archiveCommit,archiveStop);archiveList.classList.add('elo-import-table');controls.prepend(archiveIntro,toolbar,archiveStatus,archiveList);
- archiveLoad.disabled=true;let archiveJobs=[],archiveBusy=false,archiveCancelled=false,archiveLimited=false;
+ const toolbar=el('div','elo-toolbar'),archiveIntro=el('div','elo-intro');archiveIntro.append(el('h3','','Import from archive'),el('p','small muted','Load past battles, resolve each unique username once, then import all ready battles.'));toolbar.append(archiveLoad,archiveCommit,archiveStop);archiveList.classList.add('elo-import-table');controls.prepend(archiveIntro,toolbar,archiveStatus,archiveList);
+ archiveLoad.disabled=true;let archiveJobs=[],identityRows=new Map(),archiveBusy=false,archiveCancelled=false,archiveLimited=false;
  const visible=()=>history.panel.isConnected&&s.leagueId===league&&canSiteAdmin();
- const setBusy=busy=>{archiveBusy=busy;archiveLoad.disabled=busy||!historyData||historyData.before===null;archiveCommit.disabled=busy||!archiveJobs.some(j=>!j.imported&&j.selected?.checked&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value);archiveStop.hidden=!busy;inspect.disabled=busy||!historyData||historyData.before===null||!link.value.trim();add.disabled=busy||!preview;link.disabled=busy;};
+ const keyFor=name=>String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const ready=j=>j.outcome&&!j.imported&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value;
+ const setBusy=busy=>{archiveBusy=busy;archiveLoad.disabled=busy||!historyData||historyData.before===null;archiveCommit.disabled=busy||!archiveJobs.some(ready);archiveStop.hidden=!busy;inspect.disabled=busy||!historyData||historyData.before===null||!link.value.trim();add.disabled=busy||!preview;link.disabled=busy;for(const row of identityRows.values())if(row.select)row.select.disabled=busy;};
  archiveStop.addEventListener('click',()=>{archiveCancelled=true;archiveStop.disabled=true;});
  function archiveSelect(name,id){
   const select=el('select');select.setAttribute('aria-label',name+' coach');
@@ -1961,24 +1963,47 @@ function renderSiteElo(root,data){
   const guest=el('option','','Historical guest: '+name);guest.value='guest:'+String(name).toLowerCase().replace(/[^a-z0-9]/g,'');select.append(guest);select.value=id||'';return select;
  }
  function paintArchive(){
-  archiveList.replaceChildren();
+  archiveList.replaceChildren();identityRows=new Map();
   if(!archiveJobs.length)return;
+  for(const j of archiveJobs){if(!j.outcome)continue;for(const side of ['p1','p2']){
+   const name=j.outcome[side],key=keyFor(name);let row=identityRows.get(key);
+   if(!row){row={key,name,count:0,suggestions:new Set()};identityRows.set(key,row);}
+   row.count++;row.suggestions.add(j.suggested?.[side+'Id']||'');
+  }}
+  const summary=el('p','small muted'),resolve=el('div','elo-toolbar'),guestAll=el('button','table-action','Mark remaining as historical guests');guestAll.type='button';resolve.append(guestAll);
   const table=el('table','stats-table elo-table'),head=el('thead'),h=el('tr'),body=el('tbody');
-  for(const label of ['Select','Battle / winner','Player one coach','Player two coach','Status'])h.append(el('th','',label));head.append(h);
-  for(const j of archiveJobs){const tr=el('tr'),td=el('td'),out=j.outcome;
-   if(out){j.selected=el('input');j.selected.type='checkbox';j.selected.checked=!!(j.suggested?.p1Id&&j.suggested?.p2Id&&j.suggested.p1Id!==j.suggested.p2Id);j.selected.setAttribute('aria-label','Select battle '+out.replayId);td.append(j.selected);
-    j.p1=archiveSelect(out.p1,j.suggested?.p1Id);j.p2=archiveSelect(out.p2,j.suggested?.p2Id);
-    const a=el('td'),b=el('td');a.append(j.p1);b.append(j.p2);
-    tr.append(td,el('td','',out.p1+' vs '+out.p2+' · '+new Date(out.playedAt*1000).toISOString().slice(0,10)+' · Winner: '+(out.winnerSide==='p1'?out.p1:out.p2)),a,b);
-    for(const x of [j.selected,j.p1,j.p2])x.addEventListener('change',()=>{if(!archiveBusy)setBusy(false);});
-   }else{tr.append(td,el('td','',j.id.replace(/-[a-z0-9]{31}pw$/i,'')),el('td'),el('td'));}
-   j.note=el('td','',j.error|| (j.selected?.checked?'Approved archive mapping':'Manual mapping required'));tr.append(j.note);body.append(tr);
+  for(const label of ['Showdown username','Battles','Coach identity','Status'])h.append(el('th','',label));head.append(h);
+  for(const row of [...identityRows.values()].sort((a,b)=>a.name.localeCompare(b.name))){
+   const unique=row.suggestions.size===1?[...row.suggestions][0]:'';
+   const saved=historyData.aliases?.find(x=>x.key===row.key)?.coachId;
+   // Do not silently assume an unknown username is a departed coach.
+   const initial=saved|| (unique.startsWith('account:')?unique:'');
+   row.select=archiveSelect(row.name,initial);row.status=el('td','');
+   const tr=el('tr'),td=el('td');td.append(row.select);tr.append(el('td','',row.name),el('td','',row.count),td,row.status);body.append(tr);
+   row.select.addEventListener('change',()=>update());
   }
-  table.append(head,body);archiveList.append(table);
+  table.append(head,body);
+  const detail=el('details','elo-saved'),detailTitle=el('summary','','Battle review'),battleTable=el('table','stats-table elo-table'),bh=el('thead'),br=el('tr'),bb=el('tbody');
+  for(const label of ['Battle','Date','Winner','Status'])br.append(el('th','',label));bh.append(br);
+  for(const j of archiveJobs){
+   const out=j.outcome,tr=el('tr');j.note=el('td','',j.error||'');
+   if(out){j.p1=identityRows.get(keyFor(out.p1)).select;j.p2=identityRows.get(keyFor(out.p2)).select;}
+   tr.append(el('td','',out?out.p1+' vs '+out.p2:j.id.replace(/-[a-z0-9]{31}pw$/i,'')),el('td','',out?new Date(out.playedAt*1000).toISOString().slice(0,10):''),el('td','',out?out[out.winnerSide]:''),j.note);bb.append(tr);
+  }
+  battleTable.append(bh,bb);detail.append(detailTitle,battleTable);
+  function update(){
+   for(const row of identityRows.values())row.status.textContent=!row.select.value?'Needs mapping':row.select.value.startsWith('guest:')?'Historical guest':'Mapped';
+   for(const j of archiveJobs)if(!j.imported&&!j.error)j.note.textContent=ready(j)?'Ready':'Needs distinct coach mappings';
+   const count=archiveJobs.filter(ready).length,missing=[...identityRows.values()].filter(row=>!row.select.value).length;
+   summary.textContent=identityRows.size+' unique usernames · '+missing+' unresolved · '+count+' battles ready to import';
+   archiveCommit.textContent='Import '+count+' ready battles';guestAll.disabled=archiveBusy||!missing;setBusy(archiveBusy);
+  }
+  guestAll.addEventListener('click',()=>{if(archiveBusy||!window.confirm('Treat all remaining unmatched usernames as separate historical guests? Returning coaches should be mapped to their accounts first.'))return;for(const row of identityRows.values())if(!row.select.value)row.select.value='guest:'+row.key;update();});
+  archiveList.append(summary,resolve,table,detail);update();
  }
  archiveLoad.addEventListener('click',async()=>{
   if(archiveBusy)return;archiveCancelled=false;archiveStop.disabled=false;setBusy(true);
-  archiveJobs=[];archiveList.replaceChildren();
+  archiveJobs=[];identityRows=new Map();archiveList.replaceChildren();
   try{
    if(!historyData)historyData=await call();
    if(historyData.before===null)throw Error('Set the current-season start date first.');
@@ -1995,16 +2020,16 @@ function renderSiteElo(root,data){
   }catch(e){archiveStatus.textContent=e.message;}finally{setBusy(false);}
  });
  archiveCommit.addEventListener('click',async()=>{
-  if(archiveBusy)return;const jobs=archiveJobs.filter(j=>!j.imported&&j.selected?.checked&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value).map(j=>({j,p1Id:j.p1.value,p2Id:j.p2.value}));
-  if(!jobs.length||!window.confirm('Import '+jobs.length+' selected historical battles into Elo only?'))return;
+  if(archiveBusy)return;const jobs=archiveJobs.filter(ready).map(j=>({j,p1Id:j.p1.value,p2Id:j.p2.value}));
+  if(!jobs.length||!window.confirm('Import '+jobs.length+' ready historical battles into Elo only?'))return;
   archiveCancelled=false;archiveStop.disabled=false;setBusy(true);let ok=0,failed=0;
-  for(const j of archiveJobs)for(const x of [j.selected,j.p1,j.p2])if(x)x.disabled=true;
-  try{for(const [i,{j,p1Id,p2Id}] of jobs.entries()){
+  try{const mappings=[...identityRows.values()].filter(row=>row.select.value).map(row=>({key:row.key,coachId:row.select.value}));for(let i=0;i<mappings.length;i+=50)await call({action:'save-mappings',mappings:mappings.slice(i,i+50)});
+  for(const [i,{j,p1Id,p2Id}] of jobs.entries()){
    if(archiveCancelled||!visible())break;archiveStatus.textContent='Importing '+(i+1)+' / '+jobs.length;
-   try{await call({action:'import',replayId:j.id,p1Id,p2Id,expectedP1:j.outcome.p1,expectedP2:j.outcome.p2});j.imported=true;j.selected.checked=false;j.note.textContent='Imported';ok++;}
+   try{await call({action:'import',replayId:j.id,p1Id,p2Id,expectedP1:j.outcome.p1,expectedP2:j.outcome.p2});j.imported=true;j.note.textContent='Imported';ok++;}
    catch(e){j.note.textContent=e.message;failed++;}
   }if(visible()){await refresh();archiveStatus.textContent=ok+' imported, '+failed+' failed.'+(archiveCancelled?' Stopped.':'')+' Reload this page to refresh ratings.';}}
-  catch(e){archiveStatus.textContent=e.message;}finally{for(const j of archiveJobs)for(const x of [j.selected,j.p1,j.p2])if(x)x.disabled=!!j.imported;setBusy(false);}
+  catch(e){archiveStatus.textContent=e.message;}finally{setBusy(false);}
  });
  function clearPreview(){preview=null;mapping.hidden=true;add.disabled=true;}
  link.addEventListener('input',()=>{clearPreview();setBusy(archiveBusy);});
@@ -2018,7 +2043,7 @@ function renderSiteElo(root,data){
   for(const x of historyData.rows){const row=el('tr');row.append(el('td','',new Date(x.playedAt*1000).toISOString().slice(0,10)),el('td','',x.p1+' ('+(names.get(x.p1Id)||(x.p1Id?.startsWith('guest:')?'Historical guest':'Unknown'))+') vs '+x.p2+' ('+(names.get(x.p2Id)||(x.p2Id?.startsWith('guest:')?'Historical guest':'Unknown'))+')'),el('td','',x.winnerSide==='p1'?x.p1:x.p2));const td=el('td'),remove=el('button','table-action','Remove');remove.type='button';remove.addEventListener('click',async()=>{if(!window.confirm('Remove this battle from historical Elo?'))return;remove.disabled=true;try{await call({action:'delete',replayId:x.replayId});await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;remove.disabled=false;}});td.append(remove);row.append(td);body.append(row);}
   table.append(head,body);list.append(table);
  }
- inspect.addEventListener('click',async()=>{if(!historyData||!link.value.trim()||archiveBusy)return;clearPreview();inspect.disabled=true;try{const input=link.value.trim(),x=await call({action:'preview',replayId:input});if(s.leagueId!==league||link.value.trim()!==input)return;preview=x.outcome;previewLink=input;for(const [select,name] of [[p1,preview.p1],[p2,preview.p2]]){select.replaceChildren();const blank=el('option','',name+' → select franchise');blank.value='';select.append(blank);for(const f of historyData.coaches){const o=el('option','',f.name);o.value=f.id;select.append(o);}const guest=el('option','','Historical guest: '+name);guest.value='guest:'+String(name).toLowerCase().replace(/[^a-z0-9]/g,'');select.append(guest);select.value=(select===p1?x.suggested?.p1Id:x.suggested?.p2Id)||'';}mapping.hidden=false;add.disabled=false;status.textContent='Verified '+preview.p1+' vs '+preview.p2+'; winner: '+(preview.winnerSide==='p1'?preview.p1:preview.p2)+'. Select both franchises.';}catch(e){status.textContent=e.message;}finally{setBusy(false);}});
+ inspect.addEventListener('click',async()=>{if(!historyData||!link.value.trim()||archiveBusy)return;clearPreview();inspect.disabled=true;try{const input=link.value.trim(),x=await call({action:'preview',replayId:input});if(s.leagueId!==league||link.value.trim()!==input)return;preview=x.outcome;previewLink=input;for(const [select,name] of [[p1,preview.p1],[p2,preview.p2]]){select.replaceChildren();const blank=el('option','',name+' → select coach');blank.value='';select.append(blank);for(const f of historyData.coaches){const o=el('option','',f.name);o.value=f.id;select.append(o);}const guest=el('option','','Historical guest: '+name);guest.value='guest:'+String(name).toLowerCase().replace(/[^a-z0-9]/g,'');select.append(guest);select.value=(select===p1?x.suggested?.p1Id:x.suggested?.p2Id)||'';}mapping.hidden=false;add.disabled=false;status.textContent='Verified '+preview.p1+' vs '+preview.p2+'; winner: '+(preview.winnerSide==='p1'?preview.p1:preview.p2)+'. Select both coaches.';}catch(e){status.textContent=e.message;}finally{setBusy(false);}});
  add.addEventListener('click',async()=>{if(!preview||!p1.value||!p2.value||p1.value===p2.value){status.textContent='Select two distinct coaches.';return;}add.disabled=true;try{await call({action:'import',replayId:previewLink,p1Id:p1.value,p2Id:p2.value,expectedP1:preview.p1,expectedP2:preview.p2});clearPreview();link.value='';await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;add.disabled=false;}});
  inspect.disabled=true;refresh().catch(e=>{status.textContent=e.message;setBusy(false);});
  if(!model||data.elo?.league?.leagueId!==s.leagueId){childrenEmpty(root,'No Elo ratings available','Select a league with an active season and verified fixtures.');return;}
