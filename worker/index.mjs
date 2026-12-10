@@ -127,6 +127,7 @@ export default {
       return handleFixtureWrite(request, env, ctx, getPilotSession);
     }
     if(url.pathname.startsWith('/api/pilot/pickem/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handlePickem}=await import('./lamina-pickem.mjs');return handlePickem(request,env,ctx,getPilotSession);}
+    if(url.pathname==='/api/pilot/admin/historical-elo'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleHistoricalElo}=await import('./lamina-elo-history.mjs');return handleHistoricalElo(request,env,ctx,getPilotSession);}
     // Verified fixture-driven league ladder, available only to pilot sessions.
     if (url.pathname.startsWith('/api/pilot/finals/')) {
       const {getPilotSession}=await import('./lamina-auth.mjs');const {handleFinals}=await import('./lamina-finals.mjs');return handleFinals(request,env,ctx,getPilotSession);
