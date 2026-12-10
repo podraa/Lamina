@@ -523,3 +523,25 @@ body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surfa
 .pickem-lock-controls{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}.pickem-lock-controls .pickem-lock-button{min-height:40px;padding:9px 14px;font-weight:650;border:1px solid var(--line);border-radius:8px}.pickem-lock-button:not(:disabled):hover{border-color:var(--accent)}
 
 .pickem-revealed{margin-top:10px;border-top:1px solid var(--line);padding:10px 0 0}.pickem-revealed>summary{cursor:pointer;font-weight:650;font-size:.875rem}.pickem-reveal-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;font-size:.875rem}.pickem-reveal-row:last-child{border-bottom:0}@media(max-width:500px){.pickem-reveal-row{grid-template-columns:1fr 1fr}.pickem-reveal-row .chip{grid-column:1/-1;justify-self:start}}
+
+/* Historical Elo import: scoped, responsive controls and review queue. */
+.elo-history-panel .elo-import-controls{display:grid;gap:16px;min-width:0}
+.elo-history-panel .elo-intro h3{margin:0 0 5px;font-size:1rem}
+.elo-history-panel .elo-intro p,.elo-history-panel p.small{margin:0;line-height:1.5}
+.elo-history-panel .elo-toolbar,.elo-history-panel .elo-manual-row,.elo-history-panel .elo-mapping{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.elo-history-panel .elo-toolbar button,.elo-history-panel .elo-manual-row button,.elo-history-panel .elo-mapping button{min-height:40px;padding:9px 16px;white-space:normal}
+.elo-history-panel button:disabled{opacity:.45;cursor:not-allowed}
+.elo-history-panel [hidden]{display:none!important}
+.elo-history-panel input:not([type=checkbox]),.elo-history-panel select{min-height:40px;padding:8px 12px;border:1px solid var(--line, #8886);border-radius:8px;background:transparent;color:inherit;font:inherit;max-width:100%;min-width:0}
+.elo-history-panel .elo-manual-row input{flex:1 1 260px}
+.elo-history-panel .elo-mapping select{flex:1 1 180px}
+.elo-history-panel details{border-top:1px solid var(--line,#8885);padding:14px 0 0}
+.elo-history-panel details summary{cursor:pointer;font-weight:600;padding:4px 0}
+.elo-history-panel details[open] summary{margin-bottom:12px}
+.elo-history-panel .elo-import-table{overflow-x:auto;max-width:100%;min-width:0}
+.elo-history-panel .elo-import-table:empty{display:none}
+.elo-history-panel .elo-table{width:100%;font-size:.9rem;border-collapse:collapse}
+.elo-history-panel .elo-table th,.elo-history-panel .elo-table td{padding:12px 10px;text-align:left;vertical-align:middle;white-space:normal}
+.elo-history-panel .elo-table td select{min-width:145px;width:100%;max-width:220px}
+.elo-history-panel .elo-table input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent,#64748b)}
+@media(max-width:640px){.elo-history-panel .elo-toolbar button{flex:1 1 140px}.elo-history-panel .elo-table{min-width:680px}.elo-history-panel .elo-manual-row button{width:100%}}
