@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildSeasonElo,publicEloProjection} from '../worker/lamina-elo.mjs';
-import {historicalOutcome,canonicalReplayId,historicalMapping} from '../worker/lamina-elo-history.mjs';
+import {historicalOutcome,canonicalReplayId,historicalMapping,ensureHistoricalEloSchema,HISTORICAL_ELO_SCHEMA} from '../worker/lamina-elo-history.mjs';
 const fixture={rounds:[{week:'1',matches:[{home:'A',away:'B'}]}]};
 const ladder={status:'verified_fixture_based',groups:[{standings:[{team:'A'},{team:'B'}]}],matchResults:[]};
 const h={replayId:'gen9natdexdraft-12345',playedAt:100,p1:'A',p2:'B',winnerSide:'p1'};
@@ -15,4 +15,10 @@ test('historical mapping uses approved unambiguous archival franchise identities
  assert.equal(historicalMapping(rows,'Missing'),null);
  assert.equal(historicalMapping([...rows,{username:'oldcoach',franchiseId:'b'}],'oldcoach'),null);
  assert.equal(historicalMapping([...rows,{username:'oldcoach',franchiseId:null}],'oldcoach'),null);
+});
+
+test('missing historical Elo schema is installed idempotently',async()=>{
+ let n=0,batches=0;
+ const db={prepare(sql){return {sql,first:async()=>({n})};},async batch(stmts){assert.deepEqual(stmts.map(x=>x.sql),HISTORICAL_ELO_SCHEMA);assert.equal(stmts.length,2);n=2;batches++;}};
+ await ensureHistoricalEloSchema(db);await ensureHistoricalEloSchema(db);assert.equal(batches,1);
 });
