@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildCoachElo} from '../worker/lamina-coach-elo.mjs';
+import {coachSuggestion,guestCoach} from '../worker/lamina-elo-history.mjs';
+import {publicEloProjection} from '../worker/lamina-elo.mjs';
+const ladder={status:'verified_fixture_based',groups:[],matchResults:[]};
+const fixture={rounds:[{week:1,matches:[{home:'New team',away:'Old team'}]}]};
+const people=[{participation:'participating',franchiseName:'New team',coachId:'account:a',coachName:'Returning coach'},{participation:'participating',franchiseName:'Old team',coachId:'account:b',coachName:'New coach'}];
+const history=[{replayId:'1',playedAt:1,p1:'account:a',p2:'guest:former',winnerSide:'p1'},{replayId:'2',playedAt:2,p1:'guest:former',p2:'guest:other',winnerSide:'p1'}];
+test('rating follows returning coach and not former franchise; departed coaches hidden',()=>{const r=buildCoachElo(ladder,fixture,history,people,[]);assert.equal(r.admin.ratings[0].team,'New team');assert.equal(r.admin.ratings[0].rating,1516);assert.equal(r.admin.ratings[1].rating,1500);assert.equal(r.admin.departedCoaches,2);assert.equal(r.admin.historicalMatches,2);assert.equal(r.fixtures[0].homePercent,52);assert.equal('elo' in publicEloProjection(r),false);});
+test('actual replay coach receives result, not current franchise owner',()=>{const r=buildCoachElo(ladder,fixture,history,people,[{week:1,home:'New team',away:'Old team',winner:'Old team',homeCoach:'account:a',awayCoach:'guest:former'}]);assert.equal(r.admin.ratings.find(x=>x.team==='Old team').rating,1500);assert.equal(r.admin.currentMatches,1);assert.ok(r.admin.ratings.find(x=>x.team==='New team').rating<1516);});
+test('historical identities never inherit franchise ownership',()=>{assert.equal(coachSuggestion([{username:'Old',coachId:'a'}],[{username:'Old',coachId:'b'}],'Old'),'account:a');assert.equal(coachSuggestion([],[],'Retired Coach'),guestCoach('Retired Coach'));assert.equal(coachSuggestion([{username:'Old',coachId:'a'},{username:'Old',coachId:'b'}],[],'Old'),null);});
