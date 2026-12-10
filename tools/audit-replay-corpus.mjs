@@ -1,6 +1,6 @@
 // Offline Replay Parser Lab: compare the same raw corpus with immutable parser
 // versions; optional human-reviewed expectations supply correctness evidence.
-// Usage: node tools/audit-replay-corpus.mjs <directory> [expected.json] [output.json]
+// Usage: node tools/audit-replay-corpus.mjs <directory> [expected.json] [output.json] [baselineVersion] [candidateVersion]
 // No network, no database writes, no raw battle log or player names in report.
 import {readFileSync,readdirSync,writeFileSync,statSync} from 'node:fs';
 import {resolve,basename,extname} from 'node:path';
@@ -28,9 +28,9 @@ export function auditDirectory(directory,expected={},base=parserFor('2.9'),candi
  return {baseline:{version:base.version,sha:base.sha},candidate:{version:candidate.version,sha:candidate.sha},files:files.length,errors,reviewRequired:rows.filter(r=>r.reviewRequired).length,expectedChecks:rows.reduce((n,r)=>n+(r.checks?.length||0),0),rows};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const [directory,expectations,output='replay-audit.json']=process.argv.slice(2);
+ const [directory,expectations,output='replay-audit.json',baseline='2.22',candidate='2.30']=process.argv.slice(2);
  if(!directory)throw Error('Provide a directory of raw .json or .txt replay logs');
- const result=auditDirectory(directory,expectations?JSON.parse(readFileSync(expectations,'utf8')):{});
+ const result=auditDirectory(directory,expectations&&expectations!=='-'?JSON.parse(readFileSync(expectations,'utf8')):{},parserFor(baseline),parserFor(candidate));
  writeFileSync(output,JSON.stringify(result,null,2)+'\n');
  console.log(JSON.stringify({files:result.files,errors:result.errors,reviewRequired:result.reviewRequired,expectedChecks:result.expectedChecks,output}));
  if(!result.files||result.errors)process.exitCode=1;
