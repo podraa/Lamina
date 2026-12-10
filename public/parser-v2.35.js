@@ -1747,7 +1747,19 @@
         // when the same mon returns and the status keeps ticking.
         delete lastAttacker[slot];delete recentFaint[slot];
         delete pendingDelayedHit[slot];
-        if(oldMonKey){delete residualSourceByMon[oldMonKey];delete perishSource[oldMonKey];}
+        if(oldMonKey){
+          // Explicit Baton Pass (or the immediately preceding successful move)
+          // carries Perish Song, Curse and Leech Seed to the new occupant.
+          const priorMove=String(lines[lineIndex-1]||'').split('|');
+          const passed=cmd==='switch'&&incomingMk&&incomingMk!==oldMonKey&&
+            !lastMove?.failed&&(parts.slice(5).some(x=>/^\[from\]\s*move:\s*Baton Pass$/i.test(x))||
+            (lastMove?.turn===currentTurn&&lastMove.source===slot&&lastMove.move==='Baton Pass'&&
+            priorMove[1]==='move'&&priorMove[2]?.split(':')[0].trim()===slot&&priorMove[3]==='Baton Pass'));
+          if(passed&&perishSource[oldMonKey])perishSource[incomingMk]=perishSource[oldMonKey];
+          const residual=residualSourceByMon[oldMonKey];
+          if(passed&&residual&&['Curse','Leech Seed'].includes(residual.cause))residualSourceByMon[incomingMk]=residual;
+          delete residualSourceByMon[oldMonKey];delete perishSource[oldMonKey];
+        }
         // ensureMon already ran above.
       } else if(cmd === '-mega'){
         // Standard Showdown: |-mega|POKEMON|MEGASTONE.
