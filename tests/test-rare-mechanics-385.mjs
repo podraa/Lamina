@@ -35,7 +35,7 @@ test('Baton Pass preserves Curse and Leech Seed origin, not ordinary switch',()=
   }
  }
 });
-test('Baton Pass does not transfer stale direct damage or major status',()=>{
+test('Baton Pass does not transfer stale direct damage',()=>{
  const r=run(['|move|p1a: A|Shadow Ball|p2a: B','|-damage|p2a: B|50/100','|turn|2','|move|p2a: B|Baton Pass|p2a: B',switchD,'|faint|p2a: D']);
  assert.equal(r.a.kills,0);assert.equal(r.a.damageDealt,50);assert.equal(r.d.deaths,1);
 });
@@ -69,4 +69,32 @@ test('Healing Wish and Lunar Dance retain original source and recipient',()=>{
 test('Explosion self-sacrifice does not inherit earlier nonlethal attacker',()=>{
  const r=run(['|move|p1a: A|Shadow Ball|p2a: B','|-damage|p2a: B|50/100','|move|p2a: B|Explosion|p1a: A','|-damage|p1a: A|0 fnt','|faint|p1a: A','|faint|p2a: B']);
  assert.equal(r.a.kills,0);assert.equal(r.b.kills,1);assert.equal(r.b.deaths,1);
+});
+
+test('Baton Pass does not move major status provenance to the recipient',()=>{
+ const r=run(['|move|p1a: A|Will-O-Wisp|p2a: B','|-status|p2a: B|brn','|turn|2','|move|p2a: B|Baton Pass|p2a: B',switchD,'|-status|p2a: D|brn|[from] item: Flame Orb','|-damage|p2a: D|94/100 brn|[from] brn']);
+ const row=r.flow.find(x=>x.effect==='Burn'&&x.target==='Umbreon');assert.equal(row.source,'Umbreon');assert.equal(r.a.indirectDamage,0);
+});
+test('contact and drain punishment credits explicit opposing owner, not attacking Pokemon',()=>{
+ for(const [effect,amount] of [['item: Rocky Helmet',16],['ability: Rough Skin',12],['ability: Iron Barbs',12],['ability: Liquid Ooze',20]]){
+  const r=run(['|move|p1a: A|Drain Punch|p2a: B','|-damage|p2a: B|60/100','|-damage|p1a: A|'+(100-amount)+'/100|[from] '+effect+'|[of] p2a: B']);
+  assert.equal(r.a.directDamage,40);assert.equal(r.b.indirectDamage,amount);
+  const row=r.flow.find(x=>x.effect===effect.split(': ')[1]);assert.equal(row.source,'Slowbro');assert.equal(row.target,'Gengar');
+ }
+});
+test('Aftermath damage retains original fainting defender identity',()=>{
+ const r=run(['|move|p1a: A|Sucker Punch|p2a: B','|-damage|p2a: B|0 fnt','|-damage|p1a: A|75/100|[from] ability: Aftermath|[of] p2a: B','|faint|p2a: B']);
+ assert.equal(r.a.kills,1);assert.equal(r.b.deaths,1);assert.equal(r.b.indirectDamage,25);
+});
+test('Synchronize reflects status with separate opposing provenance',()=>{
+ const r=run(['|move|p1a: A|Will-O-Wisp|p2a: B','|-status|p2a: B|brn','|-activate|p2a: B|ability: Synchronize','|-status|p1a: A|brn|[from] ability: Synchronize|[of] p2a: B','|-damage|p1a: A|94/100 brn|[from] brn','|-damage|p2a: B|94/100 brn|[from] brn']);
+ assert.equal(r.a.indirectDamage,6);assert.equal(r.b.indirectDamage,6);assert.equal(r.flow.find(x=>x.effect==='Burn'&&x.target==='Gengar').source,'Slowbro');
+});
+test('Toxic Debris poison credits the original setter on later entry',()=>{
+ const r=run(['|move|p1a: A|Sucker Punch|p2a: B','|-damage|p2a: B|70/100','|-ability|p2a: B|Toxic Debris','|-sidestart|p1: A|move: Toxic Spikes','|turn|2','|switch|p2a: D|Umbreon|100/100','|switch|p1a: C|Pikachu|100/100','|-status|p1a: C|psn','|-damage|p1a: C|88/100 psn|[from] psn']);
+ assert.equal(r.b.indirectDamage,12);assert.equal(r.d.indirectDamage,0);assert.equal(r.flow.find(x=>x.effect==='Poison').source,'Slowbro');
+});
+test('Sandstorm credits opposing chip but not same-side damage as competitive output',()=>{
+ const r=run(['|move|p1a: A|Sandstorm|p1a: A','|-weather|Sandstorm','|-damage|p1a: A|94/100|[from] Sandstorm','|-damage|p2a: B|94/100|[from] Sandstorm']);
+ assert.equal(r.a.indirectDamage,6);assert.equal(r.flow.filter(x=>x.effect==='Sandstorm'&&x.source==='Gengar').length,2);
 });
