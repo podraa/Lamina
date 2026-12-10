@@ -1946,6 +1946,66 @@ function renderSiteElo(root,data){
   const r=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:payload?{'content-type':'application/json'}:{},body:payload?JSON.stringify(payload):undefined});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Historical Elo unavailable');return data;
  }
+ const archiveLoad=el('button','table-action','Load historical replays'),archiveCommit=el('button','primary-action','Import selected battles'),archiveStop=el('button','table-action','Stop after current battle');
+ const archiveStatus=el('p','small muted'),archiveList=el('div','stats-scroll');
+ archiveCommit.disabled=true;archiveStop.hidden=true;
+ controls.prepend(archiveLoad,archiveCommit,archiveStop,archiveStatus,archiveList);
+ let archiveJobs=[],archiveBusy=false,archiveCancelled=false,archiveLimited=false;
+ const visible=()=>history.panel.isConnected&&s.leagueId===league&&canSiteAdmin();
+ const setBusy=busy=>{archiveBusy=busy;archiveLoad.disabled=busy;archiveCommit.disabled=busy||!archiveJobs.some(j=>!j.imported&&j.selected?.checked&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value);archiveStop.hidden=!busy;inspect.disabled=busy||historyData?.before===null;add.disabled=busy||!preview;link.disabled=busy;};
+ archiveStop.addEventListener('click',()=>{archiveCancelled=true;archiveStop.disabled=true;});
+ function archiveSelect(name,id){
+  const select=el('select');select.setAttribute('aria-label',name+' franchise');
+  const empty=el('option','','Select franchise');empty.value='';select.append(empty);
+  for(const f of historyData.franchises){const o=el('option','',f.name);o.value=f.id;select.append(o);}
+  select.value=id||'';return select;
+ }
+ function paintArchive(){
+  archiveList.replaceChildren();
+  if(!archiveJobs.length)return;
+  const table=el('table','stats-table'),head=el('thead'),h=el('tr'),body=el('tbody');
+  for(const label of ['Select','Battle / winner','Player one franchise','Player two franchise','Status'])h.append(el('th','',label));head.append(h);
+  for(const j of archiveJobs){const tr=el('tr'),td=el('td'),out=j.outcome;
+   if(out){j.selected=el('input');j.selected.type='checkbox';j.selected.checked=!!(j.suggested?.p1Id&&j.suggested?.p2Id&&j.suggested.p1Id!==j.suggested.p2Id);j.selected.setAttribute('aria-label','Select battle '+out.replayId);td.append(j.selected);
+    j.p1=archiveSelect(out.p1,j.suggested?.p1Id);j.p2=archiveSelect(out.p2,j.suggested?.p2Id);
+    const a=el('td'),b=el('td');a.append(j.p1);b.append(j.p2);
+    tr.append(td,el('td','',out.p1+' vs '+out.p2+' · '+new Date(out.playedAt*1000).toISOString().slice(0,10)+' · Winner: '+(out.winnerSide==='p1'?out.p1:out.p2)),a,b);
+    for(const x of [j.selected,j.p1,j.p2])x.addEventListener('change',()=>{if(!archiveBusy)setBusy(false);});
+   }else{tr.append(td,el('td','',j.id.replace(/-[a-z0-9]{31}pw$/i,'')),el('td'),el('td'));}
+   j.note=el('td','',j.error|| (j.selected?.checked?'Approved archive mapping':'Manual mapping required'));tr.append(j.note);body.append(tr);
+  }
+  table.append(head,body);archiveList.append(table);
+ }
+ archiveLoad.addEventListener('click',async()=>{
+  if(archiveBusy)return;archiveCancelled=false;archiveStop.disabled=false;setBusy(true);
+  archiveJobs=[];archiveList.replaceChildren();
+  try{
+   if(!historyData)historyData=await call();
+   if(historyData.before===null)throw Error('Set the current-season start date first.');
+   const response=await fetch(path+'&scope=archive',{credentials:'same-origin',cache:'no-store'}),inventory=await response.json();
+   if(!response.ok||!Array.isArray(inventory.ids))throw Error(inventory.error||'Historical archive unavailable');
+   archiveLimited=!!inventory.limited;
+   for(const [i,id] of inventory.ids.entries()){
+    if(archiveCancelled||!visible())break;
+    archiveStatus.textContent='Checking historical battles: '+(i+1)+' / '+inventory.ids.length;
+    try{const x=await call({action:'preview',replayId:id});archiveJobs.push({id,outcome:x.outcome,suggested:x.suggested});}catch(e){archiveJobs.push({id,error:e.message});}
+   }
+   if(!visible())return;paintArchive();
+   archiveStatus.textContent=archiveJobs.filter(j=>j.outcome).length+' verified; '+archiveJobs.filter(j=>j.error).length+' unavailable or ineligible. Review the selected franchise mappings before importing.'+(archiveLimited?' Archive source limit reached.':'')+(archiveCancelled?' Scan stopped.':'');
+  }catch(e){archiveStatus.textContent=e.message;}finally{setBusy(false);}
+ });
+ archiveCommit.addEventListener('click',async()=>{
+  if(archiveBusy)return;const jobs=archiveJobs.filter(j=>!j.imported&&j.selected?.checked&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value).map(j=>({j,p1Id:j.p1.value,p2Id:j.p2.value}));
+  if(!jobs.length||!window.confirm('Import '+jobs.length+' selected historical battles into Elo only?'))return;
+  archiveCancelled=false;archiveStop.disabled=false;setBusy(true);let ok=0,failed=0;
+  for(const j of archiveJobs)for(const x of [j.selected,j.p1,j.p2])if(x)x.disabled=true;
+  try{for(const [i,{j,p1Id,p2Id}] of jobs.entries()){
+   if(archiveCancelled||!visible())break;archiveStatus.textContent='Importing '+(i+1)+' / '+jobs.length;
+   try{await call({action:'import',replayId:j.id,p1Id,p2Id,expectedP1:j.outcome.p1,expectedP2:j.outcome.p2});j.imported=true;j.selected.checked=false;j.note.textContent='Imported';ok++;}
+   catch(e){j.note.textContent=e.message;failed++;}
+  }if(visible()){await refresh();archiveStatus.textContent=ok+' imported, '+failed+' failed.'+(archiveCancelled?' Stopped.':'')+' Reload this page to refresh ratings.';}}
+  catch(e){archiveStatus.textContent=e.message;}finally{for(const j of archiveJobs)for(const x of [j.selected,j.p1,j.p2])if(x)x.disabled=!!j.imported;setBusy(false);}
+ });
  function clearPreview(){preview=null;mapping.hidden=true;add.disabled=true;}
  link.addEventListener('input',clearPreview);
  async function refresh(){
