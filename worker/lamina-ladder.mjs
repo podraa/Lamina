@@ -2,6 +2,7 @@ import {readConfig,qualify} from './lamina-finals-rules.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {readHistoricalElo} from './lamina-elo-history.mjs';
+import {buildCoachElo} from './lamina-coach-elo.mjs';
 import {buildSeasonElo,publicEloProjection} from './lamina-elo.mjs';
 /**
  * Lamina ladder: verified, fixture-driven read model.
@@ -99,7 +100,7 @@ function parsedReplay(row,known,aliasMap){
    const n=Number(mon.damageDealt);
    if(Number.isFinite(n)&&n>=0)damage[mon.side]+=n;
  }
- return {week:week(r.week),p1,p2,winner,winnerScore:w,loserScore:l,damage,mvpCandidates:replayMvpCandidates(r)};
+ return {replayId:String(row.replayId||row.replay_id||''),week:week(r.week),p1,p2,winner,winnerScore:w,loserScore:l,damage,mvpCandidates:replayMvpCandidates(r)};
 }
 function rank(a,b){return b.wins-a.wins||b.diff-a.diff||b.damageDealt-a.damageDealt||a.team.localeCompare(b.team,undefined,{sensitivity:'base'});}
 function indexName(map,name){return map.get(canon(name));}
@@ -107,7 +108,7 @@ function indexName(map,name){return map.get(canon(name));}
  * Takes only the season's published participant directory, published fixture,
  * and scoped replay records. Returns public standings, never raw match data.
  */
-export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows=[],{includeMvpCandidates=false}={}){
+export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows=[],{includeMvpCandidates=false,coachEvidence=null}={}){
  const data=parse(snapshot);
  if(!data?.settings||!Array.isArray(fixture?.rounds))throw Error('Invalid ladder source');
  const names=new Map();
@@ -152,6 +153,7 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
    loser.losses++;loser.games++;loser.diff-=margin;loser.form.push('L');
    indexName(standings,result.p1).damageDealt+=result.damage.p1;
    indexName(standings,result.p2).damageDealt+=result.damage.p2;
+   if(Array.isArray(coachEvidence))coachEvidence.push({week:round.week,home:match.home,away:match.away,winner:result.winner,replayId:result.replayId});
    matchResults.push({week:round.week,home:match.home,away:match.away,winner:result.winner,homeScore:result.winner===home.team?result.winnerScore:result.loserScore,awayScore:result.winner===away.team?result.winnerScore:result.loserScore,...(includeMvpCandidates?{mvpCandidates:result.mvpCandidates}:{})});
    played++;
   }
@@ -204,10 +206,11 @@ export function projectLadder(snapshot,fixture,participants,replayRows,aliasRows
   note:'Fixture W/L and differential require verified replay evidence and current D1 franchise aliases. Missing or ambiguous results are unverified.'};
 }
 async function participants(db,leagueId,seasonId){
- const out=await db.prepare(`SELECT f.name AS franchiseName,sm.status AS participation
+ const out=await db.prepare(`SELECT f.name AS franchiseName,sm.status AS participation,'account:'||a.user_id AS coachId,COALESCE(NULLIF(p.username,''),'Coach') AS coachName
  FROM franchise_assignments a
  JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id
  JOIN league_members m ON m.user_id=a.user_id AND m.league_id=a.league_id AND m.status='active'
+ LEFT JOIN profiles p ON p.id=a.user_id
  LEFT JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=?
  WHERE a.league_id=? AND a.status='active' AND f.status='active'
  ORDER BY f.name LIMIT 200`).bind(seasonId,leagueId).all();
@@ -225,9 +228,18 @@ export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=
  const fixture=projectPublishedFixtures(season.seasonData);
  const people=await participants(db,leagueId,season.seasonId);
  const replay=await readSeasonReplayInputs(db,leagueId,season.seasonId);
- const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases,{includeMvpCandidates});
+ const coachEvidence=[];
+ const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases,{includeMvpCandidates,coachEvidence});
  const history=await readHistoricalElo(db,leagueId,season.seasonId,season.seasonData);
- const model=buildSeasonElo({...projected,partialReplayIndex:replay.partial},fixture,history);
+ const aliases=(await db.prepare("SELECT showdown_username AS username,'account:'||user_id AS coachId FROM showdown_account_aliases WHERE league_id=? LIMIT 2001").bind(leagueId).all()).results||[];
+ const identity=x=>{const ids=new Set(aliases.filter(a=>username(a.username)===username(x)).map(a=>a.coachId));return aliases.length<=2000&&ids.size===1?[...ids][0]:null;};
+ const names=new Map(people.map(p=>[p.coachId,p.coachName]));
+ const replayMap=new Map(replay.rows.map(r=>[r.replayId,r]));
+ const verified=coachEvidence.map(e=>{const r=parse(replayMap.get(e.replayId)?.replayData);const a=identity(r?.players?.p1),b=identity(r?.players?.p2),winner=canon(r?.winner)===canon(r?.players?.p1)?a:b;
+  const homeCoach=e.winner===e.home?winner:winner===a?b:a,awayCoach=e.winner===e.away?winner:winner===a?b:a;
+  return {...e,homeCoach,awayCoach,homeCoachName:names.get(homeCoach)||r?.players?.[homeCoach===a?'p1':'p2'],awayCoachName:names.get(awayCoach)||r?.players?.[awayCoach===a?'p1':'p2']};
+ });
+ const model=buildCoachElo({...projected,partialReplayIndex:replay.partial},fixture,history,people,verified);
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
     ...projected,...publicEloProjection(model,includeElo),partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }

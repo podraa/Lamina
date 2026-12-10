@@ -17,6 +17,7 @@ function fixture(){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec(`
  CREATE TABLE legacy_auth_users(id TEXT,email TEXT);
+ CREATE TABLE profiles(id TEXT PRIMARY KEY,username TEXT);
  CREATE TABLE leagues(id TEXT PRIMARY KEY,name TEXT,status TEXT);
  CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);
  CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
