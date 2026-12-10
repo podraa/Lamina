@@ -1,6 +1,7 @@
 import {readConfig,qualify} from './lamina-finals-rules.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
+import {readHistoricalElo} from './lamina-elo-history.mjs';
 import {buildSeasonElo,publicEloProjection} from './lamina-elo.mjs';
 /**
  * Lamina ladder: verified, fixture-driven read model.
@@ -225,7 +226,8 @@ export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=
  const people=await participants(db,leagueId,season.seasonId);
  const replay=await readSeasonReplayInputs(db,leagueId,season.seasonId);
  const projected=projectLadder(season.seasonData,fixture,people,replay.rows,replay.aliases,{includeMvpCandidates});
- const model=buildSeasonElo({...projected,partialReplayIndex:replay.partial},fixture);
+ const history=await readHistoricalElo(db,leagueId,season.seasonId,season.seasonData);
+ const model=buildSeasonElo({...projected,partialReplayIndex:replay.partial},fixture,history);
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
     ...projected,...publicEloProjection(model,includeElo),partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }
