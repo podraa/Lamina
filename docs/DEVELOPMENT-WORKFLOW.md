@@ -1,0 +1,5 @@
+# Lamina development workflow
+
+Use compact chat updates: changes, tests, deployment status, blockers, and required user action only. Avoid repeated plans, code dumps, and full audit JSON in chat. Batch related work and tests. Keep versioned checkpoints, decisions, outstanding issues, evidence and roadmap in GitHub; new chats should read these first. Keep Battle Impact Research isolated from production. Continue autonomously within the agreed scope; do not claim testing or deployment without evidence. Preserve private replay logs outside GitHub and reuse authorised existing evidence when available.
+
+Parser next gate: probability/luck validation after non-luck corpus closure (CP4.384). Guaranteed flinches must not increment Luckiest counters or luck scores; retain actual flinches in ordinary battle statistics. Unknown probabilities are not verified luck. Effective modifiers need separate validation. Batch rare-mechanic regression tests and document observability limits; do not activate a candidate before validation.
