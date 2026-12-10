@@ -1931,14 +1931,14 @@ function renderSiteElo(root,data){
  if(!canSiteAdmin())return;
  const model=data.elo?.elo;
  root.append(heading('Private Elo ratings',s.leagueName+' · '+(data.elo?.season?.name||'Active season')));
- const history=card('Historical battle imports','Import completed Showdown battles for Elo only. Map each player to their franchise. Current-season standings and statistics are unchanged.');
+ const history=card('Historical battle imports','Import completed Showdown battles for Elo only. Map each player to their coach identity, including departed players. Current-season standings and statistics are unchanged.');
  const status=el('p','small muted','Loading historical matches…'),controls=el('div','elo-import-controls'),list=el('div','stats-scroll elo-import-table');
  history.panel.classList.add('elo-history-panel');history.panel.append(controls,status);const saved=el('details','elo-saved');saved.append(el('summary','','Imported battle history'),list);history.panel.append(saved);root.append(history.panel);
  const league=s.leagueId,path='/api/pilot/admin/historical-elo?league='+encodeURIComponent(league);
  let historyData=null,preview=null,previewLink='';
  const link=el('input');link.type='text';link.placeholder='Showdown replay link';link.setAttribute('aria-label','Historical replay link');
  const inspect=el('button','table-action','Preview battle');inspect.type='button';
- const p1=el('select'),p2=el('select');p1.setAttribute('aria-label','Player one franchise');p2.setAttribute('aria-label','Player two franchise');
+ const p1=el('select'),p2=el('select');p1.setAttribute('aria-label','Player one coach');p2.setAttribute('aria-label','Player two coach');
  const add=el('button','table-action','Import into Elo');add.type='button';add.disabled=true;
  const mapping=el('div','elo-mapping');mapping.hidden=true;mapping.append(p1,p2,add);
  const manual=el('details','elo-manual'),manualRow=el('div','elo-manual-row');manualRow.append(link,inspect);manual.append(el('summary','','Add a replay manually'),manualRow,mapping);controls.append(manual);
@@ -1949,22 +1949,22 @@ function renderSiteElo(root,data){
  const archiveLoad=el('button','table-action','Load historical replays'),archiveCommit=el('button','primary-action','Import selected battles'),archiveStop=el('button','table-action','Stop after current battle');
  const archiveStatus=el('p','small muted'),archiveList=el('div','stats-scroll');
  archiveCommit.disabled=true;archiveStop.hidden=true;
- const toolbar=el('div','elo-toolbar'),archiveIntro=el('div','elo-intro');archiveIntro.append(el('h3','','Import from archive'),el('p','small muted','Load past battles, review franchise mappings, then import selected results.'));toolbar.append(archiveLoad,archiveCommit,archiveStop);archiveList.classList.add('elo-import-table');controls.prepend(archiveIntro,toolbar,archiveStatus,archiveList);
+ const toolbar=el('div','elo-toolbar'),archiveIntro=el('div','elo-intro');archiveIntro.append(el('h3','','Import from archive'),el('p','small muted','Load past battles, review coach mappings, then import selected results.'));toolbar.append(archiveLoad,archiveCommit,archiveStop);archiveList.classList.add('elo-import-table');controls.prepend(archiveIntro,toolbar,archiveStatus,archiveList);
  archiveLoad.disabled=true;let archiveJobs=[],archiveBusy=false,archiveCancelled=false,archiveLimited=false;
  const visible=()=>history.panel.isConnected&&s.leagueId===league&&canSiteAdmin();
  const setBusy=busy=>{archiveBusy=busy;archiveLoad.disabled=busy||!historyData||historyData.before===null;archiveCommit.disabled=busy||!archiveJobs.some(j=>!j.imported&&j.selected?.checked&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value);archiveStop.hidden=!busy;inspect.disabled=busy||!historyData||historyData.before===null||!link.value.trim();add.disabled=busy||!preview;link.disabled=busy;};
  archiveStop.addEventListener('click',()=>{archiveCancelled=true;archiveStop.disabled=true;});
  function archiveSelect(name,id){
-  const select=el('select');select.setAttribute('aria-label',name+' franchise');
-  const empty=el('option','','Select franchise');empty.value='';select.append(empty);
-  for(const f of historyData.franchises){const o=el('option','',f.name);o.value=f.id;select.append(o);}
-  select.value=id||'';return select;
+  const select=el('select');select.setAttribute('aria-label',name+' coach');
+  const empty=el('option','','Select coach');empty.value='';select.append(empty);
+  for(const f of historyData.coaches){const o=el('option','',f.name);o.value=f.id;select.append(o);}
+  const guest=el('option','','Historical guest: '+name);guest.value='guest:'+String(name).toLowerCase().replace(/[^a-z0-9]/g,'');select.append(guest);select.value=id||'';return select;
  }
  function paintArchive(){
   archiveList.replaceChildren();
   if(!archiveJobs.length)return;
   const table=el('table','stats-table elo-table'),head=el('thead'),h=el('tr'),body=el('tbody');
-  for(const label of ['Select','Battle / winner','Player one franchise','Player two franchise','Status'])h.append(el('th','',label));head.append(h);
+  for(const label of ['Select','Battle / winner','Player one coach','Player two coach','Status'])h.append(el('th','',label));head.append(h);
   for(const j of archiveJobs){const tr=el('tr'),td=el('td'),out=j.outcome;
    if(out){j.selected=el('input');j.selected.type='checkbox';j.selected.checked=!!(j.suggested?.p1Id&&j.suggested?.p2Id&&j.suggested.p1Id!==j.suggested.p2Id);j.selected.setAttribute('aria-label','Select battle '+out.replayId);td.append(j.selected);
     j.p1=archiveSelect(out.p1,j.suggested?.p1Id);j.p2=archiveSelect(out.p2,j.suggested?.p2Id);
@@ -1991,7 +1991,7 @@ function renderSiteElo(root,data){
     try{const x=await call({action:'preview',replayId:id});archiveJobs.push({id,outcome:x.outcome,suggested:x.suggested});}catch(e){archiveJobs.push({id,error:e.message});}
    }
    if(!visible())return;paintArchive();
-   archiveStatus.textContent=archiveJobs.filter(j=>j.outcome).length+' verified; '+archiveJobs.filter(j=>j.error).length+' unavailable or ineligible. Review the selected franchise mappings before importing.'+(archiveLimited?' Archive source limit reached.':'')+(archiveCancelled?' Scan stopped.':'');
+   archiveStatus.textContent=archiveJobs.filter(j=>j.outcome).length+' verified; '+archiveJobs.filter(j=>j.error).length+' unavailable or ineligible. Review the selected coach mappings before importing.'+(archiveLimited?' Archive source limit reached.':'')+(archiveCancelled?' Scan stopped.':'');
   }catch(e){archiveStatus.textContent=e.message;}finally{setBusy(false);}
  });
  archiveCommit.addEventListener('click',async()=>{
@@ -2012,21 +2012,21 @@ function renderSiteElo(root,data){
   historyData=await call();if(s.leagueId!==league)return;
   status.textContent=historyData.rows.length+' imported historical battles.'+(historyData.before===null?' Set your active-season start date in replay import settings first.':'');
   setBusy(archiveBusy);list.replaceChildren();
-  const names=new Map(historyData.franchises.map(x=>[x.id,x.name]));
+  const names=new Map(historyData.coaches.map(x=>[x.id,x.name]));
   const table=el('table','stats-table'),head=el('thead'),h=el('tr'),body=el('tbody');
-  for(const label of ['Date','Players / franchises','Winner','Action'])h.append(el('th','',label));head.append(h);
-  for(const x of historyData.rows){const row=el('tr');row.append(el('td','',new Date(x.playedAt*1000).toISOString().slice(0,10)),el('td','',x.p1+' ('+(names.get(x.p1Id)||'Unknown')+') vs '+x.p2+' ('+(names.get(x.p2Id)||'Unknown')+')'),el('td','',x.winnerSide==='p1'?x.p1:x.p2));const td=el('td'),remove=el('button','table-action','Remove');remove.type='button';remove.addEventListener('click',async()=>{if(!window.confirm('Remove this battle from historical Elo?'))return;remove.disabled=true;try{await call({action:'delete',replayId:x.replayId});await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;remove.disabled=false;}});td.append(remove);row.append(td);body.append(row);}
+  for(const label of ['Date','Players / coaches','Winner','Action'])h.append(el('th','',label));head.append(h);
+  for(const x of historyData.rows){const row=el('tr');row.append(el('td','',new Date(x.playedAt*1000).toISOString().slice(0,10)),el('td','',x.p1+' ('+(names.get(x.p1Id)||(x.p1Id?.startsWith('guest:')?'Historical guest':'Unknown'))+') vs '+x.p2+' ('+(names.get(x.p2Id)||(x.p2Id?.startsWith('guest:')?'Historical guest':'Unknown'))+')'),el('td','',x.winnerSide==='p1'?x.p1:x.p2));const td=el('td'),remove=el('button','table-action','Remove');remove.type='button';remove.addEventListener('click',async()=>{if(!window.confirm('Remove this battle from historical Elo?'))return;remove.disabled=true;try{await call({action:'delete',replayId:x.replayId});await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;remove.disabled=false;}});td.append(remove);row.append(td);body.append(row);}
   table.append(head,body);list.append(table);
  }
- inspect.addEventListener('click',async()=>{if(!historyData||!link.value.trim()||archiveBusy)return;clearPreview();inspect.disabled=true;try{const input=link.value.trim(),x=await call({action:'preview',replayId:input});if(s.leagueId!==league||link.value.trim()!==input)return;preview=x.outcome;previewLink=input;for(const [select,name] of [[p1,preview.p1],[p2,preview.p2]]){select.replaceChildren();const blank=el('option','',name+' → select franchise');blank.value='';select.append(blank);for(const f of historyData.franchises){const o=el('option','',f.name);o.value=f.id;select.append(o);}select.value=(select===p1?x.suggested?.p1Id:x.suggested?.p2Id)||'';}mapping.hidden=false;add.disabled=false;status.textContent='Verified '+preview.p1+' vs '+preview.p2+'; winner: '+(preview.winnerSide==='p1'?preview.p1:preview.p2)+'. Select both franchises.';}catch(e){status.textContent=e.message;}finally{setBusy(false);}});
- add.addEventListener('click',async()=>{if(!preview||!p1.value||!p2.value||p1.value===p2.value){status.textContent='Select two distinct franchises.';return;}add.disabled=true;try{await call({action:'import',replayId:previewLink,p1Id:p1.value,p2Id:p2.value,expectedP1:preview.p1,expectedP2:preview.p2});clearPreview();link.value='';await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;add.disabled=false;}});
+ inspect.addEventListener('click',async()=>{if(!historyData||!link.value.trim()||archiveBusy)return;clearPreview();inspect.disabled=true;try{const input=link.value.trim(),x=await call({action:'preview',replayId:input});if(s.leagueId!==league||link.value.trim()!==input)return;preview=x.outcome;previewLink=input;for(const [select,name] of [[p1,preview.p1],[p2,preview.p2]]){select.replaceChildren();const blank=el('option','',name+' → select franchise');blank.value='';select.append(blank);for(const f of historyData.coaches){const o=el('option','',f.name);o.value=f.id;select.append(o);}const guest=el('option','','Historical guest: '+name);guest.value='guest:'+String(name).toLowerCase().replace(/[^a-z0-9]/g,'');select.append(guest);select.value=(select===p1?x.suggested?.p1Id:x.suggested?.p2Id)||'';}mapping.hidden=false;add.disabled=false;status.textContent='Verified '+preview.p1+' vs '+preview.p2+'; winner: '+(preview.winnerSide==='p1'?preview.p1:preview.p2)+'. Select both franchises.';}catch(e){status.textContent=e.message;}finally{setBusy(false);}});
+ add.addEventListener('click',async()=>{if(!preview||!p1.value||!p2.value||p1.value===p2.value){status.textContent='Select two distinct coaches.';return;}add.disabled=true;try{await call({action:'import',replayId:previewLink,p1Id:p1.value,p2Id:p2.value,expectedP1:preview.p1,expectedP2:preview.p2});clearPreview();link.value='';await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;add.disabled=false;}});
  inspect.disabled=true;refresh().catch(e=>{status.textContent=e.message;setBusy(false);});
  if(!model||data.elo?.league?.leagueId!==s.leagueId){childrenEmpty(root,'No Elo ratings available','Select a league with an active season and verified fixtures.');return;}
- root.append(metrics([['Starting rating',fmt(model.startRating),'Every franchise'],['K-factor',fmt(model.kFactor),'Rating adjustment'],['Verified matches',fmt(model.matches),'Historical + current'],['Historical matches',fmt(model.historicalMatches||0),'Elo only']]));
- const p=card('Franchise ratings','Site admin only. Recomputed from verified results; independent of official standings, MVP and parser luck.');
+ root.append(metrics([['Starting rating',fmt(model.startRating),'Every coach'],['K-factor',fmt(model.kFactor),'Rating adjustment'],['Verified matches',fmt(model.matches),'Historical + current'],['Historical matches',fmt(model.historicalMatches||0),'Elo only'],['Departed coaches',fmt(model.departedCoaches||0),'Retained internally']]));
+ const p=card('Active coach ratings','Ratings follow the coach. Fixture odds use the current franchise assignment. Historical guests remain in the calculation but not this table.');
  const wrap=el('div','stats-scroll'),table=el('table','stats-table lamina-stat-table'),head=el('thead'),h=el('tr'),body=el('tbody');
- for(const label of ['#','Franchise','Elo','Played','W–L','Last change','Last week'])h.append(el('th','',label));head.append(h);
- for(const [i,r] of model.ratings.entries()){const row=el('tr');for(const v of [i+1,r.team,r.rating.toFixed(1),r.games,r.wins+'–'+r.losses,r.lastChange===null?'N/A':(r.lastChange>0?'+':'')+r.lastChange.toFixed(1),r.lastWeek??'N/A'])row.append(el('td','',v));body.append(row);}
+ for(const label of ['#','Coach','Franchise','Elo','Played','W–L','Last change','Last week'])h.append(el('th','',label));head.append(h);
+ for(const [i,r] of model.ratings.entries()){const row=el('tr');for(const v of [i+1,r.coach||'Coach',r.team,r.rating.toFixed(1),r.games,r.wins+'–'+r.losses,r.lastChange===null?'N/A':(r.lastChange>0?'+':'')+r.lastChange.toFixed(1),r.lastWeek??'N/A'])row.append(el('td','',v));body.append(row);}
  table.append(head,body);wrap.append(table);p.panel.append(wrap,el('p','small muted','Starting rating: 1500. Historical matches apply in date order before the active season. Results in the same fixture week update simultaneously. Unverified matches do not affect ratings. Public fixture popups expose estimates only, not this table.'));
  root.append(p.panel);
 }
