@@ -1,4 +1,4 @@
-/* v2.33: retain same-team Toxic Spikes origin after Court Change in HP flow only. */
+/* v2.33: same-team Toxic Spikes and explicitly observed off-field recovery provenance; HP flow only. */
 /* v2.32: explicit Flame Orb and Toxic Orb status provenance for HP flow only. */
 /* v2.31: explicit self-damage HP-flow classification; competitive damage and KO scoring unchanged. */
 /* v2.23: signed opposing critical hits, misses and low-accuracy hits; opportunity adjustment remains pending. */
@@ -2679,7 +2679,24 @@
         const slotFull = parts[2];
         if(!slotFull) continue;
         const slot = slotFull.split(':')[0].trim();
-        if(!slots[slot]) continue;
+        if(!slots[slot]){
+          // An explicitly logged off-field Regenerator heal can identify the
+          // bench recipient. Never infer an ability from a later HP increase.
+          // Advance its saved HP baseline so re-entry cannot count it twice.
+          const nickname=slotFull.match(/^(p[12]):\s*(.+)$/);
+          const tags=parts.slice(4).join('|');
+          if(nickname&&/^ability:\s*Regenerator$/i.test(flowEffect(tags))&&!ofSlotFromTag(tags)){
+            const target=nicknamesBySide.get(nickname[1]+'|'+normName(nickname[2]));
+            const prior=target&&lastHealthByMon.get(target.id),health=readHealth(parts[3]);
+            const active=target&&Object.values(slots).some(s=>s.monId===target.id);
+            if(!active&&prior&&health&&prior.max===health.max&&health.hp>=prior.hp){
+              const gain=health.hp-prior.hp;
+              if(gain>0)recordFlow('healing','Ability','Regenerator',target,target,gain,health.max);
+              lastHealthByMon.set(target.id,{hp:health.hp,max:health.max});
+            }
+          }
+          continue;
+        }
         const health=readHealth(parts[3]);if(!health){warnHP(cmd,slot,parts[3]);continue;}
         const oldHp = Number(slots[slot].hp)||0;
         const newHp=health.hp;
