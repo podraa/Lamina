@@ -4,6 +4,11 @@ import {archiveIds} from './lamina-parser-testing.mjs';
 import {fetchReplay,replayId,validStartDate} from './lamina-replay-import.mjs';
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+export const HISTORICAL_ELO_SCHEMA=["CREATE TABLE IF NOT EXISTS historical_elo_matches (\n league_id TEXT NOT NULL,\n replay_id TEXT NOT NULL,\n played_at INTEGER NOT NULL,\n p1_franchise_id TEXT NOT NULL,\n p2_franchise_id TEXT NOT NULL,\n winner_side TEXT NOT NULL CHECK(winner_side IN ('p1','p2')),\n p1_name TEXT NOT NULL,\n p2_name TEXT NOT NULL,\n imported_by TEXT NOT NULL,\n created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n PRIMARY KEY(league_id,replay_id),\n CHECK(p1_franchise_id <> p2_franchise_id),\n FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE,\n FOREIGN KEY(p1_franchise_id,league_id) REFERENCES franchises(id,league_id) ON DELETE CASCADE,\n FOREIGN KEY(p2_franchise_id,league_id) REFERENCES franchises(id,league_id) ON DELETE CASCADE\n)","CREATE INDEX IF NOT EXISTS historical_elo_order ON historical_elo_matches(league_id,played_at,replay_id)"];
+export async function ensureHistoricalEloSchema(db){
+ const found=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE (type='table' AND name='historical_elo_matches') OR (type='index' AND name='historical_elo_order')").first();
+ if(Number(found?.n)!==2)await db.batch(HISTORICAL_ELO_SCHEMA.map(sql=>db.prepare(sql)));
+}
 export const canonicalReplayId=id=>String(id||'').toLowerCase().replace(/(-\d+)-[a-z0-9]{31}pw$/,'$1');
 const cutoff=data=>{try{const d=JSON.parse(data).settings?.seasonStartDate;return validStartDate(d)?Date.parse(d)/1000:null;}catch{return null;}};
 export function historicalOutcome(raw,id,before){
@@ -48,6 +53,7 @@ export async function handleHistoricalElo(req,env,ctx,getSession){
   if(!uuid.test(league||''))return reply(400,{error:'Select a league'});
   const season=await db.prepare("SELECT id,data FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(league).first();
   if(!season)return reply(400,{error:'No active season'});
+  await ensureHistoricalEloSchema(db);
   const before=cutoff(season.data);
   const franchises=(await db.prepare('SELECT id,name FROM franchises WHERE league_id=? ORDER BY name LIMIT 501').bind(league).all()).results;
   if(franchises.length>500)return reply(409,{error:'Franchise list exceeds limit'});
