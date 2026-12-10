@@ -21,6 +21,40 @@ export function inspectParsed(r){
  return {issues,totals:Object.fromEntries(metrics.map(k=>[k,sum(k)])),attribution:a??null,warnings:(r.parseWarnings||[]).map(w=>({turn:w.turn,code:w.code,...(w.code==='invalid-hp'&&typeof w.hpToken==='string'?{event:['switch','drag','-damage','-heal','-sethp'].includes(w.event)?w.event:null,slot:/^p[1-4][a-f]$/.test(w.slot)?w.slot:null,hpToken:w.hpToken.slice(0,64)}:{})}))};
 }
 const labels=r=>Object.fromEntries(Object.values(r.mons||{}).map(m=>[m.side+'|'+m.species,Object.fromEntries(metrics.map(k=>[k,m[k]??null]))]));
+// Diagnostic classification only: never award or remove a KO. The parser's
+// trace is evidence to review, not independent ground truth.
+const effectKey=s=>String(s||'').toLowerCase().replace(/^(?:move|item|ability):\s*/,'').replace(/[^a-z0-9]/g,'');
+const selfFaintEffects=new Set(['lifeorb','recoil','strugglerecoil','explosion','selfdestruct','mistyexplosion','healingwish','lunardance','memento','finalgambit','mindblown','steelbeam','chloroblast','confusion','selfinflicted']);
+const sacrificeMoves=new Set(['explosion','selfdestruct','mistyexplosion','healingwish','lunardance','memento','finalgambit']);
+export function reviewFaintAttribution(comparison){
+ const e=comparison?.evidence||{},candidate=comparison?.candidate||{},rows=Array.isArray(e.uncreditedFaints)?e.uncreditedFaints:[],trace=Array.isArray(e.faintTrace)?e.faintTrace:[];
+ const reported=candidate.attribution?.unattributedFaints,expected=Number.isSafeInteger(reported)&&reported>=0?reported:null;
+ const available=Number.isSafeInteger(e.uncreditedFaintCount)&&e.uncreditedFaintCount>=0,issues=[];
+ if(!available||expected===null)issues.push('Uncredited faint total unavailable');
+ if(available&&expected!==null&&e.uncreditedFaintCount!==expected)issues.push('Uncredited faint totals disagree');
+ if(available&&rows.length!==e.uncreditedFaintCount)issues.push('Uncredited faint rows incomplete');
+ if(expected!==null&&Number.isFinite(candidate.totals?.deaths)&&Number.isFinite(candidate.totals?.kills)&&candidate.totals.deaths-candidate.totals.kills!==expected)issues.push('KO/death totals disagree');
+ const traceComplete=Number.isSafeInteger(e.faintTraceCount)&&trace.length===e.faintTraceCount;
+ const keys=x=>x?.pokemon+'|'+x?.turn,traceKey=t=>t?.targetSide+'|'+t?.target+'|'+t?.turn;
+ const byKey=new Map(),rowCounts=new Map();for(const t of trace){if(t?.credited!==false)continue;const k=traceKey(t);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(t);}
+ for(const r of rows){const k=keys(r);rowCounts.set(k,(rowCounts.get(k)||0)+1);}
+ const cases=rows.map(r=>{
+  const matches=byKey.get(keys(r))||[],t=matches.length===1&&rowCounts.get(keys(r))===1?matches[0]:null;
+  let classification='needs-review',reason='Missing or ambiguous faint trace';
+  if(t){
+   const cause=effectKey(t.lastDamageCause),deathCause=effectKey(r.cause),move=effectKey(t.lastMove),sameTurn=t.lastDamageTurn===r.turn;
+   if(t.lastDamageSource&&sameTurn&&t.lastDamageLethal===true){classification='possible-missed-credit';reason='Lethal source recorded but no opposing KO credited';}
+   else if(!t.lastDamageSource&&sameTurn&&t.lastDamageLethal===true&&selfFaintEffects.has(cause)&&cause===deathCause){classification='self-faint-supported';reason='Matching lethal self-damage or sacrifice evidence';}
+   else if(!t.lastDamageSource&&sameTurn&&t.hp===0&&!t.hpUnknown&&['recoil','strugglerecoil','confusion'].includes(cause)&&cause===deathCause){classification='self-faint-supported';reason='Matching self-damage cause and observed zero HP';}
+   else if(t.lastMoveTurn===r.turn&&t.lastMoveSource===t.target&&sacrificeMoves.has(move)){classification='possible-sacrifice';reason='Own sacrifice move observed; confirm completion and lethal event from raw log';}
+   else if(t.hpUnknown||t.hp!==0){classification='needs-review';reason='Faint without confirmed zero HP or resolved lethal self-cause';}
+   else{reason='Lethal source not established';}
+  }
+  return {pokemon:r.pokemon,turn:r.turn,cause:r.cause,classification,reason,trace:t};
+ });
+ const counts={supportedSelfFaints:0,possibleSacrifices:0,possibleMissedCredit:0,needsReview:0};for(const r of cases){counts[{'self-faint-supported':'supportedSelfFaints','possible-sacrifice':'possibleSacrifices','possible-missed-credit':'possibleMissedCredit','needs-review':'needsReview'}[r.classification]]++;}
+ return {version:1,available:available&&expected!==null,reported:expected,traceComplete,issues,counts,unreviewed:expected===null?null:Math.max(0,expected-rows.length),cases,scope:'Diagnostic only; raw replay review required for correctness'};
+}
 export function compareParsed(b,c,expected=null){
  const old=labels(b),next=labels(c),checks=[];
  const changes=[];
@@ -60,6 +94,7 @@ export function compareParsed(b,c,expected=null){
  const relevant=damageRows.filter(x=>x.kind==='uncredited'||changedSources.has(x.sourceSide+'|'+x.source)||faintTargets.has(x.targetSide+'|'+x.target+'|'+x.turn));
  const evidence={luckOpportunities:c.luckOpportunities||null,abilityEvidence:c.abilityEvidence||null,hpFlow:c.hpFlow||null,faintTrace:c.auditEvidence?.faintTrace||[],faintTraceCount:c.auditEvidence?.faintTraceCount??0,lifeOrbAssists:c.auditEvidence?.lifeOrbAssists||[],lifeOrbAssistCount:c.auditEvidence?.lifeOrbAssistCount??0,eventChanges,eventChangeCount,uncreditedFaints,uncreditedFaintCount,damageTraceAvailable:!!c.auditEvidence,damageTraceCount:c.auditEvidence?.damageCount??null,damageTraceCaptured:damageRows.length,relevantDamageCount:relevant.length,damageTrace:relevant.slice(0,300),provenanceCount:c.auditEvidence?.provenanceCount??null,provenance:c.auditEvidence?.provenance?.slice(0,300)||[]};
  const candidate=inspectParsed(c);
+ evidence.faintReview=reviewFaintAttribution({candidate,evidence});
  return {baseline:inspectParsed(b),candidate,changes,sections,checks,evidence,reviewRequired:changes.length>0||sections.length>0||candidate.issues.length>0||!!c.attribution?.invalidHpEvents||!!c.attribution?.unattributedFaints};
 }
 
