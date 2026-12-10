@@ -42,12 +42,13 @@ export async function compareTest(payload,{fetcher=fetch,versions=reviewedParser
    return {status:200,body:{validated:true,readOnly:true,testOnly:true,replayId:id,logSha:hash,baselineVersion:a.version,baselineSha:a.sha,candidateVersion:b.version,candidateSha:b.sha,comparison}};
  }catch{return {status:422,body:{error:'Reviewed parser could not process this log. No stored records changed.'}};}
 }
-export async function archiveIds(db){
+export async function archiveIds(db,league=null){
  const ids=new Map(),sources=[],tables=[['replays',false],['sbl_legacy_replays',true]];
  for(const [table,hasUrl] of tables){
   const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
   if(!exists){sources.push({table,available:false,count:0});continue;}
-  const rows=(await db.prepare('SELECT replay_id AS replayId'+(hasUrl?',replay_url AS replayUrl':'')+' FROM '+table+' ORDER BY replay_id LIMIT '+(MAX_ARCHIVE+1)).all()).results||[];
+  const stmt=db.prepare('SELECT replay_id AS replayId'+(hasUrl?',replay_url AS replayUrl':'')+' FROM '+table+(league?' WHERE league_id=?':'')+' ORDER BY replay_id LIMIT '+(MAX_ARCHIVE+1));
+  const rows=(await (league?stmt.bind(league):stmt).all()).results||[];
   sources.push({table,available:true,count:Math.min(rows.length,MAX_ARCHIVE),limited:rows.length>MAX_ARCHIVE});
   for(const row of rows.slice(0,MAX_ARCHIVE)){
    const id=replayId(row.replayId),link=replayId(row.replayUrl);
