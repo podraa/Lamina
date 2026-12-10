@@ -1931,13 +1931,43 @@ function renderSiteElo(root,data){
  if(!canSiteAdmin())return;
  const model=data.elo?.elo;
  root.append(heading('Private Elo ratings',s.leagueName+' · '+(data.elo?.season?.name||'Active season')));
+ const history=card('Historical battle imports','Import completed Showdown battles for Elo only. Map each player to their franchise. Current-season standings and statistics are unchanged.');
+ const status=el('p','small muted','Loading historical matches…'),controls=el('div'),list=el('div','stats-scroll');
+ history.panel.append(controls,status,list);root.append(history.panel);
+ const league=s.leagueId,path='/api/pilot/admin/historical-elo?league='+encodeURIComponent(league);
+ let historyData=null,preview=null,previewLink='';
+ const link=el('input');link.type='text';link.placeholder='Showdown replay link';link.setAttribute('aria-label','Historical replay link');
+ const inspect=el('button','table-action','Preview battle');inspect.type='button';
+ const p1=el('select'),p2=el('select');p1.setAttribute('aria-label','Player one franchise');p2.setAttribute('aria-label','Player two franchise');
+ const add=el('button','table-action','Import into Elo');add.type='button';add.disabled=true;
+ const mapping=el('div');mapping.hidden=true;mapping.append(p1,p2,add);
+ controls.append(link,inspect,mapping);
+ async function call(payload){
+  const r=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:payload?{'content-type':'application/json'}:{},body:payload?JSON.stringify(payload):undefined});
+  const data=await r.json();if(!r.ok)throw Error(data.error||'Historical Elo unavailable');return data;
+ }
+ function clearPreview(){preview=null;mapping.hidden=true;add.disabled=true;}
+ link.addEventListener('input',clearPreview);
+ async function refresh(){
+  historyData=await call();if(s.leagueId!==league)return;
+  status.textContent=historyData.rows.length+' imported historical battles.'+(historyData.before===null?' Set your active-season start date in replay import settings first.':'');
+  inspect.disabled=historyData.before===null;list.replaceChildren();
+  const names=new Map(historyData.franchises.map(x=>[x.id,x.name]));
+  const table=el('table','stats-table'),head=el('thead'),h=el('tr'),body=el('tbody');
+  for(const label of ['Date','Players / franchises','Winner','Action'])h.append(el('th','',label));head.append(h);
+  for(const x of historyData.rows){const row=el('tr');row.append(el('td','',new Date(x.playedAt*1000).toISOString().slice(0,10)),el('td','',x.p1+' ('+(names.get(x.p1Id)||'Unknown')+') vs '+x.p2+' ('+(names.get(x.p2Id)||'Unknown')+')'),el('td','',x.winnerSide==='p1'?x.p1:x.p2));const td=el('td'),remove=el('button','table-action','Remove');remove.type='button';remove.addEventListener('click',async()=>{if(!window.confirm('Remove this battle from historical Elo?'))return;remove.disabled=true;try{await call({action:'delete',replayId:x.replayId});await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;remove.disabled=false;}});td.append(remove);row.append(td);body.append(row);}
+  table.append(head,body);list.append(table);
+ }
+ inspect.addEventListener('click',async()=>{clearPreview();inspect.disabled=true;try{const input=link.value.trim(),x=await call({action:'preview',replayId:input});if(s.leagueId!==league||link.value.trim()!==input)return;preview=x.outcome;previewLink=input;for(const [select,name] of [[p1,preview.p1],[p2,preview.p2]]){select.replaceChildren();const blank=el('option','',name+' → select franchise');blank.value='';select.append(blank);for(const f of historyData.franchises){const o=el('option','',f.name);o.value=f.id;select.append(o);}}mapping.hidden=false;add.disabled=false;status.textContent='Verified '+preview.p1+' vs '+preview.p2+'; winner: '+(preview.winnerSide==='p1'?preview.p1:preview.p2)+'. Select both franchises.';}catch(e){status.textContent=e.message;}finally{inspect.disabled=false;}});
+ add.addEventListener('click',async()=>{if(!preview||!p1.value||!p2.value||p1.value===p2.value){status.textContent='Select two distinct franchises.';return;}add.disabled=true;try{await call({action:'import',replayId:previewLink,p1Id:p1.value,p2Id:p2.value,expectedP1:preview.p1,expectedP2:preview.p2});clearPreview();link.value='';await refresh();status.textContent+=' Reload this page to refresh ratings.';}catch(e){status.textContent=e.message;add.disabled=false;}});
+ inspect.disabled=true;refresh().catch(e=>{status.textContent=e.message;});
  if(!model||data.elo?.league?.leagueId!==s.leagueId){childrenEmpty(root,'No Elo ratings available','Select a league with an active season and verified fixtures.');return;}
- root.append(metrics([['Starting rating',fmt(model.startRating),'Every franchise'],['K-factor',fmt(model.kFactor),'Rating adjustment'],['Verified matches',fmt(model.matches),'Current season']]));
+ root.append(metrics([['Starting rating',fmt(model.startRating),'Every franchise'],['K-factor',fmt(model.kFactor),'Rating adjustment'],['Verified matches',fmt(model.matches),'Historical + current'],['Historical matches',fmt(model.historicalMatches||0),'Elo only']]));
  const p=card('Franchise ratings','Site admin only. Recomputed from verified results; independent of official standings, MVP and parser luck.');
  const wrap=el('div','stats-scroll'),table=el('table','stats-table lamina-stat-table'),head=el('thead'),h=el('tr'),body=el('tbody');
  for(const label of ['#','Franchise','Elo','Played','W–L','Last change','Last week'])h.append(el('th','',label));head.append(h);
  for(const [i,r] of model.ratings.entries()){const row=el('tr');for(const v of [i+1,r.team,r.rating.toFixed(1),r.games,r.wins+'–'+r.losses,r.lastChange===null?'N/A':(r.lastChange>0?'+':'')+r.lastChange.toFixed(1),r.lastWeek??'N/A'])row.append(el('td','',v));body.append(row);}
- table.append(head,body);wrap.append(table);p.panel.append(wrap,el('p','small muted','Season reset: 1500. Results in the same fixture week update simultaneously. Unverified matches do not affect ratings. Public fixture popups expose estimates only, not this table.'));
+ table.append(head,body);wrap.append(table);p.panel.append(wrap,el('p','small muted','Starting rating: 1500. Historical matches apply in date order before the active season. Results in the same fixture week update simultaneously. Unverified matches do not affect ratings. Public fixture popups expose estimates only, not this table.'));
  root.append(p.panel);
 }
 function renderSiteAdminOverview(root,data){
