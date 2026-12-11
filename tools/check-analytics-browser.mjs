@@ -1,0 +1,38 @@
+// Exercise the real branch UI against the isolated synthetic worker.
+import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import preview from '../preview/analytics-worker.mjs';
+const root=resolve('public'),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json'};
+const server=createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,'http://127.0.0.1:'+server.address().port);
+  const request=new Request(url,{method:req.method});
+  const response=await preview.fetch(request,{ASSETS:{async fetch(r){
+   const path=resolve(root,'.'+new URL(r.url).pathname);
+   if(!path.startsWith(root+sep))return new Response('Not found',{status:404});
+   try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
+   catch{return new Response('Not found',{status:404});}
+  }}});
+  res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
+ }catch{res.writeHead(500);res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const host='http://127.0.0.1:'+server.address().port;
+const chrome=process.env.CHROME_BIN||'google-chrome';
+async function run(view,size,markers){
+ const output=await new Promise((resolve,reject)=>{
+   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--window-size='+size,'--virtual-time-budget=18000','--dump-dom',host+'/lamina-workspace.html?view='+view]);
+   let out='',err='';const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('Browser timed out'));},45000);
+   child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>err+=b);
+   child.on('error',e=>{clearTimeout(timer);reject(e);});child.on('close',code=>{clearTimeout(timer);code===0?resolve(out):reject(Error('Chrome exit '+code+' '+err.slice(-1000)));});
+ });
+ for(const marker of markers)if(!output.includes(marker))throw Error(view+' '+size+' missing '+marker+'\n'+output.match(/<div id="viewRoot"[\s\S]{0,2000}/)?.[0]);
+ if(view==='prep'&&/Assess all threats|High threat|Matchup pressure/.test(output))throw Error('Retired threat UI rendered');
+ console.log('Analytics browser preview passed',view,size);
+}
+try{
+ await run('stats','1440,900',['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls']);
+ for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
+}finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
