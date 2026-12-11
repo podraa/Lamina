@@ -15,10 +15,13 @@ export function cleanPrepLayout(raw){
  for(const w of raw){if(!prepTools.has(w?.id)||seen.has(w.id))continue;seen.add(w.id);out.push({id:w.id,width:w.width==='half'?'half':'full',page:prepPages.has(w.page)?w.page:defaults[w.id]});}
  return out;
 }
-export const worksheetSections=['overview','typechart','speed','utility','switch','notebook'];
+export const worksheetSections=['overview','typechart','coverage','speed','utility','switch','notebook'];
 // The roster/selection and private notebook always remain reachable.
 export function cleanWorksheetLayout(raw){
- if(!Array.isArray(raw)||raw.length!==worksheetSections.length)return null;
+ if(!Array.isArray(raw))return null;
+ // Migrate the exact previous six-section preference, retaining its order.
+ if(raw.length===worksheetSections.length-1&&!raw.some(x=>x?.id==='coverage')){const i=raw.findIndex(x=>x?.id==='typechart');if(i<0)return null;raw=[...raw.slice(0,i+1),{id:'coverage',visible:true},...raw.slice(i+1)];}
+ if(raw.length!==worksheetSections.length)return null;
  if(raw.some(x=>!x||typeof x!=='object'||!worksheetSections.includes(x.id)||typeof x.visible!=='boolean'))return null;
  if(new Set(raw.map(x=>x.id)).size!==worksheetSections.length||raw[0].id!=='overview'||raw.some(x=>['overview','notebook'].includes(x.id)&&!x.visible))return null;
  return raw.map(({id,visible})=>({id,visible}));
