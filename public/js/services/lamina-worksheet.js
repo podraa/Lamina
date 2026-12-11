@@ -148,7 +148,7 @@ function scenarioSpeed(base,mon,mods={},M){
  const abilities=(mon.abilities||[]).map(key),types=M.normalizedTypes(mon.types);
  const ambiguous=(names)=>abilities.some(a=>names.includes(a));
  if(mods.webs&&!types.length)return null;
- if(mods.webs&&!types.includes('Flying')&&ambiguous(['levitate','clearbody','whitesmoke','fullmetalbody','mirrorarmor','contrary','simple','clearamulet']))return null;
+ if(mods.webs&&!types.includes('Flying')&&ambiguous(['levitate','clearbody','whitesmoke','fullmetalbody','mirrorarmor','contrary','simple']))return null;
  if(mods.paralysis&&ambiguous(['quickfeet']))return null;
  if(mods.stage&&ambiguous(['simple','contrary']))return null;
  if(mods.webs&&mods.assumeWebs!==true&&!mods.scarf&&!types.includes('Flying'))return null;
@@ -159,7 +159,7 @@ function scenarioSpeed(base,mon,mods={},M){
  // Choice Scarf and Tailwind are chained before final half-down rounding;
  // paralysis then floors half of that result.
  const factor=(mods.scarf?3:2)*(mods.tailwind?2:1)/2;
- value=Math.floor(value*factor+0.499999999);
+ value=Math.floor(value*factor);
  if(mods.paralysis)value=Math.floor(value/2);
  return Math.max(1,value);
 }
