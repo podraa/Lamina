@@ -51,7 +51,8 @@ const scheduler=createScheduler({
  eligible,
  // Extremely large originals are only useful in large portrait slots. A lone
  // large portrait may exceed the aggregate source-byte budget; never stack it.
- canStart:(node,source)=>source.kind!=='webp'||source.bytes<=12*1024*1024||node.getBoundingClientRect().width>=96,
+ maxActive:window.matchMedia?.('(max-width: 767px)')?.matches?12:24,
+ canStart:(node,source)=>source.kind!=='webp'||source.bytes<=12*1024*1024||!!node.closest('dialog')&&node.getBoundingClientRect().width>=96,
  load(node,source){
   const img=document.createElement('img');img.className='lm-visible-motion';img.alt='';img.setAttribute('aria-hidden','true');img.decoding='async';
   let timer,finish;
