@@ -51,7 +51,7 @@ function paintWorkspaceSprite(k,name,style){
  if(!urls.length){k.textContent=name.slice(0,1).toUpperCase();return;}
  const img=el('img','workspace-sprite');img.alt='';img.loading=style==='broadcast'?'eager':'lazy';img.decoding='async';
  let i=0;
- const source=()=>{img.dataset.animatedSprite=String(/\\.gif(?:$|\\?)/i.test(urls[i]));img.src=urls[i];};
+ const source=()=>{img.dataset.animatedSprite=String(urls[i].toLowerCase().endsWith('.gif'));img.src=urls[i];};
  img.addEventListener('error',()=>{if(img.parentNode!==k)return;if(++i<urls.length)source();else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
  k.replaceChildren(img);source();
 }
@@ -61,6 +61,7 @@ function refreshWorkspaceSprites(){
   if(n.closest('.bd-desk'))return;
   paintWorkspaceSprite(n,n.dataset.spriteName);
  });
+ document.querySelectorAll('[data-crest-sprites]').forEach(n=>{try{paintCrest(n,JSON.parse(n.dataset.crestSprites),n.dataset.crestLabel);}catch{}});
 }
 function tag(text,kind=''){return el('span','chip '+kind,text);}
 function line(label,value){
@@ -942,12 +943,15 @@ async function openWorkspaceAnalysis(data,open){
 }
 function franchiseCrest(team,name){
  const names=window.LaminaStatsUI.crestNames(team);
- const node=el('span','franchise-crest');node.setAttribute('aria-hidden','true');
+ const node=el('span','franchise-crest');node.setAttribute('aria-hidden','true');node.dataset.crestSprites=JSON.stringify(names);node.dataset.crestLabel=name||'?';
+ paintCrest(node,names,name);return node;
+}
+function paintCrest(node,names,name){
  const fallback=()=>{node.replaceChildren(el('span','ladder-initial',String(name||'?').slice(0,1).toUpperCase()));};
  const candidates=[...new Set(names.flatMap(mon=>window.SBL?.pokemon?.spriteUrlCandidates?.(mon)||[]))];
- if(!candidates.length){fallback();return node;}
- const img=el('img','franchise-crest-img');img.alt='';img.loading='eager';img.decoding='async';let i=0;
- img.addEventListener('error',()=>{if(++i<candidates.length)img.src=candidates[i];else fallback();});node.append(img);img.src=candidates[0];return node;
+ if(!candidates.length){fallback();return;}
+ const img=el('img','franchise-crest-img');img.alt='';img.loading='lazy';img.decoding='async';let i=0;
+ img.addEventListener('error',()=>{if(img.parentNode!==node)return;if(++i<candidates.length)img.src=candidates[i];else fallback();});node.replaceChildren(img);img.src=candidates[0];
 }
 function renderReplayReprocess(root,info){
  const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
@@ -2002,7 +2006,7 @@ function renderLiveActivity(root){
    if(accountId&&data.season?.id&&window.LaminaBroadcastSync){status.textContent='Restoring your saved broadcast preparation…';sync=await window.LaminaBroadcastSync.open({accountId,leagueId:league,seasonId:data.season.id,storage});}
    if(!valid())return;
    root.replaceChildren();
-   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon,heading,childrenEmpty,valid,accountId,sync});
+   window.LaminaBroadcastDesk.render(root,data,{el,btn,icon:(availability,name,style)=>icon(availability,name,style||window.SBL.pokemon.getSpriteStyle()),heading,childrenEmpty,valid,accountId,sync});
  }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
 }
 function renderSiteElo(root,data){
