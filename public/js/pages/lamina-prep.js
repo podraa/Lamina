@@ -34,9 +34,20 @@ function render(root,data,ui){
  const selects=el('div','lp-match-controls'),your=el('select'),opp=el('select');
  const select=(node,label)=>{node.setAttribute('aria-label',label);return append(el('label','txn-label',label),node);};
  function fill(node,exclude,chosen){node.replaceChildren();for(const t of teams.filter(t=>rosterId(t)!==exclude))node.append(new Option(t.franchiseName,rosterId(t)));if([...node.options].some(x=>x.value===chosen))node.value=chosen;}
- fill(your,null,myId||state.your);if(myId&&your.value===myId)your.disabled=true;fill(opp,your.value,state.opponent);
+ const seasonId=data.rosters?.season?.id,leagueId=data.rosters?.league?.leagueId;
+ const target=state.fixtureTarget?.seasonId===seasonId?state.fixtureTarget:null;delete state.fixtureTarget;
+ fill(your,null,myId||state.your);if(myId&&your.value===myId)your.disabled=true;fill(opp,your.value,target?.opponentId||state.opponent);
+ const weekSelect=el('select');state.weeks??={};
+ function fillWeeks(chosen){
+   const left=teamFor(your.value),right=teamFor(opp.value),weeks=[];
+   for(const r of data.fixtures?.rounds||[])if(r.matches.filter(m=>m.home===left?.franchiseName&&m.away===right?.franchiseName||m.away===left?.franchiseName&&m.home===right?.franchiseName).length===1)weeks.push(String(r.week));
+   weekSelect.replaceChildren(new Option('General opponent prep',''));
+   for(const w of [...new Set(weeks)])weekSelect.append(new Option(/^week\b/i.test(w)?w:'Week '+w,w));
+   if([...weekSelect.options].some(o=>o.value===chosen))weekSelect.value=chosen;
+ }
+ fillWeeks(target?.week??state.weeks[seasonId+'|'+opp.value]);
  const notebook=btn('Notes',()=>{const node=grid.querySelector('[data-widget="notebook"]');if(node){const d=node.querySelector('details');if(d)d.open=true;node.scrollIntoView({block:'start'});}});
- selects.append(select(your,myId?'Your team':'Compare team'),select(opp,'Opponent'),notebook);title.panel.append(selects);shell.append(title.panel);
+ selects.append(select(your,myId?'Your team':'Compare team'),select(opp,'Opponent'),select(weekSelect,'Fixture'),notebook);title.panel.append(selects);shell.append(title.panel);
  if(teams.length<2){root.append(el('p','muted','At least two participating franchises are needed.'));return;}
  let token=0;
  const workspace=card('Matchup worksheet',null);workspace.panel.classList.add('lp-workspace');
@@ -72,12 +83,33 @@ function render(root,data,ui){
   let profiles;try{profiles=await C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name));}catch{profiles={version:null,entries:new Map()};}
   if(run!==token||!valid())return;
   const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,scout:scoutFor(rosterId(t),u.formId||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
-  const ours=build(left),theirs=build(right),selectionKey=String(data.rosters?.season?.id||'unknown')+'|'+rosterId(left)+'|'+rosterId(right);
-  state.selections??={};let selected=(state.selections[selectionKey]||[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
+  const ours=build(left),theirs=build(right),week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
+  const privateAllowed=!!myId&&rosterId(left)===myId&&data.team?.season?.id===seasonId&&data.team?.league?.leagueId===leagueId;
+  state.weeks[seasonId+'|'+rosterId(right)]=week;state.worksheetDrafts??={};state.selections??={};
+  const endpoint='/api/pilot/personal/worksheet/'+encodeURIComponent(leagueId),scopeFields={seasonId,opponentId:rosterId(right),week};
+  const same=x=>x?.source==='cloudflare-d1'&&x.leagueId===leagueId&&x.seasonId===seasonId&&x.ownId===rosterId(left)&&x.opponentId===rosterId(right)&&x.week===week;
+  let remote=null,readError='',draft=state.worksheetDrafts[selectionKey];
+  if(privateAllowed)try{
+    const q=new URLSearchParams({season:seasonId,opponent:rosterId(right),week});
+    const x=await request(endpoint+'?'+q);
+    if(!same(x))throw Error('Worksheet scope mismatch');
+    remote=x;
+  }catch(e){readError='Saved worksheet unavailable. Retry by reopening this matchup.';}
+  if(run!==token||!valid())return;
+  const conflict=!!(draft&&remote&&draft.revision!==remote.revision);
+  let selected=(draft?.selected??remote?.selected??state.selections[selectionKey]??[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
+  let revision=draft?.revision??remote?.revision??null;
+  let noteValue=draft?.notes??remote?.notes??'',saving=false;
+  const worksheetNotes=el('textarea');worksheetNotes.rows=4;worksheetNotes.maxLength=8000;worksheetNotes.value=noteValue;worksheetNotes.setAttribute('aria-label','Private matchup notes');
+  const saveFeedback=el('p','small muted');saveFeedback.setAttribute('aria-live','polite');
+  saveFeedback.textContent=conflict?'A newer worksheet exists on another device. Reload saved worksheet before saving.':readError|| (draft?'Unsaved changes on this device.':remote?.revision?'Saved worksheet loaded.': 'No saved worksheet yet.');
+  if(remote?.unavailable?.length)saveFeedback.textContent+=' No longer on your roster: '+remote.unavailable.join(', ')+'.';
+  function rememberDraft(){state.worksheetDrafts[selectionKey]={revision,selected:[...selected],notes:worksheetNotes.value};saveFeedback.textContent=conflict?'Unsaved changes; newer remote worksheet exists. Reload before saving.':remote?'Unsaved changes. Save to sync across devices.':readError||'Local unsaved changes.';}
+  worksheetNotes.addEventListener('input',rememberDraft);
   const active=()=>ours.filter(m=>selected.includes(m.name)),selectedOrAll=()=>selected.length?active():ours;
   widgets.clear();
   const tracking=SBL.laminaPrepItems.create({leagueId:data.team.league.leagueId,seasonId:data.team.season?.id,opponentId:rosterId(right),opponentName:right.franchiseName,valid:()=>run===token&&valid(),el,append,card,btn,request});
-  const personal=card('Prep Notebook','Private notes, matchup tasks, findings and game plan.');const privateAllowed=!!myId&&rosterId(left)===myId; if(privateAllowed){personal.panel.append(notePanel);for(const [id,type] of [['checklist','task'],['findings','finding'],['gameplan','plan']]){const box=el('details','lp-disclosure');box.append(el('summary','',meta.get(id).title),tracking.panel(type));personal.panel.append(box);}widgets.set('notebook',personal.panel);
+  const personal=card('Prep Notebook','Fixture worksheet notes are saved above. These existing notes and items are season- or opponent-level, not fixture-specific.');if(privateAllowed){personal.panel.append(notePanel);for(const [id,type] of [['checklist','task'],['findings','finding'],['gameplan','plan']]){const box=el('details','lp-disclosure');box.append(el('summary','',meta.get(id).title),tracking.panel(type));personal.panel.append(box);}widgets.set('notebook',personal.panel);
   void tracking.load();}else{personal.panel.replaceChildren(el('p','small muted','Private preparation is available when comparing your own franchise.'));widgets.set('notebook',personal.panel);}status.textContent=profiles.version?'Catalogue '+profiles.version:'Catalogue unavailable';
   const set=(id,p)=>widgets.set(id,p.panel);
   const panel=(id,desc)=>card(id==='speed'?'Speed tiers':id==='switch'?'Standard-rules damage calculator':meta.get(id).title,desc);
@@ -108,8 +140,27 @@ function render(root,data,ui){
   yours.append(append(el('div','lp-side-head'),el('h3','',left.franchiseName),pickedCount),picks);
   enemy.append(append(el('div','lp-side-head'),el('h3','',right.franchiseName),el('small','muted',theirs.length+' Pokémon')),enemyTiles);
   sides.append(yours,enemy);
-  const saveSix=btn('Save six to game plan',()=>{if(selected.length!==6){status.textContent='Choose six Pokémon before saving your plan.';return;}void tracking.addPlan('Selected six: '+selected.join(', '),'planner');});
-  overview.panel.append(selectionStrip,append(el('div','lp-toolbar'),el('small','muted','Analysis uses your selection, or the full roster until you choose.'),pickReset,...(privateAllowed?[saveSix]:[])),sides);set('overview',overview);
+  const saveSix=btn('Save private worksheet',async()=>{
+    if(saving||!remote||conflict||!valid()||run!==token)return;
+    saving=true;saveSix.disabled=true;reloadSaved.disabled=true;saveFeedback.textContent='Saving worksheet…';
+    const snapshot={selected:[...selected],notes:worksheetNotes.value};
+    try{
+      const response=await fetch(endpoint,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...scopeFields,revision,...snapshot})});
+      const result=await response.json();
+      if(!response.ok||!result.saved||!same(result))throw Error(result.error||'Save not confirmed');
+      revision=result.revision;remote=result;
+      const current=state.worksheetDrafts[selectionKey];
+      if(!current||(JSON.stringify(current.selected)===JSON.stringify(snapshot.selected)&&current.notes===snapshot.notes))delete state.worksheetDrafts[selectionKey];
+      else state.worksheetDrafts[selectionKey]={...current,revision};
+      if(run===token&&valid())saveFeedback.textContent=state.worksheetDrafts[selectionKey]?'Saved earlier changes. New edits remain unsaved.':'Saved to your account. Available on other devices.';
+    }catch(e){if(run===token&&valid())saveFeedback.textContent=e.message;}
+    finally{saving=false;if(run===token&&valid()){saveSix.disabled=!remote||conflict;reloadSaved.disabled=false;}}
+  });
+  const reloadSaved=btn('Reload saved worksheet',()=>{if(state.worksheetDrafts[selectionKey]&&!confirm('Discard unsaved edits and reload the saved worksheet?'))return;delete state.worksheetDrafts[selectionKey];delete state.selections[selectionKey];void load();});
+  saveSix.disabled=!remote||conflict;
+  const saveArea=el('div','analytics-worksheet-save');
+  if(privateAllowed)saveArea.append(el('h4','',week?'Private fixture worksheet · '+week:'Private opponent worksheet'),worksheetNotes,append(el('div','lp-toolbar'),saveSix,reloadSaved),saveFeedback);
+  overview.panel.append(selectionStrip,append(el('div','lp-toolbar'),el('small','muted','Analysis uses your selection, or the full roster until you choose.'),pickReset),sides,saveArea);set('overview',overview);
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   const cell=n=>({text:ratio(n),tone:n===null?'unknown':n===0?'immune':n>1?'weak':n<1?'resist':''});
   const chart=card('Type matchups','Type-only comparisons. Abilities, items, Tera and other battle effects are not assumed.');
@@ -236,10 +287,10 @@ function render(root,data,ui){
   const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
   for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),...(perf?.source==='synthetic-preview'?[]:[link('Watch replay','https://replay.pokemonshowdown.com/'+id)])));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=true;history.append(el('summary','','Opponent replay history'),matches.panel);overview.panel.append(history);
-  function updateSelection(){state.selections[selectionKey]=[...selected];plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();}
+  function updateSelection(){state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();}
   plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();fillAttack();layoutPaint();
  }
- your.addEventListener('change',()=>{fill(opp,your.value,opp.value);void load();});opp.addEventListener('change',()=>void load());layoutPaint();void load();
+ your.addEventListener('change',()=>{fill(opp,your.value,opp.value);fillWeeks('');void load();});opp.addEventListener('change',()=>{fillWeeks(state.weeks[seasonId+'|'+opp.value]);void load();});weekSelect.addEventListener('change',()=>void load());layoutPaint();void load();
 }
 SBL.laminaPrep={render,cleanLayout,cleanPilotLayout};
 })();
