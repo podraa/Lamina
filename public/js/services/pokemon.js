@@ -581,6 +581,8 @@
       return source?.kind==='webp'?{url:source.url,kind:'webp',width:source.width,height:source.height,bytes:source.bytes}:null;
     }
     const file=spriteFilename(name);if(!file)return null;
+    const sv=window.LaminaHdMotion?.svParadoxSourceFor(file);
+    if(sv)return sv; // Only audited missing Showdown animations; scheduler applies byte limits.
     const root=SPRITE_ROOTS.ani;
     return {url:root+encodeURIComponent(file)+'.gif',kind:'gif'};
   }
