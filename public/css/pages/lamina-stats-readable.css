@@ -295,3 +295,18 @@
  .analytics-match-sprite .mon-glyph,.analytics-match-sprite .workspace-sprite{width:34px;height:34px}
  .analytics-match-mon-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Current roster directory and observed utilisation. */
+.analytics-pokemon-directory,.analytics-utilisation-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin:12px 0 18px}
+.analytics-directory-card{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:10px;min-width:0;padding:12px;border:1px solid var(--line);border-left:3px solid var(--team-color,var(--line));border-radius:10px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer}
+.analytics-directory-card:hover,.analytics-directory-card:focus-visible{background:var(--surface-2)}
+.analytics-directory-card .mon-glyph,.analytics-directory-card .workspace-sprite{width:48px;height:48px}
+.analytics-directory-card>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.analytics-directory-kda{font-size:var(--stat-caption,.8125rem);font-variant-numeric:tabular-nums;white-space:nowrap}
+.analytics-utilisation{margin:16px 0;min-width:0}
+.analytics-utilisation-card{display:grid;gap:8px;padding:12px;min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.analytics-utilisation-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.analytics-utilisation-metrics>div{display:grid;align-content:start;gap:4px;padding:6px;background:var(--surface-2);border-radius:6px;overflow-wrap:anywhere}
+.analytics-utilisation-metrics strong{font-variant-numeric:tabular-nums;font-size:1.1rem}
+.analytics-utilisation-metrics small{font-size:var(--stat-caption,.8125rem)}
+@media(max-width:480px){.analytics-directory-card{grid-template-columns:40px minmax(0,1fr) auto;gap:8px;padding:10px}.analytics-directory-card .mon-glyph,.analytics-directory-card .workspace-sprite{width:40px;height:40px}}
