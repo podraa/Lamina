@@ -5,9 +5,9 @@ import {referenceParalysis} from './lamina-luck-format.mjs';
 export function explicitCheck(row,profile='standard-gen9'){
  const par=referenceParalysis(profile);
  const c=row?.context||{};
- if(row?.target!==null||!Number.isInteger(row.turn)||row.turn<1)return null;
- if(row.kind==='paralysis'&&par!==null&&['gen9-standard-assumption','champions-reference-only'].includes(row.probabilityKind)&&row.outcome==='blocked'&&c.checkEvidence==='explicit-paralysis-cant')return {check:'paralysis-before-move',probability:par,success:false};
- if(row.kind==='paralysis'&&par!==null&&['gen9-standard-assumption','champions-reference-only'].includes(row.probabilityKind)&&row.outcome==='acted'&&c.checkEvidence==='ordinary-move-while-paralyzed'&&c.actionStatus==='par'&&typeof c.actionMove==='string'&&c.actionMove.trim())return {check:'paralysis-before-move',probability:par,success:true};
+ if(par===null||row?.target!==null||!Number.isInteger(row.turn)||row.turn<1)return null;
+ if(row.kind==='paralysis'&&((row.probabilityKind==='gen9-standard-assumption'&&row.probability===.75)||(profile==='champions-gen9'&&row.probabilityKind==='champions-reference-only'&&row.probability===.875))&&row.outcome==='blocked'&&c.checkEvidence==='explicit-paralysis-cant')return {check:'paralysis-before-move',probability:par,success:false};
+ if(row.kind==='paralysis'&&((row.probabilityKind==='gen9-standard-assumption'&&row.probability===.75)||(profile==='champions-gen9'&&row.probabilityKind==='champions-reference-only'&&row.probability===.875))&&row.outcome==='acted'&&c.checkEvidence==='ordinary-move-while-paralyzed'&&c.actionStatus==='par'&&typeof c.actionMove==='string'&&c.actionMove.trim())return {check:'paralysis-before-move',probability:par,success:true};
  if(row.kind==='confusion'&&c.activationObserved===true){
   if(row.outcome==='self-hit-observed'&&c.checkEvidence==='explicit-confusion-self-damage')return {check:'confusion-before-move',probability:.67,success:false};
   if(row.outcome==='acted-observed'&&['move-after-confusion-activation','paralysis-after-confusion-activation'].includes(c.checkEvidence))return {check:'confusion-before-move',probability:.67,success:true};
