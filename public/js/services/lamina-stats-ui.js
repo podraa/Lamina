@@ -29,6 +29,13 @@ function profileHistory(games,query){
  return games.flatMap(game=>{const rows=(game.pokemon||[]).filter(m=>matchMon(m,query));return rows.length===1?[{game,record:rows[0]}]:[];})
  .sort((a,b)=>String(b.game.week).localeCompare(String(a.game.week),undefined,{numeric:true})||(b.game.uploadtime||0)-(a.game.uploadtime||0)||String(b.game.id).localeCompare(String(a.game.id)));
 }
+function profileScouting(games,query){
+ if(query.teams?.length!==1)return null;
+ const team=query.teams[0],included=games.filter(g=>g.teams?.includes(team));
+ const ids=[...new Set(included.flatMap(g=>Array.isArray(g.scoutingLineups)?g.scoutingLineups.filter(l=>l.franchiseName===team).map(l=>l.franchiseId):[]).filter(Boolean))];
+ if(ids.length!==1)return null;
+ return {franchiseId:ids[0],performance:{status:included.some(g=>!Array.isArray(g.scoutingLineups)||g.unresolvedRosterForms)?'partial':'projected',scoutingGames:included.filter(g=>Array.isArray(g.scoutingLineups)).map(g=>({id:g.id,week:g.week,lineups:g.scoutingLineups}))}};
+}
 function observedMoves(games,query){
  const out=new Map();let eligible=0,covered=0;
  for(const g of games){
@@ -351,15 +358,29 @@ function render(root,data,u,{analysisOnly=false}={}){
      const row=aggregate(group.map(g=>({...g,pokemon:g.pokemon.filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.franchiseName)))})))[0];
      const hero=tint(el('div','stat-mon-hero'),m.teams),copy=el('div','stat-mon-hero-copy');
      copy.append(el('small','muted',selectedGames===games?(sourceIncomplete?'Recorded season sample':'Season profile'):'Battle / selected games'),el('h3','',m.species),el('span','stat-rank-team',m.teams?.join(', ')||'Pokémon'));if(m.points!=null)copy.append(el('small','muted',m.points+' draft points'));
-     hero.append(icon('taken',m.species,'broadcast'),copy);
+     const catalogue=el('div','analytics-profile-catalogue');copy.append(catalogue);hero.append(icon('taken',m.species,'broadcast'),copy);
      if(row){const record=el('div','stat-mon-hero-record');record.append(el('strong','',row.kills+' / '+row.deaths+' / '+row.assists),el('small','muted','Kills / deaths / assists'));hero.append(record);}body.append(hero);
      if(sourceIncomplete)body.append(el('p','stat-status-note','Statistics cover available attributed battles only. Missing or unresolved replay evidence is not a zero result.'));
+     const C=window.SBL?.laminaCatalogue;
+     if(C&&C.key(m.species)===C.key(m.formId)){
+       catalogue.append(el('small','muted','Loading exact-form catalogue…'));
+       void C.profiles([m.species]).then(result=>{
+         if(!catalogue.isConnected)return;
+         catalogue.replaceChildren();const p=result.entries.get(C.key(m.species));
+         if(!p){catalogue.append(el('small','muted','Catalogue profile unavailable.'));return;}
+         const types=el('div','analytics-profile-types');for(const t of p.types||[]){const pill=el('span','lp-type',t);pill.dataset.type=t.toLowerCase();types.append(pill);}
+         const stats=el('div','analytics-profile-base-stats');
+         for(const [key,label] of [['hp','HP'],['atk','Atk'],['def','Def'],['spa','SpA'],['spd','SpD'],['spe','Spe']]){const cell=el('span','');cell.append(el('small','muted',label),el('strong','',p.stats?.[key]??'?'));stats.append(cell);}
+         catalogue.append(types,stats,el('small','muted','Catalogue base stats, not observed battle stats.'));
+       }).catch(()=>{if(catalogue.isConnected)catalogue.replaceChildren(el('small','muted','Catalogue profile unavailable.'));});
+     }else catalogue.append(el('small','muted','Exact-form catalogue profile unavailable.'));
+
      const trend=group.map(g=>({label:weekName(g.week)+' · '+g.teams.join(' vs '),damage:aggregate([{...g,pokemon:g.pokemon.filter(x=>matchMon(x,m))}])[0]?.damageDealt||0}));
      const moveData=observedMoves(group,m),records=group.flatMap(g=>g.pokemon.filter(x=>matchMon(x,m))),recoveryData=observedRecovery(group,m);
      const hp=(value,known=true)=>known?format(value,1)+'%':'N/A';
      const recoveryValue=(value,known,observed)=>known?hp(value):recoveryData.covered?hp(observed)+' recorded':'N/A';
      const headingFor=(parent,title)=>parent.append(el('h3','stat-analysis-heading',title));
-     const history=profileHistory(group,m);
+     const history=profileHistory(group,m),scouting=profileScouting(selectedGames,m);
      const battleHistory=(parent,limit=Infinity)=>{
        headingFor(parent,'Battle history');
        parent.append(el('p','small muted',history.length+' recorded battles for this franchise and form. Missing replay evidence is not counted as an absence.'));
@@ -385,14 +406,21 @@ function render(root,data,u,{analysisOnly=false}={}){
      choose=analysisTabs(body,[
        ['overview','Overview',b=>{
          if(!row){childrenEmpty(b,'No recorded performance',detail?'No verified battle statistics for this Pokémon and franchise.':'Detailed statistics unavailable.');return;}
-         const strip=el('div','stat-player-strip');for(const [label,value] of [['Brought',row.games],['Entered',row.sentInGames],['Entries',row.sentOut],['Damage inflicted',hp(row.damageDealt)],['HP lost',hp(row.damageTaken)],['HP regained',recoveryValue(row.damageHealed,row.healingKnown,recoveryData.own)]]){const cell=el('div');cell.append(el('strong','',String(value)),el('small','muted',label));strip.append(cell);}b.append(strip);
+         const strip=el('div','stat-player-strip');for(const [label,value] of [['Brought',row.games],['Entered',row.sentInGames],['Entries',row.sentOut],['KOs',row.kills],['Faints',row.deaths],['Assists',row.assists]]){const cell=el('div');cell.append(el('strong','',String(value)),el('small','muted',label));strip.append(cell);}b.append(strip);
+         const lanes=el('div','analytics-contribution-lanes');
+         for(const [title,entries] of [
+           ['Damage',[['Credited damage',hp(row.damageDealt)],['Direct',hp(row.directDamage,row.damageSplitKnown)],['Indirect',hp(row.indirectDamage,row.damageSplitKnown)]]],
+           ['Survival',[['HP lost',hp(row.damageTaken)],['HP regained',recoveryValue(row.damageHealed,row.healingKnown,recoveryData.own)]]],
+           ['Support',[['Assists',String(row.assists)],['Healing caused',recoveryValue(row.healingProvided,row.healingProvidedKnown,recoveryData.causedTotal)],['Healing to teammates',recoveryData.covered?hp(recoveryData.caused.teammates)+(recoveryData.partial?' recorded':''):'N/A']]]
+         ]){const lane=el('section','analytics-contribution-lane');lane.append(el('h4','',title));for(const [label,value] of entries){const entry=el('div','analytics-contribution-row');entry.append(el('span','muted',label),el('strong','',value));lane.append(entry);}lanes.append(lane);}
+         b.append(lanes,el('p','small muted','HP totals are measured in full health bar equivalents (100% = one full bar). No composite performance score.'));
          const grid=el('div','stat-profile-overview-grid'),moves=el('section','stat-insight-card'),recovery=el('section','stat-insight-card');
          headingFor(moves,'Most seen moves');if(moveData.rows.length){for(const x of moveData.rows.slice(0,4)){const r=el('div','stat-move-row');r.append(el('strong','',x.name),el('small','muted',x.uses+' uses · '+x.games+' battles'));moves.append(r);}}else moves.append(el('p','small muted','No moves recorded.'));
          moves.append(jump('All observed moves →','moves'));
          headingFor(recovery,'Recovery');const rlist=el('div','stat-recovery-list');for(const [label,value] of [['HP regained',recoveryValue(row.damageHealed,row.healingKnown,recoveryData.own)],['Healing given',recoveryValue(row.healingProvided,row.healingProvidedKnown,recoveryData.causedTotal)]]){const line=el('div','stat-recovery-row');line.append(el('span','',label),el('strong','',value));rlist.append(line);}recovery.append(rlist);if(recoveryData.partial)recovery.append(el('p','stat-status-note','Recorded healing only; some health changes are missing.'));readingNote(recovery,'What is the difference?','Own HP restored is health regained by this Pokémon. Healing caused is health it restored to anyone, including itself. These can overlap.');recovery.append(jump('Healing breakdown →','recovery'));grid.append(moves,recovery);b.append(grid);
          battleHistory(b,5);if(history.length>5)b.append(jump('All recorded battles →','battles'));
        }],
-       ['moves','Moves & set',b=>{headingFor(b,'Observed moves');moveView(b,m,group);const items=[...new Set(records.flatMap(x=>x.observedItems||[]))],abilities=[...new Set(records.flatMap(x=>x.observedAbilities||[]))];headingFor(b,'Items & abilities');const set=el('dl','stat-definition-list');for(const [label,values] of [['Items',items],['Abilities observed',abilities]]){const entry=el('div');entry.append(el('dt','',label),el('dd','',values.join(', ')||'None recorded'));set.append(entry);}b.append(set,el('p','stat-reading-copy','Ability changes during a battle are included. These are observations, not a confirmed four-move set.'));}],
+       ['moves','Moves & set',b=>{const S=window.SBL?.laminaScouting;if(S&&scouting){S.render(b,S.summarize(scouting.performance,scouting.franchiseId,m.formId),{el,append});return;}headingFor(b,'Observed moves');moveView(b,m,group);const items=[...new Set(records.flatMap(x=>x.observedItems||[]))],abilities=[...new Set(records.flatMap(x=>x.observedAbilities||[]))];headingFor(b,'Items & abilities');const set=el('dl','stat-definition-list');for(const [label,values] of [['Items',items],['Abilities observed',abilities]]){const entry=el('div');entry.append(el('dt','',label),el('dd','',values.join(', ')||'None recorded'));set.append(entry);}b.append(set,el('p','stat-reading-copy','Ability changes during a battle are included. These are observations, not a confirmed four-move set.'));}],
        ['damage','Damage',b=>{if(row)metrics(b,[['Total dealt',hp(row.damageDealt)],['Direct',hp(row.directDamage,row.damageSplitKnown)],['Indirect',hp(row.indirectDamage,row.damageSplitKnown)],['Per game',hp(row.dpg)]]);healthNote(b);readingNote(b,'What counts as damage?','Damage inflicted is damage credited to this Pokémon.',['Direct damage comes from attacks. Indirect damage includes effects such as hazards and poison.','Own HP lost includes damage from any recorded source, including self-inflicted losses.']);const grid=el('div','stat-player-detail-grid'),a=el('section','stat-insight-card'),c=el('section','stat-insight-card');headingFor(a,'Damage inflicted');flowView(a,m,group,'damage','source');headingFor(c,'HP lost');flowView(c,m,group,'damage','target');grid.append(a,c);b.append(grid);if(trend.length>1)reveal(b,'Damage by battle',p=>bars(p,trend,x=>x.label,x=>x.damage,x=>hp(x.damage)));}],
        ['recovery','Recovery',b=>{
          healthNote(b);const split=recoveryData;
@@ -816,5 +844,5 @@ function render(root,data,u,{analysisOnly=false}={}){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='replays')replays(body);else leaderboardHub(body,key);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,profileHistory,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
+window.LaminaStatsUI={render,profileHistory,profileScouting,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
