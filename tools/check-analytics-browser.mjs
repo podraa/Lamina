@@ -32,6 +32,26 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='layout'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const editor=document.querySelector('.analytics-layout-editor'),grid=document.querySelector('.analytics-worksheet');
+    if(stage===0&&editor&&grid?.querySelector('[data-widget="utility"]')){
+      editor.open=true;
+      editor.querySelector('[aria-label="Show Utility moves"]').click();
+      if(grid.querySelector('[data-widget="utility"]'))throw Error('Hidden utility section still rendered');
+      editor.querySelector('[aria-label="Move Speed up"]').click();
+      if(grid.children[1]?.dataset.widget!=='speed')throw Error('Section order not updated');
+      if(!grid.querySelector('[data-widget="overview"]')||!grid.querySelector('[data-widget="notebook"]'))throw Error('Required section lost');
+      editor.querySelector('[aria-label="Show Utility moves"]').click();
+      if(!grid.querySelector('[data-widget="utility"]'))throw Error('Section failed to restore');
+      document.body.dataset.analyticsLayoutSmoke='passed';clearInterval(timer);stage++;
+    }
+   }catch(e){document.body.dataset.analyticsLayoutSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
  }catch{res.writeHead(500);res.end();}
 });
@@ -53,4 +73,5 @@ try{
  for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Credited KOs','Full season leaderboard']);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
+ for(const size of ['1440,900','390,844'])await run('prep',size,['data-analytics-layout-smoke="passed"'],'layout');
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
