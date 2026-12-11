@@ -31,6 +31,8 @@ jobs:
         run: npm run check
       - name: Isolated Analytics preview dry run
         run: npx wrangler deploy --dry-run --config wrangler.analytics-preview.jsonc
+      - name: Analytics preview browser smoke
+        run: node tools/check-analytics-browser.mjs
       - name: Broadcast presentation browser smoke
         run: node tools/check-broadcast-browser.mjs
       - name: Upload Grid review frames
