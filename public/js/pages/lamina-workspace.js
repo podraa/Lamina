@@ -921,16 +921,29 @@ function renderReplayReprocess(root,info){
  const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
  const items=[...new Map(info.replayWeeks.map(x=>[x.replayId,x])).values()];
  const p=card('Reprocess season replays','Refresh derived statistics with active parser v'+info.parser.version+'. Fixture weeks, winner and MVP ballots are preserved. Failed replays retain their original records.');
- const report=el('div','replay-import-report'),status=el('p','small muted',items.length+' replay(s) in the active season'),start=btn('Reprocess all replays',run,'primary-action'),stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
+ const report=el('div','replay-import-report'),status=el('p','small muted',items.length+' replay(s) in the active season'),start=btn('Reprocess all replays',run,'primary-action'),stop=btn('Stop after current batch',()=>{cancelled=true;stop.disabled=true;});
  let cancelled=false,running=false;stop.hidden=true;start.disabled=!items.length;report.setAttribute('aria-live','polite');
  const valid=()=>scope===currentScope()&&s.view==='admin'&&s.subview==='replays'&&p.panel.isConnected;
  async function run(){
   if(running||!valid()||!confirm('Reprocess all '+items.length+' current-season replays using parser v'+info.parser.version+'?'))return;
-  running=true;cancelled=false;start.disabled=true;stop.hidden=false;stop.disabled=false;report.replaceChildren();let saved=0,failed=0,done=0;
-  try{for(const m of items){if(cancelled||!valid())break;
-   try{const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,parserSha:info.parser.sha,confirm:true})});const x=await r.json();if(!r.ok||!x.saved||!x.reprocessed){if(r.status===409||r.status===401||r.status===403){cancelled=true;stop.disabled=true;}throw Error(x.error||'Reprocessing not confirmed');}saved++;}catch(e){failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(e)));}
-   done++;status.textContent=done+' / '+items.length+' processed · '+saved+' saved · '+failed+' failed';
-  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved){readCache.clear();renderedViews.clear();}if(valid())note((cancelled?'Reprocessing stopped: ':'Reprocessing finished: ')+saved+' saved, '+failed+' failed. Refresh to check saved records before retrying.');}
+  running=true;cancelled=false;start.disabled=true;stop.hidden=false;stop.disabled=false;report.replaceChildren();let saved=0,failed=0,done=0,downloadMs=0,writeMs=0;const started=performance.now();
+  try{for(let i=0;i<items.length;i+=3){if(cancelled||!valid())break;
+   const chunk=items.slice(i,i+3);
+   try{
+    const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-batch',seasonId,parserSha:info.parser.sha,confirm:true,items:chunk.map(m=>({replayId:m.replayId,previousWeek:m.week??null,previousOverride:!!m.weekOverride}))})});
+    const x=await r.json();if(!r.ok||x.batch!==true||!Array.isArray(x.results)||x.results.length!==chunk.length||x.results.some((y,j)=>y.replayId!==chunk[j].replayId))throw Error(x.error||'Batch outcome not confirmed; refresh before retrying');
+    downloadMs+=Number(x.timing?.downloadMs)||0;writeMs+=Number(x.timing?.writeMs)||0;
+    for(let j=0;j<chunk.length;j++){
+     const m=chunk[j],y=x.results[j];
+     if(y.skipped){cancelled=true;continue;}
+     done++;
+     if(y.status===200&&y.saved&&y.reprocessed)saved++;
+     else{failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(y.error||'Reprocessing not confirmed')));}
+    }
+    if(x.stopped)cancelled=true;
+   }catch(e){cancelled=true;report.append(el('p','alert','Batch outcome needs verification: '+safeMsg(e)+'. Refresh before retrying.'));}
+   status.textContent=done+' / '+items.length+' processed · '+saved+' saved · '+failed+' failed';
+  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved||cancelled){readCache.clear();renderedViews.clear();}status.textContent=done+' / '+items.length+' confirmed · '+saved+' saved · '+failed+' failed · '+((performance.now()-started)/1000).toFixed(1)+'s elapsed · '+(downloadMs/1000).toFixed(1)+'s download · '+(writeMs/1000).toFixed(1)+'s validation/write';if(valid())note((cancelled?'Reprocessing stopped: ':'Reprocessing finished: ')+saved+' saved, '+failed+' failed. Refresh to check saved records before retrying.');}
  }
  p.panel.append(status,start,stop,report);root.append(p.panel);
 }
@@ -1786,7 +1799,8 @@ function renderParserTestingHub(root,data){
  async function paintLuckAudit(){const serial=++luckAuditSerial;luckAudit.replaceChildren();if(!results.length)return;try{const {auditLuckBatch}=await import('/js/services/lamina-luck-acceptance.mjs?v=CP4.306');if(serial!==luckAuditSerial||!visible())return;const a=auditLuckBatch(results,{expectedCount:jobs.size});luckAudit.append(el('h3','','Luck corpus acceptance'),el('p','small muted',a.totals.compared+' / '+jobs.size+' unique comparisons. '+a.accepted+' passed protected-stat and evidence checks. Observations are not verified random rolls.'),el('p',a.regressionPassed?'small muted':'alert',a.regressionPassed?'Regression gate passed; independent probability and coverage validation still required.':a.blockers.join(' · ')));for(const [k,n] of Object.entries(a.observations))luckAudit.append(el('p','small muted',k+': '+n+' observations'));}catch{if(serial===luckAuditSerial&&visible())luckAudit.append(el('p','alert','Luck corpus acceptance report unavailable.'));}}
  const download=btn('Export audit JSON',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(results,null,2)+'\n'],{type:'application/json'})),a=el('a');a.href=url;a.download='lamina-parser-test-audit.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
  const privateExport=btn('Export private review bundle',async()=>{if(running||loadingArchive||loadingFiles||!results.length||!visible())return;if(!window.confirm('Export the original battle logs and comparison results? This private file contains player names and battle details. Share it only with authorized reviewers.'))return;loadingArchive=true;cancelled=false;refresh();try{const {makePrivateReviewBundle}=await import('/js/services/lamina-parser-review.mjs?v=CP4.383');const bundle=await makePrivateReviewBundle(results,async r=>{if(!visible())throw Error('Review closed');const job=jobs.get(r.title)||[...jobs.values()].find(j=>j.title===r.title);if(!job)throw Error('Queue entry missing');return obtain(job);},{expectedCount:jobs.size,onProgress:(done,total)=>{if(visible())status.textContent='Verifying private logs: '+done+' / '+total;}});if(!visible())return;const url=URL.createObjectURL(new Blob([JSON.stringify(bundle)],{type:'application/json'})),a=el('a');a.href=url;a.download='lamina-private-parser-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status.textContent=bundle.logs.length+' verified raw logs exported; '+bundle.unavailable.length+' unavailable. No live records changed.';}catch(e){if(visible())status.textContent=safeMsg(e);}finally{loadingArchive=false;refresh();}});
- const stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
+ let batchAbort=null;
+ const stop=btn('Stop testing',()=>{cancelled=true;batchAbort?.abort();stop.disabled=true;});
  const start=btn('Run queued tests',()=>run(false),'primary-action');
  const retry=btn('Retry failed / resume',()=>run(true));
  const add=btn('Add links',()=>{if(running)return;for(const x of input.value.split(/\s+/))addLink(x);input.value='';refresh();});
@@ -1821,22 +1835,24 @@ function renderParserTestingHub(root,data){
  files.addEventListener('change',async()=>{if(running||loadingFiles||loadingArchive)return;loadingFiles=true;refresh();let failed=0;const before=jobs.size;try{for(const file of files.files||[]){if(!visible())break;if(file.size>8*1024*1024){failed++;continue;}try{const text=await file.text();if(/\.json$/i.test(file.name))ingest(JSON.parse(text));else if(/\.html$/i.test(file.name)){const match=text.match(/<script\b[^>]*class=["']battle-log-data["'][^>]*>([\s\S]*?)<\/script>/i);if(!match)throw Error('No battle log found');addRaw({log:match[1].replace(/\\\//g,'/')});}else ingest(text);}catch{failed++;}}}finally{files.value='';loadingFiles=false;status.textContent=(jobs.size-before)+' replay(s) added.'+(failed?' '+failed+' file(s) could not be read or exceeded the size limit.':'');refresh();}});
  base.addEventListener('change',refresh);candidate.addEventListener('change',refresh);
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- async function obtain(job){
+ async function obtain(job,signal=null){
   if(job.raw)return {raw:job.raw,id:null};
   if(logCache.has(job.replay))return logCache.get(job.replay);
   for(let attempt=0;attempt<3;attempt++){
-   if(cancelled||!visible())throw Object.assign(Error('Test stopped'),{code:'STOPPED'});
+   if(cancelled||!visible()||signal?.aborted)throw Object.assign(Error('Test stopped'),{code:'STOPPED'});
    let r,x,err;
    try{
-    r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'acquire-log',replay:job.replay}),signal:AbortSignal.timeout(30000)});
+    r=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'acquire-log',replay:job.replay}),signal:signal&&typeof AbortSignal.any==='function'?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});
     try{x=await r.json();}catch{throw Object.assign(Error('Replay retrieval HTTP '+r.status+' ('+(r.headers.get('content-type')||'unknown content type')+')'),{retryable:r.status===429||r.status>=500,code:'HTTP_'+r.status});}
     if(!r.ok||!x.testOnly||!x.raw)throw Object.assign(Error(x.error||'Replay retrieval failed'),{retryable:x.retryable===true||r.status===429||r.status>=500,code:x.code||'HTTP_'+r.status});
+    if(signal?.aborted||cancelled||!visible())throw Object.assign(Error('Test stopped'),{code:'STOPPED'});
     const item={raw:x.raw,id:x.replayId,expectedSha:x.logSha},size=new TextEncoder().encode(x.raw.log).length;
     if(cacheBytes+size<=32*1024*1024){logCache.set(job.replay,item);cacheBytes+=size;}
     return item;
    }catch(e){err=e;if(e instanceof TypeError||e.name==='TimeoutError')err=Object.assign(Error('Replay network request failed'),{retryable:true,code:'NETWORK_ERROR'});}
+   if(signal?.aborted||cancelled||!visible())throw Object.assign(Error('Test stopped'),{code:'STOPPED'});
    if(!err.retryable||attempt===2)throw err;
-   status.textContent='Temporary retrieval failure; retry '+(attempt+1)+' of 2 after a short cooldown.';
+   if(!signal)status.textContent='Temporary retrieval failure; retry '+(attempt+1)+' of 2 after a short cooldown.';
    await pause(1500*Math.pow(2,attempt));
   }
  }
@@ -1854,21 +1870,27 @@ function renderParserTestingHub(root,data){
   const a=versions.find(v=>v.version===base.value),b=versions.find(v=>v.version===candidate.value);if(!a||!b)return;
   const selection=a.version+'|'+b.version;if(resume&&lastSelection!==selection)return;lastSelection=selection;
   running=true;cancelled=false;if(!resume){results=[];report.replaceChildren();}else{results=results.filter(x=>!x.error);for(const node of report.querySelectorAll('[data-test-error]'))node.remove();}stop.disabled=false;refresh();let failed=results.filter(x=>x.comparison?.candidate?.issues?.length).length,review=results.filter(x=>x.comparison?.reviewRequired&&!x.comparison?.candidate?.issues?.length).length,consecutive=0;
-  const completed=new Set(results.map(x=>x.title));
-  try{for(const job of jobs.values()){
+  const completed=new Set(results.map(x=>x.title)),pendingJobs=[...jobs.values()].filter(job=>!completed.has(job.title));
+  const started=performance.now(),timing={waitMs:0,parseMs:0,parsed:0};let prefetch=null;
+  batchAbort=new AbortController();const signal=batchAbort.signal;
+  try{
+   const {orderedPrefetch}=await import('/js/services/lamina-parser-prefetch.mjs?v=core-1');
+   prefetch=orderedPrefetch(pendingJobs,job=>obtain(job,signal),{width:4,shouldStop:()=>cancelled||signal.aborted||!visible()});
+   for(;;){
    if(cancelled||!visible())break;
-   const {title,corpora}=job;if(completed.has(title))continue;
-   try{const raw=await obtain(job);if(cancelled||!visible())break;const x=await localCompare(a,b,raw);if(!x.testOnly||!x.validated)throw Error('Test not confirmed');consecutive=0;
+   const waitStart=performance.now(),entry=await prefetch.take();timing.waitMs+=performance.now()-waitStart;if(!entry||cancelled||!visible())break;
+   const {title,corpora}=entry.item;
+   try{if(!entry.ok)throw entry.error;const parseStart=performance.now();const x=await localCompare(a,b,entry.value);timing.parseMs+=performance.now()-parseStart;timing.parsed++;if(!x.testOnly||!x.validated)throw Error('Test not confirmed');consecutive=0;
     if(!visible())break;
     results.push({title,corpora,...x});const c=x.comparison;const bad=c.candidate.issues.length>0;if(bad)failed++;else if(c.reviewRequired)review++;
     const detail=el('details','diagnostics');detail.append(el('summary','',title+' · '+corpora.join(' + ')+' · '+(bad?'Invariant failure':c.reviewRequired?'Review required':'No differences')));
     detail.append(el('p','small muted',c.changes.length+' numeric changes · '+c.sections.length+' evidence changes · raw log SHA '+x.logSha.slice(0,12)));
     for(const issue of c.candidate.issues)detail.append(el('p','alert',issue));
     for(const change of c.changes)detail.append(el('p','small',change.pokemon+' · '+change.metric+': '+(change.before??'unknown')+' → '+(change.after??'unknown')));
-    const evidence=el('details','diagnostics');evidence.append(el('summary','','Attribution, warnings and event evidence'),el('pre','small',JSON.stringify({attribution:c.candidate.attribution,warnings:c.candidate.warnings,evidence:c.evidence},null,2)));detail.append(evidence);report.append(detail);
+    const evidence=el('details','diagnostics');evidence.append(el('summary','','Attribution, warnings and event evidence'));evidence.addEventListener('toggle',()=>{if(evidence.open&&!evidence.querySelector('pre'))evidence.append(el('pre','small',JSON.stringify({attribution:c.candidate.attribution,warnings:c.candidate.warnings,evidence:c.evidence},null,2)));});detail.append(evidence);report.append(detail);
    }catch(e){if(cancelled||!visible())break;failed++;results.push({title,corpora,error:safeMsg(e),code:e.code||'TEST_ERROR',retryable:e.retryable===true});const row=el('p','alert',title+': '+safeMsg(e));row.dataset.testError='true';report.append(row);consecutive=e.retryable?consecutive+1:0;if(consecutive>=3||['HTTP_401','HTTP_403','LOCAL_WORKER_ERROR','LOCAL_TIMEOUT','LOCAL_PARSER_ERROR'].includes(e.code))break;}
    status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed';
-  }}finally{localWorker?.terminate();localWorker=null;running=false;refresh();status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed. '+(results.length<jobs.size?'Batch paused; retry failed / resume continues without repeating successful tests. ':'')+'No live records changed.';}
+  }}catch(e){if(visible())report.append(el('p','alert',safeMsg(e)));}finally{prefetch?.close();batchAbort?.abort();batchAbort=null;localWorker?.terminate();localWorker=null;running=false;refresh();const elapsed=(performance.now()-started)/1000;status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed. '+(results.length<jobs.size?'Batch paused; retry failed / resume continues without repeating successful tests. ':'')+'Elapsed '+elapsed.toFixed(1)+'s · download wait '+(timing.waitMs/1000).toFixed(1)+'s · local compare '+(timing.parseMs/1000).toFixed(1)+'s. No live records changed.';}
  }
  const imports=el('div','admin-test-step'),runStep=el('div','admin-test-step'),resultsStep=el('div','admin-test-step');
  imports.append(el('h3','','1. Add test replays'),el('p','muted small','Paste links, upload raw logs or combine current-season and historical replay IDs. Private replay passwords are excluded from audit exports.'),input,append(el('div','toolbar'),add,archive),label('Current season league',league),current,label('Upload replay files or JSON manifest',files),append(el('div','admin-queue-bar'),queue,clear));

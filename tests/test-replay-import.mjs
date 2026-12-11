@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate,saveSeasonStart,manageReplay} from '../worker/lamina-replay-import.mjs';
+import {replayId,fetchReplay,importReplay,loadReplayImport,handleReplayImport,replayWritesEnabled,resolveImportFixture,validStartDate,saveSeasonStart,manageReplay,reprocessReplayBatch} from '../worker/lamina-replay-import.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='22222222-2222-4222-8222-222222222222',V='33333333-3333-4333-8333-333333333333',E='pilot@example.test';
 const source=readFileSync(new URL('../public/parser-v2.7.js',import.meta.url),'utf8'),sha=createHash('sha256').update(source).digest('hex');
 const log=['|player|p1|Alpha','|player|p2|Beta','|poke|p1|Pikachu','|poke|p2|Eevee','|switch|p1a: Pika|Pikachu|100/100','|switch|p2a: Eev|Eevee|100/100','|turn|1','|move|p1a: Pika|Tackle|p2a: Eev','|-damage|p2a: Eev|0 fnt','|faint|p2a: Eev','|win|Alpha'].join('\n');
@@ -231,3 +231,34 @@ test('league replay validation is retired; no fetch, registry or replay changes'
 
 test('reprocessing verifies records despite misleading D1 change metadata',async()=>{const {db,d}=fixture();await importReplay(db,U,E,A,payload,fetcher);const batch=db.batch;db.batch=async stmts=>(await batch(stmts)).map(r=>({...r,meta:{changes:99}}));const request={action:'reprocess-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,confirm:true,parserSha:sha};const done=await manageReplay(db,U,E,A,request,fetcher);assert.equal(done.status,200,JSON.stringify(done.body));assert.equal(JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data).parserSourceSha256,sha);assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs WHERE action_type='reprocess_replay'").get().n,1);});
 test('reprocessing detects concurrent replay edit before save without overwriting or auditing',async()=>{const {db,d}=fixture();await importReplay(db,U,E,A,payload,fetcher);const request={action:'reprocess-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,confirm:true,parserSha:sha};const done=await manageReplay(db,U,E,A,request,async()=>{d.exec("UPDATE league_replays SET replay_data=json_set(replay_data,'$.externalEdit',1)");return fetcher();});assert.equal(done.status,409);assert.equal(done.body.code,'REPLAY_WRITE_CONFLICT');assert.equal(JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data).externalEdit,1);assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs").get().n,0);});
+
+test('bulk reprocessing pipelines fetches, commits serially, preserves metadata and isolates retrieval failure',async()=>{
+ const {db,d}=fixture();assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,201);
+ const original=d.prepare('SELECT replay_data FROM league_replays WHERE replay_id=?').get('gen9-test-123').replay_data;
+ const ids=['gen9-test-123','gen9-test-124','gen9-test-125'];
+ for(const id of ids.slice(1))d.prepare('INSERT INTO league_replays VALUES (?,?,?,?)').run(A,id,JSON.stringify({...JSON.parse(original),id,week:'2'}),'s');
+ const items=ids.map((replayId,i)=>({replayId,previousWeek:i?'2':'1',previousOverride:true}));
+ const request={action:'reprocess-batch',seasonId:'s',parserSha:sha,confirm:true,items};
+ let concurrent=0,peak=0,calls=0;
+ const get=async url=>{calls++;concurrent++;peak=Math.max(peak,concurrent);await new Promise(r=>setTimeout(r,10));concurrent--;const id=url.split('/').at(-1).replace('.json','');return id===ids[1]?new Response('',{status:404}):new Response(JSON.stringify({id,log}));};
+ assert.equal((await reprocessReplayBatch(db,V,E,A,request,get)).status,404);
+ assert.equal((await reprocessReplayBatch(db,U,E,A,{...request,items:[items[0],items[0]]},get)).status,400);
+ assert.equal((await reprocessReplayBatch(db,U,E,A,{...request,items:[{...items[0],replayId:'gen9-test-999'}]},get)).status,409);
+ assert.equal(calls,0);
+ const done=await reprocessReplayBatch(db,U,E,A,request,get);
+ assert.equal(done.status,200,JSON.stringify(done.body));assert.equal(done.body.batch,true);
+ assert.deepEqual(done.body.results.map(x=>x.status),[200,422,200]);assert.equal(peak,3);assert.equal(calls,3);
+ assert.equal(d.prepare("SELECT COUNT(*) n FROM admin_logs WHERE action_type='reprocess_replay'").get().n,2);
+ for(const [i,id] of ids.entries()){const saved=JSON.parse(d.prepare('SELECT replay_data FROM league_replays WHERE replay_id=?').get(id).replay_data);assert.equal(saved.week,i?'2':'1');assert.equal(saved.weekOverride,true);assert.equal(saved.winner,'Alpha');assert.equal(saved.parserSourceSha256,sha);}
+});
+test('bulk retrieval detects concurrent edits and stops subsequent writes',async()=>{
+ const {db,d}=fixture();await importReplay(db,U,E,A,payload,fetcher);
+ const original=d.prepare('SELECT replay_data FROM league_replays').get().replay_data;
+ d.prepare('INSERT INTO league_replays VALUES (?,?,?,?)').run(A,'gen9-test-124',original,'s');
+ const request={seasonId:'s',parserSha:sha,confirm:true,items:['gen9-test-123','gen9-test-124'].map(replayId=>({replayId,previousWeek:'1',previousOverride:true}))};
+ let changed=false;
+ const done=await reprocessReplayBatch(db,U,E,A,request,async url=>{if(!changed){changed=true;d.exec("UPDATE league_replays SET replay_data=json_set(replay_data,'$.externalEdit',1) WHERE replay_id='gen9-test-123'");}return new Response(JSON.stringify({id:url.split('/').at(-1).replace('.json',''),log}));});
+ assert.equal(done.status,200);assert.equal(done.body.stopped,true);assert.equal(done.body.results[0].status,409);assert.equal(done.body.results[1].skipped,true);
+ assert.equal(JSON.parse(d.prepare("SELECT replay_data FROM league_replays WHERE replay_id='gen9-test-123'").get().replay_data).externalEdit,1);
+ assert.equal(d.prepare("SELECT replay_data FROM league_replays WHERE replay_id='gen9-test-124'").get().replay_data,original);assert.equal(d.prepare('SELECT COUNT(*) n FROM admin_logs').get().n,0);
+});

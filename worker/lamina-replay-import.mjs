@@ -212,7 +212,7 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
 /** Change metadata only, or delete one replay identity, across both season stores.
  * The season revision serialises this action with fixture edits and imports.
  * Preserve parser data and MVP votes; no automatic replay reprocessing. */
-export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetch){
+export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetch,loadRaw=null,expectedOriginals=null){
  const id=replayId(payload?.replayId),action=payload?.action;
  if(action==='validate-replay')return res(410,{error:'Parser testing has moved to Site Admin'});
  if(!id||!['set-replay-week','delete-replay','reprocess-replay'].includes(action))return res(400,{error:'Invalid replay action'});
@@ -223,6 +223,7 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
  const rows=await Promise.all(stores.map(t=>db.prepare('SELECT replay_data AS data FROM '+t+' WHERE league_id=? AND season_id=? AND replay_id=?').bind(leagueId,season.seasonId,id).all()));
  if(rows.some(x=>x.results.length>1))return res(409,{error:'Duplicate replay storage requires reconciliation'});
  const originals=rows.map(x=>x.results[0]?.data??null);
+ if(expectedOriginals&&originals.some((value,i)=>value!==expectedOriginals[i]))return res(409,{code:'REPLAY_WRITE_CONFLICT',error:'Replay changed during batch retrieval; refresh before retrying'});
  const parsed=originals.map(x=>{try{return JSON.parse(x)}catch{return null}});
  const current=parsed.find(x=>x?.players?.p1&&x?.players?.p2)||parsed.find(Boolean);
  if(!current)return res(404,{error:'Replay not found in this season'});
@@ -235,7 +236,7 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   if(parser.status!=='ready'||parser.sha!==payload.parserSha)return res(409,{error:'Active parser changed or unavailable; refresh'});
   if(parsed.some((x,i)=>originals[i]!==null&&(!x||!same(current,x)||(x.week??null)!==(current.week??null)||!!x.weekOverride!==!!current.weekOverride)))return res(409,{error:'Replay stores disagree; reconcile before reprocessing'});
   let raw,next;
-  try{raw=await fetchReplay(id,fetcher);next=parser.parse(raw,id);}catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Active parser could not reprocess this replay. Original data retained.'});}
+  try{raw=await (loadRaw?loadRaw(id):fetchReplay(id,fetcher));next=parser.parse(raw,id);}catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Active parser could not reprocess this replay. Original data retained.'});}
   if(!next?.mons||!next?.luck||!same(current,next))return res(409,{error:'Replay participants or winner changed; original data retained'});
   reprocessed=parsed.map(x=>x?JSON.stringify({...x,...next,id,uploadtime:x.uploadtime??raw.uploadtime??next.uploadtime??null,processedAt:Date.now(),week:x.week??null,weekOverride:!!x.weekOverride,parserVersionLabel:parser.version,parserSourceSha256:parser.sha}):null);
   if(reprocessed.some(x=>x&&new TextEncoder().encode(x).length>MAX_BYTES))return res(413,{error:'Reprocessed replay exceeds storage limit'});
@@ -307,6 +308,40 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
  return res(409,{code:'REPLAY_WRITE_UNVERIFIED',error:'Replay write could not be verified. Refresh and inspect the saved parser version before retrying.'});
 }
 
+// Bulk reprocessing only pipelines authenticated, scoped Showdown retrieval.
+// Writes remain serial and each runs the original compare-and-swap and audit
+// checks. A conflicting season, parser or replay stops the rest of the batch.
+export async function reprocessReplayBatch(db,userId,email,leagueId,payload,fetcher=fetch){
+ const rows=payload?.items;
+ if(payload?.confirm!==true||typeof payload.seasonId!=='string'||typeof payload.parserSha!=='string'||!Array.isArray(rows)||!rows.length||rows.length>3)return res(400,{error:'Select 1 to 3 replays and confirm reprocessing'});
+ const ids=rows.map(x=>replayId(x?.replayId));
+ if(ids.some((id,i)=>!id||id!==rows[i].replayId||!(rows[i].previousWeek===null||typeof rows[i].previousWeek==='string'||typeof rows[i].previousWeek==='number')||typeof rows[i].previousOverride!=='boolean')||new Set(ids).size!==ids.length)return res(400,{error:'Invalid or duplicate replay batch'});
+ const ctx=await context(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
+ if(ctx.body.season?.seasonId!==payload.seasonId)return res(409,{error:'Active season changed; refresh'});
+ const parser=await activeParser(db);
+ if(parser.status!=='ready'||parser.sha!==payload.parserSha)return res(409,{error:'Active parser changed or unavailable; refresh'});
+ // Do not fetch arbitrary replay URLs through the batch endpoint.
+ const marks=ids.map(()=>'?').join(',');
+ const known=await Promise.all(['league_replays','replays'].map(t=>db.prepare('SELECT replay_id AS replayId,replay_data AS data FROM '+t+' WHERE league_id=? AND season_id=? AND replay_id IN ('+marks+')').bind(leagueId,payload.seasonId,...ids).all()));
+ const snapshots=new Map();
+ for(const id of ids){const matches=known.map(x=>(x.results||[]).filter(y=>y.replayId===id));if(matches.some(x=>x.length>1)||matches.every(x=>!x.length))return res(409,{error:'Replay missing or duplicate in this season; refresh'});snapshots.set(id,matches.map(x=>x[0]?.data??null));}
+ const start=Date.now();
+ const loads=ids.map(id=>fetchReplay(id,fetcher).then(raw=>({raw}),error=>({error})));
+ const fetched=await Promise.all(loads),downloadMs=Date.now()-start,writeStart=Date.now(),results=[];
+ let stopped=false;
+ for(const [i,m] of rows.entries()){
+  if(stopped){results.push({replayId:ids[i],status:409,skipped:true,error:'Batch stopped before this replay'});continue;}
+  const result=await manageReplay(db,userId,email,leagueId,{action:'reprocess-replay',seasonId:payload.seasonId,parserSha:payload.parserSha,confirm:true,replayId:ids[i],previousWeek:m.previousWeek,previousOverride:m.previousOverride},fetcher,async id=>{
+   if(id!==ids[i])throw Error('Replay identity mismatch');
+   if(fetched[i].error)throw fetched[i].error;
+   return fetched[i].raw;
+  },snapshots.get(ids[i]));
+  results.push({replayId:ids[i],status:result.status,...result.body});
+  if([401,403,404,409].includes(result.status))stopped=true;
+ }
+ return res(200,{batch:true,results,stopped,timing:{downloadMs,writeMs:Date.now()-writeStart}});
+}
+
 // Independent staging replay gate. Explicit false is an emergency stop even
 // when the broader write pilot is enabled. All session/role/fixture checks remain.
 export function replayWritesEnabled(env){
@@ -331,8 +366,8 @@ export async function handleReplayImport(request,env,ctx,getSession){
   else{
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
-   let body;try{body=JSON.parse(await boundedText(request,2000));}catch{return reply(400,{error:'Invalid or oversized request'});}
-   result=body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):['set-replay-week','delete-replay','reprocess-replay','validate-replay'].includes(body?.action)?await manageReplay(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body,fetch,env.LAMINA_SHOWDOWN_MAPPING_ENABLED==='true');
+   let body;try{const text=await boundedText(request,6000);body=JSON.parse(text);if(body?.action!=='reprocess-batch'&&new TextEncoder().encode(text).length>2000)throw Error('Request too large');}catch{return reply(400,{error:'Invalid or oversized request'});}
+   result=body?.action==='reprocess-batch'?await reprocessReplayBatch(env.AUTH_DB,user.id,user.email,leagueId,body):body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):['set-replay-week','delete-replay','reprocess-replay','validate-replay'].includes(body?.action)?await manageReplay(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body,fetch,env.LAMINA_SHOWDOWN_MAPPING_ENABLED==='true');
   }
   return reply(result.status,result.body);
  }catch(e){console.warn('[Lamina replay import]',e?.message||'unknown');return reply(503,{error:'Replay import unavailable'});}
