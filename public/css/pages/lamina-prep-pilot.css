@@ -207,3 +207,21 @@
 .analytics-prep-sections{scrollbar-width:thin}
 .analytics-prep-sections .section-tab{white-space:nowrap}
 .analytics-worksheet-save textarea{min-height:100px}
+
+/* Matchup-first preview: scouting is a single click, not a separate search. */
+.lp-pilot .analytics-prep-shortcuts,.analytics-utility-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.analytics-utility-tabs button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.analytics-optional-plan{margin-top:12px}
+dialog.analytics-quick-scout{width:min(620px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 32px);overflow:auto}
+.analytics-quick-scout .lp-dossier-hero{margin:12px 0 18px}
+.analytics-scout-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.analytics-scout-metric{display:grid;gap:5px;align-content:start;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.analytics-scout-metric strong{font-size:1.55rem;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
+.analytics-quick-evidence{border-top:1px solid var(--line);padding-top:12px;margin:14px 0}
+.analytics-quick-evidence h4{font-size:1rem;margin:0 0 10px}
+.analytics-scout-move{display:grid;grid-template-columns:minmax(105px,1.5fr) minmax(24px,1fr) minmax(28px,auto) minmax(64px,auto);gap:8px;align-items:center;min-height:32px;font-size:.875rem}
+.analytics-scout-track{height:6px;border-radius:10px;background:var(--surface-2);overflow:hidden}
+.analytics-scout-track>span{display:block;height:100%;background:var(--accent);border-radius:10px}
+.analytics-scout-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;font-size:.9rem}
+.analytics-scout-actions{margin:10px 0}
+@media(max-width:600px){.analytics-scout-metric{padding:8px}.analytics-scout-metric strong{font-size:1.25rem}.analytics-scout-move{grid-template-columns:minmax(96px,1.4fr) minmax(20px,1fr) auto auto;gap:5px;font-size:.8rem}.analytics-utility-tabs button,.analytics-prep-shortcuts button{min-height:40px}.analytics-quick-scout .lp-toolbar{flex-wrap:wrap}}
