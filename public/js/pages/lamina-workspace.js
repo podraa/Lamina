@@ -339,7 +339,9 @@ async function refreshView(force=false){
    else if(view==='stats'){
      const [performance,rosters,ladder]=await Promise.all([detailedStats().catch(()=>null),readSection('rosters',force).catch(()=>null),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null)]);
      if(!performance&&!rosters&&!ladder)throw Error('League statistics could not be loaded');
-     data={performance,rosters:rosters?.league?.leagueId===league?rosters:null,ladder:ladder?.league?.leagueId===league?ladder:null};
+     const seasonId=performance?.season?.id||rosters?.season?.id||ladder?.season?.id;
+     const scoped=x=>x?.league?.leagueId===league&&x?.season?.id===seasonId?x:null;
+     data={performance:scoped(performance),rosters:scoped(rosters),ladder:scoped(ladder)};
    }
    else if(view==='season'){
      const [seasonData,ladder,editor,rosters,mapper,finals]=await Promise.all([readSection('season',force),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null),canLeagueAdmin()?request('/api/pilot/fixture-editor/'+encodeURIComponent(league)).catch(()=>null):null,readSection('rosters',force).catch(()=>null),canLeagueAdmin()?request('/api/pilot/admin/showdown-mapper/'+encodeURIComponent(league)).catch(()=>null):null,request('/api/pilot/finals/'+encodeURIComponent(league)).catch(()=>null)]);
