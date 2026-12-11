@@ -136,10 +136,38 @@ function defensiveOptions(ours,target,M){
 // Showdown Champions stat formula, including the optional Level Clause Mod.
 // Source: smogon/pokemon-showdown data/mods/champions/scripts.ts (2026-12-11).
 // These are explicit stat scenarios, not inferred battle sets or league rules.
-function championsSpeed(base,{points=0,nature=1,level=50,levelClause=false}={}){
+function championsStat(base,{points=0,nature=1,level=50,levelClause=false,hp=false}={}){
  if(!Number.isInteger(base)||base<=0||!Number.isInteger(points)||points<0||points>32||![0.9,1,1.1].includes(nature)||!Number.isInteger(level)||level<1||level>100||(!levelClause&&level!==50))return null;
- const raw=levelClause?Math.floor((2*base+31+Math.max(2*points-1,0))*level/100)+5:base+points+20;
+ if(hp&&base===1)return 1;
+ const raw=levelClause?Math.floor((2*base+31+Math.max(2*points-1,0))*level/100)+(hp?level+10:5):base+points+(hp?75:20);
+ if(hp)return raw;
  return Math.floor(raw*(nature===0.9?90:nature===1.1?110:100)/100);
+}
+function championsSpeed(base,options={}){return championsStat(base,{...options,hp:false});}
+// Neutral, single-hit fixed-power scenario, not a move-specific simulator.
+// Showdown Champions scripts.ts: base formula, crit, random roll, STAB,
+// typing, then burn; no item, ability, field or move-event modifiers.
+function championsDamage({attacker,defender,type,category,power,level=50,levelClause=false,attackPoints=32,defensePoints=0,hpPoints=0,attackNature=1,defenseNature=1,critical=false,burn=false}={},M){
+ if(!attacker||!defender||!M||!['physical','special'].includes(category)||!Number.isInteger(power)||power<1||power>250)return null;
+ const attackType=M.normalizeTypeName(type);
+ if(!M.types.includes(attackType)||!Array.isArray(attacker.types)||!attacker.types.length||!attacker.types.every(t=>M.types.includes(M.normalizeTypeName(t))))return null;
+ const effectiveness=M.defense(attackType,defender.types);if(effectiveness===null)return null;
+ const attack=championsStat(attacker.stats?.[category==='physical'?'atk':'spa'],{points:attackPoints,nature:attackNature,level,levelClause});
+ const defense=championsStat(defender.stats?.[category==='physical'?'def':'spd'],{points:defensePoints,nature:defenseNature,level,levelClause});
+ const hp=championsStat(defender.stats?.hp,{points:hpPoints,level,levelClause,hp:true});
+ if(attack===null||defense===null||hp===null||attack<=0||defense<=0||hp<=0)return null;
+ const stab=M.normalizedTypes(attacker.types).includes(attackType);
+ const base=Math.floor(Math.floor(Math.floor(2*level/5+2)*power*attack/defense)/50)+2;
+ const preRandom=critical?Math.floor(base*1.5):base;
+ const rolls=Array.from({length:16},(_,i)=>{
+   if(effectiveness===0)return 0;
+   let damage=Math.floor(preRandom*(85+i)/100);
+   if(stab)damage=Math.floor(damage*1.5);
+   damage=Math.floor(damage*effectiveness);
+   if(burn&&category==='physical')damage=Math.floor(damage/2);
+   return Math.max(1,damage);
+ });
+ return {attack,defense,hp,stab,effectiveness,rolls,min:rolls[0],max:rolls[15],minPercent:100*rolls[0]/hp,maxPercent:100*rolls[15]/hp,koRolls:rolls.filter(x=>x>=hp).length,model:'champions-neutral-fixed-power'};
 }
 // Limited explicit Speed scenario: stage (Webs as a stage change), Scarf,
 // Tailwind and paralysis. Unsupported item/ability interactions stay unknown.
@@ -168,5 +196,5 @@ function minimumInvestment(value,target,{max=252,step=4,trick=false}={}){
  for(let amount=0;amount<=max;amount+=step){const speed=value(amount);if(Number.isFinite(speed)&&(trick?speed<target:speed>target))return {amount,speed};}
  return null;
 }
-SBL.laminaWorksheet={championsSpeed,scenarioSpeed,minimumInvestment,worksheetEvidence,defensiveOptions,utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
+SBL.laminaWorksheet={championsStat,championsDamage,championsSpeed,scenarioSpeed,minimumInvestment,worksheetEvidence,defensiveOptions,utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
 })();
