@@ -143,3 +143,13 @@
 .analytics-worksheet-save h4{margin:0}
 .analytics-worksheet-save textarea{box-sizing:border-box;width:100%;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical}
 .analytics-worksheet-save:empty{display:none}
+
+/* Compact keyboard-accessible worksheet section controls. */
+.analytics-layout-editor{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.analytics-layout-editor>summary{cursor:pointer;font-size:.9375rem;font-weight:600}
+.analytics-layout-rows{display:grid;gap:4px;margin:10px 0}
+.analytics-layout-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.analytics-layout-row label{min-width:0;overflow-wrap:anywhere}
+.analytics-layout-order{display:flex;gap:6px;flex-shrink:0}
+.analytics-layout-order button{min-width:36px;min-height:36px;padding:4px 8px}
+@media(max-width:780px){.analytics-layout-order button{min-width:44px;min-height:44px}.analytics-layout-editor{padding:10px}}
