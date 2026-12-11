@@ -11,6 +11,19 @@ const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1:'+server.address().port);
   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+  // Local deterministic benchmark images: browser runner blocks external hosts.
+  // These measure layout/queue overhead, not real CDN transfer or decoder cost.
+  if(url.pathname==='/__sprite-fixture.gif'){res.writeHead(200,{'content-type':'image/gif','cache-control':'public, max-age=3600'});res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));return;}
+  const referer=new URL(req.headers.referer||url.href);
+  const bench=referer.searchParams.get('smoke')?.startsWith('sprite-bench-');
+  if(bench&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({leagueId:url.pathname.split('/').at(-1),theme:'snowfall',spriteStyle:'3d',animatedSprites:referer.searchParams.get('smoke')==='sprite-bench-on',signatures:[]}));return;
+  }
+  if(bench&&url.pathname.startsWith('/api/pilot/read/free-agency/')){
+   const leagueId=url.pathname.split('/').at(-1),names=['Pikachu','Charizard','Gengar','Sinistcha','Garchomp','Mega Crabominable','Mega Garchomp Z','Mega Froslass','Mega Clefable','Mega Glimmora','Mega Dragonite','Mega Scrafty'];
+   const pokemon=Array.from({length:120},(_,i)=>({name:names[i%names.length],points:15-i%15,availability:'available',isMega:names[i%names.length].startsWith('Mega ')}));
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({readOnly:true,league:{leagueId},season:{id:'22222222-2222-4222-8222-222222222222',name:'Demo season'},section:'free-agency',pokemon,available:120,taken:0,unknown:0}));return;
+  }
   const request=new Request(url,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});
   // Browser smoke only: acknowledge the isolated boolean preference write.
   if(req.method==='PUT'&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
@@ -22,6 +35,33 @@ const server=createServer(async(req,res)=>{
    try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
    catch{return new Response('Not found',{status:404});}
   }}});
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')?.startsWith('sprite-bench-')){
+   const html=await response.text();
+   const script=`<script>
+   document.addEventListener('DOMContentLoaded',()=>{
+    const P=window.SBL.pokemon,original=P.animationCandidate;
+    P.staticSpriteUrlCandidates=()=>['/__sprite-fixture.gif'];
+    P.animationCandidate=(name,style)=>{const source=original(name,style);return source?{...source,url:'/__sprite-fixture.gif?name='+encodeURIComponent(name),width:null,height:null}:null;};
+    const start=performance.now(),on=new URLSearchParams(location.search).get('smoke')==='sprite-bench-on';
+    const root=document.querySelector('#viewRoot');let ready=null;
+    const timer=setInterval(()=>{try{
+     const slots=root.querySelectorAll('[data-visible-sprite]');
+     if(!slots.length||!root.querySelector('.fa-grid,.selected-roster-grid,.dv-live'))return;
+     if(ready===null)ready=Math.round(performance.now()-start);
+     if(performance.now()-start<ready+300)return;
+     const m=window.LaminaVisibleSprites.metrics();
+     if(m.loading>3||m.webp>3||m.playing+m.loading>(matchMedia('(max-width: 767px)').matches?12:24))throw Error('Animation scheduler cap exceeded');
+     if(!on&&(m.loading||m.playing))throw Error('Disabled animation loaded');
+     if(on&&P.animationAllowed()&&m.playing===0)throw Error('No visible animation played');
+     const first=[...slots].find(n=>n.dataset.visibleMotion==='playing');
+     if(first){const overlay=first.querySelector('.lm-visible-motion');if(!overlay||getComputedStyle(overlay).objectFit!=='contain')throw Error('Motion sizing not preserved');}
+     const result={view:new URLSearchParams(location.search).get('view'),on,readyMs:ready,slots:slots.length,...m};
+     document.body.dataset.spriteBench=JSON.stringify(result);document.body.dataset.spriteBenchSmoke='passed';clearInterval(timer);
+    }catch(e){document.body.dataset.analyticsError=e.message;clearInterval(timer);}},50);
+   });
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</head>',script+'</head>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='animated-sprites'){
    const html=await response.text();
    const script=`<script>
@@ -219,9 +259,11 @@ async function run(view,size,markers,smoke=''){
  const output=await browserDOM({chrome,size,markers,url:host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')});
  for(const marker of markers)if(!output.includes(marker))throw Error(view+' '+size+' missing '+marker+'\n'+output.match(/<div id="viewRoot"[\s\S]{0,2000}/)?.[0]);
  if(view==='prep'&&/Assess all threats|High threat|Matchup pressure/.test(output))throw Error('Retired threat UI rendered');
+ if(smoke.startsWith('sprite-bench-'))console.log('Synthetic sprite benchmark',output.match(/data-sprite-bench="([^"]*)"/)?.[1]?.replaceAll('&quot;','"'));
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const view of ['rosters','free-agency','stats'])for(const mode of ['off','on'])await run(view,'1440,900',['data-sprite-bench-smoke="passed"'],'sprite-bench-'+mode);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-design-live-smoke="passed"'],'design-live');
  for(const size of ['1440,900','390,844'])await run('settings',size,['data-animated-sprite-smoke="passed"'],'animated-sprites');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');
