@@ -966,7 +966,7 @@ function render(root,data,u,{analysisOnly=false}={}){
    const info=el('details','stat-coverage analytics-coverage-compact');info.append(el('summary','','Admin: replay and roster diagnostics'));
    if(p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays)info.append(el('p','small muted',(p.excludedNonFixtureReplays||0)+' non-fixture or ambiguous replays excluded; '+(p.excludedLegacyOnlyReplays||0)+' legacy-only replays await reconciliation.'));
    if(p?.observedTimingRecoveries)info.append(el('p','small muted',p.observedTimingRecoveries+' player appearances credited from verified fixture replays and documented roster identities; exact transaction timing remains unverified.'));
-   if(unresolvedForms)info.append(el('p','small muted','Some Pokémon could not be matched to the historical roster. Full recorded lineups remain available in battle analysis.'));
+   if(unresolvedForms)info.append(el('p','small muted','Some Pokémon statistics could not be matched to the historical roster. Full recorded lineups remain available in battle analysis.'));
    if(sourceIncomplete)info.append(el('p','small muted',!detail?'Detailed replay data is unavailable.':games.length+' attributed battles; '+detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));
    root.append(info);
  }
