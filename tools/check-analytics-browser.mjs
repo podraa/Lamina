@@ -33,6 +33,6 @@ async function run(view,size,markers){
  console.log('Analytics browser preview passed',view,size);
 }
 try{
- await run('stats','1440,900',['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls']);
+ for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Credited KOs','Full season leaderboard']);
  for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}

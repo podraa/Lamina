@@ -221,3 +221,25 @@
 .analytics-battle-metrics strong{font-size:var(--stat-body,.9375rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .analytics-battle-metrics small{font-size:var(--stat-caption,.8125rem);line-height:1.25}
 @media(max-width:700px){.analytics-board-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:5px}.analytics-board-tabs .section-tab{flex:0 0 auto}.analytics-battle-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.analytics-profile-battle{padding:12px}.analytics-battle-metrics>div:first-child{grid-column:1/-1}}
+
+/* Weekly and season overview, without a carousel or hidden leaders. */
+.analytics-overview-body{display:grid;gap:16px;min-width:0}
+.analytics-overview-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.analytics-overview-metric{display:grid;gap:6px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.analytics-overview-metric strong{font-size:clamp(1.4rem,3vw,2rem);font-variant-numeric:tabular-nums}
+.analytics-leader-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.analytics-leader-grid .analytics-leader-card{display:flex;flex-direction:column;min-width:0;gap:8px;padding:16px}
+.analytics-leader-card h4{margin:0;font-size:1rem}
+.analytics-leader-hero{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;background:none;border:0;color:var(--ink);text-align:left;width:100%;min-width:0;cursor:pointer}
+.analytics-leader-hero .mon-glyph{width:64px;height:64px}
+.analytics-leader-hero>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.analytics-leader-number{font-size:clamp(1.1rem,2.3vw,1.6rem);font-variant-numeric:tabular-nums;white-space:nowrap}
+.analytics-leader-card .stat-hub-link{align-self:flex-start;margin-top:auto}
+@media(max-width:700px){
+ .analytics-overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .analytics-overview-metric{padding:12px}
+ .analytics-leader-grid{grid-template-columns:minmax(0,1fr)}
+ .analytics-leader-grid .analytics-leader-card{padding:12px}
+ .analytics-leader-hero{grid-template-columns:48px minmax(0,1fr) auto;gap:8px}
+ .analytics-leader-hero .mon-glyph{width:48px;height:48px}
+}
