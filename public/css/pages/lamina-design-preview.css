@@ -84,3 +84,13 @@ dialog.dv-dialog[data-mode=dark]{box-shadow:0 8px 24px rgb(0 0 0 / .4)}
 @media(max-width:767px){.dv-comparison{grid-template-columns:minmax(0,1fr);gap:16px}.dv-frame{padding:16px;max-width:100%;gap:24px}.dv-scope .dv-link,.dv-scope .dv-button,.dv-scope .dv-filter{min-height:44px}dialog.dv-dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;padding:16px}.dv-comparison-cell{padding:12px}}
 .dv-frame{max-width:100%}
 @container(max-width:340px){.dv-scope .dv-lead{grid-template-columns:48px minmax(0,1fr);row-gap:4px}.dv-lead .dv-value{grid-column:2;text-align:left}.dv-scope .dv-runner{grid-template-columns:16px 32px minmax(0,1fr) auto}.dv-scope .dv-link{min-height:36px}}
+
+/* Live Season Leaders uses the same reference layout, inherited palette roles
+   and normal workspace sprite renderer. No change to other Stats sections. */
+.dv-live{container-type:inline-size;display:grid;gap:16px;min-width:0}
+#viewRoot .dv-live .analytics-leader-grid{gap:24px}
+#viewRoot .dv-live .dv-page-title{font-size:20px;line-height:28px;font-weight:600}
+body[data-dv-panel-border=true] .dv-live .dv-leaderboard{border:1px solid var(--dv-line)}
+.dv-live .dv-sprite>.mon-glyph{display:grid;place-items:center;min-width:0;min-height:0;width:100%;height:100%;background:none;border:0;box-shadow:none}
+.dv-live .dv-sprite>.mon-glyph>.workspace-sprite{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;background:none;transform:none}
+@media(max-width:767px){#viewRoot .dv-live .analytics-leader-grid{gap:16px}}
