@@ -45,7 +45,8 @@ test('custom form role candidates require observation and confidence is separate
  assert.ok(!I.threatAssessment(enemy,pairs(all,20)).roles.some(r=>r.kind==='Utility'));
  enemy.observedMoves=['Stealth Rock'];assert.ok(I.threatAssessment(enemy,pairs(all,20)).roles.some(r=>r.kind==='Utility'));
 });
-test('live board uses new assessment, not legacy damage-only score',()=>{
- const s=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');const b=s.slice(s.indexOf('function threatPaint'),s.indexOf('function matrix(headers'));
- assert.match(b,/b\.assessment\.score/);assert.match(b,/b\.dataset\.pressure=a\.level/);assert.match(b,/a\.components/);assert.match(b,/a\.roles/);assert.doesNotMatch(b,/x\.score>=70/);
+test('the retired scoring engine is not invoked by the live worksheet',()=>{
+ const s=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.doesNotMatch(s,/function threatPaint|I\.evaluate\(|I\.assessOptions\(|\.assessment\.score|Assess all threats|High threat|Pilot\.coverage\(/);
+ assert.match(s,/W\.typeSummary/);assert.match(s,/W\.utilityRows/);
 });

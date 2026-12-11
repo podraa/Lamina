@@ -19,8 +19,9 @@ test('every scripting id resolves in markup',()=>{
   }
 });
 test('player and spectator sections share the same navigation and data scope',()=>{
-  for(const name of ['home','my-team','rosters','free-agency','season','stats','trades','prep','settings'])
+  for(const name of ['home','my-team','rosters','free-agency','season','stats','trades','settings'])
     assert.ok(html.includes('data-view="'+name+'"'),'Missing section '+name);
+  assert.match(js,/renderAnalyticsNav\(root,'prep'\)/);
   assert.match(js,/\/api\/pilot\/me/);
   assert.match(js,/\/api\/pilot\/read\//);
   assert.match(js,/\/api\/pilot\/my-team\//);

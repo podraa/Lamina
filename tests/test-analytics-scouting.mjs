@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {projectReplayFacts} from '../worker/lamina-replay-facts.mjs';
+const ctx={window:{}};vm.runInNewContext(readFileSync(new URL('../public/js/services/lamina-scouting.js',import.meta.url),'utf8'),ctx);
+const {summarize}=ctx.window.SBL.laminaScouting;
+const aliases=[{showdownUsername:'Alpha',franchiseId:'a',franchiseName:'Azure'},{showdownUsername:'Beta',franchiseId:'b',franchiseName:'Crimson'}];
+const six=['Mew','Pikachu','Ditto','Gengar','Alakazam','Machamp'];
+function replay(id,{preview=true,items=true,ability=true}={}){
+ const a={side:'p1',species:'Mew',sentOut:1,moves:{'Knock Off':2},...(items?{confirmedItems:{Leftovers:1}}:{})};
+ const b={side:'p2',species:'Mew',sentOut:1,moves:{Psychic:1},confirmedItems:{'Choice Scarf':1}};
+ return {replayId:id,replayData:JSON.stringify({parserVersion:9,players:{p1:'Alpha',p2:'Beta'},winner:'Alpha',week:'1',teamRoster:preview?{p1:six,p2:six}:{},mons:{a,b},...(ability?{abilityEvidence:{limited:false,events:[{side:'p1',pokemon:'Mew',kind:'revealed',ability:'Synchronize'},{side:'p2',pokemon:'Mew',kind:'revealed',ability:'Synchronize'}]}}:{}),private:'SECRET'})};
+}
+test('same form on opposite sides stays distinct with battle-level evidence',()=>{
+ const p=projectReplayFacts([replay('gen9-test-1'),replay('gen9-test-2',{preview:false,items:false,ability:false})],aliases,{scouting:true});
+ assert.equal(p.scoutingGames.length,2);assert.ok(!JSON.stringify(p.scoutingGames).includes('SECRET'));
+ const a=summarize(p,'a','mew'),b=summarize(p,'b','mew');
+ assert.equal(a.brought,1);assert.equal(a.previewCovered,1);assert.equal(a.entered,2);
+ assert.equal(a.moveCovered,2);assert.equal(a.moves[0].name,'Knock Off');assert.equal(a.moves[0].games,2);assert.equal(a.moves[0].uses,4);
+ assert.equal(a.itemCovered,1);assert.equal(a.items[0].name,'Leftovers');assert.equal(a.abilityCovered,1);
+ assert.equal(b.items[0].name,'Choice Scarf');assert.equal(b.moves[0].name,'Psychic');
+ assert.equal(summarize(p,'a','pikachu').entered,0);
+ assert.equal(summarize(null,'a','mew').available,false);
+ assert.equal(projectReplayFacts([replay('gen9-test-1')],aliases).scoutingGames,undefined);
+});
+test('bounded scouting projection explicitly flags truncated evidence',()=>{
+ const p=projectReplayFacts(Array.from({length:301},(_,i)=>replay('gen9-test-'+i)),aliases,{scouting:true});
+ assert.equal(p.scoutingGames.length,300);assert.equal(p.scoutingLimited,true);assert.equal(summarize(p,'a','mew').partial,true);
+});

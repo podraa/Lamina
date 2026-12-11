@@ -7,7 +7,7 @@
 <link rel="icon" href="/assets/lamina-mark.svg?v=CP4.241-placeholder" type="image/svg+xml">
 <link rel="stylesheet" href="/css/pages/lamina-workspace.css?v=CP4.321">
 <link rel="stylesheet" href="/css/pages/lamina-presentation.css?v=CP4.326">
-<link rel="stylesheet" href="/css/pages/lamina-prep-pilot.css?v=CP4.262">
+<link rel="stylesheet" href="/css/pages/lamina-prep-pilot.css?v=analytics-2">
 <link rel="stylesheet" href="/css/pages/lamina-mobile.css?v=CP4.313">
 <script src="/js/sbl-themes.js?v=CP4.241" data-palette-only="true" defer></script>
 <script src="/js/pokemon-dex-ids.js?v=CP4.241" defer></script>
@@ -28,7 +28,9 @@
 <script src="/js/services/matchup-intelligence.js?v=CP4.262" defer></script>
 <script src="/js/services/lamina-prep-items.js?v=CP4.241" defer></script>
 <script src="/js/services/lamina-prep-pilot.js?v=CP4.261" defer></script>
-<script src="/js/pages/lamina-prep.js?v=CP4.262" defer></script>
+<script src="/js/services/lamina-scouting.js?v=analytics-1" defer></script>
+<script src="/js/services/lamina-worksheet.js?v=analytics-2" defer></script>
+<script src="/js/pages/lamina-prep.js?v=analytics-2" defer></script>
 <script src="/js/services/lamina-preferences.js?v=CP4.243" defer></script>
 <script src="/js/services/lamina-roster-tools.js?v=CP4.293" defer></script>
 <link rel="stylesheet" href="/css/pages/lamina-roster-tools.css?v=CP4.295">
@@ -44,7 +46,7 @@
 <script src="/js/services/lamina-broadcast-sync.js?v=CP4.371" defer></script>
 <script src="/js/services/lamina-broadcast-desk.js?v=CP4.379" defer></script>
 <link rel="stylesheet" href="/css/pages/lamina-draft-history.css?v=CP4.338">
-<script src="/js/pages/lamina-workspace.js?v=CP4.383" defer></script>
+<script src="/js/pages/lamina-workspace.js?v=analytics-core-1" defer></script>
 <link rel="stylesheet" href="/css/pages/lamina-live-activity.css?v=CP4.346">
 
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
@@ -72,11 +74,9 @@
       <div class="nav-inner">
       <button type="button" data-view="home">Leagues</button>
       <button type="button" data-view="my-team">My Team</button>
-      <button type="button" data-view="stats">Stats</button>
+      <button type="button" data-view="stats">Analytics</button>
       <button type="button" data-view="season">Season</button>
       <button type="button" data-view="rosters">Rosters</button>
-      <button type="button" data-view="draft">Draft</button>
-      <button type="button" data-view="prep">Match Prep</button>
       <button type="button" data-view="free-agency">Free Agency</button>
       <button type="button" data-view="trades">Trades</button>
       <button type="button" id="leagueAdminNav" data-view="admin" hidden>League Admin</button>
@@ -102,7 +102,7 @@
 <nav class="mobile-dock" aria-label="Phone workspace navigation">
 <button type="button" data-mobile-view="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z"/></svg><span>Leagues</span></button>
 <button type="button" data-mobile-view="my-team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0116 0v2"/></svg><span>My Team</span></button>
-<button type="button" data-mobile-view="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V11h4v9M10 20V4h4v16M16 20v-6h4v6"/></svg><span>Stats</span></button>
+<button type="button" data-mobile-view="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V11h4v9M10 20V4h4v16M16 20v-6h4v6"/></svg><span>Analytics</span></button>
 <button type="button" data-mobile-view="season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Season</span></button>
 <button type="button" id="mobileMore" aria-haspopup="dialog" aria-controls="mobileWorkspaceMenu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>More</span></button>
 </nav>

@@ -27,10 +27,10 @@ test('speed solver handles tie, maximum and trick room explicitly',()=>{
  assert.deepEqual(plain(P.minimumSpeedEV(ev=>100+ev/4,101,true)),{ev:0,speed:100});
  assert.equal(P.minimumSpeedEV(()=>null,100),null);assert.equal(P.minimumSpeedEV(()=>100,null),null);
 });
-test('pilot UI is wired to central evidence and mechanics, with distinct saved layout',()=>{
+test('worksheet UI uses factual comparisons and retains central mechanics',()=>{
  const js=read('js/pages/lamina-prep.js'),html=read('lamina-workspace.html'),css=read('css/pages/lamina-prep-pilot.css');
- for(const pattern of [/lp-selection-strip/,/I\.assessOptions/,/Pilot\.coverage/,/Pilot\.minimumSpeedEV/,/C\.calculateDamage/,/prepPilotLayout:payload/,/lp-damage-track/,/lp-speed-ladder/,/Advanced battle conditions/,/renderGeneration/])assert.match(js,pattern);
- assert.doesNotMatch(js,/persist\(\{prepLayout:payload\}|getSupabase|innerHTML\s*=/);
+ for(const pattern of [/lp-selection-strip/,/W\.typeSummary/,/W\.utilityRows/,/W\.speedBenchmarks/,/Pilot\.minimumSpeedEV/,/C\.calculateDamage/,/lp-damage-track/,/lp-speed-ladder/,/Advanced battle conditions/,/renderGeneration/])assert.match(js,pattern);
+ assert.doesNotMatch(js,/I\.evaluate\(|I\.assessOptions\(|Pilot\.coverage\(|Assess all threats|Matchup pressure|persist\(\{prepLayout:payload\}|getSupabase|innerHTML\s*=/);
  assert.ok(html.indexOf('lamina-prep-pilot.js')<html.indexOf('lamina-prep.js'));
  assert.match(css,/prefers-reduced-motion/);assert.match(css,/@media\(max-width:700px\)/);
 });
