@@ -129,9 +129,9 @@ function render(root,data,ui){
     remote=x;
   }catch(e){readError='Saved worksheet unavailable. Retry by reopening this matchup.';}
   if(run!==token||!valid())return;
-  const conflict=!!(draft&&remote&&draft.revision!==remote.revision);
+  let conflict=!!(draft&&remote&&draft.revision!==remote.revision);
   let selected=(draft?.selected??remote?.selected??state.selections[selectionKey]??[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
-  let revision=draft?.revision??remote?.revision??null;
+  let revision=draft?draft.revision:remote?.revision??null;
   let noteValue=draft?.notes??remote?.notes??'',saving=false;
   const worksheetNotes=el('textarea');worksheetNotes.rows=4;worksheetNotes.maxLength=8000;worksheetNotes.value=noteValue;worksheetNotes.setAttribute('aria-label','Private matchup notes');
   const saveFeedback=el('p','small muted');saveFeedback.setAttribute('aria-live','polite');
@@ -176,15 +176,16 @@ function render(root,data,ui){
   const saveSix=btn('Save private worksheet',async()=>{
     if(saving||!remote||conflict||!valid()||run!==token)return;
     saving=true;saveSix.disabled=true;reloadSaved.disabled=true;saveFeedback.textContent='Saving worksheet…';
-    const snapshot={selected:[...selected],notes:worksheetNotes.value};
+    const snapshot={revision,selected:[...selected],notes:worksheetNotes.value};
     try{
-      const response=await fetch(endpoint,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-expected-account':scope.split('|')[0]},body:JSON.stringify({...scopeFields,revision,...snapshot})});
+      const response=await fetch(endpoint,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-expected-account':scope.split('|')[0]},body:JSON.stringify({...scopeFields,...snapshot})});
       const result=await response.json();
+      if(response.status===409)conflict=true;
       if(!response.ok||!result.saved||!same(result))throw Error(result.error||'Save not confirmed');
       if(!valid())return;revision=result.revision;remote=result;
       const current=state.worksheetDrafts[selectionKey];
-      if(!current||(JSON.stringify(current.selected)===JSON.stringify(snapshot.selected)&&current.notes===snapshot.notes))delete state.worksheetDrafts[selectionKey];
-      else state.worksheetDrafts[selectionKey]={...current,revision};
+      if(!current||(current.revision===snapshot.revision&&JSON.stringify(current.selected)===JSON.stringify(snapshot.selected)&&current.notes===snapshot.notes))delete state.worksheetDrafts[selectionKey];
+      else if(current.revision===snapshot.revision)state.worksheetDrafts[selectionKey]={...current,revision};
       if(run===token&&valid())saveFeedback.textContent=state.worksheetDrafts[selectionKey]?'Saved earlier changes. New edits remain unsaved.':'Saved to your account. Available on other devices.';
     }catch(e){if(run===token&&valid())saveFeedback.textContent=e.message;}
     finally{saving=false;if(run===token&&valid()){saveSix.disabled=!remote||conflict;reloadSaved.disabled=false;}}
