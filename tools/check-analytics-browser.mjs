@@ -36,6 +36,25 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='design-live'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const root=document.querySelector('#viewRoot'),live=root?.querySelector('.dv-live'),cards=live?[...live.querySelectorAll('.dv-leaderboard')]:[];
+    if(stage===0&&cards.length===4){
+      const card=cards.find(c=>c.querySelector('.dv-lead'));
+      if(!card)return;
+      for(const c of cards){if(getComputedStyle(c).backgroundImage!=='none')throw Error('Live leaderboard uses gradient');if(c.getBoundingClientRect().right>document.documentElement.clientWidth+1)throw Error('Live leaderboard overflows viewport');}
+      const sprite=card.querySelector('.dv-lead .mon-glyph');if(getComputedStyle(sprite).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('Sprite tile remains');
+      const before=getComputedStyle(card).backgroundColor,theme=document.querySelector('#themeSelect');theme.value='cobalt';theme.dispatchEvent(new Event('change'));
+      if(getComputedStyle(card).backgroundColor===before)throw Error('Live card did not follow palette');
+      card.querySelector('.dv-lead').click();stage++;
+    }else if(stage===1&&document.querySelector('dialog[open].stat-analysis-drawer')){document.querySelector('dialog[open].stat-analysis-drawer').close();live.querySelector('.dv-link').click();stage++;}
+    else if(stage===2&&root.querySelector('.stat-board-shell:not([hidden])')){document.body.dataset.designLiveSmoke='passed';clearInterval(timer);}
+   }catch(e){document.body.dataset.designLiveSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='design-v1'){
    const html=await response.text();
    // Test-only isolated fixture: exercise actual reference component, never grant admin permissions.
@@ -203,6 +222,7 @@ async function run(view,size,markers,smoke=''){
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const size of ['1440,900','390,844'])await run('stats',size,['data-design-live-smoke="passed"'],'design-live');
  for(const size of ['1440,900','390,844'])await run('settings',size,['data-animated-sprite-smoke="passed"'],'animated-sprites');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');
  for(const size of ['1440,900','390,844'])for(const view of ['stats','prep'])await run(view,size,['data-ui-consistency-smoke="passed"'],'consistency');
