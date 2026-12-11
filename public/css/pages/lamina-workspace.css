@@ -545,3 +545,5 @@ body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surfa
 .elo-history-panel .elo-table td select{min-width:145px;width:100%;max-width:220px}
 .elo-history-panel .elo-table input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent,#64748b)}
 @media(max-width:640px){.elo-history-panel .elo-toolbar button{flex:1 1 140px}.elo-history-panel .elo-table{min-width:680px}.elo-history-panel .elo-manual-row button{width:100%}}
+
+.fixture-prep-stack{display:grid;grid-template-rows:1fr auto;gap:5px;min-width:0}.fixture-prep-stack>.fixture-card{height:100%;width:100%;min-width:0}.fixture-prepare{justify-self:end;margin:0 4px 5px}

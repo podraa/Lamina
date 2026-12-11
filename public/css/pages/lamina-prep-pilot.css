@@ -138,3 +138,8 @@
  .analytics-prep-disclosure{padding:10px}
  .analytics-utility-row{font-size:13px}
 }
+
+.analytics-worksheet-save{margin:16px 0 0;padding:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;display:grid;gap:10px}
+.analytics-worksheet-save h4{margin:0}
+.analytics-worksheet-save textarea{box-sizing:border-box;width:100%;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical}
+.analytics-worksheet-save:empty{display:none}

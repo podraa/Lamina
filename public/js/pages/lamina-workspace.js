@@ -357,8 +357,8 @@ async function refreshView(force=false){
      const [pool,rules]=await Promise.all([readSection('free-agency',force),leagueRules(force).catch(()=>null)]);data={...pool,leagueRules:rules};
    }
    else if(view==='prep'){
-     const [rosters,team,note,performance]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1').catch(()=>null)]);
-     data={rosters,team,note,performance:performance?.league?.leagueId===league?performance:null};
+     const [rosters,team,note,performance,fixtures]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1').catch(()=>null),readSection('season',force).catch(()=>null)]);
+     data={rosters,team,note,performance:performance?.league?.leagueId===league?performance:null,fixtures:fixtures?.league?.leagueId===league&&fixtures?.season?.id===rosters?.season?.id?fixtures:null};
    }
    else if(view==='replays'){
      data=await readSection('replays',force);
@@ -845,7 +845,12 @@ function renderSeason(root,data){
      const result=results[idx],mine=[m.home,m.away].includes(active),inter=crossover(m),tile=btn('',()=>void openWorkspaceAnalysis(data,a=>a.fixture({home:m.home,away:m.away,week:round.week,result,inter,resultsKnown:Array.isArray(data.results)})),'fixture-card fixture-detail-trigger'+(mine?' fixture-own':'')+(inter?' fixture-interconference':''));if(inter)tile.append(el('span','fixture-crossover-label','Interconference'));
      const middle=el('div','fixture-score'+(result?' fixture-final':''));middle.append(el('strong','',result?result.homeScore+' : '+result.awayScore:'vs'));
      if(result)middle.append(el('small','','Final'));
-     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);tile.setAttribute('aria-label','View matchup: '+m.home+' vs '+m.away+(inter?' · Interconference':''));tile.append(el('span','fixture-view-hint','Match details ›'));matches.append(tile);
+     const body=el('div','fixture-teams');body.append(chooseTeam(m.home,result?.winner===m.home),middle,chooseTeam(m.away,result?.winner===m.away));tile.append(body);tile.setAttribute('aria-label','View matchup: '+m.home+' vs '+m.away+(inter?' · Interconference':''));tile.append(el('span','fixture-view-hint','Match details ›'));
+     const opponent=mine?teamMap.get(m.home===active?m.away:m.home):null;
+     if(mine&&opponent?.franchise?.franchiseId){
+       const stack=el('div','fixture-prep-stack'),prepare=btn('Prepare matchup',()=>{const state=uiState('prep');state.fixtureTarget={seasonId:data.season?.id,opponentId:opponent.franchise.franchiseId,week:round.week};setView('prep');},'small-button fixture-prepare');
+       stack.append(tile,prepare);matches.append(stack);
+     }else matches.append(tile);
    }
    return matches;
  };
