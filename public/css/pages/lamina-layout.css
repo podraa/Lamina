@@ -252,4 +252,4 @@ html[data-sbl-animated-sprites=true] .fa-tile:hover .workspace-sprite{transform:
 .account-sprite-motion small{line-height:1.5}
 .account-sprite-switch{min-width:70px;flex:none;min-height:44px}
 .account-sprite-switch[aria-checked=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-@media(max-width:480px){.account-sprite-motion{gap:12px}.sprite-choice .mon-glyph{width:44px;height:44px}}
+@media(max-width:480px){.account-sprite-motion{gap:12px}.sprite-choice :is(.mon-glyph,.workspace-sprite){width:44px;height:44px}}
