@@ -704,63 +704,75 @@ function render(root,data,u,{analysisOnly=false}={}){
  }
  function flowBoard(parent){
    const result=section(parent,'Damage & Recovery','Explore recorded health changes across the season.');
-   const categories=[...new Set(games.flatMap(g=>(g.hpFlow?.rows||[]).map(r=>r.category)))].sort();
-   const controls=fields(parent,[['direction','View',[['damage','Damage sources'],['healing','Recovery sources']]],['category','Category',[['all','All categories'],...categories.map(c=>[c,c])]],['group','Rank by',[['effect','Effect'],['source','Who caused it'],['target','Whose HP changed'],['pair','Effect and Pokémon']]]],'hp-flow');
-   parent.append(result);
-   watch(controls,()=>{
-     const selection=games,covered=selection.filter(g=>g.hpFlow),direction=controls.direction.value,category=controls.category.value,group=controls.group.value;
-     const rows=covered.flatMap(g=>g.hpFlow.rows).filter(x=>x.direction===direction&&(category==='all'?x.category!=='HP redistribution':x.category===category));
+   state.controls=state.controls||{};
+   const saved=state.controls['hp-flow-v2']||(state.controls['hp-flow-v2']={direction:'damage',category:'all',group:'effect'});
+   const tabs=el('div','stat-story-controls health-flow-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Health change');
+   const options=[['damage','Damage'],['healing','Recovery'],['redistribution','HP redistribution']];
+   for(const [key,label] of options){const b=btn(label,()=>{saved.direction=key;saved.category='all';paint();},'stat-story-filter');b.dataset.healthDirection=key;tabs.append(b);}
+   parent.append(tabs,result);
+   function paint(){
+     const selection=games,covered=selection.filter(g=>g.hpFlow),direction=saved.direction,group=saved.group;
+     const allRows=covered.flatMap(g=>g.hpFlow.rows||[]).filter(x=>direction==='redistribution'?x.category==='HP redistribution':x.direction===direction&&x.category!=='HP redistribution');
+     const available=new Set(allRows.map(x=>x.category));
+     if(saved.category!=='all'&&!available.has(saved.category))saved.category='all';
+     const category=saved.category,rows=allRows.filter(x=>category==='all'||x.category===category);
+     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.healthDirection===direction));
      const partial=covered.length!==selection.length||covered.some(g=>g.hpFlow.unknownEvents>0||g.hpFlow.limited||g.unresolvedRosterForms);
-     const unit=category==='HP redistribution'?'HP redistributed':direction==='damage'?'HP lost':'HP restored';
-     const total=rows.reduce((n,x)=>n+numeric(x.amount),0),events=rows.reduce((n,x)=>n+numeric(x.events),0);
+     const unit=direction==='redistribution'?'HP redistributed (absolute changes)':direction==='damage'?'HP lost':'HP restored';
+     const total=rows.reduce((n,x)=>n+numeric(x.amount),0),events=rows.reduce((n,x)=>n+numeric(x.events),0),allTotal=allRows.reduce((n,x)=>n+numeric(x.amount),0);
      const hp=x=>format(x,1)+'%';
      result.replaceChildren();
      const summary=el('div','analytics-flow-summary');
-     for(const [label,value,hint] of [[unit,covered.length?hp(total):'N/A','Recorded total'],['Full health bars',covered.length?format(total/100,2):'N/A','100% equals one full bar'],['Recorded events',covered.length?format(events):'N/A','Number of health changes'],['Replay coverage',covered.length+' / '+selection.length,partial?'Incomplete records':'Replays with health tracking']]){
+     for(const [label,value,hint] of [[unit,covered.length?hp(total):'N/A','Recorded total'],['Unassigned source',covered.length?hp(rows.filter(x=>!x.sourceFormId||!x.sourceTeam).reduce((n,x)=>n+numeric(x.amount),0)):'N/A','Source not verified'],['Recorded events',covered.length?format(events):'N/A','Number of health changes'],['Replay coverage',covered.length+' / '+selection.length,partial?'Incomplete records':'Replays with health tracking']]){
        const tile=el('div','analytics-flow-metric');tile.append(el('small','muted',label),el('strong','',value),el('small','muted',hint));summary.append(tile);
      }
      result.append(summary,el('p','small muted',partial?'Showing recorded amounts only; some health changes or replays are missing. Missing records are not counted as zero.':'Showing recorded amounts. These are actual HP changes, not KO or assist credit.'));
-     const info=el('details','analytics-flow-info');info.append(el('summary','','About these statistics'),el('p','small muted','100% is one full health bar. Totals combine actual changes across multiple Pokémon and battles, not a single Pokémon’s maximum HP. Unused healing and overkill are not counted. HP redistribution is separate.'));result.append(info);
+     const info=el('details','analytics-flow-info');info.append(el('summary','','About these statistics'),el('p','small muted','100% is one full health bar. Totals combine actual changes across multiple Pokémon and battles, not a single Pokémon’s maximum HP. Unused healing and overkill are not counted. HP redistribution is separate: gains and losses are absolute recorded changes, not damage or healing.'));result.append(info);
      const breakdown=new Map(),totals=new Map(),categoryTotals=new Map();
      for(const x of rows){
        const source=flowName(x,'source'),target=flowName(x,'target');
-       const label=group==='source'?source+(x.sourceTeam?' · '+x.sourceTeam:''):group==='target'?target+' · '+x.targetTeam:group==='pair'?x.effect+' · '+source+(x.sourceTeam?' · '+x.sourceTeam:'')+' → '+target+' · '+x.targetTeam:x.category+' · '+x.effect;
-       const k=JSON.stringify([x.category,x.effect,x.source,x.sourceTeam,flowForm(x,'source'),x.target,x.targetTeam,flowForm(x,'target')]);const r=breakdown.get(k)||{...x,amount:0,events:0,rankLabel:label};r.amount+=numeric(x.amount);r.events+=numeric(x.events);breakdown.set(k,r);
-       const row=totals.get(label)||{label,amount:0,events:0};row.amount+=numeric(x.amount);row.events+=numeric(x.events);totals.set(label,row);
-       const c=categoryTotals.get(x.category)||{label:x.category,amount:0,events:0};c.amount+=numeric(x.amount);c.events+=numeric(x.events);categoryTotals.set(x.category,c);
+       const verified=!!x.sourceFormId&&!!x.sourceTeam;
+       const label=group==='source'?(verified?source+' · '+x.sourceTeam:'Unassigned source'):group==='target'?target+(x.targetTeam?' · '+x.targetTeam:''):x.effect+(direction==='redistribution'?' · '+(x.direction==='healing'?'HP gained':'HP lost'):'');
+       const rankKey=JSON.stringify(group==='source'?(verified?[x.sourceFormId,x.sourceTeam]:['unassigned']):group==='target'?[flowForm(x,'target'),x.targetTeam,x.target]:[x.category,x.effect,direction==='redistribution'?x.direction:null]);
+       const k=JSON.stringify([x.direction,x.category,x.effect,x.source,x.sourceTeam,flowForm(x,'source'),x.target,x.targetTeam,flowForm(x,'target')]);const r=breakdown.get(k)||{...x,amount:0,events:0,rankLabel:label,rankKey};r.amount+=numeric(x.amount);r.events+=numeric(x.events);breakdown.set(k,r);
+       const row=totals.get(rankKey)||{key:rankKey,label,amount:0,events:0};row.amount+=numeric(x.amount);row.events+=numeric(x.events);totals.set(rankKey,row);
      }
+     for(const x of allRows){const c=categoryTotals.get(x.category)||{label:x.category,amount:0,events:0};c.amount+=numeric(x.amount);c.events+=numeric(x.events);categoryTotals.set(x.category,c);}
      const ranked=[...totals.values()].sort((a,b)=>b.amount-a.amount||a.label.localeCompare(b.label)),details=[...breakdown.values()].sort((a,b)=>b.amount-a.amount);
      const dashboard=el('div','analytics-flow-dashboard'),categoriesPanel=el('section','analytics-flow-panel'),ranking=el('section','analytics-flow-panel');
-     categoriesPanel.append(el('h3','','By category'),el('p','small muted','Share of recorded '+(direction==='damage'?'HP lost':'HP restored')+' in this selection.'));
+     categoriesPanel.append(el('h3','','Breakdown'),el('p','small muted','Select a category to narrow the ranking. Shares always refer to the full selected health-change type.'));
+     const all=btn('All categories',()=>{saved.category='all';paint();},'stat-story-filter health-flow-all');all.setAttribute('aria-pressed',String(category==='all'));categoriesPanel.append(all);
      const categoryRows=[...categoryTotals.values()].sort((a,b)=>b.amount-a.amount||a.label.localeCompare(b.label));
      for(const c of categoryRows){
-       const button=btn('',()=>{controls.category.value=c.label;controls.category.dispatchEvent(new Event('change'));},'analytics-flow-category');
-       const top=el('div','analytics-flow-row-label'),bar=el('div','analytics-flow-track'),fill=el('span');fill.style.width=(total>0?Math.min(100,c.amount/total*100):0)+'%';bar.append(fill);
-       top.append(el('strong','',c.label),el('strong','',total>0?format(c.amount/total*100,1)+'%':'0%'));button.append(top,bar,el('small','muted',hp(c.amount)+' · '+format(c.events)+' events'));categoriesPanel.append(button);
+       const button=btn('',()=>{saved.category=category===c.label?'all':c.label;paint();},'analytics-flow-category');button.setAttribute('aria-pressed',String(category===c.label));
+       const top=el('div','analytics-flow-row-label'),bar=el('div','analytics-flow-track'),fill=el('span');fill.style.width=(allTotal>0?Math.min(100,c.amount/allTotal*100):0)+'%';bar.append(fill);
+       top.append(el('strong','',c.label),el('strong','',allTotal>0?format(c.amount/allTotal*100,1)+'%':'0%'));button.append(top,bar,el('small','muted',hp(c.amount)+' · '+format(c.events)+' events'));categoriesPanel.append(button);
      }
      if(!categoryRows.length)childrenEmpty(categoriesPanel,'No recorded health changes','');
-     if(category!=='all')categoriesPanel.append(btn('Show all categories',()=>{controls.category.value='all';controls.category.dispatchEvent(new Event('change'));},'small-button'));
-     ranking.append(el('h3','','Leading '+(group==='effect'?'effects':group==='source'?'sources':group==='target'?'recipients':'interactions')),el('p','small muted','Select a row to see its Pokémon breakdown.'));
+     ranking.append(el('h3','',category==='all'?'Rankings':category+' rankings'));
+     const grouping=el('div','stat-story-controls health-flow-group');grouping.setAttribute('role','group');grouping.setAttribute('aria-label','Rank by');
+     for(const [key,label] of [['effect','Effect'],['source','Source Pokémon'],['target','Recipient Pokémon']]){const b=btn(label,()=>{saved.group=key;paint();},'stat-story-filter');b.setAttribute('aria-pressed',String(group===key));grouping.append(b);}
+     ranking.append(grouping,el('p','small muted',group==='source'?'Only verified Pokémon are named as sources; other changes remain unassigned.':'Select a row to see the recorded interactions.'));
      const drill=el('div','analytics-flow-drill'),rankList=el('div','analytics-flow-rank-list');
      let active=null;
-     const showDetail=label=>{
-       active=label;for(const b of rankList.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.flowLabel===label));
-       drill.replaceChildren();if(label===null){drill.hidden=true;return;}drill.hidden=false;
-       const matches=details.filter(x=>x.rankLabel===label),head=el('div','analytics-flow-drill-head');head.append(el('h4','',label),btn('Close',()=>showDetail(null),'small-button'));drill.append(head);
+     const showDetail=key=>{
+       active=key;for(const b of rankList.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.flowKey===key));
+       drill.replaceChildren();if(key===null){drill.hidden=true;return;}drill.hidden=false;
+       const matches=details.filter(x=>x.rankKey===key),head=el('div','analytics-flow-drill-head');head.append(el('h4','',ranked.find(x=>x.key===key)?.label||'Recorded interactions'),btn('Close',()=>showDetail(null),'small-button'));drill.append(head);
        for(const x of matches.slice(0,10)){const item=el('div','analytics-flow-interaction'),source=el('div'),target=el('div'),value=el('div');
          if(x.source)source.append(icon('taken',x.source));source.append(el('strong','',flowName(x,'source')),el('small','muted',x.sourceTeam||'Unassigned'));
          if(x.target)target.append(icon('taken',x.target));target.append(el('strong','',flowName(x,'target')),el('small','muted',x.targetTeam||'Unassigned'));
-         value.append(el('strong','',hp(x.amount)),el('small','muted',format(x.events)+' events'));item.append(source,el('span','muted','→'),target,value);drill.append(item);
+         value.append(el('strong','',hp(x.amount)),el('small','muted',x.effect+(direction==='redistribution'?' · '+(x.direction==='healing'?'HP gained':'HP lost'):'')+' · '+format(x.events)+' events'));item.append(source,el('span','muted','→'),target,value);drill.append(item);
        }
        if(matches.length>10)reveal(drill,'All '+matches.length+' interactions',b=>detailTable(b,matches));
      };
      for(const [i,x] of ranked.slice(0,10).entries()){
-       const b=btn('',()=>showDetail(active===x.label?null:x.label),'analytics-flow-rank');b.dataset.flowLabel=x.label;b.setAttribute('aria-pressed','false');
+       const b=btn('',()=>showDetail(active===x.key?null:x.key),'analytics-flow-rank');b.dataset.flowKey=x.key;b.setAttribute('aria-pressed','false');
        const top=el('div','analytics-flow-row-label'),bar=el('div','analytics-flow-track'),fill=el('span');fill.style.width=(ranked[0]?.amount>0?Math.min(100,x.amount/ranked[0].amount*100):0)+'%';bar.append(fill);
        const label=el('span','analytics-flow-rank-name');label.append(el('small','muted',String(i+1)),el('strong','',x.label));top.append(label,el('strong','',hp(x.amount)));b.append(top,bar,el('small','muted',format(x.events)+' events · '+(x.events>0?hp(x.amount/x.events)+' per event':'No event count')));rankList.append(b);
      }
      ranking.append(rankList);if(!ranked.length)childrenEmpty(ranking,'No recorded results','');dashboard.append(categoriesPanel,ranking);result.append(dashboard,drill);drill.hidden=true;
-     function detailTable(parent,items){table(parent,['Category','Effect','Who caused it','Whose HP changed','HP (%)','Events'],items.map(x=>[x.category,x.effect,flowName(x,'source')+(x.sourceTeam?' · '+x.sourceTeam:''),flowName(x,'target')+(x.targetTeam?' · '+x.targetTeam:''),format(x.amount,1),x.events]));}
+     function detailTable(parent,items){table(parent,['Category','Effect','Source','Recipient','HP (%)','Events'],items.map(x=>[x.category,x.effect+(direction==='redistribution'?' · '+(x.direction==='healing'?'HP gained':'HP lost'):''),flowName(x,'source')+(x.sourceTeam?' · '+x.sourceTeam:''),flowName(x,'target')+(x.targetTeam?' · '+x.targetTeam:''),format(x.amount,1),x.events]));}
      reveal(result,'Full ranking · '+ranked.length+' records',b=>table(b,['#','Record',unit+' (%)','Events'],ranked.map((x,i)=>[i+1,x.label,format(x.amount,1),x.events])));
      reveal(result,'Full Pokémon breakdown · '+details.length+' interactions',b=>{const search=el('input'),list=el('div');search.type='search';search.placeholder='Filter Pokémon, effect or franchise';search.setAttribute('aria-label','Filter Pokémon health breakdown');const paint=()=>{const q=search.value.trim().toLowerCase();list.replaceChildren();detailTable(list,details.filter(x=>[x.category,x.effect,x.source,x.sourceTeam,x.target,x.targetTeam].join(' ').toLowerCase().includes(q)));};search.addEventListener('input',paint);b.append(search,list);paint();});
      if(direction==='damage'&&(category==='all'||category==='HP expenditure')){
@@ -770,7 +782,8 @@ function render(root,data,u,{analysisOnly=false}={}){
        const label=(species,team)=>species?append(el('span','mon-name'),icon('taken',species),el('span','',species+(team?' · '+team:''))):'Unknown';
        table(b,['Move','Attacker','Substitute owner','Hits','Breaks'],[...hits.values()].sort((a,b)=>b.hits-a.hits).map(x=>[x.move,label(x.source,x.sourceTeam),label(x.target,x.targetTeam),x.hits,x.breaks]));});
      }
-   });
+   }
+   paint();
  }
  function utilisation(parent,roster,selection){
    const u=rosterUtilisation(selection,roster),section=el('section','analytics-utilisation');
