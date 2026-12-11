@@ -118,7 +118,7 @@ function render(root,data,ui){
   return mon.movePending;
  }
  async function load(){
-  const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();sectionHooks.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
+  const run=++token,measure=ui.canAudit?.()===true,loadStarted=performance.now();let readyMeasurement=null,selectionMeasurement=null;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();sectionHooks.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
   const week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
   const privateAllowed=!!myId&&rosterId(left)===myId&&data.team?.season?.id===seasonId&&data.team?.league?.leagueId===leagueId;
@@ -274,10 +274,20 @@ function render(root,data,ui){
   covSide.append(new Option('Your team','0'),new Option('Opponent','1'));
   covCategory.append(new Option('All attacks','all'),new Option('Physical','physical'),new Option('Special','special'));
   covMode.append(new Option('Catalogue + observed','all'),new Option('Observed only','seen'));
-  let covToken=0,covType=null;
+  let covToken=0,covType=null;const auditPanel=el('details','lp-disclosure'),auditOutput=el('textarea');auditPanel.dataset.prepCoverageAudit='true';auditOutput.readOnly=true;auditOutput.rows=12;auditOutput.setAttribute('aria-label','Read-only coverage audit report');const auditCopy=btn('Copy report',async()=>{if(!ui.canAudit?.()||!valid())return;try{await navigator.clipboard.writeText(auditOutput.value);auditCopy.textContent='Copied';}catch{auditOutput.focus();auditOutput.select();auditCopy.textContent='Select and copy the report';}});
   const covTeams=()=>covSide.value==='1'?[theirs,ours]:[ours,theirs];
   function fillCoverageMons(){const [attackers]=covTeams();covMon.replaceChildren();for(const m of attackers)covMon.append(new Option(m.name,m.name));covType=null;}
   fillCoverageMons();
+  // These are locally derived diagnostics of the already authorized catalogue and scouting payload.
+  // No new privileged endpoint, writes, private notes, selected six or replay URLs.
+  function apiCount(start,end){return performance.getEntriesByType('resource').filter(e=>{try{const u=new URL(e.name,location.href);return u.origin===location.origin&&u.pathname.startsWith('/api/pilot/')&&e.startTime>=start&&e.responseEnd<=end;}catch{return false;}}).length;}
+  function refreshAudit(){
+    if(!measure||!ui.canAudit?.()||!valid()||run!==token)return;
+    const [attackers]=covTeams(),mon=attackers.find(x=>x.name===covMon.value),intel=SBL.matchupIntelligence;if(!mon||!intel)return;
+    const d=data.prepAudit||{},report=W.coverageAudit(mon,intel,M,{category:covCategory.value,seenOnly:covMode.value==='seen',catalogueVersion:profiles.version});
+    auditOutput.value=JSON.stringify({scope:{leagueId,seasonId},...report,measurements:{scoutingReadMs:d.scoutingReadMs??null,decodedScoutingJsonBytes:d.scoutingJsonBytes??null,scoutingGames:d.scoutingGames??null,scoutingSource:d.scoutingSource??null,matchupReady:readyMeasurement,selection:selectionMeasurement,note:'Local timing, not wire bytes. API counts are completed same-origin resource timing entries within the measured windows; cached or concurrent requests may affect counts.'}},null,2);auditCopy.textContent='Copy report';
+  }
+  if(measure){auditPanel.append(el('summary','','Admin: coverage evidence audit'),el('p','small muted','Read-only report of the selected form and the exact current filters. Copy this report to investigate missing moves.'),auditCopy,auditOutput);auditPanel.addEventListener('toggle',()=>{if(auditPanel.open)refreshAudit();});}
   function coveragePaint(){
     const [attackers,targets]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);if(!mon)return;
     const intel=SBL.matchupIntelligence;if(!intel)return;
@@ -293,11 +303,11 @@ function render(root,data,ui){
     if(covType){const t=c.types.find(x=>x.type===covType);if(t){const panel=el('section','analytics-coverage-moves');panel.append(el('h4','',covType+' damaging moves'));for(const m of t.moves.slice().sort((a,b)=>b.power-a.power||a.name.localeCompare(b.name))){const row=el('div','analytics-coverage-move');row.append(el('strong','',m.name),el('span','',m.category+' · '+m.power+' BP'),el('small','muted',m.evidence==='observed'?'Observed':'Catalogue possibility'));panel.append(row);}covBody.append(panel);}}
     const grid=el('div','analytics-coverage-opponents');
     for(const {mon:target,attacks} of c.pairs){const options=attacks.filter(a=>!covType||a.type===covType).sort((a,b)=>(b.estimatedPercent??-1)-(a.estimatedPercent??-1)),best=options.find(a=>a.estimatedPercent!==null),superTypes=[...new Set(options.filter(a=>a.multiplier>=2&&a.estimatedPercent!==null&&a.estimatedPercent>=20).map(a=>a.type))];const tile=el('article','analytics-coverage-target');tile.append(icon('taken',target.name),el('strong','',target.name),typePills(target),el('small','muted',best?best.name+' · '+best.category+' · ~'+best.estimatedPercent+'% baseline':'Damage unassessed'),el('small','',superTypes.length?'Meaningful 2×+ types: '+superTypes.join(', '):'No established meaningful 2×+ candidate'));grid.append(tile);}
-    covBody.append(grid);
+    covBody.append(grid);if(measure&&auditPanel.open)refreshAudit();
   }
   async function coverageLoad(){const [attackers]=covTeams(),mon=attackers.find(x=>x.name===covMon.value),n=++covToken;if(!mon)return;covStatus.textContent='Loading exact-form move candidates…';await movesFor(mon,profiles.version);if(n!==covToken||run!==token||!valid())return;covStatus.textContent=mon.moveEvidenceStatus==='available'?'Catalogue candidates, not verified league legality. Neutral uninvested standard baseline; no abilities, items, field effects or conditional moves.':'Exact-form move evidence unavailable. Retry to check again.';coveragePaint();}
   covSide.addEventListener('change',()=>{fillCoverageMons();void coverageLoad();});covMon.addEventListener('change',()=>{covType=null;void coverageLoad();});covCategory.addEventListener('change',()=>{covType=null;coveragePaint();});covMode.addEventListener('change',()=>{covType=null;coveragePaint();});
-  coverage.panel.append(append(el('div','lp-toolbar'),select(covSide,'Attacking side'),select(covMon,'Pokémon'),select(covCategory,'Move category'),select(covMode,'Move evidence'),btn('Retry',()=>void coverageLoad())),covStatus,covBody);set('coverage',coverage);sectionHooks.set('coverage',()=>{if(!covBody.children.length)void coverageLoad();});
+  coverage.panel.append(append(el('div','lp-toolbar'),select(covSide,'Attacking side'),select(covMon,'Pokémon'),select(covCategory,'Move category'),select(covMode,'Move evidence'),btn('Retry',()=>void coverageLoad())),covStatus,covBody);if(measure)coverage.panel.append(auditPanel);set('coverage',coverage);sectionHooks.set('coverage',()=>{if(!covBody.children.length)void coverageLoad();});
   const utility=card('Utility finder','Find what each roster can do. Observed moves are distinguished from catalogue possibilities.');
   const utilityMode=el('select'),utilityRoster=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
   utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'),new Option('Catalogue possibilities only','possible'));utilityRoster.setAttribute('aria-label','Your utility roster');utilityRoster.append(new Option('Full roster','all'),new Option('Selected Pokémon','selected'));
@@ -417,8 +427,9 @@ function render(root,data,ui){
   const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
   for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),...(perf?.source==='synthetic-preview'?[]:[link('Watch replay','https://replay.pokemonshowdown.com/'+id)])));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=false;history.append(el('summary','','Opponent replay history'),matches.panel);scouting.panel.append(history);
-  function updateSelection(){state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();}
+  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
   plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();fillAttack();layoutPaint();
+  if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now(),start=data.prepAudit?.startedAt;readyMeasurement={matchupToNextFrameMs:Math.round(end-loadStarted),initialLoadToNextFrameMs:Number.isFinite(start)?Math.round(end-start):null,completedApiRequestsDuringMatchup:apiCount(loadStarted,end),completedApiRequestsSinceInitialRead:Number.isFinite(start)?apiCount(start,end):null};if(auditPanel.open)refreshAudit();});
  }
  your.addEventListener('change',()=>{fill(opp,your.value,opp.value);fillWeeks('');void load();});opp.addEventListener('change',()=>{fillWeeks(state.weeks[seasonId+'|'+opp.value]);void load();});weekSelect.addEventListener('change',()=>void load());layoutPaint();void load();
 }
