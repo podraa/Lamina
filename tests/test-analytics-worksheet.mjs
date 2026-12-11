@@ -127,3 +127,21 @@ test('limited Speed scenario chains Scarf and Tailwind before paralysis and trea
  assert.deepEqual(plain(W.minimumInvestment(sp=>100+sp,110,{max:32,step:1,trick:true})),{amount:0,speed:100});
  assert.equal(W.minimumInvestment(()=>null,100,{max:32,step:1}),null);
 });
+
+test('Champions fixed-power baseline follows the stat and damage arithmetic and rejects unsupported inputs',()=>{
+ const a={types:['Fire'],stats:{atk:100,spa:100,hp:100,def:100,spd:100}},d={types:['Grass'],stats:{hp:100,def:100,spd:100}},q={attacker:a,defender:d,type:'Fire',category:'physical',power:80};
+ const r=W.championsDamage(q,M);assert.equal(r.attack,152);assert.equal(r.defense,120);assert.equal(r.hp,175);
+ assert.deepEqual(plain(r.rolls),[114,114,114,116,116,120,120,120,122,122,126,126,126,128,128,132]);
+ assert.equal(W.championsDamage({...q,defender:{...d,types:['Ghost']},type:'Normal'},M).max,0);
+ assert.equal(W.championsDamage({...q,attackStage:-2,defenseStage:2,critical:true},M).max,W.championsDamage({...q,critical:true},M).max);
+ assert.ok(W.championsDamage({...q,attackStage:2},M).max>r.max);
+ assert.ok(W.championsDamage({...q,burn:true},M).max<r.max);
+ assert.equal(W.championsDamage({...q,attackStage:7},M),null);assert.equal(W.championsDamage({...q,power:0},M),null);
+ assert.equal(W.championsDamage({...q,defender:{...d,types:[]}},M),null);
+});
+test('scoped ownership cache never freezes newly loaded move candidates',()=>{
+ const cache=new Map();let calls=0;const scout={currentEpisode:()=>{calls++;return {status:'derived',summary:{available:true,moves:[{name:'Psychic'}]}};}};
+ const mon={name:'Mew',franchiseId:'a',formId:'mew',candidateMoves:[]};
+ W.worksheetEvidence({},[mon],scout,cache);const next=W.worksheetEvidence({},[{...mon,candidateMoves:[{name:'Psychic'}]}],scout,cache);
+ assert.equal(calls,1);assert.equal(next[0].candidateMoves.length,1);
+});
