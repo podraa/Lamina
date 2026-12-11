@@ -268,3 +268,30 @@
  .stat-player-body .stat-player-strip>div:last-child{grid-column:auto}
  .analytics-contribution-lanes{grid-template-columns:minmax(0,1fr);gap:8px}
 }
+
+/* Match report: symmetric lineups and readable individual contributions. */
+.stat-readable .analytics-match-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.65fr) minmax(0,1fr);align-items:center;gap:16px;padding:18px}
+.analytics-match-side{display:grid;gap:6px;min-width:0;padding:12px;border:1px solid var(--line);border-top:3px solid var(--team-color,var(--line));border-radius:10px;background:var(--surface)}
+.analytics-match-side>strong{font-size:1.05rem;overflow-wrap:anywhere}
+.analytics-match-result{display:grid;justify-items:center;gap:6px;text-align:center;min-width:0}
+.analytics-match-sprites{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.analytics-match-sprite{border:0;background:transparent;color:inherit;min-width:0;padding:2px;cursor:pointer;border-radius:5px}
+.analytics-match-sprite:hover,.analytics-match-sprite:focus-visible{background:var(--surface-2)}
+.analytics-match-sprite .mon-glyph,.analytics-match-sprite .workspace-sprite{width:44px;height:44px;max-width:100%;margin:auto}
+.analytics-match-sprite[data-bench=true]{opacity:.55}
+.analytics-match-mon{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--line);min-width:0}
+.analytics-match-mon-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.analytics-match-mon-top .stat-mon{min-width:0;overflow-wrap:anywhere}
+.analytics-match-mon-top>small{text-align:right}
+.analytics-match-mon-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.analytics-match-mon-metrics>div{display:grid;align-content:start;gap:4px;min-width:0;padding:8px;border-radius:7px;background:var(--surface-2)}
+.analytics-match-mon-metrics strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;font-size:var(--stat-body,.9375rem)}
+.analytics-match-mon-metrics small{font-size:var(--stat-caption,.8125rem)}
+@media(max-width:780px){
+ .stat-readable .analytics-match-hero{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:8px}
+ .analytics-match-result{grid-column:1/-1;grid-row:1}
+ .analytics-match-side{padding:8px}
+ .analytics-match-side>strong{font-size:.9rem}
+ .analytics-match-sprite .mon-glyph,.analytics-match-sprite .workspace-sprite{width:34px;height:34px}
+ .analytics-match-mon-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
