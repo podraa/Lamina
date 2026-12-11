@@ -359,8 +359,13 @@ async function refreshView(force=false){
      const [pool,rules]=await Promise.all([readSection('free-agency',force),leagueRules(force).catch(()=>null)]);data={...pool,leagueRules:rules};
    }
    else if(view==='prep'){
-     const [rosters,team,note,performance,fixtures]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1').catch(()=>null),readSection('season',force).catch(()=>null)]);
-     data={rosters,team,note,performance:performance?.league?.leagueId===league?performance:null,fixtures:fixtures?.league?.leagueId===league&&fixtures?.season?.id===rosters?.season?.id?fixtures:null};
+     // Local, read-only admin measurement. Never transmit or persist telemetry.
+     const prepAudit=canSiteAdmin()?{startedAt:globalThis.performance.now()}:null;
+     const scout=async()=>{const start=globalThis.performance.now();try{return await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1');}catch{return null;}finally{if(prepAudit)prepAudit.scoutingReadMs=Math.round(globalThis.performance.now()-start);}};
+     const [rosters,team,note,performance,fixtures]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),scout(),readSection('season',force).catch(()=>null)]);
+     const scopedPerformance=performance?.league?.leagueId===league&&performance?.season?.id===rosters?.season?.id?performance:null;
+     if(prepAudit){prepAudit.scoutingJsonBytes=scopedPerformance?new TextEncoder().encode(JSON.stringify(scopedPerformance)).length:null;prepAudit.scoutingGames=scopedPerformance?.scoutingGames?.length??null;prepAudit.scoutingSource=scopedPerformance?.source??null;}
+     data={rosters,team,note,performance:scopedPerformance,fixtures:fixtures?.league?.leagueId===league&&fixtures?.season?.id===rosters?.season?.id?fixtures:null,prepAudit};
    }
    else if(view==='replays'){
      data=await readSection('replays',force);
@@ -1065,7 +1070,7 @@ function renderReplays(root,data){
 function renderPrep(root,data){
  renderAnalyticsNav(root,'prep');
  const scope=currentScope();
- window.SBL.laminaPrep.render(root,data,{el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,valid:()=>scope===currentScope()&&s.view==='prep',notes:()=>renderPrepNotes(data),state:uiState('prep'),openProfile:(mon,team)=>void openWorkspaceAnalysis({...data,season:data.rosters?.season},a=>a.profile(mon,team))});
+ window.SBL.laminaPrep.render(root,data,{el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,canAudit:()=>canSiteAdmin()&&scope===currentScope()&&s.view==='prep',valid:()=>scope===currentScope()&&s.view==='prep',notes:()=>renderPrepNotes(data),state:uiState('prep'),openProfile:(mon,team)=>void openWorkspaceAnalysis({...data,season:data.rosters?.season},a=>a.profile(mon,team))});
 }
 function renderPrepNotes(data){
  const synced=data.note?.source==='cloudflare-d1'&&data.note.seasonId===data.team?.season?.id;
