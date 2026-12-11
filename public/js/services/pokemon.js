@@ -21,7 +21,7 @@
   };
   const SPRITE_PREF_KEY='sbl_sprite_style';
   let accountSpriteStyle=null,accountAnimatedSprites=false;
-  const animationAllowed=()=>accountAnimatedSprites&&!(typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)&&!window.navigator?.connection?.saveData;
+  const animationAllowed=()=>accountAnimatedSprites&&getSpriteStyle()==='3d'&&!(typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)&&!window.navigator?.connection?.saveData;
   function getAnimatedSprites(){return accountAnimatedSprites;}
   function refreshRemoteSprites(){
     document.querySelectorAll('img.sbl-remote-sprite').forEach(img=>{
@@ -29,7 +29,7 @@
       const name=img.getAttribute('alt')||img.getAttribute('title')||'';applySpriteSource(img,name);
     });
   }
-  function setAnimatedSprites(enabled){accountAnimatedSprites=enabled===true;document.documentElement.dataset.sblAnimatedSprites=String(accountAnimatedSprites);refreshRemoteSprites();return accountAnimatedSprites;}
+  function setAnimatedSprites(enabled){accountAnimatedSprites=enabled===true;document.documentElement.dataset.sblAnimatedSprites=String(accountAnimatedSprites);refreshRemoteSprites();window.LaminaVisibleSprites?.refresh();return accountAnimatedSprites;}
   function getSpriteStyle(){
     if(accountSpriteStyle!==null)return accountSpriteStyle;
     // Keep the existing stored values for backwards compatibility: 3d = HOME,
@@ -41,7 +41,7 @@
     accountSpriteStyle=persist?null:next;
     try { if(persist) localStorage.setItem(SPRITE_PREF_KEY,next); } catch {}
     document.documentElement.dataset.sblSpriteStyle=next;
-    refreshRemoteSprites();
+    refreshRemoteSprites();window.LaminaVisibleSprites?.refresh();
     return next;
   }
   document.documentElement.dataset.sblSpriteStyle=getSpriteStyle();
@@ -572,13 +572,22 @@
     }
     return [...new Set([...urls,...spriteUrlCandidates(name,'3d')])];
   }
+  function animationCandidate(name,styleOverride){
+    if(styleOverride||!animationAllowed())return null;
+    if(isNewMega(name)){
+      // Shared verified source registry, not guessed filenames or base forms.
+      const mega=megaParts(name),canonical=mega?mega.base+'-'+mega.suffix.replace(/^mega([xyz])$/,'mega-$1'):normalizeName(name);
+      const source=window.LaminaHdMotion?.championsSourceFor(megaPokeapiId(name))||window.LaminaHdMotion?.sourceFor(canonical);
+      return source?.kind==='webp'?{url:source.url,kind:'webp',width:source.width,height:source.height,bytes:source.bytes}:null;
+    }
+    const file=spriteFilename(name);if(!file)return null;
+    const root=SPRITE_ROOTS.ani;
+    return {url:root+encodeURIComponent(file)+'.gif',kind:'gif'};
+  }
   function spriteUrlCandidates(name,styleOverride){
-    const still=staticSpriteUrlCandidates(name,styleOverride);
-    if(styleOverride||!animationAllowed()||!still.length)return still;
-    const file=spriteFilename(name);if(!file)return still;
-    // Use exact-form front animations only. No base-species fallback for Megas/forms.
-    const root=getSpriteStyle()==='2d'?'https://play.pokemonshowdown.com/sprites/gen5ani/':SPRITE_ROOTS.ani;
-    return [...new Set([root+encodeURIComponent(file)+'.gif',...still])];
+    const still=staticSpriteUrlCandidates(name,styleOverride),motion=animationCandidate(name,styleOverride);
+    // Heavy WebP assets are only handed to the visibility scheduler.
+    return still.length&&motion?.kind==='gif'?[motion.url,...still]:still;
   }
   function staticSpriteUrlCandidates(name,styleOverride){
     if(styleOverride==='broadcast')return broadcastSpriteUrlCandidates(name);
@@ -706,6 +715,9 @@
   window.SBL.pokemon.spriteCandidates=spriteCandidates;
   window.SBL.pokemon.spriteUrl=spriteUrl;
   window.SBL.pokemon.spriteUrlCandidates=spriteUrlCandidates;
+  window.SBL.pokemon.staticSpriteUrlCandidates=staticSpriteUrlCandidates;
+  window.SBL.pokemon.animationCandidate=animationCandidate;
+  window.SBL.pokemon.animationAllowed=animationAllowed;
   window.SBL.pokemon.broadcastFormId=broadcastFormId;
   window.SBL.pokemon.megaPokeapiId=megaPokeapiId;
   window.SBL.pokemon.isNewMega=isNewMega;

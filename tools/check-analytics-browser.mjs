@@ -7,10 +7,26 @@ import preview from '../preview/analytics-worker.mjs';
 import {createWorksheetBrowserFixture} from './analytics-worksheet-browser-fixture.mjs';
 const worksheetFixture=await createWorksheetBrowserFixture();
 const root=resolve('public'),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json'};
+// Each browser run is isolated and awaited sequentially. Keep its fixture mode
+// on the local test server: production HTML intentionally sends no Referer.
+let activeSmoke='',benchPreferenceReads=0;
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1:'+server.address().port);
   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+  // Local deterministic benchmark images: browser runner blocks external hosts.
+  // These measure layout/queue overhead, not real CDN transfer or decoder cost.
+  if(url.pathname==='/__sprite-fixture.gif'){res.writeHead(200,{'content-type':'image/gif','cache-control':'public, max-age=3600'});res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));return;}
+  const bench=activeSmoke.startsWith('sprite-bench-');
+  if(bench&&req.method==='GET'&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
+   benchPreferenceReads++;
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({leagueId:url.pathname.split('/').at(-1),theme:'snowfall',spriteStyle:'3d',animatedSprites:activeSmoke==='sprite-bench-on',signatures:[]}));return;
+  }
+  if(bench&&url.pathname.startsWith('/api/pilot/read/free-agency/')){
+   const leagueId=url.pathname.split('/').at(-1),names=['Pikachu','Charizard','Gengar','Sinistcha','Garchomp','Mega Crabominable','Mega Garchomp Z','Mega Froslass','Mega Clefable','Mega Glimmora','Mega Dragonite','Mega Scrafty'];
+   const pokemon=Array.from({length:120},(_,i)=>({name:names[i%names.length],points:15-i%15,availability:'available',isMega:names[i%names.length].startsWith('Mega ')}));
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({readOnly:true,league:{leagueId},season:{id:'22222222-2222-4222-8222-222222222222',name:'Demo season'},section:'free-agency',pokemon,available:120,taken:0,unknown:0}));return;
+  }
   const request=new Request(url,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});
   // Browser smoke only: acknowledge the isolated boolean preference write.
   if(req.method==='PUT'&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
@@ -22,16 +38,50 @@ const server=createServer(async(req,res)=>{
    try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
    catch{return new Response('Not found',{status:404});}
   }}});
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')?.startsWith('sprite-bench-')){
+   const html=await response.text();
+   const script=`<script>
+   document.addEventListener('DOMContentLoaded',()=>{
+    const P=window.SBL.pokemon,original=P.animationCandidate;
+    P.staticSpriteUrlCandidates=()=>['/__sprite-fixture.gif'];
+    P.animationCandidate=(name,style)=>{const source=original(name,style);return source?{...source,url:'/__sprite-fixture.gif?name='+encodeURIComponent(name),width:null,height:null}:null;};
+    const start=performance.now(),on=new URLSearchParams(location.search).get('smoke')==='sprite-bench-on';
+    const root=document.querySelector('#viewRoot');let ready=null;
+    const timer=setInterval(()=>{try{
+     const slots=root.querySelectorAll('[data-visible-sprite]');
+     if(!slots.length||!root.querySelector('.fa-grid,.selected-roster-grid,.dv-live'))return;
+     if(ready===null){
+      ready=Math.round(performance.now()-start);
+      // Season Leaders is below the fold: exercise a genuinely visible sprite.
+      if(new URLSearchParams(location.search).get('view')==='stats')slots[0].scrollIntoView({block:'center',behavior:'instant'});
+     }
+     if(performance.now()-start<ready+300)return;
+     if(P.getAnimatedSprites()!==on)throw Error('Benchmark account preference mismatch');
+     const m=window.LaminaVisibleSprites.metrics();
+     if(m.loading>3||m.webp>3||m.playing+m.loading>(matchMedia('(max-width: 767px)').matches?12:24))throw Error('Animation scheduler cap exceeded');
+     if(!on&&(m.loading||m.playing))throw Error('Disabled animation loaded');
+     if(on&&P.animationAllowed()&&m.playing===0){if(performance.now()-start<ready+3000)return;throw Error('No visible animation played: '+JSON.stringify(m));}
+     const first=[...slots].find(n=>n.dataset.visibleMotion==='playing');
+     if(first){const overlay=first.querySelector('.lm-visible-motion');if(!overlay||getComputedStyle(overlay).objectFit!=='contain')throw Error('Motion sizing not preserved');}
+     const result={view:new URLSearchParams(location.search).get('view'),on,readyMs:ready,slots:slots.length,...m};
+     document.body.dataset.spriteBench=JSON.stringify(result);document.body.dataset.spriteBenchSmoke='passed';clearInterval(timer);
+    }catch(e){document.body.dataset.analyticsError=e.message;clearInterval(timer);}},50);
+   });
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</head>',script+'</head>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='animated-sprites'){
    const html=await response.text();
    const script=`<script>
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot'),P=window.SBL?.pokemon,toggle=root?.querySelector('button[aria-label="Animated sprites"]');
-    if(stage===0&&toggle&&P){if(!root.querySelector('.sprite-choice-grid')?.contains(toggle)&&!toggle.closest('.account-layout'))throw Error('Toggle is outside account settings');if(toggle.getAttribute('aria-checked')!=='false')throw Error('Animation not off by default');toggle.click();stage++;}
-    else if(stage===1&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('Animation preference did not enable');
-      if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!navigator.connection?.saveData&&!P.spriteUrlCandidates('Pikachu')[0].endsWith('.gif'))throw Error('Animated candidate missing');
+    if(stage===0&&toggle&&P){if(!root.querySelector('.sprite-choice-grid')?.contains(toggle)&&!toggle.closest('.account-layout'))throw Error('Toggle is outside account settings');if(toggle.getAttribute('aria-checked')!=='true')throw Error('Animation not on by default');toggle.click();stage++;}
+    else if(stage===1&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='false'||P.getAnimatedSprites())throw Error('Animation preference did not disable');
+      if(P.animationCandidate('Pikachu')!==null)throw Error('Disabled animation still resolves');
       toggle.click();stage++;
-    }else if(stage===2&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='false'||P.getAnimatedSprites())throw Error('Animation preference did not disable');document.body.dataset.animatedSpriteSmoke='passed';clearInterval(timer);}
+    }else if(stage===2&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('Animation preference did not enable');const choice=root.querySelector('[data-sprite-style="2d"]');if(!choice)throw Error('Gen 5 choice missing');choice.click();stage++;}
+    else if(stage===3){if(!toggle.disabled||P.animationAllowed()||P.animationCandidate('Mega Swampert')||!P.getAnimatedSprites())throw Error('Gen 5 motion not disabled or HOME preference lost');root.querySelector('[data-sprite-style="3d"]').click();stage++;}
+    else if(stage===4){if(toggle.disabled||toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('HOME preference not restored');document.body.dataset.animatedSpriteSmoke='passed';clearInterval(timer);}
    }catch(e){document.body.dataset.animatedSpriteSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
@@ -216,12 +266,16 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const host='http://127.0.0.1:'+server.address().port;
 const chrome=process.env.CHROME_BIN||'google-chrome';
 async function run(view,size,markers,smoke=''){
+ activeSmoke=smoke;benchPreferenceReads=0;
  const output=await browserDOM({chrome,size,markers,url:host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')});
+ if(smoke.startsWith('sprite-bench-')&&!benchPreferenceReads)throw Error('Benchmark preference fixture was not read');
  for(const marker of markers)if(!output.includes(marker))throw Error(view+' '+size+' missing '+marker+'\n'+output.match(/<div id="viewRoot"[\s\S]{0,2000}/)?.[0]);
  if(view==='prep'&&/Assess all threats|High threat|Matchup pressure/.test(output))throw Error('Retired threat UI rendered');
+ if(smoke.startsWith('sprite-bench-'))console.log('Synthetic sprite benchmark',output.match(/data-sprite-bench="([^"]*)"/)?.[1]?.replaceAll('&quot;','"'));
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const view of ['rosters','free-agency','stats'])for(const mode of ['off','on'])await run(view,'1440,900',['data-sprite-bench-smoke="passed"'],'sprite-bench-'+mode);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-design-live-smoke="passed"'],'design-live');
  for(const size of ['1440,900','390,844'])await run('settings',size,['data-animated-sprite-smoke="passed"'],'animated-sprites');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');

@@ -24,10 +24,10 @@ function dot(team,p,teamColor){
 }
 function sprite(name,cls=''){
  const wrap=e('span','dv-sprite '+cls);wrap.setAttribute('aria-hidden','true');
- const urls=SBL.pokemon?.spriteUrlCandidates?.(name)||[],fallback=()=>{wrap.replaceChildren(e('span','dv-fallback',name[0]));};
+ const urls=SBL.pokemon?.staticSpriteUrlCandidates?.(name)||[],fallback=()=>{wrap.replaceChildren(e('span','dv-fallback',name[0]));};
  if(!urls.length){fallback();return wrap;}
  const img=e('img');img.alt='';img.loading='lazy';img.decoding='async';let i=0;
- img.addEventListener('error',()=>{if(++i<urls.length)img.src=urls[i];else fallback();});wrap.append(img);img.src=urls[0];return wrap;
+ img.addEventListener('error',()=>{if(++i<urls.length)img.src=urls[i];else fallback();});wrap.append(img);img.src=urls[0];window.LaminaVisibleSprites?.register(wrap,name);return wrap;
 }
 function metric(group,value,cls){const n=e('strong',cls,value);if(group.signed&&value.startsWith('-'))n.classList.add('dv-negative');else if(group.signed&&value.startsWith('+'))n.classList.add('dv-positive');return n;}
 function identity(row,p,lead,teamColor){
