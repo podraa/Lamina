@@ -103,7 +103,7 @@ test('preview evidence never falls back to season aggregates and typing does not
  const responses=W.defensiveOptions(rows,{types:['Ghost']},M);assert.equal(responses[0].incoming,2);assert.equal(responses[1].status,'unknown');
  assert.equal(W.defensiveOptions([{name:'Umbreon',types:['Dark']}],{types:['Ghost','Fighting']},M)[0].incoming,2);
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
- assert.ok(ui.includes("if(measure){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(source,targets,SBL.matchupIntelligence,M)"));assert.ok(ui.includes("prep-sheet-table"));assert.ok(ui.includes("workspace.panel.hidden=true;grid.hidden=true;title.panel.hidden=true"));assert.ok(ui.includes("previewPaint();if(measure)"));
+ assert.ok(ui.includes("if(measure){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(source,targets,SBL.matchupIntelligence,M)"));assert.ok(ui.includes("prep-sheet-table"));assert.ok(ui.includes("workspace.panel.hidden=true;grid.hidden=true;title.panel.hidden=true"));assert.ok(ui.includes("startSheet();return;"));
 });
 
 test('Champions stat points use the published fixed-50 and Level Clause formulas',()=>{
