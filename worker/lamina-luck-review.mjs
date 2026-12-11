@@ -119,6 +119,18 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
  }
  // Coverage is of recorded candidates only, not of all simulator RNG calls.
  const total=Object.values(ledger.counts||{}).reduce((n,x)=>n+(Number.isInteger(x)&&x>=0?x:0),0);
+ // An incomplete set of exact proofs invalidates the entire category, rather
+ // than scoring just the favourable (or unfavourable) reviewed subset.
+ if(profileBound){
+  const rejected=new Set();
+  for(const [kind,decisions] of groups){
+   const eligible=[...decisions].filter(([,d])=>d==='eligible').map(([i])=>String(i)),actual=new Set(rolls.filter(r=>r.kind===kind).map(r=>r.id));
+   if(eligible.length!==actual.size||eligible.some(i=>!actual.has(i)))rejected.add(kind);
+  }
+  for(let i=rolls.length-1;i>=0;i--)if(rejected.has(rolls[i].kind))rolls.splice(i,1);
+  for(const row of rows)if(rejected.has(row.kind)&&row.classification==='verified'){counts[row.kind].verified--;counts[row.kind].conditional++;row.classification='conditional';row.probabilityKind='review-incomplete';row.reason='Category has incomplete exact event proofs; no partial score';}
+  for(const kind of rejected)groups.delete(kind);
+ }
  const scored=scoreVerifiedRolls(rolls,{minimumVariance});
  return {version:1,available:true,formatProfile,approvedStandardParalysis:approved,approvedChampionsParalysis:championsApproved,denominatorReviewedCategories:[...groups.keys()],limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,verifiedRandomCandidates:scored.accepted,verifiedDeterministicCandidates:scored.deterministic,recordedCoverage:total?rolls.length/total:null,counts,rows,sensitivity:summarizeSensitivity(rows),ordinal:summarizeOrdinal(rows),explicitChecks:inspectExplicitChecks(ledger.rows,formatProfile),score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
 }
