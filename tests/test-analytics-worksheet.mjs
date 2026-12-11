@@ -156,3 +156,10 @@ test('replacement coverage distinguishes missing catalogue, failed request, unve
  const special=assess({...base,candidateMoves:[{name:'Seismic Toss',type:'Fighting',category:'Physical',power:0}]});assert.equal(special.exclusions.notAssessed,true);assert.equal(special.status,'unknown');
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');assert.ok(ui.includes("unknown?'Weaknesses unknown':'No recorded weaknesses'"));assert.ok(ui.includes('Not verified for this format'));assert.ok(ui.includes("Damage calculation isn't supported for this format yet"));
 });
+
+test('active admin worksheet reuses scoped ownership response and records local timings',()=>{
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8'),workspace=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ assert.ok(workspace.includes("(prepAudit?'&prepIdentity=1':'')"));
+ assert.ok(ui.includes('reuse=scoped(data.performance)'));assert.ok(ui.includes('const result=reuse?data.performance:await ui.request'));
+ assert.ok(ui.includes('Local prep diagnostics'));assert.ok(ui.includes('projectionBytes=new TextEncoder().encode(JSON.stringify(result)).length'));
+});
