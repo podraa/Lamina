@@ -94,3 +94,14 @@ test('unverified format Speed workbench gates effective outcomes and unknown sol
  assert.ok(ui.includes("speedValue(a,0,0)===null?'Speed unavailable'"));
  assert.ok(ui.includes("edit.disabled=!speedSandbox.checked"));
 });
+
+test('preview evidence never falls back to season aggregates and typing does not imply safe switches',()=>{
+ const mons=[{name:'Mew',formId:'mew',franchiseId:'a',observedMoves:['Psychic'],observations:[{name:'Psychic'}],types:['Psychic']},{name:'Unknown',formId:'unknown',franchiseId:'a',types:[]}];
+ const scout={currentEpisode:(p,id,form)=>form==='mew'?{status:'derived',summary:{available:true,moves:[{name:'Shadow Ball'}],items:[],abilities:[]}}:{status:'unknown',summary:null}};
+ const rows=W.worksheetEvidence({},mons,scout);
+ assert.deepEqual(plain(rows[0].observedMoves),['Shadow Ball']);assert.equal(rows[1].scout.available,false);assert.equal(rows[1].observedMoves.length,0);
+ const responses=W.defensiveOptions(rows,{types:['Ghost']},M);assert.equal(responses[0].incoming,2);assert.equal(responses[1].status,'unknown');
+ assert.equal(W.defensiveOptions([{name:'Umbreon',types:['Dark']}],{types:['Ghost','Fighting']},M)[0].incoming,2);
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.ok(ui.includes("if(measure){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(own,[target],intel,M)"));assert.ok(ui.includes("previewPaint();if(measure)"));
+});
