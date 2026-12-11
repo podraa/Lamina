@@ -66,3 +66,23 @@ test('coverage audit is local, read only and site-admin gated',()=>{
  assert.ok(workspace.includes("canAudit:()=>canSiteAdmin()&&scope===currentScope()&&s.view==='prep'"));
  assert.ok(workspace.includes('new TextEncoder().encode(JSON.stringify(scopedPerformance)).length'));
 });
+
+test('replacement coverage is opponent-first, retains all seen/possible super-effective attacks and distinguishes special damage',()=>{
+ const I=context.window.SBL.matchupIntelligence;
+ const mon={name:'Sinistcha',species:'Sinistcha',formId:'sinistcha',moveEvidenceStatus:'available',observedMoves:['Scald','Shadow Ball','Trick Room','Strength Sap'],candidateMoves:[
+ {name:'Scald',type:'Water',category:'Special',power:80},{name:'Shadow Ball',type:'Ghost',category:'Special',power:80},{name:'Phantom Force',type:'Ghost',category:'Physical',power:90},
+ {name:'Solar Beam',type:'Grass',category:'Special',power:120},{name:'Night Shade',type:'Ghost',category:'Special',power:0},{name:'Tera Blast',type:'Normal',category:'Special',power:80},
+ {name:'Strength Sap',type:'Grass',category:'Status',power:0},{name:'Trick Room',type:'Psychic',category:'Status',power:0}]};
+ const other={name:'Garchomp',species:'Garchomp',formId:'garchomp',moveEvidenceStatus:'available',observedMoves:[],candidateMoves:[{name:'Crunch',type:'Dark',category:'Physical',power:80}]};
+ const out=W.matchupCoverage([mon,other],[{name:'Gengar',types:['Ghost','Poison']},{name:'Quagsire',types:['Water','Ground']},{name:'Unknown',types:[]}],I,M);
+ const ghost=out.targets[0];assert.equal(ghost.status,'options');assert.equal(ghost.groups.length,2);
+ assert.deepEqual(plain(ghost.groups[0].moves.map(x=>[x.name,x.evidence,x.multiplier])),[['Phantom Force','possible',2],['Shadow Ball','seen',2]]);
+ assert.ok(ghost.groups[0].moves[0].conditions.length>0);
+ assert.ok(out.sources[0].special.some(x=>x.name==='Night Shade'));assert.ok(out.sources[0].special.some(x=>x.name==='Tera Blast'));
+ assert.equal(out.targets[1].groups[0].moves.find(x=>x.name==='Solar Beam').multiplier,4);
+ assert.equal(out.targets[2].status,'unknown');
+ assert.equal(W.matchupCoverage([other],[{name:'Snorlax',types:['Normal']}],I,M).targets[0].status,'none_in_catalogued_moves');
+ assert.equal(W.matchupCoverage([{...other,moveEvidenceStatus:'request_failed'}],[{name:'Snorlax',types:['Normal']}],I,M).targets[0].status,'unknown');
+ const custom=W.matchupCoverage([{...other,name:'Garchomp-Mega-Z',species:'Garchomp-Mega-Z'}],[{name:'Gengar',types:['Ghost','Poison']}],I,M);
+ assert.equal(custom.targets[0].status,'unknown');assert.equal(custom.targets[0].groups.length,0);
+});
