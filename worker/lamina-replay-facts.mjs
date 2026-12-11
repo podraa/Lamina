@@ -272,9 +272,9 @@ export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming
 // roster eligibility, scores or ballots. An episode is derived only from a
 // reconciled exact-form ownership chain; a weekly confirmation proves eligibility
 // for that week, not continuous ownership. No synthetic ID for uncertain chains.
-export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franchiseId,franchiseName,exactForm,week,historyComplete=true,replayUploadTime=null}={}){
+export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franchiseId,franchiseName,exactForm,week,current=false,historyComplete=true,replayUploadTime=null}={}){
  const unknown=reason=>({status:'unknown',episodeId:null,reason});
- const w=weekNumber(week),id=formId(exactForm),team=norm(franchiseName);
+ const w=current?Number.MAX_SAFE_INTEGER:weekNumber(week),id=formId(exactForm),team=norm(franchiseName);
  if(!leagueId||!seasonId||!franchiseId||!team||!id||!Number.isInteger(w)||w<1)return unknown('scope_or_week_missing');
  if(!historyComplete||!Array.isArray(movements)||movements.length>1000)return unknown('movement_history_incomplete');
  let data,roster;
@@ -340,7 +340,7 @@ export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franc
    startWeek:latest?.week??null,basis:latest?'dated_acquisition':'reconstructed_initial_roster'};
 }
 
-export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false,allowObservedTiming=false}={}){
+export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false,allowObservedTiming=false,episodeFor=null}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
  let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0,observedTimingRecoveries=0;const history=[],scoutingGames=[],observations=new Map(),identityMap={},unresolvedDetails=[];
  for(const raw of replayRows||[]){
@@ -433,7 +433,8 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
        const moves=entered&&matching.length&&(perGame?.size||0)<=80&&matching.every(m=>m.moves&&typeof m.moves==='object'&&!Array.isArray(m.moves))?[...(perGame?.values()||[])].slice(0,80):null;
        const items=entered&&matching.length&&matching.every(m=>m.confirmedItems&&typeof m.confirmedItems==='object'&&!Array.isArray(m.confirmedItems))?[...new Set(matching.flatMap(m=>Object.keys(m.confirmedItems)).filter(n=>n&&n.length<=100))].slice(0,30):null;
        const abilities=entered&&Array.isArray(r.abilityEvidence?.events)&&r.abilityEvidence.limited===false?[...new Set(r.abilityEvidence.events.filter(e=>e?.side===side&&actual(formId(e.pokemon))===key&&['revealed','activated','effect','changed'].includes(e.kind)).map(e=>e.ability).filter(n=>typeof n==='string'&&n&&n.length<=100))].slice(0,30):null;
-       records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:null,entered,moves,items,abilities});
+       const ownership=episodeFor?(timingIds.has(key)?{status:'unknown',episodeId:null,reason:'roster_timing_unverified'}:episodeFor(franchise,key,r.week)):null;
+       records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:null,entered,moves,items,abilities,...(episodeFor?{ownership}: {})});
      }
      scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete,records});
    }
@@ -449,7 +450,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500),scoutingGames,scoutingLimited:history.length>scoutingGames.length}:{}),
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
-export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false,scouting=false}={}){
+export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false,scouting=false,prepIdentity=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const row=await db.prepare(`SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons
@@ -457,7 +458,9 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  const league={leagueId,leagueName:access.body.league.leagueName};
  if(!row)return {status:200,body:{league,readOnly:true,status:'no_active_season',
    season:null,pokemon:[],source:'cloudflare-d1-staging'}};
- const showDiagnostics=detail&&diagnostics===true&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
+ const needsAdmin=(detail&&diagnostics===true)||prepIdentity===true,admin=needsAdmin&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
+ if(prepIdentity&&!admin)return {status:403,body:{error:'Site admin required'}};
+ const showDiagnostics=detail&&diagnostics===true&&admin;
  const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId,{coachNames:detail});
  // Current-season stats follow the canonical store. Legacy-only rows must be
  // reconciled by Site Admin before contributing; they cannot resurrect deletions.
@@ -467,9 +470,29 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  const rosterCache=new Map();const rosterForWeek=week=>{const key=String(week??'');if(!rosterCache.has(key))rosterCache.set(key,rosterAtWeek(row.seasonData,movements,week,{historyComplete:movements.length<=1000,weeklyEligibility:true}));return rosterCache.get(key);};
  // Only canonical, uniquely fixture-matched rows reach this projection.
  const project=(r,a,o={})=>projectReplayFacts(r,a,{...o,rosterForWeek,allowObservedTiming:true});
- const facts=project(rows,raw.aliases,{scouting});
+ // Opt-in Prep prototype. Do not use upload-after-movement as proof of
+ // when a battle was played. Unknown episodes retain their historical evidence.
+ const episodeCache=new Map();
+ const episode=(franchise,exactForm,week,current=false)=>{
+  const key=JSON.stringify([franchise.franchiseId,exactForm,week,current]);
+  if(!episodeCache.has(key))episodeCache.set(key,prepOwnershipEpisode(row.seasonData,movements,{leagueId,seasonId:row.seasonId,franchiseId:franchise.franchiseId,franchiseName:franchise.franchiseName,exactForm,week,current,historyComplete:movements.length<=1000}));
+  return episodeCache.get(key);
+ };
+ const facts=project(rows,raw.aliases,{scouting,...(prepIdentity&&scouting?{episodeFor:episode}:{})});
+ let prepOwnership=null;
+ if(prepIdentity&&scouting){
+  const roster=projectRosters(readSeasonSnapshot(row.seasonData));
+  const directory=(await db.prepare("SELECT id AS franchiseId,name AS franchiseName FROM franchises WHERE league_id=? AND status='active' ORDER BY id LIMIT 501").bind(leagueId).all()).results||[];
+  const byName=new Map(),duplicates=new Set();
+  for(const f of directory){const key=norm(f.franchiseName);if(byName.has(key))duplicates.add(key);else byName.set(key,f);}
+  const current=[];
+  for(const team of roster.teams||[]){const key=norm(team.franchiseName),f=byName.get(key);if(!f||duplicates.has(key))continue;
+    for(const mon of team.pokemon||[]){const form=formId(mon.name);current.push({franchiseId:f.franchiseId,formId:form,ownership:directory.length>500?{status:'unknown',episodeId:null,reason:'franchise_directory_incomplete'}:episode(f,form,null,true)});}
+  }
+  prepOwnership={version:1,current,partial:directory.length>500||roster.status!=='published'||movements.length>1000};
+ }
  return {status:200,body:{league,readOnly:true,season:{id:row.seasonId,name:row.seasonName},
-   ...facts,...(detail?{detail:publicStatsDetail(buildStatsDetail(rows,raw.aliases,project,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),excludedNonFixtureReplays:canonical.length-rows.length,excludedLegacyOnlyReplays:raw.rows.length-canonical.length,partialImport:raw.partial||raw.rows.length!==canonical.length,source:'cloudflare-d1-staging'}};
+   ...facts,...(prepOwnership?{prepOwnership}:{}),...(detail?{detail:publicStatsDetail(buildStatsDetail(rows,raw.aliases,project,resolvedAliases,formId),showDiagnostics),diagnosticsAvailable:showDiagnostics}:{}),excludedNonFixtureReplays:canonical.length-rows.length,excludedLegacyOnlyReplays:raw.rows.length-canonical.length,partialImport:raw.partial||raw.rows.length!==canonical.length,source:'cloudflare-d1-staging'}};
 }
 export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(request.method!=='GET')return resp(405,{error:'Method not allowed'});
@@ -483,7 +506,7 @@ export async function handlePilotReplayFacts(request,env,ctx,getSession){
  if(!session?.session?.id||!user?.id||!user?.email)return resp(401,{error:'Sign in to the pilot first'});
  if (!(await authorizedPilotAccount(env,user)))return resp(403,{error:'Outside pilot'});
  try{
-   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{scouting:new URL(request.url).searchParams.get('scouting')==='1',detail:new URL(request.url).searchParams.get('detail')==='1',diagnostics:new URL(request.url).searchParams.get('diagnostics')==='1'});
+   const result=await loadPilotReplayFacts(env.AUTH_DB,user.id,user.email,match[1],{scouting:new URL(request.url).searchParams.get('scouting')==='1',detail:new URL(request.url).searchParams.get('detail')==='1',diagnostics:new URL(request.url).searchParams.get('diagnostics')==='1',prepIdentity:new URL(request.url).searchParams.get('prepIdentity')==='1'});
    return resp(result.status,result.body);
  }catch(e){console.warn('[Lamina replay facts] Request failed:',e?.message||'unknown');
    return resp(503,{error:'Replay facts unavailable'});}
