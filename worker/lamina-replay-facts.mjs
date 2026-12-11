@@ -358,7 +358,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
        const matching=mons.filter(m=>actual(formId(m.species))===key);
        const perGame=gameMoves.get(franchise.franchiseId+'|'+key);
        const entered=seenSent.has(key);
-       const moves=entered&&matching.length&&matching.every(m=>m.moves&&typeof m.moves==='object'&&!Array.isArray(m.moves))?[...(perGame?.values()||[])].slice(0,80):null;
+       const moves=entered&&matching.length&&(perGame?.size||0)<=80&&matching.every(m=>m.moves&&typeof m.moves==='object'&&!Array.isArray(m.moves))?[...(perGame?.values()||[])].slice(0,80):null;
        const items=entered&&matching.length&&matching.every(m=>m.confirmedItems&&typeof m.confirmedItems==='object'&&!Array.isArray(m.confirmedItems))?[...new Set(matching.flatMap(m=>Object.keys(m.confirmedItems)).filter(n=>n&&n.length<=100))].slice(0,30):null;
        const abilities=entered&&Array.isArray(r.abilityEvidence?.events)&&r.abilityEvidence.limited===false?[...new Set(r.abilityEvidence.events.filter(e=>e?.side===side&&actual(formId(e.pokemon))===key&&['revealed','activated','effect','changed'].includes(e.kind)).map(e=>e.ability).filter(n=>typeof n==='string'&&n&&n.length<=100))].slice(0,30):null;
        records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:null,entered,moves,items,abilities});
