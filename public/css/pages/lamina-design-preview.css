@@ -1,0 +1,86 @@
+/* Design V1 isolated reference. All new roles scoped to preview surfaces.
+   No selector changes ordinary workspace or broadcast presentation. */
+.dv-preview-host{display:grid;gap:16px;min-width:0}
+.dv-preview-host .dv-host-title{font-size:24px;line-height:32px;font-weight:600;margin:0}
+.dv-host-note{font-size:13px;line-height:18px;color:var(--muted);margin:0}
+.dv-preview-controls{display:flex;gap:16px;flex-wrap:wrap;align-items:end}
+.dv-preview-controls label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.dv-preview-controls select{font:inherit;min-height:40px;max-width:100%;background:var(--surface-2);color:var(--ink);border:1px solid var(--control-line,var(--line));border-radius:8px;padding:8px 12px}
+.dv-stage{min-width:0;display:flex;justify-content:center}
+.dv-scope{box-sizing:border-box;min-width:0;color:var(--dv-text);font-size:15px;line-height:22px;font-weight:400;font-variant-numeric:tabular-nums}
+.dv-scope *{box-sizing:border-box;min-width:0}
+.dv-scope :is(h2,h3,h4,p){margin:0;letter-spacing:normal}
+.dv-scope :is(h3,h4){font-size:18px;line-height:26px;font-weight:600;color:var(--dv-text)}
+.dv-scope strong{font-weight:600}
+.dv-scope button{font:inherit;color:inherit;background:none;border:0;box-shadow:none;text-shadow:none;cursor:pointer;letter-spacing:normal;transform:none}
+.dv-scope :is(button,input,select):focus-visible{outline:2px solid var(--dv-accent-text);outline-offset:2px}
+.dv-frame{container-type:inline-size;max-width:1200px;background:var(--dv-bg);padding:32px;display:grid;gap:32px;align-content:start}
+.dv-page-title{font-size:24px;line-height:32px;font-weight:600;color:var(--dv-text)}
+.dv-grid,.dv-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.dv-comparison-cell{padding:16px;background:var(--dv-bg);display:grid;gap:12px}
+.dv-comparison-cell .dv-theme-name{font-size:13px;line-height:18px;color:var(--dv-text-2)}
+.dv-leaderboard{display:grid;gap:16px;align-content:start;padding:24px;border:0;border-radius:12px;background:var(--dv-surface);box-shadow:none;height:auto}
+.dv-scope[data-panel-border=true] .dv-leaderboard{border:1px solid var(--dv-line)}
+.dv-leader-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.dv-heading{display:grid;gap:4px}
+.dv-secondary,.dv-meta{font-size:13px;line-height:18px;font-weight:400;color:var(--dv-text-2)}
+.dv-caption,.dv-count,.dv-rank{font-size:12px;line-height:16px;font-weight:400;color:var(--dv-text-3)}
+.dv-scope .dv-link{color:var(--dv-accent-text);font-size:13px;line-height:18px;min-height:36px;padding:4px 0;flex:none}
+.dv-scope .dv-link:hover{text-decoration:underline}
+.dv-scope .dv-lead,.dv-scope .dv-runner,.dv-rank-detail{display:grid;width:100%;text-align:left;align-items:center;gap:8px;padding:0;min-height:44px;border-radius:4px}
+.dv-scope .dv-lead{grid-template-columns:48px minmax(0,1fr) auto;min-height:48px;gap:12px}
+.dv-scope .dv-runner,.dv-rank-detail{grid-template-columns:20px 32px minmax(0,1fr) auto}
+.dv-scope .dv-runner:hover{background:var(--dv-surface-hover)}
+.dv-scope .dv-lead:hover{background:none}
+.dv-identity{display:grid;gap:4px;overflow-wrap:anywhere}
+.dv-name{font-size:15px;line-height:22px;color:var(--dv-text)}
+.dv-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px}
+.dv-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.dv-value{font-size:32px;line-height:36px;color:var(--dv-text);text-align:right;white-space:nowrap}
+.dv-row-value{font-size:15px;line-height:22px;white-space:nowrap;color:var(--dv-text);text-align:right}
+.dv-scope .dv-positive{color:var(--dv-positive)}
+.dv-scope .dv-negative{color:var(--dv-negative)}
+.dv-runners{display:grid;gap:4px}
+.dv-sprite{display:grid;place-items:center;width:32px;height:32px;flex:none;overflow:visible;border:0;background:none;border-radius:0}
+.dv-sprite-lead{width:48px;height:48px}
+.dv-sprite-profile{width:96px;height:96px}
+.dv-sprite img{width:100%;height:100%;object-fit:contain;image-rendering:auto;display:block;background:none;border:0}
+.dv-fallback{border:1px solid var(--dv-line-strong);color:var(--dv-text-3);border-radius:50%;width:80%;height:80%;display:grid;place-items:center;font-size:15px}
+.dv-samples{display:grid;gap:16px;align-content:start}
+.dv-samples h4{margin-top:8px}
+.dv-table{border-collapse:collapse;width:100%;font-size:15px;line-height:22px;table-layout:auto}
+.dv-table :is(th,td){padding:8px 4px;border:0;border-bottom:1px solid var(--dv-line);text-align:right;color:var(--dv-text);white-space:normal}
+.dv-table th{font-size:12px;line-height:16px;font-weight:600;color:var(--dv-text-2);border-bottom-color:var(--dv-line-strong)}
+.dv-table :is(th,td):first-child{text-align:left}
+.dv-table tbody tr:last-child td{border-bottom:0}
+.dv-table-name{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.dv-prep-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid var(--dv-line-strong);padding:8px}
+.dv-prep-row>.dv-identity{flex:1 1 100px}
+.dv-prep-row input{width:24px;height:24px;accent-color:var(--dv-accent)}
+.dv-type-list,.dv-tags,.dv-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dv-type{font-size:12px;line-height:20px;padding:0 8px;border-radius:4px}
+.dv-scope .dv-button,.dv-scope .dv-input,.dv-scope .dv-filter{font:inherit;font-size:14px;line-height:20px;color:var(--dv-text);min-height:36px;border:1px solid var(--dv-line-strong);border-radius:8px;padding:8px 12px;background:none}
+.dv-scope .dv-button{font-weight:600}
+.dv-scope .dv-primary{background:var(--dv-accent);color:var(--dv-accent-fg);border-color:transparent}
+.dv-scope .dv-ghost{border-color:transparent;color:var(--dv-text-2)}
+.dv-scope .dv-input{min-height:40px;background:var(--dv-surface-muted);max-width:100%}
+.dv-scope .dv-input::placeholder{color:var(--dv-text-3)}
+.dv-scope .dv-filter{min-height:28px;border-radius:6px;font-size:12px;color:var(--dv-text-2);padding:4px 8px}
+.dv-scope .dv-filter[aria-pressed=true]{background:var(--dv-accent-soft);border-color:transparent;color:var(--dv-accent-text)}
+.dv-tag{display:inline-flex;gap:4px;align-items:center;min-height:24px;padding:4px 8px;border-radius:6px;font-size:12px;line-height:16px;background:var(--dv-surface-muted);color:var(--dv-text)}
+.dv-possible{border:1px dashed var(--dv-line-strong);background:none;color:var(--dv-text-2)}
+.dv-chart{display:grid;gap:12px}
+.dv-chart-row{display:grid;grid-template-columns:80px minmax(0,1fr) 44px;align-items:center;gap:8px}
+.dv-track{height:8px;border-radius:4px;background:var(--dv-surface-muted);overflow:hidden}
+.dv-track span{height:100%;display:block;background:var(--dv-accent)}
+.dv-track .dv-series-alt{background:var(--dv-accent-2)}
+dialog.dv-dialog{background:var(--dv-surface);color:var(--dv-text);border:0;border-radius:12px;padding:24px;width:min(480px,calc(100vw - 32px));max-height:92dvh;overflow:auto;box-shadow:0 8px 24px rgb(0 0 0 / .16)}
+dialog.dv-dialog[data-mode=dark]{box-shadow:0 8px 24px rgb(0 0 0 / .4)}
+.dv-dialog::backdrop{background:rgb(0 0 0 / .42)}
+.dv-sheet-head,.dv-sheet-stat,.dv-profile{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dv-sheet-body{display:grid;gap:16px;margin-top:16px}
+.dv-profile{justify-content:flex-start}
+@container(max-width:767px){.dv-grid{grid-template-columns:minmax(0,1fr)}.dv-leaderboard{padding:16px;gap:12px}.dv-page-title{font-size:20px;line-height:28px}.dv-value{font-size:28px;line-height:32px}.dv-scope .dv-link,.dv-scope .dv-button,.dv-scope .dv-filter{min-height:44px}.dv-meta .dv-count{flex-basis:100%}.dv-leader-head{flex-wrap:wrap}.dv-scope .dv-lead{gap:8px}}
+@media(max-width:767px){.dv-comparison{grid-template-columns:minmax(0,1fr);gap:16px}.dv-frame{padding:16px;max-width:100%;gap:24px}.dv-scope .dv-link,.dv-scope .dv-button,.dv-scope .dv-filter{min-height:44px}dialog.dv-dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;padding:16px}.dv-comparison-cell{padding:12px}}
+.dv-frame{max-width:100%}
+@container(max-width:340px){.dv-scope .dv-lead{grid-template-columns:48px minmax(0,1fr);row-gap:4px}.dv-lead .dv-value{grid-column:2;text-align:left}.dv-scope .dv-runner{grid-template-columns:16px 32px minmax(0,1fr) auto}.dv-scope .dv-link{min-height:36px}}
