@@ -268,6 +268,78 @@ export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming
  return mapping;
 }
 
+// Prep-only ownership episode resolver. Do not change existing Stats projection,
+// roster eligibility, scores or ballots. An episode is derived only from a
+// reconciled exact-form ownership chain; a weekly confirmation proves eligibility
+// for that week, not continuous ownership. No synthetic ID for uncertain chains.
+export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franchiseId,franchiseName,exactForm,week,historyComplete=true,replayUploadTime=null}={}){
+ const unknown=reason=>({status:'unknown',episodeId:null,reason});
+ const w=weekNumber(week),id=formId(exactForm),team=norm(franchiseName);
+ if(!leagueId||!seasonId||!franchiseId||!team||!id||!Number.isInteger(w)||w<1)return unknown('scope_or_week_missing');
+ if(!historyComplete||!Array.isArray(movements)||movements.length>1000)return unknown('movement_history_incomplete');
+ let data,roster;
+ try{data=readSeasonSnapshot(snapshot);roster=rosterAtWeek(data,movements,w,{historyComplete,replayUploadTime});}
+ catch{return unknown('roster_unavailable');}
+ const owned=roster.teams?.get(team),familyKey=rosterFamily(team,id);
+ if(!roster.available||roster.unknownAll||!owned)return unknown('roster_unavailable');
+ if(roster.blocked.has(familyKey))return unknown('roster_identity_unresolved');
+ if(!owned.has(id))return unknown('form_not_on_reconstructed_roster');
+ // A published roster slot and explicit confirmed ownership are not interchangeable.
+ const current=roster.currentTeams?.get(team);
+ if(!current)return unknown('current_roster_unavailable');
+ const start=/^\d{4}-\d{2}-\d{2}$/.test(data.settings?.seasonStartDate||'')?Date.parse(data.settings.seasonStartDate+'T00:00:00Z'):NaN;
+ const upload=timestamp(replayUploadTime),events=[],ids=new Set(),weeks=new Set();
+ const validOps=ops=>Array.isArray(ops)&&ops.length>0&&ops.every(o=>typeof o?.franchise==='string'&&norm(o.franchise)&&Array.isArray(o.remove)&&Array.isArray(o.add)&&[...o.remove,...o.add].every(x=>typeof x==='string'&&formId(x)));
+ const touchesFamily=ops=>ops.some(o=>norm(o.franchise)===team&&[...o.remove,...o.add].some(x=>family(formId(x))===family(id)));
+ for(const row of movements){
+  let ops,meta;
+  try{ops=typeof row.operations==='string'?JSON.parse(row.operations):row.operations;meta=typeof row.metadata==='string'?JSON.parse(row.metadata||'{}'):row.metadata||{};}
+  catch{return unknown('movement_record_unreadable');}
+  if(!validOps(ops)||!meta||typeof meta!=='object'||Array.isArray(meta))return unknown('movement_record_unreadable');
+  if(Array.isArray(meta.edits))for(const edit of meta.edits){
+   if(edit?.status!=='effective')continue;
+   if(!validOps(edit.operations))return unknown('movement_revision_unreadable');
+   if(touchesFamily(edit.operations)||touchesFamily(ops))return unknown('effective_movement_revised');
+  }
+  const status=meta.status||'effective';
+  if(status==='queued'||status==='cancelled'||!touchesFamily(ops))continue;
+  if(status!=='effective')return unknown('movement_status_unresolved');
+  const kind=meta.kind||(row.transactionType==='manual_trade'?'manual_trade':null);
+  const n=transactionWeek({...meta,kind},start);
+  if(!Number.isInteger(n)||n<1)return unknown('movement_week_unresolved');
+  if(kind!=='manual_trade'&&kind!=='free_agency')return unknown('ownership_correction_unresolved');
+  const teamOps=ops.filter(o=>norm(o.franchise)===team);
+  if(teamOps.length!==1)return unknown('movement_chain_conflict');
+  const op=teamOps[0],adds=op.add.map(formId).filter(x=>x===id).length,removes=op.remove.map(formId).filter(x=>x===id).length;
+  if(!adds&&!removes)continue; // a different exact competitive form
+  if(adds+removes!==1)return unknown('movement_chain_conflict');
+  const movementId=typeof row.id==='string'?row.id.trim():'';
+  if(!movementId||ids.has(movementId)||weeks.has(n))return unknown('movement_order_unresolved');
+  ids.add(movementId);weeks.add(n);
+  const applied=timestamp(meta.appliedAt||meta.effectiveAt);
+  const beforeManual=n===w&&meta.appliedManually===true&&Number.isFinite(applied)&&Number.isFinite(upload)&&upload<applied;
+  if(n===w&&meta.appliedManually===true&&!beforeManual)return unknown('manual_movement_timing_unresolved');
+  events.push({id:movementId,week:n,add:adds===1,afterBattle:n>w||beforeManual});
+ }
+ // Reconcile the full exact-form chain backwards from today's snapshot.
+ // This also catches impossible repeated acquisitions/departures before the
+ // requested week that the ordinary per-week projection need not reverse.
+ events.sort((a,b)=>b.week-a.week);
+ let present=current.has(id),atBattle=present;
+ for(const event of events){
+  if(event.add!==present)return unknown('movement_chain_conflict');
+  present=!present;
+  if(event.afterBattle)atBattle=present;
+ }
+ if(!atBattle)return unknown('movement_chain_conflict');
+ const latest=events.find(e=>!e.afterBattle);
+ if(latest&&!latest.add)return unknown('movement_chain_conflict');
+ const origin=latest?['movement',latest.id]:['initial'];
+ // Do not put account identifiers, replay URLs or private selections in this key.
+ return {status:'derived',episodeId:JSON.stringify([leagueId,seasonId,franchiseId,id,...origin]),formId:id,franchiseId,
+   startWeek:latest?.week??null,basis:latest?'dated_acquisition':'reconstructed_initial_roster'};
+}
+
 export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false,allowObservedTiming=false}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
  let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0,observedTimingRecoveries=0;const history=[],scoutingGames=[],observations=new Map(),identityMap={},unresolvedDetails=[];
