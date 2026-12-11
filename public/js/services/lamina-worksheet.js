@@ -133,5 +133,40 @@ function defensiveOptions(ours,target,M){
    return {mon,incoming,outgoing,status:incoming===null?'unknown':incoming<1?'resists_all_stab':incoming>1?'weak_to_stab':'neutral_stab'};
  }).sort((a,b)=>(a.incoming??Infinity)-(b.incoming??Infinity)||a.mon.name.localeCompare(b.mon.name));
 }
-SBL.laminaWorksheet={worksheetEvidence,defensiveOptions,utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
+// Showdown Champions stat formula, including the optional Level Clause Mod.
+// Source: smogon/pokemon-showdown data/mods/champions/scripts.ts (2026-12-11).
+// These are explicit stat scenarios, not inferred battle sets or league rules.
+function championsSpeed(base,{points=0,nature=1,level=50,levelClause=false}={}){
+ if(!Number.isInteger(base)||base<=0||!Number.isInteger(points)||points<0||points>32||![0.9,1,1.1].includes(nature)||!Number.isInteger(level)||level<1||level>100||(!levelClause&&level!==50))return null;
+ const raw=levelClause?Math.floor((2*base+31+Math.max(2*points-1,0))*level/100)+5:base+points+20;
+ return Math.floor(raw*(nature===0.9?90:nature===1.1?110:100)/100);
+}
+// Limited explicit Speed scenario: stage (Webs as a stage change), Scarf,
+// Tailwind and paralysis. Unsupported item/ability interactions stay unknown.
+function scenarioSpeed(base,mon,mods={},M){
+ if(!Number.isFinite(base)||base<=0)return null;
+ const abilities=(mon.abilities||[]).map(key),types=M.normalizedTypes(mon.types);
+ const ambiguous=(names)=>abilities.some(a=>names.includes(a));
+ if(mods.webs&&!types.length)return null;
+ if(mods.webs&&!types.includes('Flying')&&ambiguous(['levitate','clearbody','whitesmoke','fullmetalbody','mirrorarmor','contrary','simple','clearamulet']))return null;
+ if(mods.paralysis&&ambiguous(['quickfeet']))return null;
+ if(mods.stage&&ambiguous(['simple','contrary']))return null;
+ if(mods.webs&&mods.assumeWebs!==true&&!mods.scarf&&!types.includes('Flying'))return null;
+ let stage=Math.trunc(Number(mods.stage)||0);
+ if(mods.webs&&!types.includes('Flying'))stage--;
+ stage=Math.max(-6,Math.min(6,stage));
+ let value=Math.floor(base*(stage>=0?(2+stage)/2:2/(2-stage)));
+ // Choice Scarf and Tailwind are chained before final half-down rounding;
+ // paralysis then floors half of that result.
+ const factor=(mods.scarf?3:2)*(mods.tailwind?2:1)/2;
+ value=Math.floor(value*factor+0.499999999);
+ if(mods.paralysis)value=Math.floor(value/2);
+ return Math.max(1,value);
+}
+function minimumInvestment(value,target,{max=252,step=4,trick=false}={}){
+ if(!Number.isFinite(target)||!Number.isInteger(max)||max<0||!Number.isInteger(step)||step<1)return null;
+ for(let amount=0;amount<=max;amount+=step){const speed=value(amount);if(Number.isFinite(speed)&&(trick?speed<target:speed>target))return {amount,speed};}
+ return null;
+}
+SBL.laminaWorksheet={championsSpeed,scenarioSpeed,minimumInvestment,worksheetEvidence,defensiveOptions,utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
 })();
