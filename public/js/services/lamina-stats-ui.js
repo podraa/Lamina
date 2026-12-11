@@ -253,7 +253,7 @@ function fixtureGame(games,week,home,away){
 function fixtureOdds(ladder,week,home,away){
  const wk=x=>String(x??'').trim().replace(/^week\s*/i,'');
  if(ladder?.partialReplayIndex||!Array.isArray(ladder?.fixtureOdds))return null;
- const rows=ladder.fixtureOdds.filter(r=>wk(r.week)===wk(week)&&r.home===home&&r.away===away&&r.model==='elo-season-v1');
+ const rows=ladder.fixtureOdds.filter(r=>wk(r.week)===wk(week)&&r.home===home&&r.away===away&&['elo-coach-v1','elo-season-v1'].includes(r.model));
  return rows.length===1?rows[0]:null;
 }
 function crestNames(team){
@@ -934,8 +934,8 @@ function render(root,data,u,{analysisOnly=false}={}){
            const tile=tint(el('div','fixture-odds-side'),[team]);tile.append(el('small','muted',team),el('strong','fixture-odds-price',decimal.toFixed(2)),el('span','fixture-odds-probability',percent+'% estimated win chance'));pair.append(tile);
          }
          const track=el('div','fixture-odds-track');for(const [team,percent] of [[home,odds.homePercent],[away,odds.awayPercent]]){const fill=tint(el('span','fixture-odds-fill'),[team]);fill.style.width=percent+'%';track.append(fill);}
-         panel.append(pair,track,el('p','small muted',(odds.early?'Early-season estimate · ':'')+odds.homeGames+' vs '+odds.awayGames+' prior games per franchise'+(odds.partial?' · Some results are unverified':'')+'.'));
-         const about=el('details','fixture-odds-about');about.append(el('summary','small muted','How are these calculated?'),el('p','small muted','A simple Elo model starts every franchise equally and adjusts for verified wins, losses and opponent strength in earlier fixture weeks. Decimal odds are the inverse of the displayed estimated win chance, with no bookmaker margin. Not calibrated, not a roster matchup prediction, and no real betting.'));panel.append(about);
+         panel.append(pair,track,el('p','small muted',(odds.early?'Early-season estimate · ':'')+odds.homeGames+' vs '+odds.awayGames+' prior '+(odds.model==='elo-coach-v1'?'coach games':'franchise games')+(odds.partial?' · Some results are unverified':'')+'.'));
+         const about=el('details','fixture-odds-about');about.append(el('summary','small muted','How are these calculated?'),el('p','small muted',(odds.model==='elo-coach-v1'?'Ratings follow the current coaches, using approved historical games and verified earlier fixture results.':'Ratings follow franchises using verified earlier fixture results.')+' Decimal odds are the inverse of the displayed estimated win chance. Not calibrated, not a roster matchup prediction, and no real betting.'));panel.append(about);
        }else panel.append(el('p','small muted','Insufficient verified fixture information for an estimate.'));
        body.append(panel);
      }
@@ -960,10 +960,15 @@ function render(root,data,u,{analysisOnly=false}={}){
  }
  if(analysisOnly)return {profile:(mon,team)=>profile({species:mon.name,formId:ident(mon.name),teams:[team],points:mon.points}),fixture,summary};
  root.append(heading('Stats',p?.season?.name||data.rosters?.season?.name||''));
- if(p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays)root.append(el('p','small muted',(p.excludedNonFixtureReplays||0)+' non-fixture or ambiguous replay(s) excluded; '+(p.excludedLegacyOnlyReplays||0)+' legacy-only replay(s) await reconciliation.'));
- if(p?.observedTimingRecoveries)root.append(el('p','stat-coverage-inline',p.observedTimingRecoveries+' player appearances credited from verified fixture replays and documented roster identities; exact transaction timing remains unverified.'));
- if(unresolvedForms)root.append(el('p','stat-coverage-inline','Some Pokémon statistics could not be matched to the team’s roster at the time of the battle. Full recorded lineups remain available in battle analysis.'));
- if(sourceIncomplete){const info=el('details','stat-coverage analytics-coverage-compact');info.append(el('summary','','Recorded replay coverage · '+games.length+' battles'),el('p','small muted',!detail?'Detailed replay data is unavailable.':'Some records are incomplete. Statistics include available attributed battles only.'));if(diagnostics()&&detail)info.append(el('p','small muted',detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));root.append(info);}
+ if(sourceIncomplete)root.append(el('p','stat-coverage-inline','Some statistics are based on incomplete replay records.'));
+ if(diagnostics()&&(sourceIncomplete||p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays||p?.observedTimingRecoveries)){
+   const info=el('details','stat-coverage analytics-coverage-compact');info.append(el('summary','','Admin: replay and roster diagnostics'));
+   if(p?.excludedNonFixtureReplays||p?.excludedLegacyOnlyReplays)info.append(el('p','small muted',(p.excludedNonFixtureReplays||0)+' non-fixture or ambiguous replays excluded; '+(p.excludedLegacyOnlyReplays||0)+' legacy-only replays await reconciliation.'));
+   if(p?.observedTimingRecoveries)info.append(el('p','small muted',p.observedTimingRecoveries+' player appearances credited from verified fixture replays and documented roster identities; exact transaction timing remains unverified.'));
+   if(unresolvedForms)info.append(el('p','small muted','Some Pokémon could not be matched to the historical roster. Full recorded lineups remain available in battle analysis.'));
+   if(sourceIncomplete)info.append(el('p','small muted',!detail?'Detailed replay data is unavailable.':games.length+' attributed battles; '+detail.excluded+' excluded due to unreadable or unresolved records.'+(detail.limited?' Detailed views limited to '+detail.limit+' games.':'')+(p.partialSideRosters?' Some submitted rosters are missing.':'')));
+   root.append(info);
+ }
  const tabs=[['hub','Overview'],['leaderboards','Pokémon'],['teams','Teams'],['replays','Battles'],['records','Records']];
  const previous=state.tab;let initial=previous;
  if(boardOptions.some(x=>x[0]===previous)){initial=boardRoute(previous);state.controls=state.controls||{};state.controls['boards-'+initial]={board:previous};}
