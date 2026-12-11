@@ -221,33 +221,36 @@ function render(root,data,ui){
    const a=chartSide.value==='ours'?first:second;chartMatrix.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));pairPaint();
   }
   const utility=card('Utility moves','Observed replay moves and exact-form catalogue candidates, grouped by function. Catalogue candidates are not verified league legality.');
-  const utilityMode=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
-  utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'));
-  let utilityRun=0;
+  const utilityMode=el('select'),utilityRoster=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
+  utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'),new Option('Catalogue possibilities only','possible'));utilityRoster.setAttribute('aria-label','Your utility roster');utilityRoster.append(new Option('Full roster','all'),new Option('Selected Pokémon','selected'));
+  let utilityRun=0,utilityLoading=false,utilityStarted=false;
   function utilityPaint(){
     utilityBody.replaceChildren();
-    const aa=W.utilityRows(selectedOrAll(),{possible:utilityMode.value==='all'}),bb=W.utilityRows(theirs,{possible:utilityMode.value==='all'});
+    const roster=utilityRoster.value==='selected'?active():ours,options={possible:utilityMode.value!=='seen'};
+    const aa=W.utilityRows(roster,options),bb=W.utilityRows(theirs,options);
     for(const [i,category] of aa.entries()){const group=el('section','analytics-utility-group');group.append(el('h4','',category.title));const cols=el('div','analytics-utility-sides');
       for(const [title,rows] of [[left.franchiseName,category.rows],[right.franchiseName,bb[i].rows]]){const side=el('div','analytics-utility-side');side.append(el('h5','',title));
-        for(const r of rows){const row=el('div','analytics-utility-row');row.append(el('strong','',r.pokemon),el('span','',r.name),el('small','muted',r.observed?'Seen in '+(r.games??'?')+' recorded battle(s)':'Catalogue possibility'));side.append(row);}
-        if(!rows.length)side.append(el('p','small muted','No matching records in available evidence.'));cols.append(side);
+        const grouped=new Map();for(const r of rows){if(utilityMode.value==='possible'&&r.observed)continue;const list=grouped.get(r.pokemon)||[];list.push(r);grouped.set(r.pokemon,list);}
+        for(const [name,moves] of grouped){const row=el('div','analytics-utility-pokemon'),identity=el('div','analytics-utility-identity'),chips=el('div','analytics-utility-chips');identity.append(icon('taken',name),el('strong','',name));for(const r of moves){const chip=el('span','analytics-utility-chip',r.name+(r.observed?' · '+(r.games??'?')+' seen':' · possible'));chip.dataset.evidence=r.observed?'seen':'possible';chips.append(chip);}row.append(identity,chips);side.append(row);}
+        if(!grouped.size)side.append(el('p','small muted',utilityLoading?'Checking catalogue options…':'No matching records in available evidence.'));cols.append(side);
       }group.append(cols);utilityBody.append(group);
     }
   }
   async function utilityLoad(){
-    const n=++utilityRun,pending=[...ours,...theirs];utilityStatus.textContent='Loading exact-form learnsets…';
+    if(utilityLoading||run!==token||!valid())return;utilityLoading=true;utilityStarted=true;const n=++utilityRun,pending=[...ours,...theirs];utilityStatus.textContent='Loading exact-form learnsets…';
     for(let i=0;i<pending.length;i+=4){await Promise.all(pending.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(n!==utilityRun||run!==token||!valid())return;}
-    const unavailable=pending.filter(m=>m.moveEvidenceStatus!=='available').length;
+    utilityLoading=false;const unavailable=pending.filter(m=>m.moveEvidenceStatus!=='available').length;
     utilityStatus.textContent=unavailable?unavailable+' Pokémon have unavailable or incomplete catalogue evidence.':'Catalogue candidates loaded; legality remains unverified.';
     utilityPaint();
   }
-  utilityStatus.textContent='Observed moves shown. Load catalogue options to include possible moves.';utilityMode.addEventListener('change',utilityPaint);utility.panel.append(utilityMode,btn('Load / retry catalogue options',()=>void utilityLoad()),utilityStatus,utilityBody);set('utility',utility);
-  const speed=panel('speed','Compare both rosters at common investment benchmarks.');
+  utilityStatus.textContent='Observed moves shown first. Catalogue possibilities load when this section is visible.';utilityMode.addEventListener('change',()=>{utilityPaint();if(utilityMode.value!=='seen'&&!utilityStarted)void utilityLoad();});utilityRoster.addEventListener('change',utilityPaint);utility.panel.append(append(el('div','lp-toolbar'),utilityMode,utilityRoster,btn('Retry catalogue options',()=>void utilityLoad())),utilityStatus,utilityBody);set('utility',utility);
+  const utilityObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{if(run!==token||!valid()){utilityObserver.disconnect();return;}if(entries.some(e=>e.isIntersecting)){utilityObserver.disconnect();if(!utilityStarted&&utilityMode.value!=='seen')void utilityLoad();}},{rootMargin:'240px'}):null;if(utilityObserver)utilityObserver.observe(utility.panel);else void utilityLoad();
+  const speed=card('Speed Workbench','Choose your comparison Pokémon. Every opponent is shown in the matrix, fastest base Speed first.');
   const speedTools=el('div','lp-speed-controls'),speedBody=el('div'),benchmarkBody=el('div'),benchmarkLevel=el('select'),speedSelection=btn('Select comparison Pokémon',()=>openMonPicker({title:'Speed comparison rows',candidates:ours.map(m=>m.name),selected:speedNames??selectedOrAll().map(m=>m.name),multiple:true,onApply:v=>{speedNames=v;speedPaint();}}));
-  let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;
+  let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;const speedConfig=new Map();const baseOrder=(a,b)=>(b.stats.spe??-1)-(a.stats.spe??-1)||a.name.localeCompare(b.name);const configFor=(m,i)=>speedConfig.get(i+'|'+m.name)||mods[i];
   for(let i=0;i<2;i++){const group=el('div','lp-speed-side');group.append(el('strong','',i?'Opponent side':'Your side'));for(const [k,label] of [['tailwind','Tailwind'],['paralysis','Paralysis'],['scarf','Choice Scarf'],['webs','Webs']]){const b=btn(label,()=>{mods[i][k]=!mods[i][k];b.setAttribute('aria-pressed',String(!!mods[i][k]));speedPaint();});b.setAttribute('aria-pressed','false');group.append(b);}const stage=el('select');for(let n=-6;n<=6;n++)stage.append(new Option(n>0?'+'+n:String(n),String(n)));stage.value='0';stage.setAttribute('aria-label','Speed stage');stage.addEventListener('change',()=>{mods[i].stage=Number(stage.value);speedPaint();});const ev=el('input');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value='252';ev.setAttribute('aria-label','Speed EVs');ev.addEventListener('input',()=>{if(ev.value!==''&&ev.checkValidity()){mods[i].ev=Number(ev.value);speedPaint();}});const nat=el('select');for(const [v,t] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(t,String(v)));nat.value='1.1';nat.addEventListener('change',()=>{mods[i].nature=Number(nat.value);speedPaint();});group.append(stage,select(ev,'Speed EVs'),nat);speedTools.append(group);}
   const tr=btn('Trick Room',()=>{trick=!trick;tr.setAttribute('aria-pressed',String(trick));speedPaint();});
-  function speedValue(m,i,ev=mods[i].ev){if(!m.stats.spe)return null;const ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{ev,nature:mods[i].nature}),{types:m.types,ability},mods[i]);}
+  function speedValue(m,i,ev=configFor(m,i).ev){if(!m.stats.spe)return null;const cfg=configFor(m,i),ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{level:Number(benchmarkLevel.value)||100,ev,nature:cfg.nature}),{types:m.types,ability},mods[i]);}
   const solverOwn=el('select'),solverEnemy=el('select'),solverResult=el('div','lp-speed-result');for(const m of ours)solverOwn.append(new Option(m.name,m.name));for(const m of theirs)solverEnemy.append(new Option(m.name,m.name));
   function speedPaint(){
    const level=Number(benchmarkLevel.value)||100;
@@ -255,14 +258,24 @@ function render(root,data,ui){
    benchmarkBody.replaceChildren(matrix(['Side','Base','0 EV','252','252+','Scarf 252','Scarf 252+'],list.map(({m,side})=>[m,[{text:side},{text:String(m.stats.spe??'?')},...W.speedBenchmarks(m.stats.spe,level,C).map(n=>({text:String(n??'?')}))]])));
    const a=ours.find(m=>m.name===solverOwn.value),b=theirs.find(m=>m.name===solverEnemy.value),target=b?speedValue(b,1):null,result=a&&Pilot.minimumSpeedEV(ev=>speedValue(a,0,ev),target,trick);
    solverResult.textContent=!a||!b||target===null?'Speed unavailable':result?result.ev+' Speed EVs to move first ('+result.speed+' vs '+target+')':'Cannot move first with 0–252 EVs in this scenario';
-   const rows=ours.filter(m=>(speedNames??selectedOrAll().map(x=>x.name)).includes(m.name)),all=[...rows.map(m=>({m,i:0,v:speedValue(m,0)})),...theirs.map(m=>({m,i:1,v:speedValue(m,1)}))].sort((a,b)=>a.v===null?1:b.v===null?-1:trick?a.v-b.v:b.v-a.v),max=Math.max(1,...all.map(x=>x.v||0)),ladder=el('div','lp-speed-ladder');
+   const rows=ours.filter(m=>(speedNames??selectedOrAll().map(x=>x.name)).includes(m.name)).sort(baseOrder),opponents=[...theirs].sort(baseOrder),all=[...rows.map(m=>({m,i:0,v:speedValue(m,0)})),...theirs.map(m=>({m,i:1,v:speedValue(m,1)}))].sort((a,b)=>a.v===null?1:b.v===null?-1:trick?a.v-b.v:b.v-a.v),max=Math.max(1,...all.map(x=>x.v||0)),ladder=el('div','lp-speed-ladder');
    for(const x of all){const bar=el('span','lp-speed-track'),fill=el('span');fill.style.width=(x.v===null?0:x.v/max*100)+'%';bar.append(fill);const row=append(el('div','lp-speed-row'),icon('taken',x.m.name),append(el('div'),el('strong','',x.m.name),el('small','muted',x.i?'Opponent':'Your team')),bar,el('strong','',x.v??'?'));row.dataset.side=String(x.i);ladder.append(row);}
-   const detail=el('details','lp-disclosure');detail.append(el('summary','','Compare every pair'),matrix(theirs,rows.map(m=>[m,theirs.map(o=>{const a=speedValue(m,0),b=speedValue(o,1);return {text:a===null||b===null?'?':a+' / '+b,tone:a===null||b===null?'unknown':a===b?'':(trick?a<b:a>b)?'resist':'weak'};})])));speedBody.replaceChildren(ladder,detail);
+   const wrap=el('div','analytics-speed-matrix-wrap'),tableNode=el('table','analytics-speed-matrix'),thead=el('thead'),head=el('tr'),body=el('tbody');
+   head.append(el('th','','Your Pokémon / Opponent'));
+   for(const m of opponents){const th=el('th'),v=speedValue(m,1);th.append(speedIdentity(m,1,v));head.append(th);}thead.append(head);
+   for(const m of rows){const tr=el('tr'),th=el('th'),a=speedValue(m,0);th.append(speedIdentity(m,0,a));tr.append(th);
+     for(const o of opponents){const b=speedValue(o,1),td=el('td'),cell=el('div','analytics-speed-cell'),outcome=a===null||b===null?'Unknown':a===b?'Tie':(trick?a<b:a>b)?'You':'Opp.';cell.dataset.outcome=outcome.toLowerCase().replace('.','');cell.append(el('strong','',outcome),el('small','',a===null||b===null?'Speed unavailable':a+' vs '+b));td.append(cell);tr.append(td);}body.append(tr);
+   }
+   if(!rows.length){const tr=el('tr'),td=el('td','','Select your Pokémon above.');td.colSpan=opponents.length+1;tr.append(td);body.append(tr);}
+   tableNode.append(thead,body);wrap.append(tableNode);wrap.tabIndex=0;wrap.setAttribute('aria-label','Speed comparison matrix, scroll to see all opponents');speedBody.replaceChildren(wrap);
+   const extra=el('details','lp-disclosure');extra.append(el('summary','','Effective speed ladder'),ladder);speedBody.append(extra);
+
   }
+  function speedIdentity(m,i,v){const node=el('div','analytics-speed-identity');const edit=btn('',()=>{const cfg=configFor(m,i),d=el('dialog','lamina-mon-picker lp-dossier'),ev=el('input'),nat=el('select');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value=String(cfg.ev);for(const [v,label] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(label,String(v)));nat.value=String(cfg.nature);const save=btn('Apply',()=>{if(!ev.checkValidity()||ev.value==='')return;speedConfig.set(i+'|'+m.name,{ev:Number(ev.value),nature:Number(nat.value)});d.close();speedPaint();});d.append(el('h3','',m.name+' Speed'),select(ev,'Speed EVs'),select(nat,'Nature'),append(el('div','lp-toolbar'),save,btn('Use side defaults',()=>{speedConfig.delete(i+'|'+m.name);d.close();speedPaint();}),btn('Cancel',()=>d.close())));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();},'analytics-speed-edit');edit.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',(v??'?')+' Spe · edit'));node.append(edit);return node;}
   solverOwn.addEventListener('change',speedPaint);solverEnemy.addEventListener('change',speedPaint);
   benchmarkLevel.append(new Option('Level 100','100'),new Option('Level 50','50'));benchmarkLevel.setAttribute('aria-label','Benchmark level');benchmarkLevel.addEventListener('change',speedPaint);
-  const speedAdvanced=el('details','lp-disclosure');speedAdvanced.append(el('summary','','Custom speed scenarios and EV solver'),append(el('div','lp-toolbar'),speedSelection,tr),speedTools,append(el('div','lp-speed-solver'),select(solverOwn,'Your Pokémon'),select(solverEnemy,'Target'),solverResult),speedBody,el('p','small muted','Custom scenarios use standard level 100, 31 IVs. Explicit modifiers only.'));
-  speed.panel.append(el('p','small muted','Standard stat formula benchmarks, 31 IVs; not observed Speed or verified custom-format mechanics.'),benchmarkLevel,benchmarkBody,speedAdvanced);set('speed',speed);
+  const speedAdvanced=el('details','lp-disclosure');speedAdvanced.append(el('summary','','Standard speed benchmarks'),benchmarkBody);
+  speed.panel.append(el('p','small muted','Standard stat formula, 31 IVs. Click a Pokémon header to adjust its EVs and nature. These are hypothetical scenarios, not verified custom-format mechanics.'),append(el('div','lp-toolbar'),speedSelection,select(benchmarkLevel,'Level'),tr),speedBody,speedTools,append(el('div','lp-speed-solver'),select(solverOwn,'Your Pokémon'),select(solverEnemy,'Target'),solverResult),speedAdvanced);set('speed',speed);
   const sw=panel('switch','League-specific mechanics are not verified. You can explicitly opt into a standard Gen 9 hypothetical sandbox. It is not a Champions or custom-format calculator.');
   const swControls=el('div','lp-switch-controls'),swBody=el('div','lp-damage-results'),defenders=el('div','lp-defender-settings'),atk=el('select'),mv=el('select');
   let reverse=false,moveRows=[],moveToken=0,calcToken=0,defenderRows=[];
