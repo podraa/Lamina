@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {handlePreferences} from '../worker/lamina-preferences.mjs';
+import {handlePreferences,cleanWorksheetLayout,worksheetSections} from '../worker/lamina-preferences.mjs';
 const source=readFileSync(new URL('../public/js/services/lamina-preferences.js',import.meta.url),'utf8');
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 const response=x=>({ok:true,json:async()=>x});
@@ -36,4 +36,12 @@ test('server rejects account mismatch before touching the preference database',a
   const request=new Request(url,{method,headers:{origin:'https://example.test','content-type':'application/json','x-lamina-expected-account':'account-a'},...(method==='PUT'?{body:'{"theme":"slate"}'}:{})});
   const result=await handlePreferences(request,env,null,session);assert.equal(result.status,409);
  }
+});
+
+test('worksheet layout retains required sections, permits optional visibility and order, rejects duplicates and legacy threat widgets',()=>{
+ const base=worksheetSections.map(id=>({id,visible:true}));
+ const x=[base[0],base[3],base[2],{...base[1],visible:false},base[4],base[5]];
+ assert.deepEqual(cleanWorksheetLayout(x),x);
+ for(const bad of [null,[],[...x,x[0]],x.map(y=>y.id==='notebook'?{...y,visible:false}:y),x.map(y=>y.id==='utility'?{...y,id:'threats'}:y),[x[1],x[0],...x.slice(2)]])assert.equal(cleanWorksheetLayout(bad),null);
+ assert.equal(cleanWorksheetLayout(x.map(y=>y.id==='utility'?{...y,visible:'true'}:y)),null);
 });
