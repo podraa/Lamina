@@ -287,7 +287,28 @@ function render(root,data,ui){
     const d=data.prepAudit||{},report=W.coverageAudit(mon,intel,M,{category:covCategory.value,seenOnly:covMode.value==='seen',catalogueVersion:profiles.version});
     auditOutput.value=JSON.stringify({scope:{leagueId,seasonId},...report,measurements:{scoutingReadMs:d.scoutingReadMs??null,decodedScoutingJsonBytes:d.scoutingJsonBytes??null,scoutingGames:d.scoutingGames??null,scoutingSource:d.scoutingSource??null,matchupReady:readyMeasurement,selection:selectionMeasurement,note:'Local timing, not wire bytes. API counts are completed same-origin resource timing entries within the measured windows; cached or concurrent requests may affect counts.'}},null,2);auditCopy.textContent='Copy report';
   }
-  if(measure){auditPanel.append(el('summary','','Admin: coverage evidence audit'),el('p','small muted','Read-only report of the selected form and the exact current filters. Copy this report to investigate missing moves.'),auditCopy,auditOutput);auditPanel.addEventListener('toggle',()=>{if(auditPanel.open)refreshAudit();});}
+  if(measure){
+   const ownershipOutput=el('textarea');ownershipOutput.readOnly=true;ownershipOutput.rows=10;ownershipOutput.hidden=true;ownershipOutput.setAttribute('aria-label','Read-only roster ownership audit');
+   const ownershipStatus=el('p','small muted'),ownershipCheck=btn('Check ownership evidence',async()=>{
+    if(!ui.canAudit?.()||!valid()||run!==token)return;
+    ownershipCheck.disabled=true;ownershipStatus.textContent='Checking season ownership evidence…';ownershipOutput.hidden=true;
+    try{
+     const started=performance.now(),result=await ui.request('/api/pilot/replay-facts/'+encodeURIComponent(leagueId)+'?scouting=1&prepIdentity=1');
+     if(!valid()||run!==token||!ui.canAudit?.())return;
+     if(result.league?.leagueId!==leagueId||result.season?.id!==seasonId||result.prepOwnership?.version!==1)throw Error('Ownership audit scope was not confirmed.');
+     const [attackers]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);
+     const current=result.prepOwnership.current||[],records=(result.scoutingGames||[]).flatMap(g=>(g.lineups||[]).flatMap(l=>l.records||[]));
+     const count=list=>{const out={derived:0,unknown:0,reasons:{}};for(const r of list){if(r.ownership?.status==='derived')out.derived++;else{out.unknown++;const k=r.ownership?.reason||'missing';out.reasons[k]=(out.reasons[k]||0)+1;}}return out;};
+     const selected=mon?SBL.laminaScouting.currentEpisode(result,mon.franchiseId,mon.formId):null;
+     ownershipOutput.value=JSON.stringify({scope:{leagueId,seasonId},currentSlots:count(current),battleAppearances:count(records),partial:result.prepOwnership.partial===true,selected:mon?{name:mon.name,status:selected?.status,reason:selected?.reason??null,earlier:selected?.earlier??null,unknown:selected?.unknown??null,currentEpisodeBrought:selected?.summary?.brought??null,currentEpisodeEntered:selected?.summary?.entered??null}:null,decodedJsonBytes:new TextEncoder().encode(JSON.stringify(result)).length,readMs:Math.round(performance.now()-started)},null,2);
+     ownershipOutput.hidden=false;ownershipStatus.textContent='Ownership audit ready. Unknown means evidence was insufficient, not that the Pokémon was absent.';
+    }catch(e){if(valid()&&run===token&&ui.canAudit?.())ownershipStatus.textContent='Ownership audit unavailable. '+e.message;}
+    finally{if(valid()&&run===token&&ui.canAudit?.())ownershipCheck.disabled=false;}
+   });
+   const copyOwnership=btn('Copy ownership report',async()=>{if(!ui.canAudit?.()||!valid()||ownershipOutput.hidden)return;try{await navigator.clipboard.writeText(ownershipOutput.value);copyOwnership.textContent='Copied';}catch{ownershipOutput.focus();ownershipOutput.select();}});
+   auditPanel.append(el('summary','','Admin: coverage evidence audit'),el('p','small muted','Read-only report of the selected form and the exact current filters. Copy this report to investigate missing moves.'),auditCopy,auditOutput,el('h4','','Ownership evidence'),ownershipCheck,copyOwnership,ownershipStatus,ownershipOutput);
+   auditPanel.addEventListener('toggle',()=>{if(auditPanel.open)refreshAudit();});
+  }
   function coveragePaint(){
     const [attackers,targets]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);if(!mon)return;
     const intel=SBL.matchupIntelligence;if(!intel)return;
