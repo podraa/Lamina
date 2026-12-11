@@ -72,5 +72,50 @@ function offensiveCoverage(attacker,opponents,I,M,{category='all',seenOnly=false
  });
  return {custom,types,pairs,moves};
 }
-SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit};
+// Opponent-first evidence model for the replacement sheet only. It never
+// estimates damage or calls the legacy meaningful-coverage classifier.
+const fixedDamage=new Set(['nightshade','seismictoss','sonicboom','dragonrage','endeavor','superfang','naturesmadness','ruination','finalgambit','metalburst','counter','mirrorcoat','comeuppance','bide','psywave','fissure','guillotine','horndrill','sheercold']);
+const changingType=new Set(['terablast','terastarstorm','weatherball','terrainpulse','revelationdance','judgment','multiattack','technoblast','naturalgift','hiddenpower','ivycudgel','ragingbull','aeroblastdynamic','aurawheel']);
+const variablePower=new Set(['foulplay','hex','electroball','gyroball','lowkick','grassknot','heavyslam','heatcrash','storedpower','powertrip','return','frustration','crushgrip','wringout','waterspout','eruption','dragonenergy','flail','reversal','facade','acrobatics','knockoff','assurance','brine','venoshock','avalanche','revenge','payback','trumpcard','punishment','present','magnitude','beatup','spitup']);
+function matchupCoverage(attackers,opponents,I,M){
+ const sources=attackers.map(mon=>{
+  const observed=new Map((mon.observedMoves||[]).filter(n=>typeof n==='string'&&key(n)).map(n=>[key(n),n]));
+  const catalogued=new Set(),unknown=[],moves=[],special=[];
+  const custom=I.unverifiedCustomForm(mon);
+  if(mon.moveEvidenceStatus!=='available')unknown.push(mon.moveEvidenceStatus==='request_failed'?'Move request failed':'Exact-form learnset unavailable');
+  if(custom)unknown.push('Custom-form move legality unverified');
+  for(const m of mon.candidateMoves||[]){
+   const k=key(m.name);if(!k||catalogued.has(k))continue;catalogued.add(k);
+   const seen=observed.has(k),category=String(m.category||'').toLowerCase();
+   if(category==='status')continue;
+   if(!['physical','special'].includes(category)){unknown.push('Move category unknown: '+m.name);continue;}
+   if(custom&&!seen){unknown.push('Unverified custom-form move: '+m.name);continue;}
+   const type=M.normalizeTypeName(m.type),knownType=M.types.includes(type);
+   const basePower=Number(m.power)>0?Number(m.power):null;
+   const conditions=[];
+   if(I.isConditionalMove(m))conditions.push('Activation or turn condition');
+   if(variablePower.has(k)||basePower===null)conditions.push('Damage varies or base power unavailable');
+   const entry={name:m.name,type:knownType?type:null,category,basePower,evidence:seen?'seen':'possible',conditions};
+   if(fixedDamage.has(k)){special.push({...entry,reason:'Fixed, reactive or nonstandard damage; not normal type coverage'});continue;}
+   if(changingType.has(k)){special.push({...entry,reason:'Attack type can change; check battle conditions'});unknown.push('Conditional attack type: '+m.name);continue;}
+   if(!knownType){unknown.push('Attack type unavailable: '+m.name);special.push(entry);continue;}
+   moves.push(entry);
+  }
+  for(const [k,name] of observed)if(!catalogued.has(k))unknown.push('Observed move absent from catalogue: '+name);
+  return {mon,moves,special,unknown:[...new Set(unknown)]};
+ });
+ const targets=opponents.map(target=>{
+  const valid=M.types&&Array.isArray(target.types)&&target.types.length>0&&target.types.every(t=>M.types.includes(M.normalizeTypeName(t)));
+  const groups=[],unknown=valid?[]:['Opponent typing unavailable'];
+  for(const source of sources){
+   for(const reason of source.unknown)unknown.push(source.mon.name+': '+reason);
+   if(!valid)continue;
+   const moves=source.moves.map(m=>({...m,multiplier:M.defense(m.type,target.types)})).filter(m=>m.multiplier!==null&&m.multiplier>1).sort((a,b)=>a.name.localeCompare(b.name));
+   if(moves.length)groups.push({pokemon:source.mon.name,formId:source.mon.formId??null,moves});
+  }
+  return {target,groups,unknown:[...new Set(unknown)],status:groups.length?'options':unknown.length?'unknown':'none_in_catalogued_moves'};
+ });
+ return {targets,sources,legality:'catalogue_possibilities_not_verified_format_legality'};
+}
+SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
 })();
