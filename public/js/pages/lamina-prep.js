@@ -78,6 +78,7 @@ function render(root,data,ui){
  const perf=data.performance?.season?.id===data.rosters?.season?.id?data.performance:null;
  const evidence=new Map((perf?.pokemon||[]).map(x=>[x.franchiseId+'|'+C.key(x.species),x]));
  const stat=(id,name)=>evidence.get(id+'|'+C.key(name))||{};
+ const scoutFor=(id,formId)=>SBL.laminaScouting.summarize(perf,id,formId);
  async function movesFor(mon,version){
   if(mon.moveEvidenceStatus==='available'||mon.moveEvidenceStatus==='unavailable')return mon.candidateMoves;
   if(mon.movePending)return mon.movePending;
@@ -89,7 +90,7 @@ function render(root,data,ui){
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
   let profiles;try{profiles=await C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name));}catch{profiles={version:null,entries:new Map()};}
   if(run!==token||!valid())return;
-  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,profile,types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
+  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,profile,scout:scoutFor(rosterId(t),u.formId||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
   const ours=build(left),theirs=build(right),selectionKey=rosterId(left)+'|'+rosterId(right);
   state.selections??={};let selected=(state.selections[selectionKey]||[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
   const active=()=>ours.filter(m=>selected.includes(m.name)),selectedOrAll=()=>selected.length?active():ours;
@@ -108,10 +109,10 @@ function render(root,data,ui){
    const loadBtn=btn('Show catalogued moves',async e=>{const button=e.currentTarget;button.disabled=true;const moves=await movesFor(m,profiles.version);if(!d.open||run!==token||!valid())return;body.append(el('p','small muted',moves.length?'Catalogue candidates, not confirmed current-format legality: '+moves.map(x=>x.name).join(', '):m.moveEvidenceStatus==='request_failed'?'Move request failed. Try again.':'Exact-form learnset unavailable.'));if(m.moveEvidenceStatus==='request_failed')button.disabled=false;});body.append(loadBtn,btn('Save scouting finding',()=>tracking.addFinding(m.name+': '+(m.observations.length?m.observations.map(x=>x.name+' ('+x.games+' games)').join(', '):'No observed moves recorded.'),'overview')));
   }
   function selectedInfo(m){
-   const box=el('div','lp-dossier-info'),hero=el('div','lp-dossier-hero');hero.append(icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m),el('p','small muted',m.profile?.abilities?.join(' · ')||'Abilities unavailable')));box.append(hero);
+   const box=el('div','lp-dossier-info'),hero=el('div','lp-dossier-hero');hero.append(icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m),el('p','small muted',m.profile?.abilities?.length?'Possible catalogue abilities: '+m.profile.abilities.join(' · '):'Catalogue abilities unavailable')));box.append(hero);
    const metrics=el('div','lp-usage-metrics');for(const [label,value] of [['Brought',m.record.games],['KOs',m.record.kills],['Deaths',m.record.deaths]])metrics.append(append(el('div'),el('strong','',value??'Unknown'),el('small','muted',label)));box.append(metrics);
    if(m.profile){const stats=el('div','lp-stat-bars');for(const [key,label] of [['hp','HP'],['atk','Attack'],['def','Defense'],['spa','Sp. Atk'],['spd','Sp. Def'],['spe','Speed']]){const value=m.stats[key],bar=el('span','lp-stat-track'),fill=el('span');fill.style.width=Math.min(100,Math.max(0,(value||0)/200*100))+'%';bar.append(fill);stats.append(append(el('div','lp-stat-row'),el('span','',label),bar,el('strong','',value??'?')));}box.append(stats);}
-   const obs=el('div','lp-observations');for(const v of m.observations)obs.append(el('span','lp-chip',v.name+' · '+v.games+' games'));if(!obs.children.length)obs.append(el('span','small muted','No observed moves recorded.'));box.append(el('h4','','Observed moves'),obs);return box;
+   const obs=el('div','lp-observations');for(const v of m.observations)obs.append(el('span','lp-chip',v.name+' · '+v.games+' games'));if(!obs.children.length)obs.append(el('span','small muted','No observed moves recorded.'));if(m.scout.available)SBL.laminaScouting.render(box,m.scout,{el,append});else box.append(el('h4','','Observed moves'),obs);return box;
   }
   const overview=panel('overview','Choose your six directly on the roster. Open a Pokémon for scouting details.');
   const sides=el('div','lp-team-sides'),selectionStrip=el('div','lp-selection-strip'),pickedCount=el('strong',''),picks=el('div','lp-sprite-grid'),enemyTiles=el('div','lp-sprite-grid');
@@ -245,9 +246,10 @@ function render(root,data,ui){
   const defenderSetup=el('details','lp-disclosure');defenderSetup.append(el('summary','','Edit individual defender scenarios'),defenders);sw.panel.append(swapRole,swControls,advanced,defenderSetup,calculate,resultStatus,swBody,el('p','small muted','Explicit standard Gen 9 scenarios, 31 IVs by default. Displayed damage excludes entry hazard chip; catalogue move evidence does not guarantee league-format legality. Unsupported custom forms or changed mechanics are not substituted.'));set('switch',sw);
   function swPaint(){buildDefenders();}
   const matches=card('Opponent replays','Attributed current-season replay history for the selected opponent.');
-  const games=(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right)));
-  for(const g of games){const id=g.replayId||g.id;if(id&&/^[a-z0-9-]+$/i.test(id))matches.panel.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),link('Watch replay','https://replay.pokemonshowdown.com/'+id)));}
-  if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.append(el('summary','','Opponent replay history'),matches.panel);threat.panel.append(history);
+  const games=(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right))).slice().sort((a,b)=>String(b.week).localeCompare(String(a.week),undefined,{numeric:true}));
+  const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
+  for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),link('Watch replay','https://replay.pokemonshowdown.com/'+id)));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
+  if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.append(el('summary','','Opponent replay history'),matches.panel);overview.panel.append(history);
   function updateSelection(){state.selections[selectionKey]=[...selected];plannerPaint();threatPaint();matrixPaint();speedPaint();swPaint();}
   plannerPaint();threatPaint();matrixPaint();speedPaint();buildDefenders();fillAttack();layoutPaint();
  }
