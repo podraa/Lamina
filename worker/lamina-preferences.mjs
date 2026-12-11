@@ -53,7 +53,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -81,6 +81,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='themeFavorites'&&paletteIds(v,200))patch={themeFavorites:[...new Set(v)]};
  else if(field==='themeRecent'&&paletteIds(v,12))patch={themeRecent:[...new Set(v)]};
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
+ else if(field==='animatedSprites'&&typeof v==='boolean')patch={animatedSprites:v};
  else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
  else if(field==='prepWorksheetLayout'&&cleanWorksheetLayout(v))patch={leagues:{[leagueId]:{prepWorksheetLayout:cleanWorksheetLayout(v)}}};
