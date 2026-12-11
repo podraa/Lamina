@@ -204,3 +204,20 @@
 .stat-page .stat-direct-ranks .stat-rank-identity :is(.mon-glyph,.workspace-sprite){width:40px;height:38px}
 }
 @media(max-width:360px){.stat-page .stat-direct-ranks .stat-ranked-columns,.stat-page .stat-direct-ranks .stat-ranked-summary{gap:4px;padding-inline:6px}.stat-page .stat-direct-ranks .stat-rank-identity :is(.mon-glyph,.workspace-sprite){width:32px;height:30px}}
+
+
+/* Analytics profile: battle-first, consistent health and contribution lanes. */
+.analytics-board-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px;align-items:center}
+.analytics-board-tabs .section-tab{font:inherit;padding:9px 13px;border-radius:8px}
+.analytics-board-tabs .section-tab[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.analytics-profile-history{display:grid;gap:10px;margin:12px 0}
+.analytics-profile-battle{border:1px solid var(--line);background:var(--surface);padding:14px;border-radius:12px;min-width:0}
+.analytics-profile-battle-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.analytics-profile-battle-head>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.analytics-battle-result{font-weight:650;font-size:var(--stat-caption,.8125rem);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.analytics-battle-result[data-result=win]{color:var(--accent)}
+.analytics-battle-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.analytics-battle-metrics>div{display:grid;align-content:start;gap:4px;padding:8px;background:var(--surface-2);border-radius:8px;min-width:0}
+.analytics-battle-metrics strong{font-size:var(--stat-body,.9375rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.analytics-battle-metrics small{font-size:var(--stat-caption,.8125rem);line-height:1.25}
+@media(max-width:700px){.analytics-board-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:5px}.analytics-board-tabs .section-tab{flex:0 0 auto}.analytics-battle-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.analytics-profile-battle{padding:12px}.analytics-battle-metrics>div:first-child{grid-column:1/-1}}
