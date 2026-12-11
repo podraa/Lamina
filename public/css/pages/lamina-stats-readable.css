@@ -341,3 +341,44 @@
 
 /* Health flow: one category control, flat comparison rows, clear selected state. */
 .health-flow-tabs{margin:12px 0 4px}.health-flow-group{gap:6px;margin:10px 0}.health-flow-group .stat-story-filter{padding:7px 10px;font-size:.85rem;min-height:40px}.health-flow-all{width:100%;text-align:left;margin:8px 0}.analytics-flow-category[aria-pressed=true]{background:var(--surface-2);box-shadow:inset 3px 0 var(--accent);padding-inline:10px}.analytics-flow-dashboard .analytics-flow-panel{box-shadow:none}.analytics-flow-rank .analytics-flow-track,.analytics-flow-category .analytics-flow-track{height:4px}.analytics-flow-drill .analytics-flow-interaction>div:last-child{min-width:0;overflow-wrap:anywhere}@media(max-width:780px){.health-flow-tabs .stat-story-filter{flex:1;min-width:0;padding-inline:7px}.health-flow-group .stat-story-filter{flex:1;min-width:0}}
+/* Season health overview: a fixed comparison, not a filter-driven report. */
+.health-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,48px);margin:18px 0 24px}
+.health-overview-column{min-width:0;display:flex;flex-direction:column;gap:16px;padding:0 0 8px}
+.health-overview-column+.health-overview-column{border-left:1px solid var(--line);padding-left:clamp(20px,3vw,36px)}
+.health-overview-head h3,.health-overview-head p,.health-overview-column h4{margin:0}
+.health-overview-head h3{font-size:1.25rem}.health-overview-head p{margin-top:4px}
+.health-overview-total{display:flex;align-items:baseline;gap:8px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.health-overview-total strong{font-size:clamp(2rem,4vw,3rem);line-height:1.05;font-variant-numeric:tabular-nums;font-weight:650}
+.health-overview-breakdown,.health-overview-leaders{display:grid;gap:11px;min-width:0}
+.health-overview-column h4{font-size:1rem}.health-overview-leaders>p{margin:0}
+.health-overview-category{display:grid;gap:5px}
+.health-overview-category-label{display:grid;grid-template-columns:minmax(0,1fr) auto 3.5em;gap:10px;align-items:baseline;font-size:.9rem}
+.health-overview-category-label>span{overflow-wrap:anywhere}
+.health-overview-category-label>strong,.health-overview-category-label>small{text-align:right;font-variant-numeric:tabular-nums}
+.health-overview-track{height:5px;background:var(--surface-2);border-radius:8px;overflow:hidden}
+.health-overview-track>span{display:block;height:100%;background:var(--accent);border-radius:8px}
+.health-overview-leaders{margin-top:10px;padding-top:16px;border-top:1px solid var(--line);gap:0}
+.health-overview-leaders>p{margin:4px 0 10px}
+.health-overview-leader{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;align-items:center;gap:8px;min-height:55px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.health-overview-identity{min-width:0;display:grid;gap:1px;padding:6px 0}
+.health-overview-identity .stat-mon{justify-content:flex-start;min-width:0;max-width:100%;white-space:normal;text-align:left;padding:0}
+.health-overview-identity .stat-mon span{overflow-wrap:anywhere}
+.health-overview-identity .mon-glyph{width:34px;height:32px;flex:none}
+.health-overview-identity>small{margin-left:42px;overflow-wrap:anywhere}
+.health-overview-unassigned{padding-top:8px}.health-overview-coverage{margin:8px 0}
+.health-overview-explorer{margin-top:20px}
+@media(max-width:700px){.health-overview{grid-template-columns:minmax(0,1fr);gap:26px}.health-overview-column+.health-overview-column{border-left:0;border-top:1px solid var(--line);padding:24px 0 8px}.health-overview-category-label{grid-template-columns:minmax(0,1fr) auto 3em;gap:8px}}
+
+/* Flat, interactive rank rows. Team colour is a subtle identity accent. */
+.health-overview-category,.health-overview-leader{width:100%;text-align:left;background:transparent;color:var(--ink);box-shadow:none;border-radius:4px;border:0;padding:6px 0;min-width:0}
+.health-overview-category:hover,.health-overview-leader:hover{background:var(--surface-2)}
+.health-overview-category:focus-visible,.health-overview-leader:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.health-overview-leader{border-bottom:1px solid var(--line);border-radius:0;min-height:48px}
+.health-overview-identity{display:flex;align-items:center;gap:8px;padding:0;min-width:0}
+.health-overview-copy{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.health-overview-copy>strong{font-size:.92rem}.health-overview-copy>small{font-size:.8rem}
+.health-overview-identity .mon-glyph{border-left:2px solid var(--team-color,var(--line));background:transparent}
+.health-overview-category-label>strong,.health-overview-leader>strong{font-size:.9rem}
+.health-overview-breakdown>p{margin:0}
+.health-overview-unassigned{white-space:normal;text-align:left;margin-top:8px}
+.health-overview-leaders .stat-reveal{margin:8px 0}.health-overview-leaders .stat-reveal-content{padding:0}

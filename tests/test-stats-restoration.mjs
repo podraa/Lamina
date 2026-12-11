@@ -83,5 +83,6 @@ test('season leaderboards no longer expose redundant Scope selectors; overview a
  assert.match(source,/\['week','Show',weekOptions\]/);
  assert.match(source,/\['week','Week',weekOptions\]/);
  assert.match(source,/const selection=games,all=aggregate\(selection\)/);
- assert.match(source,/const selection=games,covered=selection\.filter/);
+ assert.match(source,/const model=healthOverview\(games\)/);
+ assert.match(source,/const covered=games\.filter\(g=>g\.hpFlow\)/);
 });
