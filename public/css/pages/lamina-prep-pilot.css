@@ -225,3 +225,17 @@ dialog.analytics-quick-scout{width:min(620px,calc(100vw - 24px));max-width:calc(
 .analytics-scout-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;font-size:.9rem}
 .analytics-scout-actions{margin:10px 0}
 @media(max-width:600px){.analytics-scout-metric{padding:8px}.analytics-scout-metric strong{font-size:1.25rem}.analytics-scout-move{grid-template-columns:minmax(96px,1.4fr) minmax(20px,1fr) auto auto;gap:5px;font-size:.8rem}.analytics-utility-tabs button,.analytics-prep-shortcuts button{min-height:40px}.analytics-quick-scout .lp-toolbar{flex-wrap:wrap}}
+
+/* Opt-in opponent-first worksheet preview: one focal opponent and comparable responses. */
+.prep-replacement-preview{border-bottom:1px solid var(--line);padding:0 0 18px;margin-bottom:20px}
+.prep-replacement-body{display:grid;gap:16px;margin-top:12px;min-width:0}.prep-replacement-body[hidden]{display:none}
+.prep-preview-roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:8px}
+.prep-preview-target{display:grid;justify-items:center;align-content:start;gap:4px;padding:8px;min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:center}
+.prep-preview-target[aria-pressed=true]{border-color:var(--accent);background:var(--surface-2);outline:1px solid var(--accent)}
+.prep-preview-target .mon-glyph{width:52px;height:52px}.prep-preview-target strong,.prep-preview-target small{overflow-wrap:anywhere}.prep-preview-target small{font-size:.75rem}
+.prep-preview-summary,.prep-preview-responses,.prep-preview-coverage{border-top:1px solid var(--line);padding-top:14px;min-width:0}
+.prep-preview-heading{display:flex;align-items:center;gap:14px}.prep-preview-heading .mon-glyph{width:72px;height:72px;flex:none}.prep-preview-heading h3{margin:0 0 5px}
+.prep-preview-response{display:grid;grid-template-columns:38px minmax(0,1fr) minmax(55px,auto) minmax(55px,auto);gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;font-size:.9rem}
+.prep-preview-response .mon-glyph{width:36px;height:36px}.prep-preview-response strong{overflow-wrap:anywhere}
+.prep-preview-attack-group{padding:9px 0;border-bottom:1px solid var(--line);display:grid;gap:6px}
+@media(max-width:600px){.prep-preview-roster{grid-template-columns:repeat(3,minmax(0,1fr))}.prep-preview-target{padding:5px;font-size:.8rem}.prep-preview-response{gap:5px;font-size:.8rem}.prep-preview-heading .mon-glyph{width:54px;height:54px}}
