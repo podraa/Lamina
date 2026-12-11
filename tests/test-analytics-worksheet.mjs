@@ -105,3 +105,25 @@ test('preview evidence never falls back to season aggregates and typing does not
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
  assert.ok(ui.includes("if(measure){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(own,[target],intel,M)"));assert.ok(ui.includes("previewPaint();if(measure)"));
 });
+
+test('Champions stat points use the published fixed-50 and Level Clause formulas',()=>{
+ assert.equal(W.championsSpeed(102,{points:0}),122);
+ assert.equal(W.championsSpeed(102,{points:32,nature:1.1}),169);
+ assert.equal(W.championsSpeed(102,{points:32,nature:1.1,level:100,levelClause:true}),333);
+ assert.equal(W.championsSpeed(102,{points:1,level:100,levelClause:true}),241);
+ assert.equal(W.championsSpeed(102,{points:0,level:100,levelClause:true}),240);
+ assert.equal(W.championsSpeed(102,{points:33}),null);assert.equal(W.championsSpeed(102,{level:100}),null);
+});
+test('limited Speed scenario chains Scarf and Tailwind before paralysis and treats Webs as one stage',()=>{
+ const mon={types:['Normal'],abilities:[]};
+ assert.equal(W.scenarioSpeed(101,mon,{scarf:true,tailwind:true},M),303);
+ assert.equal(W.scenarioSpeed(101,mon,{scarf:true,tailwind:true,paralysis:true},M),151);
+ assert.equal(W.scenarioSpeed(101,mon,{stage:1,webs:true,assumeWebs:true},M),101);
+ assert.equal(W.scenarioSpeed(101,mon,{stage:-6,webs:true,assumeWebs:true},M),25);
+ assert.equal(W.scenarioSpeed(101,{types:['Flying']},{webs:true},M),101);
+ assert.equal(W.scenarioSpeed(101,{types:['Electric'],abilities:['Levitate']},{webs:true,assumeWebs:true},M),null);
+ assert.equal(W.scenarioSpeed(101,{types:['Normal'],abilities:['Quick Feet']},{paralysis:true},M),null);
+ assert.deepEqual(plain(W.minimumInvestment(sp=>100+sp,110,{max:32,step:1})),{amount:11,speed:111});
+ assert.deepEqual(plain(W.minimumInvestment(sp=>100+sp,110,{max:32,step:1,trick:true})),{amount:0,speed:100});
+ assert.equal(W.minimumInvestment(()=>null,100,{max:32,step:1}),null);
+});
