@@ -44,3 +44,17 @@ test('workspace uses still-first manager without affecting broadcast overrides',
  assert.ok(js.includes('if(!style)window.LaminaVisibleSprites?.register(k,name)'));
  assert.ok(css.includes('object-fit:contain'));assert.ok(css.includes('opacity:0'));assert.ok(css.includes('visibility:hidden'));
 });
+
+test('large WebP source-byte budget does not stack oversized portraits',async()=>{
+ const {s,loads,register}=setup({maxHeavyBytes:12,maxLoading:3});
+ const nodes=[{i:1,connected:true},{i:2,connected:true},{i:3,connected:true},{i:4,connected:true}];
+ [8,8,18,4].forEach((bytes,i)=>s.register(nodes[i],{url:String(i),kind:'webp',bytes}));
+ nodes.forEach(n=>s.visible(n,true));
+ assert.equal(s.metrics().webpBytes,12);
+ assert.equal(loads.length,2);
+ s.visible(nodes[0],false);s.visible(nodes[3],false);
+ assert.equal(s.metrics().webpBytes,8);
+ s.visible(nodes[1],false);
+ assert.equal(s.metrics().webpBytes,18);
+ assert.equal(s.metrics().webp,1);
+});
