@@ -10,7 +10,7 @@ const window={SBL:{}};vm.runInNewContext(source,{window});
 const baseline={SBL:{}};vm.runInNewContext(readFileSync(new URL('../public/parser-v2.34.js',import.meta.url),'utf8'),{window:baseline});
 const data=JSON.parse(readFileSync(path,'utf8')),hash=s=>createHash('sha256').update(s).digest('hex');
 const records=new Map(data.records.map(r=>[r.replayId,r]));
-const seen=new Set(),out={version,parserSha:hash(source),logs:0,formats:{},categories:{},failures:0,missing:0,hashMismatch:0,duplicate:0,limited:0,verified:0,protectedChanges:0,statusCountMismatches:0};
+const seen=new Set(),out={version,parserSha:hash(source),logs:0,formats:{},categories:{},byFormat:{},flinches:{baseline:0,candidate:0,changedBattles:0,scoreChangedBattles:0},failures:0,missing:0,hashMismatch:0,duplicate:0,limited:0,verified:0,protectedChanges:0,statusCountMismatches:0};
 for(const l of data.logs){
  if(seen.has(l.replayId)){out.duplicate++;continue;}seen.add(l.replayId);
  if(!records.has(l.replayId)){out.missing++;continue;}
@@ -26,7 +26,12 @@ for(const l of data.logs){
    const observed=ledger.rows.filter(r=>r.kind===kind&&['blocked','blocked-action-observed'].includes(r.outcome)).length;
    if(raw!==observed)out.statusCountMismatches++;
   }
+  const countFlinches=x=>['p1','p2'].reduce((n,side)=>n+Number(x.luck?.[side]?.flinches||0),0);
+  const f1=countFlinches(old),f2=countFlinches(parsed);
+  out.flinches.baseline+=f1;out.flinches.candidate+=f2;out.flinches.changedBattles+=Number(f1!==f2);out.flinches.scoreChangedBattles+=Number(['p1','p2'].some(side=>old.luck?.[side]?.flinchLuck!==parsed.luck?.[side]?.flinchLuck));
   const review=reviewLuckOpportunities(ledger);out.verified+=review.verifiedCandidates;
+  const format=out.byFormat[l.raw.formatid]??={logs:0,explicitChecks:{},candidates:{}};format.logs++;
+  for(const row of review.rows){format.candidates[row.kind]=(format.candidates[row.kind]||0)+1;if(row.protocolCheck){const k=format.explicitChecks[row.kind]??={success:0,failure:0};k[row.protocolCheck.success?'success':'failure']++;}}
   for(const row of review.rows){const b=out.categories[row.kind]??={total:0,conditional:0,unresolved:0,deterministic:0,notReached:0,explicitSuccess:0,explicitFailure:0};b.total++;
    if(row.classification==='conditional')b.conditional++;
    if(row.classification==='unresolved')b.unresolved++;
