@@ -228,6 +228,7 @@ function render(root,data,ui){
    const preview=el('section','prep-replacement-preview'),previewBody=el('div','prep-replacement-body'),previewStatus=el('p','small muted');
    let evidence=null,previewLoading=false,previewStarted=false,previewTarget=theirs[0]?.name??null,previewMoveLoading=false,previewMoveReady=false;
    const speedScenario={mode:'off',level:50,ours:32,theirs:32,ourNature:1.1,theirNature:1.1,ourMods:{},theirMods:{},trick:false};
+   const damageScenario={enabled:false,mode:'champions',level:50,direction:'out',mon:null,type:'',category:'physical',power:80,attackPoints:32,defensePoints:0,hpPoints:0,attackNature:1,defenseNature:1,critical:false,burn:false};
    const permitted=()=>valid()&&run===token&&ui.canAudit?.();
    const openPreview=btn('Open opponent-first worksheet preview',async()=>{
     if(!permitted()||previewLoading)return;
@@ -335,7 +336,43 @@ function render(root,data,ui){
      for(const r of group.rows){const chip=el('span','analytics-utility-chip',r.pokemon+' · '+r.name+' · '+(r.observed?'seen':'possible'));chip.dataset.evidence=r.observed?'seen':'possible';list.append(chip);}utilitySection.append(disclosure);
     }
     if(!utilitySection.querySelector('details'))utilitySection.append(el('p','small muted','No verified utility options in the available evidence.'));
-    previewBody.append(summary,responses,coverage,speedSection,utilitySection);
+    const planning=el('section','prep-preview-coverage');planning.append(el('h4','','Your planned six'),el('p','small muted',selected.length+'/6 selected · '+(selected.length?'Comparisons use your selected Pokémon.':'Comparisons currently use the full roster.')));
+    const planRoster=el('div','prep-preview-roster');for(const m of ours){
+     const picked=selected.includes(m.name),b=btn('',()=>{if(picked)selected=selected.filter(n=>n!==m.name);else if(selected.length<6)selected.push(m.name);updateSelection();},'prep-preview-target');
+     b.setAttribute('aria-label',(picked?'Remove ':'Select ')+m.name+' for plan');b.setAttribute('aria-pressed',String(picked));b.disabled=!picked&&selected.length>=6;b.append(icon('taken',m.name),el('strong','',m.name));planRoster.append(b);
+    }planning.append(planRoster);
+    if(privateAllowed)planning.append(btn('Go to private notes and save',()=>{worksheetNotes.scrollIntoView({block:'center'});worksheetNotes.focus({preventScroll:true});}));
+    else planning.append(el('small','muted','Comparison only. No private worksheet writes for another franchise.'));
+    const damage=el('section','prep-preview-coverage');damage.append(el('h4','','Damage scenarios'),el('p','small muted','Champions stat-point, neutral single-hit baseline only. Enter an explicit fixed-power attack; no ability, item, field, variable-power, multi-hit or move-specific effects. Not a league-validated damage calculator.'));
+    const launch=btn(damageScenario.enabled?'Hide baseline':'Open fixed-power baseline',()=>{damageScenario.enabled=!damageScenario.enabled;previewPaint();});launch.setAttribute('aria-expanded',String(damageScenario.enabled));damage.append(launch);
+    if(damageScenario.enabled){
+     const controls=el('div','prep-preview-controls'),choose=(label,entries,value,change)=>{const n=el('select');for(const [v,t] of entries)n.append(new Option(t,String(v)));n.value=String(value);n.addEventListener('change',()=>{change(n.value);previewPaint();});controls.append(select(n,label));return n;};
+     const number=(label,key,min,max)=>{const n=el('input');n.type='number';n.min=String(min);n.max=String(max);n.step='1';n.value=String(damageScenario[key]);n.addEventListener('change',()=>{if(n.value!==''&&n.checkValidity()){damageScenario[key]=Number(n.value);previewPaint();}else n.value=String(damageScenario[key]);});controls.append(select(n,label));};
+     if(!own.some(m=>m.name===damageScenario.mon))damageScenario.mon=own[0]?.name??null;
+     const oursMon=own.find(m=>m.name===damageScenario.mon),inbound=damageScenario.direction==='in',attacker=inbound?target:oursMon,defender=inbound?oursMon:target;
+     choose('Damage direction',[['out','Your attack'],['in','Opponent attack']],damageScenario.direction,v=>{damageScenario.direction=v;damageScenario.type='';});
+     choose('Your comparison Pokémon',own.map(m=>[m.name,m.name]),damageScenario.mon,v=>{damageScenario.mon=v;damageScenario.type='';});
+     choose('Damage stat model',[['champions','Champions fixed 50'],['champions-level','Champions Level Clause Mod']],damageScenario.mode,v=>damageScenario.mode=v);
+     if(damageScenario.mode==='champions-level')choose('Damage level',[[50,'50'],[100,'100']],damageScenario.level,v=>damageScenario.level=Number(v));
+     if(!M.types.includes(damageScenario.type))damageScenario.type=M.normalizedTypes(attacker?.types)[0]||'Normal';
+     choose('Attack type',M.types.map(t=>[t,t]),damageScenario.type,v=>damageScenario.type=v);
+     choose('Attack category',[['physical','Physical'],['special','Special']],damageScenario.category,v=>damageScenario.category=v);
+     number('Fixed base power','power',1,250);number('Attack SP','attackPoints',0,32);number('Defense SP','defensePoints',0,32);number('Defender HP SP','hpPoints',0,32);
+     const natures=[[0.9,'Negative'],[1,'Neutral'],[1.1,'Positive']];
+     choose('Attack nature',natures,damageScenario.attackNature,v=>damageScenario.attackNature=Number(v));
+     choose('Defense nature',natures,damageScenario.defenseNature,v=>damageScenario.defenseNature=Number(v));
+     for(const [key,label] of [['critical','Critical hit'],['burn','Attacker burned']]){const b=btn(label,()=>{damageScenario[key]=!damageScenario[key];previewPaint();});b.setAttribute('aria-pressed',String(damageScenario[key]));controls.append(b);}
+     damage.append(controls);
+     const levelClause=damageScenario.mode==='champions-level',out=W.championsDamage({...damageScenario,attacker,defender,level:levelClause?damageScenario.level:50,levelClause},M);
+     const result=el('div','prep-preview-damage-result');result.setAttribute('aria-live','polite');
+     if(!out)result.append(el('p','small muted','Scenario unavailable: exact typing or required base stats are missing.'));
+     else{
+      result.append(el('strong','',attacker.name+' → '+defender.name),el('span','',out.min+'–'+out.max+' HP ('+out.minPercent.toFixed(1)+'–'+out.maxPercent.toFixed(1)+'%)'),el('small','muted',out.attack+' attack · '+out.defense+' defense · '+out.hp+' max HP · '+(out.stab?'STAB · ':'')+out.effectiveness+'× typing'),el('small','muted',out.koRolls+'/16 rolls reach full HP before unmodelled effects.'));
+      const rolls=el('div','analytics-utility-chips');for(const r of out.rolls)rolls.append(el('span','analytics-utility-chip',String(r)));result.append(rolls);
+     }damage.append(result);
+    }
+    const standard=btn('Open detailed standard Gen 9 sandbox',()=>activateSection('switch'));standard.disabled=!layout.some(x=>x.id==='switch'&&x.visible);damage.append(standard);
+    previewBody.append(planning,summary,responses,coverage,speedSection,damage,utilitySection);
    };
   }
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
