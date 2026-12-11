@@ -577,7 +577,7 @@
     if(isNewMega(name)){
       // Shared verified source registry, not guessed filenames or base forms.
       const mega=megaParts(name),canonical=mega?mega.base+'-'+mega.suffix.replace(/^mega([xyz])$/,'mega-$1'):normalizeName(name);
-      const source=window.LaminaHdMotion?.sourceFor(canonical);
+      const source=window.LaminaHdMotion?.championsSourceFor(megaPokeapiId(name))||window.LaminaHdMotion?.sourceFor(canonical);
       return source?.kind==='webp'?{url:source.url,kind:'webp',width:source.width,height:source.height,bytes:source.bytes}:null;
     }
     const file=spriteFilename(name);if(!file)return null;
