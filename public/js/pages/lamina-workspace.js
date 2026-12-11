@@ -921,16 +921,29 @@ function renderReplayReprocess(root,info){
  const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
  const items=[...new Map(info.replayWeeks.map(x=>[x.replayId,x])).values()];
  const p=card('Reprocess season replays','Refresh derived statistics with active parser v'+info.parser.version+'. Fixture weeks, winner and MVP ballots are preserved. Failed replays retain their original records.');
- const report=el('div','replay-import-report'),status=el('p','small muted',items.length+' replay(s) in the active season'),start=btn('Reprocess all replays',run,'primary-action'),stop=btn('Stop after current replay',()=>{cancelled=true;stop.disabled=true;});
+ const report=el('div','replay-import-report'),status=el('p','small muted',items.length+' replay(s) in the active season'),start=btn('Reprocess all replays',run,'primary-action'),stop=btn('Stop after current batch',()=>{cancelled=true;stop.disabled=true;});
  let cancelled=false,running=false;stop.hidden=true;start.disabled=!items.length;report.setAttribute('aria-live','polite');
  const valid=()=>scope===currentScope()&&s.view==='admin'&&s.subview==='replays'&&p.panel.isConnected;
  async function run(){
   if(running||!valid()||!confirm('Reprocess all '+items.length+' current-season replays using parser v'+info.parser.version+'?'))return;
-  running=true;cancelled=false;start.disabled=true;stop.hidden=false;stop.disabled=false;report.replaceChildren();let saved=0,failed=0,done=0;
-  try{for(const m of items){if(cancelled||!valid())break;
-   try{const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-replay',seasonId,replayId:m.replayId,previousWeek:m.week,previousOverride:m.weekOverride,parserSha:info.parser.sha,confirm:true})});const x=await r.json();if(!r.ok||!x.saved||!x.reprocessed){if(r.status===409||r.status===401||r.status===403){cancelled=true;stop.disabled=true;}throw Error(x.error||'Reprocessing not confirmed');}saved++;}catch(e){failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(e)));}
-   done++;status.textContent=done+' / '+items.length+' processed · '+saved+' saved · '+failed+' failed';
-  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved){readCache.clear();renderedViews.clear();}if(valid())note((cancelled?'Reprocessing stopped: ':'Reprocessing finished: ')+saved+' saved, '+failed+' failed. Refresh to check saved records before retrying.');}
+  running=true;cancelled=false;start.disabled=true;stop.hidden=false;stop.disabled=false;report.replaceChildren();let saved=0,failed=0,done=0,downloadMs=0,writeMs=0;const started=performance.now();
+  try{for(let i=0;i<items.length;i+=3){if(cancelled||!valid())break;
+   const chunk=items.slice(i,i+3);
+   try{
+    const r=await fetch('/api/pilot/replay-import/'+encodeURIComponent(leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'reprocess-batch',seasonId,parserSha:info.parser.sha,confirm:true,items:chunk.map(m=>({replayId:m.replayId,previousWeek:m.week??null,previousOverride:!!m.weekOverride}))})});
+    const x=await r.json();if(!r.ok||x.batch!==true||!Array.isArray(x.results)||x.results.length!==chunk.length||x.results.some((y,j)=>y.replayId!==chunk[j].replayId))throw Error(x.error||'Batch outcome not confirmed; refresh before retrying');
+    downloadMs+=Number(x.timing?.downloadMs)||0;writeMs+=Number(x.timing?.writeMs)||0;
+    for(let j=0;j<chunk.length;j++){
+     const m=chunk[j],y=x.results[j];
+     if(y.skipped){cancelled=true;continue;}
+     done++;
+     if(y.status===200&&y.saved&&y.reprocessed)saved++;
+     else{failed++;report.append(el('p','small muted',(m.p1||'Unknown player')+' vs '+(m.p2||'Unknown player')+': '+safeMsg(y.error||'Reprocessing not confirmed')));}
+    }
+    if(x.stopped)cancelled=true;
+   }catch(e){cancelled=true;report.append(el('p','alert','Batch outcome needs verification: '+safeMsg(e)+'. Refresh before retrying.'));}
+   status.textContent=done+' / '+items.length+' processed · '+saved+' saved · '+failed+' failed';
+  }}finally{running=false;start.disabled=false;stop.hidden=true;if(saved||cancelled){readCache.clear();renderedViews.clear();}status.textContent=done+' / '+items.length+' confirmed · '+saved+' saved · '+failed+' failed · '+((performance.now()-started)/1000).toFixed(1)+'s elapsed · '+(downloadMs/1000).toFixed(1)+'s download · '+(writeMs/1000).toFixed(1)+'s validation/write';if(valid())note((cancelled?'Reprocessing stopped: ':'Reprocessing finished: ')+saved+' saved, '+failed+' failed. Refresh to check saved records before retrying.');}
  }
  p.panel.append(status,start,stop,report);root.append(p.panel);
 }
