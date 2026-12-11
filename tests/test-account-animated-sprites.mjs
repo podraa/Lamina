@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const source=read('public/js/services/pokemon.js');
+function fixture(){
+ let reduced=false;const window={matchMedia:()=>({matches:reduced}),navigator:{connection:{saveData:false}}},document={documentElement:{dataset:{}},querySelectorAll:()=>[]},localStorage={getItem:()=>null,setItem:()=>{}};
+ vm.runInNewContext(source,{window,document,localStorage});
+ return {P:window.SBL.pokemon,document,reduce:v=>{reduced=v},saveData:v=>{window.navigator.connection.saveData=v}};
+}
+test('animation opt-in respects style, exact form, fallback and explicit presentation overrides',()=>{
+ const {P,document,reduce,saveData}=fixture();
+ const still=[...P.spriteUrlCandidates('Pikachu')];assert.ok(still[0].includes('/home/'));assert.ok(still.every(x=>!x.endsWith('.gif')));
+ assert.equal(P.getAnimatedSprites(),false);
+ P.setAnimatedSprites(true);assert.equal(document.documentElement.dataset.sblAnimatedSprites,'true');
+ assert.equal(P.spriteUrlCandidates('Pikachu')[0],'https://play.pokemonshowdown.com/sprites/ani/pikachu.gif');
+ assert.deepEqual([...P.spriteUrlCandidates('Pikachu').slice(1)],still);
+ const exact=[...P.spriteUrlCandidates('Mega Charizard X')];assert.ok(exact[0].endsWith('/charizard-megax.gif'));assert.ok(exact.every(x=>!x.endsWith('/charizard.gif')&&!x.endsWith('/charizard.png')));
+ assert.ok(P.spriteUrlCandidates('Garchomp-Mega-Z')[0].endsWith('/garchomp-megaz.gif'));
+ for(const style of ['2d','3d','hd','broadcast'])assert.ok(P.spriteUrlCandidates('Pikachu',style).every(x=>!x.endsWith('.gif')));
+ P.setSpriteStyle('2d',false);assert.equal(P.spriteUrlCandidates('Pikachu')[0],'https://play.pokemonshowdown.com/sprites/gen5ani/pikachu.gif');
+ reduce(true);assert.ok(P.spriteUrlCandidates('Pikachu').every(x=>!x.endsWith('.gif')));reduce(false);
+ saveData(true);assert.ok(P.spriteUrlCandidates('Pikachu').every(x=>!x.endsWith('.gif')));saveData(false);
+ P.setAnimatedSprites(false);assert.ok(P.spriteUrlCandidates('Pikachu')[0].includes('/gen5/'));
+ assert.equal(P.getSpriteStyle(),'2d');
+});
+test('account switch and layout keep motion opt-in and independent of Broadcast',()=>{
+ const ui=read('public/js/pages/lamina-workspace.js'),css=read('public/css/pages/lamina-layout.css');
+ assert.ok(ui.includes("motionToggle.setAttribute('role','switch')"));
+ assert.ok(ui.includes("persistPreference({animatedSprites:next})"));
+ assert.ok(ui.includes("sprite.panel.append(choices,motionRow)"));
+ assert.ok(ui.includes("paintWorkspaceSprite(n,n.dataset.spriteName)"));
+ assert.ok(ui.includes("style||window.SBL.pokemon.getSpriteStyle()"));
+ assert.ok(css.includes('max-width:100%;max-height:100%;min-width:0;min-height:0;object-fit:contain'));
+});
