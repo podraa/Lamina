@@ -86,3 +86,11 @@ test('replacement coverage is opponent-first, retains all seen/possible super-ef
  const custom=W.matchupCoverage([{...other,name:'Garchomp-Mega-Z',species:'Garchomp-Mega-Z'}],[{name:'Gengar',types:['Ghost','Poison']}],I,M);
  assert.equal(custom.targets[0].status,'unknown');assert.equal(custom.targets[0].groups.length,0);
 });
+
+test('unverified format Speed workbench gates effective outcomes and unknown solver inputs',()=>{
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.ok(ui.includes("speedSandbox.type='checkbox'"));
+ assert.ok(ui.includes("if(!speedSandbox.checked||!Number.isFinite(m.stats.spe)||m.stats.spe<=0)return null"));
+ assert.ok(ui.includes("speedValue(a,0,0)===null?'Speed unavailable'"));
+ assert.ok(ui.includes("edit.disabled=!speedSandbox.checked"));
+});
