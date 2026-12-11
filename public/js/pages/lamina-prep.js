@@ -221,6 +221,78 @@ function render(root,data,ui){
   const saveArea=el('div','analytics-worksheet-save');
   if(privateAllowed){worksheetNotes.placeholder='Your game plan, reminders, or matchup notes…';const recovery=el('details','lp-disclosure');recovery.append(el('summary','','More save options'),reloadSaved);saveSix.classList.add('primary-action');saveArea.append(el('h4','',week?'Private fixture worksheet · '+week:'Private opponent worksheet'),el('small','muted','Only you can see this plan. Save to use it on another device.'),worksheetNotes,append(el('div','lp-toolbar'),saveSix,recovery),saveFeedback);}
   const plan=el('details','lp-disclosure analytics-optional-plan');plan.append(el('summary','','Your planned six (optional)'),append(el('div','analytics-plan-heading'),el('h4','','Selected Pokémon'),pickReset),selectionStrip);const shortcuts=el('div','analytics-prep-shortcuts');for(const [id,label] of [['coverage','Type coverage'],['utility','Utility finder'],['speed','Speed comparison'],['notebook','Game plan']])if(layout.some(x=>x.id===id&&x.visible))shortcuts.append(btn(label,()=>activateSection(id)));overview.panel.append(sides,shortcuts,plan,saveArea);set('overview',overview);
+  // Explicit site-admin-only preview; the existing worksheet and private
+  // save paths remain intact until live evidence validation is complete.
+  let previewPaint=()=>{};
+  if(measure){
+   const preview=el('section','prep-replacement-preview'),previewBody=el('div','prep-replacement-body'),previewStatus=el('p','small muted');
+   let evidence=null,previewLoading=false,previewStarted=false,previewTarget=theirs[0]?.name??null,previewMoveLoading=false,previewMoveReady=false;
+   const permitted=()=>valid()&&run===token&&ui.canAudit?.();
+   const openPreview=btn('Open opponent-first worksheet preview',async()=>{
+    if(!permitted()||previewLoading)return;
+    if(previewStarted){previewBody.hidden=!previewBody.hidden;openPreview.setAttribute('aria-expanded',String(!previewBody.hidden));return;}
+    previewLoading=true;openPreview.disabled=true;previewStatus.textContent='Checking exact-form ownership and scouting evidence…';
+    try{
+     const result=await ui.request('/api/pilot/replay-facts/'+encodeURIComponent(leagueId)+'?scouting=1&prepIdentity=1');
+     if(!permitted())return;
+     if(result.league?.leagueId!==leagueId||result.season?.id!==seasonId||result.prepOwnership?.version!==1)throw Error('Ownership projection not confirmed for this season.');
+     evidence=result;previewStarted=true;previewBody.hidden=false;openPreview.setAttribute('aria-expanded','true');
+     previewStatus.textContent='Admin preview · '+(result.prepOwnership.partial?'Partial ownership evidence.':'Ownership projection received.')+' Recorded season evidence, not a pre-fixture cutoff.';
+     previewPaint();
+    }catch(e){if(permitted())previewStatus.textContent='Preview unavailable: '+(e?.message||'Try again.');}
+    finally{previewLoading=false;if(permitted())openPreview.disabled=false;}
+   },'primary-action');
+   openPreview.setAttribute('aria-expanded','false');previewBody.hidden=true;
+   preview.append(el('h3','','Opponent-first worksheet · Admin preview'),el('p','small muted','Current ownership episode evidence only. Type comparisons do not predict safe switches, damage or format legality.'),openPreview,previewStatus,previewBody);
+   overview.panel.prepend(preview);
+   const loadCoverage=async()=>{
+    if(!permitted()||previewMoveLoading)return;
+    previewMoveLoading=true;previewPaint();
+    try{for(let i=0;i<ours.length;i+=4){await Promise.all(ours.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(!permitted())return;}previewMoveReady=true;}
+    finally{previewMoveLoading=false;if(permitted())previewPaint();}
+   };
+   previewPaint=()=>{
+    if(!evidence||!permitted())return;
+    const own=W.worksheetEvidence(evidence,selectedOrAll(),SBL.laminaScouting),opponents=W.worksheetEvidence(evidence,theirs,SBL.laminaScouting);
+    const target=opponents.find(m=>m.name===previewTarget)||opponents[0];if(!target)return;
+    previewBody.replaceChildren();
+    const header=el('div','prep-preview-roster');
+    for(const m of opponents){
+     const b=btn('',()=>{previewTarget=m.name;previewPaint();},'prep-preview-target');b.setAttribute('aria-pressed',String(m===target));b.setAttribute('aria-label','Prepare for '+m.name);
+     b.append(icon('taken',m.name),el('strong','',m.name),typePills(m),el('small','muted',m.scout.available?m.scout.brought+' brought in current episode':'Ownership or scouting unknown'));header.append(b);
+    }
+    previewBody.append(header);
+    const summary=el('div','prep-preview-summary'),identity=el('div','prep-preview-heading');
+    identity.append(icon('taken',target.name),append(el('div'),el('h3','',target.name),typePills(target),el('small','muted','Base Speed: '+(target.stats.spe??'Unknown'))));
+    summary.append(identity);
+    if(target.scout.available){
+     summary.append(el('p','small muted',target.scout.brought+' confirmed brought · '+target.scout.entered+' entered · '+target.scout.previewCovered+' complete lineups'+(target.scout.partial?' · Partial evidence':'')));
+     for(const [kind,label] of [['moves','Observed moves'],['items','Revealed items'],['abilities','Observed abilities']]){
+      const list=el('div','analytics-utility-chips');for(const v of target.scout[kind])list.append(el('span','analytics-utility-chip',v.name+' · '+v.games+' battles'));
+      summary.append(el('h4','',label),list);if(!list.children.length)list.append(el('small','muted','None revealed in available evidence.'));
+     }
+     if(target.episode.earlier||target.episode.unknown||target.episode.unscoped)summary.append(el('p','small muted',(target.episode.earlier||0)+' earlier-episode · '+(target.episode.unknown||0)+' unresolved · '+(target.episode.unscoped||0)+' unscoped records; excluded from current evidence.'));
+    }else summary.append(el('p','small muted','Current ownership episode unavailable. No previous episode has been substituted.'));
+    const responses=el('section','prep-preview-responses');responses.append(el('h4','',selected.length?'Your selected responses':'Your roster responses'),el('p','small muted','Incoming / outgoing best STAB type multiplier only. Abilities, items, coverage moves and actual damage are not included.'));
+    for(const r of W.defensiveOptions(own,target,M)){
+     const row=el('div','prep-preview-response');row.append(icon('taken',r.mon.name),el('strong','',r.mon.name),el('span','',r.incoming===null?'?':r.incoming+'× in'),el('span','',r.outgoing===null?'?':r.outgoing+'× out'));responses.append(row);
+    }
+    const coverage=el('section','prep-preview-coverage');coverage.append(el('h4','','Super-effective attacking options'),el('p','small muted','Observed current-episode moves and catalogue possibilities are distinguished. No arbitrary damage cutoff. Conditional effects and format legality are unverified.'));
+    if(!previewMoveReady){
+     const load=btn(previewMoveLoading?'Loading exact-form moves…':'Load roster move coverage',()=>void loadCoverage());load.disabled=previewMoveLoading;coverage.append(load);
+    }else{
+     const intel=SBL.matchupIntelligence,model=W.matchupCoverage(own,[target],intel,M),match=model.targets[0];
+     if(!match.groups.length)coverage.append(el('p','small muted',match.status==='unknown'?'Insufficient move or typing evidence.':'No super-effective option among catalogued moves.'));
+     for(const g of match.groups){const group=el('div','prep-preview-attack-group'),chips=el('div','analytics-utility-chips');group.append(el('strong','',g.pokemon),chips);
+      for(const m of g.moves){const chip=el('span','analytics-utility-chip',m.name+' · '+m.multiplier+'× · '+m.evidence+(m.conditions.length?' · conditional':''));chip.dataset.evidence=m.evidence;chips.append(chip);}coverage.append(group);
+     }
+     const special=model.sources.flatMap(x=>x.special.map(m=>x.mon.name+' · '+m.name+' — '+(m.reason||'Type unavailable')));
+     if(special.length||match.unknown.length){const d=el('details','lp-disclosure');d.append(el('summary','','Conditional or unavailable evidence'));for(const reason of [...special,...match.unknown])d.append(el('p','small muted',reason));coverage.append(d);}
+     if(ours.some(m=>m.moveEvidenceStatus==='request_failed'))coverage.append(btn('Retry failed move requests',()=>void loadCoverage()));
+    }
+    previewBody.append(summary,responses,coverage);
+   };
+  }
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   const cell=n=>({text:ratio(n),tone:n===null?'unknown':n===0?'immune':n>1?'weak':n<1?'resist':''});
   const chart=card('Type matchups','Type-only comparisons. Abilities, items, Tera and other battle effects are not assumed.');
@@ -449,7 +521,7 @@ function render(root,data,ui){
   const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
   for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),...(perf?.source==='synthetic-preview'?[]:[link('Watch replay','https://replay.pokemonshowdown.com/'+id)])));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=false;history.append(el('summary','','Opponent replay history'),matches.panel);scouting.panel.append(history);
-  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
+  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();previewPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
   plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();fillAttack();layoutPaint();
   if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now(),start=data.prepAudit?.startedAt;readyMeasurement={matchupToNextFrameMs:Math.round(end-loadStarted),initialLoadToNextFrameMs:Number.isFinite(start)?Math.round(end-start):null,completedApiRequestsDuringMatchup:apiCount(loadStarted,end),completedApiRequestsSinceInitialRead:Number.isFinite(start)?apiCount(start,end):null};if(auditPanel.open)refreshAudit();});
  }
