@@ -41,7 +41,7 @@ const rows=Array.from({length:4},(_,i)=>{
    mons[side+'|'+name]={side,species:name,sentOut:1+(j%3),kills,deaths,assists:j===2?1:0,damageDealt:35+17*j,directDamage:30+15*j,indirectDamage:5+2*j,damageTaken:25+13*j,moves,confirmedItems:j%2?{'Heavy-Duty Boots':1}:{Leftovers:1}};
    events.push({side,pokemon:name,kind:'revealed',ability:d[3][0]});
  }
- return {replayId:'gen9-preview-demo-'+(i+1),replayData:JSON.stringify({parserVersion:9,players:{p1:'azure',p2:'crimson'},winner,week:String(i+1),format:'Demo Gen 9',uploadtime:100+i,teamRoster:{p1:rosterA,p2:rosterB},mons,abilityEvidence:{events,limited:false},misc:{longestBattle:28+i*4}})};
+ return {replayId:'gen9-preview-demo-'+(i+1),replayData:JSON.stringify({parserVersion:9,players:{p1:'azure',p2:'crimson'},winner,week:String(i+1),format:'Demo Gen 9',uploadtime:100+i,teamRoster:{p1:rosterA,p2:rosterB},mons,hpFlow:{version:1,unit:'max-hp-percent',unknownEvents:0,rows:[{direction:'healing',category:'Move',effect:'Wish',source:rosterA[3],sourceSide:'p1',target:rosterA[0],targetSide:'p1',amount:32,events:1},{direction:'damage',category:'Direct attack',effect:'Earthquake',source:rosterA[0],sourceSide:'p1',target:rosterB[0],targetSide:'p2',amount:28,events:1},{direction:'healing',category:'Other',effect:'Unassigned recovery',target:rosterB[0],targetSide:'p2',amount:10,events:1}]},abilityEvidence:{events,limited:false},misc:{longestBattle:28+i*4}})};
 });
 const facts=projectReplayFacts(rows,aliases,{scouting:true});
 const detail=publicStatsDetail(buildStatsDetail(rows,aliases,projectReplayFacts,x=>new Map(x.map(y=>[y.showdownUsername,y])),formId));
