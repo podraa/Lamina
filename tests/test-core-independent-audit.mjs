@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {createHash} from 'node:crypto';
+import {auditCoreReplay,auditCoreBundle} from '../tools/audit-core-parser.mjs';
+const source=readFileSync(new URL('../public/parser-v2.34.js',import.meta.url),'utf8'),window={SBL:{}};vm.runInNewContext(source,{window});
+const raw={formatid:'gen9natdexdraft',log:['|gen|9','|gametype|singles','|player|p1|A','|player|p2|B','|poke|p1|Mew','|poke|p2|Tyranitar','|poke|p2|Pikachu','|start','|switch|p1a: Mew|Mew|100/100','|switch|p2a: Ttar|Tyranitar|100/100','|-ability|p2a: Ttar|Sand Stream','|-weather|Sandstorm|[from] ability: Sand Stream|[of] p2a: Ttar','|turn|1','|switch|p2a: Mouse|Pikachu|1/100','|-item|p2a: Mouse|Air Balloon','|move|p1a: Mew|Splash|p1a: Mew','|-nothing','|-weather|Sandstorm|[upkeep]','|-damage|p2a: Mouse|0 fnt|[from] Sandstorm','|faint|p2a: Mouse','|win|A'].join('\n')};
+const parsed=()=>window.SBL.replays.parseLog(raw,'test',{auditEvidence:true});
+test('same-side weather faint is not a KO, independent raw audit passes',()=>{const r=auditCoreReplay(raw,parsed());assert.deepEqual(r.issues,[]);assert.equal(r.totals.sameSideWeatherFaints,1);assert.equal(r.totals.deaths,1);assert.equal(r.totals.kills,0);assert.equal(r.totals.explicitItems,1);assert.equal(r.totals.explicitAbilities,1);});
+test('move and item facts cannot be reassigned to opposite sides',()=>{const p=parsed(),m=Object.values(p.mons).find(x=>x.species==='Mew'),mouse=Object.values(p.mons).find(x=>x.species==='Pikachu');m.moves={};mouse.moves={Splash:1};mouse.confirmedItems={};m.confirmedItems={'Air Balloon':1};const a=auditCoreReplay(raw,p);assert.ok(a.issues.includes('raw-move'));assert.ok(a.issues.includes('explicit-item-side'));});
+test('duplicate, tampered or missing private logs cannot pass',()=>{const logSha=createHash('sha256').update(raw.log).digest('hex'),r={replayId:'test',logSha,validated:true,readOnly:true,testOnly:true},l={replayId:'test',logSha,raw},b={records:[r],logs:[l]};assert.equal(auditCoreBundle(b,source).passed,true);assert.equal(auditCoreBundle({...b,logs:[]},source).passed,false);assert.equal(auditCoreBundle({...b,logs:[l,l]},source).passed,false);assert.equal(auditCoreBundle({...b,logs:[{...l,raw:{...raw,log:raw.log+'\n|turn|2'}}]},source).passed,false);});
