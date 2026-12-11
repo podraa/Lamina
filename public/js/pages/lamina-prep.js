@@ -46,15 +46,17 @@ function render(root,data,ui){
    if([...weekSelect.options].some(o=>o.value===chosen))weekSelect.value=chosen;
  }
  fillWeeks(target?.week??state.weeks[seasonId+'|'+opp.value]);
- const notebook=btn('Notes',()=>{const node=grid.querySelector('[data-widget="notebook"]');if(node){const d=node.querySelector('details');if(d)d.open=true;node.scrollIntoView({block:'start'});}});
+ const notebook=btn('Notes',()=>activateSection('notebook'));
  selects.append(select(your,myId?'Your team':'Compare team'),select(opp,'Opponent'),select(weekSelect,'Fixture'),notebook);title.panel.append(selects);shell.append(title.panel);
  if(teams.length<2){root.append(el('p','muted','At least two participating franchises are needed.'));return;}
  let token=0;
  const workspace=card('Matchup worksheet',null);workspace.panel.classList.add('lp-workspace');
  const status=el('span','small muted'),tabs=el('nav','lp-pages analytics-prep-sections'),grid=el('div','lp-widget-grid analytics-worksheet'),widgets=new Map();
- const sections=[['overview','Rosters'],['typechart','Typing'],['speed','Speed'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
+ const sections=[['overview','Rosters'],['typechart','Typing'],['coverage','Type Coverage'],['speed','Speed Workbench'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
  const labels=new Map(sections),defaults=()=>sections.map(([id])=>({id,visible:true}));
- const loadedLayout=data.team?.preferences?.prepWorksheetLayout;
+ let loadedLayout=data.team?.preferences?.prepWorksheetLayout;
+ if(Array.isArray(loadedLayout)&&loadedLayout.length===6&&!loadedLayout.some(x=>x.id==='coverage')){const i=loadedLayout.findIndex(x=>x.id==='typechart');if(i>=0)loadedLayout=[...loadedLayout.slice(0,i+1),{id:'coverage',visible:true},...loadedLayout.slice(i+1)];}
+ let activeSection=target?'overview':state.prepSection||'overview';const sectionHooks=new Map();
  let layout=Array.isArray(loadedLayout)&&loadedLayout.length===sections.length&&new Set(loadedLayout.map(x=>x.id)).size===sections.length&&loadedLayout.every(x=>labels.has(x.id)&&typeof x.visible==='boolean')&&loadedLayout[0].id==='overview'&&loadedLayout.every(x=>!['overview','notebook'].includes(x.id)||x.visible)?loadedLayout.map(x=>({...x})):defaults();
  const editor=el('details','analytics-layout-editor'),editorBody=el('div','analytics-layout-rows'),layoutStatus=el('p','small muted');
  editor.append(el('summary','','Customise worksheet'),el('p','small muted','Keep the sections you use most. Rosters and notes always remain available.'),editorBody);
@@ -85,19 +87,23 @@ function render(root,data,ui){
  }
  workspace.panel.append(status,tabs,editor);shell.append(workspace.panel,grid);
  const notePanel=notes();
+ function activateSection(id){
+   if(!layout.some(x=>x.id===id&&x.visible))id='overview';
+   activeSection=id;state.prepSection=id;
+   for(const b of tabs.querySelectorAll('button')){const on=b.dataset.section===id;b.setAttribute('aria-pressed',String(on));if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+   for(const p of grid.querySelectorAll(':scope > [data-widget]'))p.hidden=p.dataset.widget!==id;
+   sectionHooks.get(id)?.();
+ }
  function layoutPaint(){
-   const opened=new Set([...grid.querySelectorAll(':scope > [data-widget] > details[open]')].map(d=>d.parentElement.dataset.widget));
    tabs.replaceChildren();grid.replaceChildren();
    for(const {id,visible} of layout){
-     if(!visible)continue;const label=labels.get(id);
-     tabs.append(btn(label,()=>{const node=grid.querySelector('[data-widget="'+id+'"]');if(node){const d=node.querySelector(':scope > details');if(d)d.open=true;node.scrollIntoView({block:'start'});}},'section-tab'));
+     if(!visible)continue;const label=labels.get(id),button=btn(label,()=>activateSection(id),'section-tab');button.dataset.section=id;tabs.append(button);
      const node=widgets.get(id);if(!node)continue;
-     const wrap=el('section','lp-widget lp-full');wrap.dataset.widget=id;
-     if(id==='switch'||id==='notebook'){const detail=el('details','analytics-prep-disclosure');detail.open=opened.has(id);detail.append(el('summary','',label),node);wrap.append(detail);}
-     else wrap.append(node);
-     grid.append(wrap);
+     const wrap=el('section','lp-widget lp-full');wrap.dataset.widget=id;wrap.append(node);grid.append(wrap);
    }
+   activateSection(activeSection);
  }
+
  paintEditor();
  const perf=data.performance?.season?.id===data.rosters?.season?.id?data.performance:null;
  const evidence=new Map();
@@ -111,7 +117,7 @@ function render(root,data,ui){
   return mon.movePending;
  }
  async function load(){
-  const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
+  const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();sectionHooks.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
   const week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
   const privateAllowed=!!myId&&rosterId(left)===myId&&data.team?.season?.id===seasonId&&data.team?.league?.leagueId===leagueId;
@@ -220,6 +226,35 @@ function render(root,data,ui){
    chartBody.replaceChildren(matrix(['Your '+(selected.length?'selection':'roster'),'Opponent roster'],aa.map((r,i)=>[r.type,[{text:label(r)},{text:label(bb[i])}]])));
    const a=chartSide.value==='ours'?first:second;chartMatrix.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));pairPaint();
   }
+  const coverage=card('Type Coverage','Offensive scouting for one Pokémon against every opponent. Physical and special options are based on its exact-form damaging move candidates.');
+  const covMon=el('select'),covSide=el('select'),covCategory=el('select'),covMode=el('select'),covBody=el('div','analytics-coverage-body'),covStatus=el('p','small muted');
+  covSide.append(new Option('Your team','0'),new Option('Opponent','1'));
+  covCategory.append(new Option('All attacks','all'),new Option('Physical','physical'),new Option('Special','special'));
+  covMode.append(new Option('Catalogue + observed','all'),new Option('Observed only','seen'));
+  let covToken=0,covType=null;
+  const covTeams=()=>covSide.value==='1'?[theirs,ours]:[ours,theirs];
+  function fillCoverageMons(){const [attackers]=covTeams();covMon.replaceChildren();for(const m of attackers)covMon.append(new Option(m.name,m.name));covType=null;}
+  fillCoverageMons();
+  function coveragePaint(){
+    const [attackers,targets]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);if(!mon)return;
+    const intel=SBL.matchupIntelligence;if(!intel)return;
+    const c=W.offensiveCoverage(mon,targets,intel,M,{category:covCategory.value,seenOnly:covMode.value==='seen'});
+    covBody.replaceChildren();
+    const identity=el('div','analytics-coverage-identity');identity.append(icon('taken',mon.name),el('strong','',mon.name),typePills(mon));covBody.append(identity);
+    const meaningful=new Set(c.types.flatMap(t=>t.targets.filter(x=>x.attack.estimatedPercent!==null&&x.attack.estimatedPercent>=20).map(x=>x.mon.name)));
+    covBody.append(el('p','small muted',c.moves.length?meaningful.size+' of '+targets.length+' opponents have a super-effective candidate estimated at 20% or more in the original neutral baseline.':'No assessable move candidates in this selection. Unknown is not zero coverage.'));
+    if(c.custom)covBody.append(el('p','small muted','Custom Mega-Z: only replay-observed candidates are assessed.'));
+    const typeGrid=el('div','analytics-coverage-types');
+    for(const t of c.types){const button=btn('',()=>{covType=covType===t.type?null:t.type;coveragePaint();},'analytics-coverage-type');button.disabled=!t.moves.length;button.dataset.coverage=t.meaningful?'meaningful':t.moves.length?'candidate':'unknown';button.setAttribute('aria-pressed',String(covType===t.type));button.append(el('strong','',t.type),el('small','',t.moves.length?t.meaningful+' meaningful · '+t.moves.length+' moves':'No candidates'));typeGrid.append(button);}
+    covBody.append(typeGrid);
+    if(covType){const t=c.types.find(x=>x.type===covType);if(t){const panel=el('section','analytics-coverage-moves');panel.append(el('h4','',covType+' damaging moves'));for(const m of t.moves.slice().sort((a,b)=>b.power-a.power||a.name.localeCompare(b.name))){const row=el('div','analytics-coverage-move');row.append(el('strong','',m.name),el('span','',m.category+' · '+m.power+' BP'),el('small','muted',m.evidence==='observed'?'Observed':'Catalogue possibility'));panel.append(row);}covBody.append(panel);}}
+    const grid=el('div','analytics-coverage-opponents');
+    for(const {mon:target,attacks} of c.pairs){const options=attacks.filter(a=>!covType||a.type===covType).sort((a,b)=>(b.estimatedPercent??-1)-(a.estimatedPercent??-1)),best=options.find(a=>a.estimatedPercent!==null),superTypes=[...new Set(options.filter(a=>a.multiplier>=2&&a.estimatedPercent!==null&&a.estimatedPercent>=20).map(a=>a.type))];const tile=el('article','analytics-coverage-target');tile.append(icon('taken',target.name),el('strong','',target.name),typePills(target),el('small','muted',best?best.name+' · '+best.category+' · ~'+best.estimatedPercent+'% baseline':'Damage unassessed'),el('small','',superTypes.length?'Meaningful 2×+ types: '+superTypes.join(', '):'No established meaningful 2×+ candidate'));grid.append(tile);}
+    covBody.append(grid);
+  }
+  async function coverageLoad(){const [attackers]=covTeams(),mon=attackers.find(x=>x.name===covMon.value),n=++covToken;if(!mon)return;covStatus.textContent='Loading exact-form move candidates…';await movesFor(mon,profiles.version);if(n!==covToken||run!==token||!valid())return;covStatus.textContent=mon.moveEvidenceStatus==='available'?'Catalogue candidates, not verified league legality. Neutral uninvested standard baseline; no abilities, items, field effects or conditional moves.':'Exact-form move evidence unavailable. Retry to check again.';coveragePaint();}
+  covSide.addEventListener('change',()=>{fillCoverageMons();void coverageLoad();});covMon.addEventListener('change',()=>{covType=null;void coverageLoad();});covCategory.addEventListener('change',()=>{covType=null;coveragePaint();});covMode.addEventListener('change',()=>{covType=null;coveragePaint();});
+  coverage.panel.append(append(el('div','lp-toolbar'),select(covSide,'Attacking side'),select(covMon,'Pokémon'),select(covCategory,'Move category'),select(covMode,'Move evidence'),btn('Retry',()=>void coverageLoad())),covStatus,covBody);set('coverage',coverage);sectionHooks.set('coverage',()=>{if(!covBody.children.length)void coverageLoad();});
   const utility=card('Utility moves','Observed replay moves and exact-form catalogue candidates, grouped by function. Catalogue candidates are not verified league legality.');
   const utilityMode=el('select'),utilityRoster=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
   utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'),new Option('Catalogue possibilities only','possible'));utilityRoster.setAttribute('aria-label','Your utility roster');utilityRoster.append(new Option('Full roster','all'),new Option('Selected Pokémon','selected'));
@@ -244,7 +279,7 @@ function render(root,data,ui){
     utilityPaint();
   }
   utilityStatus.textContent='Observed moves shown first. Catalogue possibilities load when this section is visible.';utilityMode.addEventListener('change',()=>{utilityPaint();if(utilityMode.value!=='seen'&&!utilityStarted)void utilityLoad();});utilityRoster.addEventListener('change',utilityPaint);utility.panel.append(append(el('div','lp-toolbar'),utilityMode,utilityRoster,btn('Retry catalogue options',()=>void utilityLoad())),utilityStatus,utilityBody);set('utility',utility);
-  const utilityObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{if(run!==token||!valid()){utilityObserver.disconnect();return;}if(entries.some(e=>e.isIntersecting)){utilityObserver.disconnect();if(!utilityStarted&&utilityMode.value!=='seen')void utilityLoad();}},{rootMargin:'240px'}):null;if(utilityObserver)utilityObserver.observe(utility.panel);else void utilityLoad();
+  sectionHooks.set('utility',()=>{if(!utilityStarted&&utilityMode.value!=='seen')void utilityLoad();});
   const speed=card('Speed Workbench','Choose your comparison Pokémon. Every opponent is shown in the matrix, fastest base Speed first.');
   const speedTools=el('div','lp-speed-controls'),speedBody=el('div'),benchmarkBody=el('div'),benchmarkLevel=el('select'),speedSelection=btn('Select comparison Pokémon',()=>openMonPicker({title:'Speed comparison rows',candidates:ours.map(m=>m.name),selected:speedNames??selectedOrAll().map(m=>m.name),multiple:true,onApply:v=>{speedNames=v;speedPaint();}}));
   let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;const speedConfig=new Map();const baseOrder=(a,b)=>(b.stats.spe??-1)-(a.stats.spe??-1)||a.name.localeCompare(b.name);const configFor=(m,i)=>speedConfig.get(i+'|'+m.name)||mods[i];
