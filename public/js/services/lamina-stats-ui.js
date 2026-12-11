@@ -857,10 +857,11 @@ function render(root,data,u,{analysisOnly=false}={}){
      body.replaceChildren();
      const counts=el('div','analytics-overview-metrics');
      const scopeLabel=isSeason?'Recorded season':'Recorded '+weekName(controls.week.value).toLowerCase();
-     for(const [label,value] of [['Battles',selection.length],['Franchises',new Set(selection.flatMap(g=>g.teams)).size],['Pokémon entered',all.filter(m=>m.sentInGames>0).length],['Credited KOs',all.reduce((n,m)=>n+m.kills,0)]]){
-       const tile=el('div','analytics-overview-metric');tile.append(el('small','muted',label),el('strong','',detail?format(value):'N/A'));counts.append(tile);
+     const total=key=>all.reduce((n,m)=>n+m[key],0),hasRecovery=all.some(m=>m.healingRecordedGames>0);
+     for(const [label,value,hp,known] of [['Total damage',total('damageDealt'),true,true],['Total assists',total('assists'),false,true],['Total recovery',total('damageHealed'),true,hasRecovery||selection.length===0],['Total kills',total('kills'),false,true]]){
+       const tile=el('div','analytics-overview-metric');tile.append(el('small','muted',label),el('strong','',detail&&known?format(value,hp?1:0)+(hp?'%':''):'N/A'));counts.append(tile);
      }
-     body.append(el('p','small muted',scopeLabel+' sample. Pokémon counts are franchise-specific. '+(sourceIncomplete?'Some replay evidence is missing or unresolved.':'Counts describe attributed replays, not the entire fixture schedule.')),counts);
+     body.append(counts,el('p','small muted',scopeLabel+' totals · '+selection.length+' battles. Damage is credited damage; recovery is HP actually regained.'+(sourceIncomplete||all.some(m=>!m.healingKnown)?' Some records are incomplete.':'')));
      const awards=[
        {title:'Golden Fist',description:'Kill differential',rows:rankedPerformance(selection,'diff'),key:'golden',value:m=>(m.diff>0?'+':'')+m.diff},
        {title:'Damage leader',description:'Credited damage',rows:rankedPerformance(selection,'damageDealt'),key:'damage',metric:'damageDealt',value:m=>format(m.damageDealt,1)+'%'},
