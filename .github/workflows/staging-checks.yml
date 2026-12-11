@@ -29,6 +29,8 @@ jobs:
         run: npm ci --prefer-offline --no-audit --no-fund
       - name: Run tests and Cloudflare dry run
         run: npm run check
+      - name: Isolated Analytics preview dry run
+        run: npx wrangler deploy --dry-run --config wrangler.analytics-preview.jsonc
       - name: Broadcast presentation browser smoke
         run: node tools/check-broadcast-browser.mjs
       - name: Upload Grid review frames
