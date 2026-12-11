@@ -147,24 +147,27 @@ function championsSpeed(base,options={}){return championsStat(base,{...options,h
 // Neutral, single-hit fixed-power scenario, not a move-specific simulator.
 // Showdown Champions scripts.ts: base formula, crit, random roll, STAB,
 // typing, then burn; no item, ability, field or move-event modifiers.
-function championsDamage({attacker,defender,type,category,power,level=50,levelClause=false,attackPoints=32,defensePoints=0,hpPoints=0,attackNature=1,defenseNature=1,critical=false,burn=false}={},M){
- if(!attacker||!defender||!M||!['physical','special'].includes(category)||!Number.isInteger(power)||power<1||power>250)return null;
+function championsDamage({attacker,defender,type,category,power,level=50,levelClause=false,attackPoints=32,defensePoints=0,hpPoints=0,attackNature=1,defenseNature=1,attackStage=0,defenseStage=0,critical=false,burn=false}={},M){
+ if(!attacker||!defender||!M||!['physical','special'].includes(category)||!Number.isInteger(power)||power<1||power>250||!Number.isInteger(attackStage)||!Number.isInteger(defenseStage)||Math.abs(attackStage)>6||Math.abs(defenseStage)>6||defensePoints+hpPoints>66)return null;
  const attackType=M.normalizeTypeName(type);
  if(!M.types.includes(attackType)||!Array.isArray(attacker.types)||!attacker.types.length||!attacker.types.every(t=>M.types.includes(M.normalizeTypeName(t))))return null;
  const effectiveness=M.defense(attackType,defender.types);if(effectiveness===null)return null;
- const attack=championsStat(attacker.stats?.[category==='physical'?'atk':'spa'],{points:attackPoints,nature:attackNature,level,levelClause});
- const defense=championsStat(defender.stats?.[category==='physical'?'def':'spd'],{points:defensePoints,nature:defenseNature,level,levelClause});
+ const attackRaw=championsStat(attacker.stats?.[category==='physical'?'atk':'spa'],{points:attackPoints,nature:attackNature,level,levelClause});
+ const defenseRaw=championsStat(defender.stats?.[category==='physical'?'def':'spd'],{points:defensePoints,nature:defenseNature,level,levelClause});
  const hp=championsStat(defender.stats?.hp,{points:hpPoints,level,levelClause,hp:true});
- if(attack===null||defense===null||hp===null||attack<=0||defense<=0||hp<=0)return null;
+ if(attackRaw===null||defenseRaw===null||hp===null||attackRaw<=0||defenseRaw<=0||hp<=0)return null;
+ const staged=(stat,n)=>Math.max(1,Math.floor(stat*(n>=0?(2+n)/2:2/(2-n))));
+ const attack=staged(attackRaw,critical?Math.max(0,attackStage):attackStage),defense=staged(defenseRaw,critical?Math.min(0,defenseStage):defenseStage);
  const stab=M.normalizedTypes(attacker.types).includes(attackType);
+ const modify=(value,numerator,denominator=1)=>Math.floor((value*Math.floor(numerator*4096/denominator)+2047)/4096);
  const base=Math.floor(Math.floor(Math.floor(2*level/5+2)*power*attack/defense)/50)+2;
  const preRandom=critical?Math.floor(base*1.5):base;
  const rolls=Array.from({length:16},(_,i)=>{
    if(effectiveness===0)return 0;
    let damage=Math.floor(preRandom*(85+i)/100);
-   if(stab)damage=Math.floor(damage*1.5);
+   if(stab)damage=modify(damage,3,2);
    damage=Math.floor(damage*effectiveness);
-   if(burn&&category==='physical')damage=Math.floor(damage/2);
+   if(burn&&category==='physical')damage=modify(damage,1,2);
    return Math.max(1,damage);
  });
  return {attack,defense,hp,stab,effectiveness,rolls,min:rolls[0],max:rolls[15],minPercent:100*rolls[0]/hp,maxPercent:100*rolls[15]/hp,koRolls:rolls.filter(x=>x>=hp).length,model:'champions-neutral-fixed-power'};
@@ -178,6 +181,7 @@ function scenarioSpeed(base,mon,mods={},M){
  if(mods.webs&&!types.length)return null;
  if(mods.webs&&!types.includes('Flying')&&ambiguous(['levitate','clearbody','whitesmoke','fullmetalbody','mirrorarmor','contrary','simple']))return null;
  if(mods.paralysis&&ambiguous(['quickfeet']))return null;
+ if(ambiguous(['swiftswim','chlorophyll','sandrush','slushrush','surgesurfer','unburden','protosynthesis','quarkdrive','slowstart']))return null;
  if(mods.stage&&ambiguous(['simple','contrary']))return null;
  if(mods.webs&&mods.assumeWebs!==true&&!mods.scarf&&!types.includes('Flying'))return null;
  let stage=Math.trunc(Number(mods.stage)||0);
