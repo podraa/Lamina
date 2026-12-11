@@ -5,3 +5,8 @@
 .lm-visible-sprite[data-visible-motion=playing]>.lm-visible-motion{opacity:1}
 .lm-visible-sprite[data-visible-motion=playing]>img:not(.lm-visible-motion){visibility:hidden}
 @media(prefers-reduced-motion:reduce){.lm-visible-sprite>.lm-visible-motion{display:none!important}.lm-visible-sprite[data-visible-motion=playing]>img:not(.lm-visible-motion){visibility:visible}}
+
+/* HOME/Showdown artwork can have different transparent margins. Apply a
+   conservative optical correction to the reported form in Free Agency only.
+   The slot, aspect ratio, motion budget and Gen 5 artwork stay unchanged. */
+html[data-sbl-sprite-style="3d"] .fa-tile-head .mon-glyph:is([data-sprite-name="Charizard-Mega-Y" i],[data-sprite-name="Mega Charizard Y" i],[data-sprite-name="Charizard-Mega Y" i],[data-sprite-name="Charizard Mega Y" i])>img:is(.workspace-sprite,.lm-visible-motion){scale:1.18;transform-origin:center;}
