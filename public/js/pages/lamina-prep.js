@@ -113,22 +113,27 @@ function render(root,data,ui){
  async function load(){
   const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
-  let profiles;try{profiles=await C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name));}catch{profiles={version:null,entries:new Map()};}
-  if(run!==token||!valid())return;
-  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,scout:scoutFor(rosterId(t),u.formId||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
-  const ours=build(left),theirs=build(right),week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
+  const week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
   const privateAllowed=!!myId&&rosterId(left)===myId&&data.team?.season?.id===seasonId&&data.team?.league?.leagueId===leagueId;
   state.weeks[seasonId+'|'+rosterId(right)]=week;state.worksheetDrafts??={};state.selections??={};
   const endpoint='/api/pilot/personal/worksheet/'+encodeURIComponent(leagueId),scopeFields={seasonId,opponentId:rosterId(right),week};
   const same=x=>x?.source==='cloudflare-d1'&&x.leagueId===leagueId&&x.seasonId===seasonId&&x.ownId===rosterId(left)&&x.opponentId===rosterId(right)&&x.week===week;
-  let remote=null,readError='',draft=state.worksheetDrafts[selectionKey];
-  if(privateAllowed)try{
-    const q=new URLSearchParams({season:seasonId,opponent:rosterId(right),week});
-    const response=await fetch(endpoint+'?'+q,{credentials:'same-origin',cache:'no-store',headers:{'accept':'application/json','x-lamina-expected-account':scope.split('|')[0]}});
-    const x=await response.json();if(!response.ok||!same(x))throw Error('Worksheet scope mismatch');
-    remote=x;
-  }catch(e){readError='Saved worksheet unavailable. Retry by reopening this matchup.';}
+  // Catalogue and saved private worksheet are independent reads.
+  const readWorksheet=async()=>{
+    if(!privateAllowed)return {remote:null,readError:''};
+    try{
+      const q=new URLSearchParams({season:seasonId,opponent:rosterId(right),week});
+      const response=await fetch(endpoint+'?'+q,{credentials:'same-origin',cache:'no-store',headers:{'accept':'application/json','x-lamina-expected-account':scope.split('|')[0]}});
+      const x=await response.json();if(!response.ok||!same(x))throw Error('Worksheet scope mismatch');
+      return {remote:x,readError:''};
+    }catch{return {remote:null,readError:'Saved worksheet unavailable. Retry by reopening this matchup.'};}
+  };
+  const [profiles,worksheet]=await Promise.all([C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name)).catch(()=>({version:null,entries:new Map()})),readWorksheet()]);
   if(run!==token||!valid())return;
+  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,scout:scoutFor(rosterId(t),u.formId||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
+  const ours=build(left),theirs=build(right);
+  let {remote,readError}=worksheet;
+  const draft=state.worksheetDrafts[selectionKey];
   let conflict=!!(draft&&remote&&draft.revision!==remote.revision);
   let selected=(draft?.selected??remote?.selected??state.selections[selectionKey]??[]).filter(n=>ours.some(m=>m.name===n)).slice(0,6);
   let revision=draft?draft.revision:remote?.revision??null;
