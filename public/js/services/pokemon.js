@@ -572,13 +572,22 @@
     }
     return [...new Set([...urls,...spriteUrlCandidates(name,'3d')])];
   }
-  function spriteUrlCandidates(name,styleOverride){
-    const still=staticSpriteUrlCandidates(name,styleOverride);
-    if(styleOverride||!animationAllowed()||!still.length)return still;
-    const file=spriteFilename(name);if(!file)return still;
-    // Use exact-form front animations only. No base-species fallback for Megas/forms.
+  function animationCandidate(name,styleOverride){
+    if(styleOverride||!animationAllowed())return null;
+    if(isNewMega(name)){
+      // Shared verified source registry, not guessed filenames or base forms.
+      const mega=megaParts(name),canonical=mega?mega.base+'-'+mega.suffix.replace(/^mega([xyz])$/,'mega-$1'):normalizeName(name);
+      const source=window.LaminaHdMotion?.sourceFor(canonical);
+      return source?.kind==='webp'?{url:source.url,kind:'webp',width:source.width,height:source.height,bytes:source.bytes}:null;
+    }
+    const file=spriteFilename(name);if(!file)return null;
     const root=getSpriteStyle()==='2d'?'https://play.pokemonshowdown.com/sprites/gen5ani/':SPRITE_ROOTS.ani;
-    return [...new Set([root+encodeURIComponent(file)+'.gif',...still])];
+    return {url:root+encodeURIComponent(file)+'.gif',kind:'gif'};
+  }
+  function spriteUrlCandidates(name,styleOverride){
+    const still=staticSpriteUrlCandidates(name,styleOverride),motion=animationCandidate(name,styleOverride);
+    // Heavy WebP assets are only handed to the visibility scheduler.
+    return still.length&&motion?.kind==='gif'?[motion.url,...still]:still;
   }
   function staticSpriteUrlCandidates(name,styleOverride){
     if(styleOverride==='broadcast')return broadcastSpriteUrlCandidates(name);
@@ -706,6 +715,9 @@
   window.SBL.pokemon.spriteCandidates=spriteCandidates;
   window.SBL.pokemon.spriteUrl=spriteUrl;
   window.SBL.pokemon.spriteUrlCandidates=spriteUrlCandidates;
+  window.SBL.pokemon.staticSpriteUrlCandidates=staticSpriteUrlCandidates;
+  window.SBL.pokemon.animationCandidate=animationCandidate;
+  window.SBL.pokemon.animationAllowed=animationAllowed;
   window.SBL.pokemon.broadcastFormId=broadcastFormId;
   window.SBL.pokemon.megaPokeapiId=megaPokeapiId;
   window.SBL.pokemon.isNewMega=isNewMega;
