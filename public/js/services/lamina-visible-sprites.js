@@ -3,7 +3,7 @@
  * One shared observer + queue, no proxies, asset copies or eager motion preloads. */
 (()=>{
 'use strict';
-function createScheduler({maxLoading=3,maxHeavy=3,maxActive=24,eligible,load,dispose,onState=()=>{}}){
+function createScheduler({maxLoading=3,maxHeavy=3,maxActive=24,maxHeavyBytes=12*1024*1024,eligible,canStart=()=>true,load,dispose,onState=()=>{}}){
  const entries=new Map(),failed=new Set();let enabled=true,clock=0;
  function stop(e){
   if(e.state==='idle')return;
@@ -12,13 +12,13 @@ function createScheduler({maxLoading=3,maxHeavy=3,maxActive=24,eligible,load,dis
  }
  function pump(){
   if(!enabled)return;
-  let loading=0,heavy=0,active=0;
-  for(const e of entries.values())if(e.state!=='idle'){active++;if(e.state==='loading')loading++;if(e.source.kind==='webp')heavy++;}
+  let loading=0,heavy=0,heavyBytes=0,active=0;
+  for(const e of entries.values())if(e.state!=='idle'){active++;if(e.state==='loading')loading++;if(e.source.kind==='webp'){heavy++;heavyBytes+=e.source.bytes||0;}}
   for(const e of [...entries.values()].sort((a,b)=>a.order-b.order)){
    if(loading>=maxLoading||active>=maxActive)break;
-   if(e.state!=='idle'||!e.visible||!eligible(e.node)||failed.has(e.source.url))continue;
-   if(e.source.kind==='webp'&&heavy>=maxHeavy)continue;
-   e.state='loading';const token=++e.token;loading++;active++;if(e.source.kind==='webp')heavy++;onState(e.node,'loading');
+   if(e.state!=='idle'||!e.visible||!eligible(e.node)||failed.has(e.source.url)||!canStart(e.node,e.source))continue;
+   if(e.source.kind==='webp'&&(heavy>=maxHeavy||(heavy>0&&heavyBytes+(e.source.bytes||0)>maxHeavyBytes)))continue;
+   e.state='loading';const token=++e.token;loading++;active++;if(e.source.kind==='webp'){heavy++;heavyBytes+=e.source.bytes||0;}onState(e.node,'loading');
    let media;
    try{
     media=load(e.node,e.source);e.media=media;
@@ -38,7 +38,7 @@ function createScheduler({maxLoading=3,maxHeavy=3,maxActive=24,eligible,load,dis
  function visible(node,value){const e=entries.get(node);if(!e)return;e.visible=!!value;if(!e.visible)stop(e);pump();}
  function setEnabled(value){enabled=!!value;if(!enabled){for(const e of entries.values())stop(e);}else pump();}
  function reconcile(){for(const e of [...entries.values()])if(!eligible(e.node))remove(e.node);pump();}
- function metrics(){const out={registered:entries.size,loading:0,playing:0,webp:0,failedSources:failed.size};for(const e of entries.values())if(e.state!=='idle'){out[e.state]++;if(e.source.kind==='webp')out.webp++;}return out;}
+ function metrics(){const out={registered:entries.size,loading:0,playing:0,webp:0,webpBytes:0,failedSources:failed.size};for(const e of entries.values())if(e.state!=='idle'){out[e.state]++;if(e.source.kind==='webp'){out.webp++;out.webpBytes+=e.source.bytes||0;}}return out;}
  return {register,remove,visible,setEnabled,reconcile,metrics,pump};
 }
 window.LaminaVisibleSprites={createScheduler};
@@ -49,6 +49,9 @@ const eligible=node=>node.isConnected&&!node.closest('.bd-desk')&&!!registration
 const allowed=()=>!document.hidden&&!!P()?.animationAllowed();
 const scheduler=createScheduler({
  eligible,
+ // Extremely large originals are only useful in large portrait slots. A lone
+ // large portrait may exceed the aggregate source-byte budget; never stack it.
+ canStart:(node,source)=>source.kind!=='webp'||source.bytes<=12*1024*1024||node.getBoundingClientRect().width>=96,
  load(node,source){
   const img=document.createElement('img');img.className='lm-visible-motion';img.alt='';img.setAttribute('aria-hidden','true');img.decoding='async';
   let timer,finish;
