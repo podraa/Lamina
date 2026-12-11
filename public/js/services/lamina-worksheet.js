@@ -60,7 +60,7 @@ function coverageAudit(attacker,I,M,{category='all',seenOnly=false,catalogueVers
    source:attacker.moveEvidenceStatus==='request_failed'?'request_failed':!attacker.profile?.id?'exact_profile_missing':!catalogueVersion?'version_missing':attacker.moveEvidenceStatus==='unavailable'?'exact_learnset_unavailable':attacker.moveEvidenceStatus==='available'?'available':'not_loaded',
    customFormRestricted:custom,filters:{category,seenOnly},candidateCount:candidates.length,observedCount:observations.length,observedMoves:observations,
    observedMissingFromCatalogue:observations.filter(n=>!catalogued.has(key(n))),includedCount:included.length,excludedCounts:Object.fromEntries(Object.entries(excluded).map(([k,v])=>[k,v.length])),
-   included,excluded,scouting:{available:attacker.scout?.available===true,partial:attacker.scout?.partial??null,entered:attacker.scout?.available?attacker.scout.entered:null,moveCovered:attacker.scout?.available?attacker.scout.moveCovered:null}};
+   included,excluded,unrecognizedTypeCandidates:candidates.filter(m=>!M.types.includes(M.normalizeTypeName(m.type))).map(m=>({name:m.name,type:m.type??null})),displayedTypeCandidateCount:included.filter(m=>M.types.includes(M.normalizeTypeName(m.type))).length,scouting:{available:attacker.scout?.available===true,partial:attacker.scout?.partial??null,entered:attacker.scout?.available?attacker.scout.entered:null,moveCovered:attacker.scout?.available?attacker.scout.moveCovered:null}};
 }
 function offensiveCoverage(attacker,opponents,I,M,{category='all',seenOnly=false}={}){
  const seen=new Set((attacker.observedMoves||[]).map(key)),custom=I.unverifiedCustomForm(attacker);
