@@ -28,3 +28,15 @@ test('shared type chart agrees with bundled standard Gen 9 engine for all 324 ma
  const m=ctx.window.SBL.matchups;for(const a of m.types)for(const b of m.types)assert.equal(m.multiplier(a,b),gen.types.get(a.toLowerCase()).effectiveness[b]??1,a+' vs '+b);
  assert.equal(m.bestStabMultiplier(['Fire'],['Grass','Unknown']),null);
 });
+
+test('authenticated calculator rejects unverified league rules and checks the requested league',async()=>{
+ const request=body=>new Request('https://example.test/api/pilot/battle-mechanics',{method:'POST',headers:{origin:'https://example.test','content-type':'application/json'},body:JSON.stringify(body)});
+ const session=async()=>({session:{id:'session'},user:{id:'u',email:'pilot@example.test'}});
+ let dbCalls=0;
+ const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:'pilot@example.test',AUTH_DB:{prepare(sql){dbCalls++;return{bind(){return{async first(){return sql.includes('legacy_auth_users')?{id:'u'}:null}}}}}}};
+ const base={leagueId:'11111111-1111-4111-8111-111111111111',seasonId:'22222222-2222-4222-8222-222222222222'};
+ assert.equal((await handleBattleMechanics(request({...base,ruleset:'champions'}),env,{},session)).status,422);
+ assert.equal(dbCalls,0);
+ assert.equal((await handleBattleMechanics(request({...base,ruleset:'standard-gen9-singles-sandbox'}),env,{},session)).status,404);
+ assert.ok(dbCalls>0);
+});
