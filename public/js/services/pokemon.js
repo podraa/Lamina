@@ -20,7 +20,16 @@
     'ani':'https://play.pokemonshowdown.com/sprites/ani/'
   };
   const SPRITE_PREF_KEY='sbl_sprite_style';
-  let accountSpriteStyle=null;
+  let accountSpriteStyle=null,accountAnimatedSprites=false;
+  const animationAllowed=()=>accountAnimatedSprites&&!(typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)&&!window.navigator?.connection?.saveData;
+  function getAnimatedSprites(){return accountAnimatedSprites;}
+  function refreshRemoteSprites(){
+    document.querySelectorAll('img.sbl-remote-sprite').forEach(img=>{
+      const mode=img.dataset.sblSpriteStyle;if(mode&&mode!=='user')return;
+      const name=img.getAttribute('alt')||img.getAttribute('title')||'';applySpriteSource(img,name);
+    });
+  }
+  function setAnimatedSprites(enabled){accountAnimatedSprites=enabled===true;document.documentElement.dataset.sblAnimatedSprites=String(accountAnimatedSprites);refreshRemoteSprites();return accountAnimatedSprites;}
   function getSpriteStyle(){
     if(accountSpriteStyle!==null)return accountSpriteStyle;
     // Keep the existing stored values for backwards compatibility: 3d = HOME,
@@ -32,13 +41,7 @@
     accountSpriteStyle=persist?null:next;
     try { if(persist) localStorage.setItem(SPRITE_PREF_KEY,next); } catch {}
     document.documentElement.dataset.sblSpriteStyle=next;
-    document.querySelectorAll('img.sbl-remote-sprite').forEach(img=>{
-      // Draft showcase artwork is deliberately pinned to HD and must not be
-      // changed when a user switches their normal site-wide sprite preference.
-      if(img.dataset.sblSpriteStyle==='hd') return;
-      const name=img.getAttribute('alt')||img.getAttribute('title')||'';
-      applySpriteSource(img,name,next);
-    });
+    refreshRemoteSprites();
     return next;
   }
   document.documentElement.dataset.sblSpriteStyle=getSpriteStyle();
@@ -570,6 +573,14 @@
     return [...new Set([...urls,...spriteUrlCandidates(name,'3d')])];
   }
   function spriteUrlCandidates(name,styleOverride){
+    const still=staticSpriteUrlCandidates(name,styleOverride);
+    if(styleOverride||!animationAllowed()||!still.length)return still;
+    const file=spriteFilename(name);if(!file)return still;
+    // Use exact-form front animations only. No base-species fallback for Megas/forms.
+    const root=getSpriteStyle()==='2d'?'https://play.pokemonshowdown.com/sprites/gen5ani/':SPRITE_ROOTS.ani;
+    return [...new Set([root+encodeURIComponent(file)+'.gif',...still])];
+  }
+  function staticSpriteUrlCandidates(name,styleOverride){
     if(styleOverride==='broadcast')return broadcastSpriteUrlCandidates(name);
     const showcase=styleOverride==='hd';
     const style=styleOverride==='2d'?'2d':styleOverride==='3d'?'3d':showcase?'3d':getSpriteStyle();
@@ -671,12 +682,12 @@
     const isHyphenated=normalizeName(name).includes('-');
     const baseClass=(cls||'sprite')+(isHyphenated?' sbl-form-sprite':'');
     const urls=spriteUrlCandidates(name,styleOverride);
-    const spriteMode=styleOverride==='hd'?'hd':'user';
+    const spriteMode=['hd','broadcast','2d','3d'].includes(styleOverride)?styleOverride:'user';
     if(!urls.length){
       return `<span class="${baseClass} sbl-remote-sprite missing" role="img" aria-label="${safe}" title="${safe}"></span>`;
     }
     const candidates=escapeHtml(JSON.stringify(urls));
-    return `<img class="${baseClass} sbl-remote-sprite" src="${urls[0]}" alt="${safe}" title="${safe}" width="96" height="96" decoding="async" data-sbl-sprite-style="${spriteMode}" data-sbl-sprite-candidates='${candidates}' data-sbl-sprite-index="0" onerror="SBL.pokemon.handleSpriteError(this)">`;
+    return `<img class="${baseClass} sbl-remote-sprite" src="${urls[0]}" alt="${safe}" title="${safe}" width="96" height="96" decoding="async" loading="lazy" data-sbl-sprite-style="${spriteMode}" data-sbl-sprite-candidates='${candidates}' data-sbl-sprite-index="0" onerror="SBL.pokemon.handleSpriteError(this)">`;
   }
 
   function spriteCandidates(name){ return candidateIds(name); }
@@ -703,6 +714,8 @@
   window.SBL.pokemon.showdownStatsIdCandidates=showdownStatsIdCandidates;
   window.SBL.pokemon.handleSpriteError=handleSpriteError;
   window.SBL.pokemon.spriteMarkup=spriteMarkup;
+  window.SBL.pokemon.getAnimatedSprites=getAnimatedSprites;
+  window.SBL.pokemon.setAnimatedSprites=setAnimatedSprites;
   window.SBL.pokemon.getSpriteStyle=getSpriteStyle;
   window.SBL.pokemon.setSpriteStyle=setSpriteStyle;
   window.SBL.pokemon.escapeHtml=escapeHtml;

@@ -41,6 +41,8 @@ test('D1 catalogue is exact-form and versioned; account preferences are scoped a
  const save=(p,l=league)=>savePreferences(db,a,email,l,p);
  assert.equal((await save({theme:'slate'})).status,200);
  assert.equal((await save({spriteStyle:'2d'})).status,200);
+ assert.equal((await save({animatedSprites:true})).status,200);
+ assert.equal((await save({animatedSprites:'true'})).status,400);
  assert.equal((await save({watchlist:['Pikachu']})).status,200);
  assert.equal((await save({watchlist:['Eevee']},other)).status,200);
  assert.equal((await save({widgets:['speed','coverage']})).status,200);
@@ -49,7 +51,7 @@ test('D1 catalogue is exact-form and versioned; account preferences are scoped a
  assert.equal((await save({signature:{name:'Mew',seasonId:season}})).status,400);
  assert.equal((await save({signature:{name:'Pikachu',seasonId:season}})).status,200);
  const one=(await loadPreferences(db,a,email,league)).body,two=(await loadPreferences(db,a,email,other)).body,spectator=(await loadPreferences(db,b,be,league)).body;
- assert.deepEqual(one.watchlist,['Pikachu']);assert.deepEqual(two.watchlist,['Eevee']);assert.equal(two.theme,'slate');assert.equal(one.spriteStyle,'2d');assert.deepEqual(one.widgets,['speed','coverage']);assert.equal(one.signaturePokemon,'Pikachu');
+ assert.deepEqual(one.watchlist,['Pikachu']);assert.deepEqual(two.watchlist,['Eevee']);assert.equal(two.theme,'slate');assert.equal(one.spriteStyle,'2d');assert.equal(one.animatedSprites,true);assert.equal(two.animatedSprites,true);assert.equal(spectator.animatedSprites,null);assert.equal((await save({animatedSprites:false},other)).status,200);assert.equal((await loadPreferences(db,a,email,league)).body.animatedSprites,false);assert.deepEqual(one.widgets,['speed','coverage']);assert.equal(one.signaturePokemon,'Pikachu');
  assert.equal(spectator.signaturePokemon,null);assert.equal(spectator.watchlist,null);assert.equal(spectator.theme,null);assert.deepEqual(spectator.signatures,[{franchiseId:f,signaturePokemon:'Pikachu'}]);assert.equal(two.signatures.length,0);
  assert.equal((await loadPreferences(db,b,be,other)).status,404);
  assert.equal((await savePreferences(db,b,be,league,{signature:{name:'Pikachu',seasonId:season}})).status,403);
