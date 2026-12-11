@@ -74,7 +74,7 @@ function createScheduler({maxLoading=3,maxHeavy=3,maxActive=24,maxWarm=0,maxWarm
  function near(node,value,flush=true){const e=entries.get(node);if(!e)return;e.near=!!value;if(!e.visible&&!nearbyEligible(e))stop(e);if(flush)pump();}
  function setEnabled(value){enabled=!!value;if(!enabled){for(const e of entries.values())stop(e);}else pump();}
  function reconcile(){for(const e of [...entries.values()])if(!eligible(e.node))remove(e.node);pump();}
- function metrics(){const out={registered:entries.size,loading:0,playing:0,warm:0,webp:0,webpBytes:0,failedSources:failed.size};for(const e of entries.values())if(e.state!=='idle'){if(e.state==='loading')out.loading++;else if(e.visible)out.playing++;if(!e.visible)out.warm++;if(e.source.kind==='webp'){out.webp++;out.webpBytes+=e.source.bytes||0;}}return out;}
+ function metrics(){const out={registered:entries.size,active:0,loading:0,playing:0,warm:0,webp:0,webpBytes:0,failedSources:failed.size};for(const e of entries.values())if(e.state!=='idle'){out.active++;if(e.state==='loading')out.loading++;else if(e.visible)out.playing++;if(!e.visible)out.warm++;if(e.source.kind==='webp'){out.webp++;out.webpBytes+=e.source.bytes||0;}}return out;}
  return {register,remove,visible,near,setEnabled,reconcile,metrics,pump};
 }
 window.LaminaVisibleSprites={createScheduler};
