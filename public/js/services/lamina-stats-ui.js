@@ -868,18 +868,19 @@ function render(root,data,u,{analysisOnly=false}={}){
        {title:'Recovery leader',description:'Healing caused (self + others)',rows:rankedPerformance(selection,'healingProvided'),key:'damage',metric:'healingProvided',value:m=>format(m.healingProvided,1)+'%'},
        {title:'Assist leader',description:'Credited assists',rows:rankedPerformance(selection,'assists'),key:'assists',value:m=>format(m.assists)}
      ];
-     const deck=el('div','analytics-leader-grid');body.append(el('h3','',''+(isSeason?'Season leaders':weekName(controls.week.value)+' leaders')),deck);
+     const live=el('section','dv-scope dv-live'),deck=el('div','analytics-leader-grid dv-grid');live.append(el('h3','dv-page-title',isSeason?'Season leaders':weekName(controls.week.value)+' leaders'),deck);body.append(live);
+     const component=window.SBL?.laminaDesignComponents;
      for(const a of awards){
-       const feature=el('section','stat-award-feature analytics-leader-card'),m=a.rows[0];
-       feature.append(el('h4','',a.title),el('small','muted',a.description));
-       if(m){
-         tint(feature,m.teams);
-         const hero=tint(btn('',()=>profile(m,selection),'analytics-leader-hero'),m.teams),copy=el('div');
-         copy.append(el('strong','',m.species),el('small','muted',m.teams.join(', ')),el('small','muted',m.games+' brought · '+m.sentInGames+' entered'));
-         hero.append(icon('taken',m.species),copy,el('strong','analytics-leader-number',a.value(m)));feature.append(hero);
-         for(const [i,r] of a.rows.slice(1,3).entries()){const line=tint(btn('',()=>profile(r,selection),'stat-award-runner'),r.teams);line.append(el('small','muted',String(i+2)),icon('taken',r.species),el('span','',r.species+' · '+r.teams.join(', ')),el('strong','',a.value(r)));feature.append(line);}
-       }else feature.append(el('p','small muted','No comparable recorded results.'));
-       feature.append(btn('Full season leaderboard →',()=>openBoard(a.key,a.metric),'small-button stat-hub-link'));deck.append(feature);
+       const rows=a.rows.slice(0,3).map(m=>[m.species,m.teams.join(', '),a.value(m),m.games+' brought · '+m.sentInGames+' entered',m]);
+       const group={title:a.title,description:a.description,signed:a.key==='golden',rows};
+       if(!component){deck.append(el('p','muted','Leaderboard display unavailable. Refresh the page.'));break;}
+       deck.append(component.leaderboard(group,null,{
+         onProfile:row=>profile(row[4],selection),
+         onLeaderboard:()=>openBoard(a.key,a.metric),
+         teamColor:team=>colours.get(team),
+         spriteFor:(name,cls='')=>{const node=el('span','dv-sprite '+cls);node.append(icon('taken',name));return node;},
+         linkLabel:'Full season leaderboard'
+       }));
      }
      const lower=el('div','stat-hub-lower'),recent=el('section','stat-hub-records');recent.append(el('h3','','Recent battles'));
      for(const g of [...selection].sort((a,b)=>b.week.localeCompare(a.week,undefined,{numeric:true})||b.uploadtime-a.uploadtime||b.id.localeCompare(a.id)).slice(0,6)){
