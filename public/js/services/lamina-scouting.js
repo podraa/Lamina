@@ -49,5 +49,17 @@ function render(root,summary,{el,append}){
    root.append(section);
  }
 }
-SBL.laminaScouting={summarize,render};
+function battleSets(performance,franchiseId,formId){
+ if(!Array.isArray(performance?.scoutingGames)||!franchiseId||!formId)return [];
+ const out=[],seen=new Set();
+ for(const g of performance.scoutingGames){
+  if(!g?.id||seen.has(g.id))continue;
+  const sides=(g.lineups||[]).filter(x=>x.franchiseId===franchiseId);if(sides.length!==1)continue;
+  const matches=(sides[0].records||[]).filter(r=>r.formId===formId);if(matches.length!==1)continue;
+  const r=matches[0];if(r.brought!==true&&r.entered!==true)continue;seen.add(g.id);
+  out.push({id:g.id,week:g.week,brought:r.brought===true,entered:r.entered===true,previewComplete:sides[0].previewComplete===true,moves:Array.isArray(r.moves)?r.moves:null,items:Array.isArray(r.items)?r.items:null,abilities:Array.isArray(r.abilities)?r.abilities:null});
+ }
+ return out.sort((a,b)=>String(b.week).localeCompare(String(a.week),undefined,{numeric:true})||String(b.id).localeCompare(String(a.id)));
+}
+SBL.laminaScouting={summarize,render,battleSets};
 })();

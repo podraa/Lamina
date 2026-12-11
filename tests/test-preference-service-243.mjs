@@ -40,8 +40,10 @@ test('server rejects account mismatch before touching the preference database',a
 
 test('worksheet layout retains required sections, permits optional visibility and order, rejects duplicates and legacy threat widgets',()=>{
  const base=worksheetSections.map(id=>({id,visible:true}));
- const x=[base[0],base[3],base[2],{...base[1],visible:false},base[4],base[5]];
+ const x=[base[0],base[3],base[2],{...base[1],visible:false},...base.slice(4)];
  assert.deepEqual(cleanWorksheetLayout(x),x);
  for(const bad of [null,[],[...x,x[0]],x.map(y=>y.id==='notebook'?{...y,visible:false}:y),x.map(y=>y.id==='utility'?{...y,id:'threats'}:y),[x[1],x[0],...x.slice(2)]])assert.equal(cleanWorksheetLayout(bad),null);
  assert.equal(cleanWorksheetLayout(x.map(y=>y.id==='utility'?{...y,visible:'true'}:y)),null);
 });
+
+test('older six-section layout migrates without losing order or visibility',()=>{const old=['overview','speed','typechart','utility','switch','notebook'].map(id=>({id,visible:id!=='utility'}));const x=cleanWorksheetLayout(old);assert.deepEqual(x.map(y=>y.id),['overview','scouting','speed','typechart','coverage','utility','switch','notebook']);assert.equal(x.find(y=>y.id==='utility').visible,false);});

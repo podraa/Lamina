@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const context=vm.createContext({window:{}});
-for(const path of ['matchups','lamina-catalogue','lamina-worksheet'])vm.runInContext(readFileSync(new URL('../public/js/services/'+path+'.js',import.meta.url),'utf8'),context);
+for(const path of ['matchups','matchup-intelligence','lamina-catalogue','lamina-worksheet'])vm.runInContext(readFileSync(new URL('../public/js/services/'+path+'.js',import.meta.url),'utf8'),context);
 const {laminaWorksheet:W,matchups:M,laminaCatalogue:C}=context.window.SBL;
 const plain=x=>JSON.parse(JSON.stringify(x));
 test('utility comparison retains observed moves even outside catalogue and deduplicates evidence',()=>{
@@ -25,4 +25,15 @@ test('standard speed benchmarks use correct flooring, level and unknown values',
  assert.deepEqual(plain(W.speedBenchmarks(151,100,C)),[338,401,441,601,661]);
  assert.deepEqual(plain(W.speedBenchmarks(102,50,C)),[122,154,169,231,253]);
  assert.deepEqual(plain(W.speedBenchmarks(undefined,100,C)),[null,null,null,null,null]);
+});
+
+test('offensive coverage distinguishes physical/special candidates, conditional attacks and unknown custom legality',()=>{
+ const stats={hp:100,atk:100,def:100,spa:100,spd:100,spe:100},I=context.window.SBL.matchupIntelligence;
+ const a={species:'Mew',types:['Psychic'],stats,observedMoves:['Earthquake'],candidateMoves:[{name:'Earthquake',type:'Ground',category:'physical',power:100},{name:'Flamethrower',type:'Fire',category:'special',power:90},{name:'Solar Beam',type:'Grass',category:'special',power:120}]};
+ const b={name:'Magnezone',species:'Magnezone',types:['Electric','Steel'],stats};
+ const all=W.offensiveCoverage(a,[b],I,M);
+ assert.equal(all.moves.length,2);assert.equal(all.types.find(t=>t.type==='Ground').meaningful,1);
+ assert.equal(W.offensiveCoverage(a,[b],I,M,{category:'special'}).moves[0].name,'Flamethrower');
+ assert.equal(W.offensiveCoverage({...a,species:'Mew-Mega-Z'},[b],I,M).moves.length,1);
+ assert.equal(W.offensiveCoverage(a,[b],I,M,{seenOnly:true}).moves[0].name,'Earthquake');
 });

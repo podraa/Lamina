@@ -46,18 +46,21 @@ function render(root,data,ui){
    if([...weekSelect.options].some(o=>o.value===chosen))weekSelect.value=chosen;
  }
  fillWeeks(target?.week??state.weeks[seasonId+'|'+opp.value]);
- const notebook=btn('Notes',()=>{const node=grid.querySelector('[data-widget="notebook"]');if(node){const d=node.querySelector('details');if(d)d.open=true;node.scrollIntoView({block:'start'});}});
+ const notebook=btn('Notes',()=>activateSection('notebook'));
  selects.append(select(your,myId?'Your team':'Compare team'),select(opp,'Opponent'),select(weekSelect,'Fixture'),notebook);title.panel.append(selects);shell.append(title.panel);
  if(teams.length<2){root.append(el('p','muted','At least two participating franchises are needed.'));return;}
  let token=0;
- const workspace=card('Matchup worksheet',null);workspace.panel.classList.add('lp-workspace');
+ const workspace=card('Preparation tools',null);workspace.panel.classList.add('lp-workspace');
  const status=el('span','small muted'),tabs=el('nav','lp-pages analytics-prep-sections'),grid=el('div','lp-widget-grid analytics-worksheet'),widgets=new Map();
- const sections=[['overview','Rosters'],['typechart','Typing'],['speed','Speed'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
+ const sections=[['overview','Rosters'],['scouting','Scouting'],['typechart','Typing'],['coverage','Type Coverage'],['speed','Speed Workbench'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
  const labels=new Map(sections),defaults=()=>sections.map(([id])=>({id,visible:true}));
- const loadedLayout=data.team?.preferences?.prepWorksheetLayout;
+ let loadedLayout=data.team?.preferences?.prepWorksheetLayout;
+ if(Array.isArray(loadedLayout)&&loadedLayout.length===6&&!loadedLayout.some(x=>x.id==='coverage')){const i=loadedLayout.findIndex(x=>x.id==='typechart');if(i>=0)loadedLayout=[...loadedLayout.slice(0,i+1),{id:'coverage',visible:true},...loadedLayout.slice(i+1)];}
+ if(Array.isArray(loadedLayout)&&loadedLayout.length===7&&!loadedLayout.some(x=>x.id==='scouting'))loadedLayout=[loadedLayout[0],{id:'scouting',visible:true},...loadedLayout.slice(1)];
+ let activeSection=target?'overview':state.prepSection||'overview';const sectionHooks=new Map();
  let layout=Array.isArray(loadedLayout)&&loadedLayout.length===sections.length&&new Set(loadedLayout.map(x=>x.id)).size===sections.length&&loadedLayout.every(x=>labels.has(x.id)&&typeof x.visible==='boolean')&&loadedLayout[0].id==='overview'&&loadedLayout.every(x=>!['overview','notebook'].includes(x.id)||x.visible)?loadedLayout.map(x=>({...x})):defaults();
  const editor=el('details','analytics-layout-editor'),editorBody=el('div','analytics-layout-rows'),layoutStatus=el('p','small muted');
- editor.append(el('summary','','Customise worksheet'),el('p','small muted','Keep the sections you use most. Rosters and notes always remain available.'),editorBody);
+ editor.append(el('summary','','Customise tabs'),el('p','small muted','Choose which tools are visible and in what order.'),editorBody);
  layoutStatus.setAttribute('aria-live','polite');let savingLayout=false;
  const saveLayout=btn('Save layout',async()=>{
    if(savingLayout||!valid())return;
@@ -85,19 +88,23 @@ function render(root,data,ui){
  }
  workspace.panel.append(status,tabs,editor);shell.append(workspace.panel,grid);
  const notePanel=notes();
+ function activateSection(id){
+   if(!layout.some(x=>x.id===id&&x.visible))id='overview';
+   activeSection=id;state.prepSection=id;
+   for(const b of tabs.querySelectorAll('button')){const on=b.dataset.section===id;b.setAttribute('aria-pressed',String(on));if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
+   for(const p of grid.querySelectorAll(':scope > [data-widget]'))p.hidden=p.dataset.widget!==id;
+   sectionHooks.get(id)?.();
+ }
  function layoutPaint(){
-   const opened=new Set([...grid.querySelectorAll(':scope > [data-widget] > details[open]')].map(d=>d.parentElement.dataset.widget));
    tabs.replaceChildren();grid.replaceChildren();
    for(const {id,visible} of layout){
-     if(!visible)continue;const label=labels.get(id);
-     tabs.append(btn(label,()=>{const node=grid.querySelector('[data-widget="'+id+'"]');if(node){const d=node.querySelector(':scope > details');if(d)d.open=true;node.scrollIntoView({block:'start'});}},'section-tab'));
+     if(!visible)continue;const label=labels.get(id),button=btn(label,()=>activateSection(id),'section-tab');button.dataset.section=id;tabs.append(button);
      const node=widgets.get(id);if(!node)continue;
-     const wrap=el('section','lp-widget lp-full');wrap.dataset.widget=id;
-     if(id==='switch'||id==='notebook'){const detail=el('details','analytics-prep-disclosure');detail.open=opened.has(id);detail.append(el('summary','',label),node);wrap.append(detail);}
-     else wrap.append(node);
-     grid.append(wrap);
+     const wrap=el('section','lp-widget lp-full');wrap.dataset.widget=id;wrap.append(node);grid.append(wrap);
    }
+   activateSection(activeSection);
  }
+
  paintEditor();
  const perf=data.performance?.season?.id===data.rosters?.season?.id?data.performance:null;
  const evidence=new Map();
@@ -111,7 +118,7 @@ function render(root,data,ui){
   return mon.movePending;
  }
  async function load(){
-  const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
+  const run=++token;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();sectionHooks.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
   const week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
   const privateAllowed=!!myId&&rosterId(left)===myId&&data.team?.season?.id===seasonId&&data.team?.league?.leagueId===leagueId;
@@ -130,7 +137,7 @@ function render(root,data,ui){
   };
   const [profiles,worksheet]=await Promise.all([C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name)).catch(()=>({version:null,entries:new Map()})),readWorksheet()]);
   if(run!==token||!valid())return;
-  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,scout:scoutFor(rosterId(t),u.formId||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
+  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,formId:u.formId||profile?.id||null,scout:scoutFor(rosterId(t),u.formId||profile?.id||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
   const ours=build(left),theirs=build(right);
   let {remote,readError}=worksheet;
   const draft=state.worksheetDrafts[selectionKey];
@@ -148,7 +155,7 @@ function render(root,data,ui){
   widgets.clear();
   const tracking=SBL.laminaPrepItems.create({leagueId:data.team.league.leagueId,seasonId:data.team.season?.id,opponentId:rosterId(right),opponentName:right.franchiseName,valid:()=>run===token&&valid(),el,append,card,btn,request});
   const personal=card('Prep Notebook','Fixture worksheet notes are saved above. These existing notes and items are season- or opponent-level, not fixture-specific.');if(privateAllowed){personal.panel.append(notePanel);for(const [id,type] of [['checklist','task'],['findings','finding'],['gameplan','plan']]){const box=el('details','lp-disclosure');box.append(el('summary','',meta.get(id).title),tracking.panel(type));personal.panel.append(box);}widgets.set('notebook',personal.panel);
-  void tracking.load();}else{personal.panel.replaceChildren(el('p','small muted','Private preparation is available when comparing your own franchise.'));widgets.set('notebook',personal.panel);}status.textContent=profiles.version?'Catalogue '+profiles.version:'Catalogue unavailable';
+  void tracking.load();}else{personal.panel.replaceChildren(el('p','small muted','Private preparation is available when comparing your own franchise.'));widgets.set('notebook',personal.panel);}status.textContent=profiles.version?'':'Some reference data is unavailable.';
   const set=(id,p)=>widgets.set(id,p.panel);
   const panel=(id,desc)=>card(id==='speed'?'Speed tiers':id==='switch'?'Standard-rules damage calculator':meta.get(id).title,desc);
   const types=m=>m.types.join(' / ')||'Unknown typing';
@@ -156,24 +163,38 @@ function render(root,data,ui){
   const ratio=n=>n===null?'?':n+'×';
   const monButton=(m,action)=>{const b=btn('',action,'lp-mon');b.append(icon('taken',m.name),el('strong','',m.name),typePills(m));return b;};
   function dossier(m){
-   const d=el('dialog','lamina-mon-picker lp-dossier'),head=el('div','lp-toolbar'),body=el('div');head.append(el('h3','',m.name),btn('Close',()=>d.close()));body.append(selectedInfo(m));d.append(head,body);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
+   const d=el('dialog','lamina-mon-picker lp-dossier analytics-quick-scout'),head=el('div','lp-toolbar'),body=el('div');d.setAttribute('aria-label',m.name+' season scouting');head.append(el('strong','','Season scouting'),btn('Close',()=>d.close()));body.append(selectedInfo(m));d.append(head,body);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
    const loadBtn=btn('Show catalogued moves',async e=>{const button=e.currentTarget;button.disabled=true;const moves=await movesFor(m,profiles.version);if(!d.open||run!==token||!valid())return;body.append(el('p','small muted',moves.length?'Catalogue candidates, not confirmed current-format legality: '+moves.map(x=>x.name).join(', '):m.moveEvidenceStatus==='request_failed'?'Move request failed. Try again.':'Exact-form learnset unavailable.'));if(m.moveEvidenceStatus==='request_failed')button.disabled=false;});body.append(loadBtn);if(ui.openProfile)body.append(btn('Full performance profile',()=>{d.close();ui.openProfile({name:m.name},m.franchiseId===rosterId(left)?left.franchiseName:right.franchiseName);}));if(privateAllowed)body.append(btn('Save scouting finding',()=>tracking.addFinding(m.name+': '+(m.observations.length?m.observations.map(x=>x.name+' ('+x.games+' games)').join(', '):'No observed moves recorded.'),'overview')));
   }
   function selectedInfo(m){
-   const box=el('div','lp-dossier-info'),hero=el('div','lp-dossier-hero');hero.append(icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m),el('p','small muted',m.profile?.abilities?.length?'Possible catalogue abilities: '+m.profile.abilities.join(' · '):'Catalogue abilities unavailable')));box.append(hero);
-   const metrics=el('div','lp-usage-metrics');for(const [label,value] of [['Brought',m.record.games],['KOs',m.record.kills],['Deaths',m.record.deaths]])metrics.append(append(el('div'),el('strong','',value??'Unknown'),el('small','muted',label)));box.append(metrics);
-   if(m.profile){const stats=el('div','lp-stat-bars');for(const [key,label] of [['hp','HP'],['atk','Attack'],['def','Defense'],['spa','Sp. Atk'],['spd','Sp. Def'],['spe','Speed']]){const value=m.stats[key],bar=el('span','lp-stat-track'),fill=el('span');fill.style.width=Math.min(100,Math.max(0,(value||0)/200*100))+'%';bar.append(fill);stats.append(append(el('div','lp-stat-row'),el('span','',label),bar,el('strong','',value??'?')));}box.append(stats);}
-   const obs=el('div','lp-observations');for(const v of m.observations)obs.append(el('span','lp-chip',v.name+' · '+v.games+' games'));if(!obs.children.length)obs.append(el('span','small muted','No observed moves recorded.'));if(m.scout.available)SBL.laminaScouting.render(box,m.scout,{el,append});else box.append(el('h4','','Observed moves'),obs);return box;
+   const box=el('div','lp-dossier-info'),hero=el('div','lp-dossier-hero'),sc=m.scout;
+   hero.append(icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m),el('small','muted',m.franchiseId===rosterId(left)?left.franchiseName:right.franchiseName)));box.append(hero);
+   const lv=Number(benchmarkLevel.value)||100,[uninvested,,maximum]=W.speedBenchmarks(m.stats.spe,lv,C);
+   const metrics=el('div','analytics-scout-metrics');
+   for(const [label,value] of [['Times brought',sc.available?String(sc.brought):'Unknown'],['0 EV Speed',uninvested??'Unknown'],['Max Speed',maximum??'Unknown']])metrics.append(append(el('div','analytics-scout-metric'),el('small','muted',label),el('strong','',value)));
+   box.append(metrics,el('p','small muted',sc.available?sc.replays+' included replays · '+sc.previewCovered+' complete lineups'+(sc.partial?' · partial evidence':''):'No attributed scouting evidence available.'));
+   box.append(el('p','small muted','Speed: standard level '+lv+', 31 IVs, neutral 0 EV / positive nature 252 EV. League-specific rules unverified.'));
+   const moves=el('section','analytics-quick-evidence');moves.append(el('h4','','Moves used this season'));
+   const sorted=[...sc.moves].sort((a,b)=>b.uses-a.uses||b.games-a.games||a.name.localeCompare(b.name)),largest=Math.max(1,...sorted.map(x=>x.uses));
+   if(!sorted.length)moves.append(el('p','small muted',sc.available?'No moves recorded in available evidence.':'Evidence unavailable.'));
+   for(const v of sorted){const row=el('div','analytics-scout-move'),track=el('span','analytics-scout-track'),fill=el('span');fill.style.width=(v.uses/largest*100)+'%';track.append(fill);row.append(el('strong','',v.name),track,el('span','',v.uses>0?v.uses+'×':'Unknown uses'),el('small','muted',v.games+' '+(v.games===1?'battle':'battles')));moves.append(row);}
+   box.append(moves);
+   for(const [kind,label] of [['items','Items revealed'],['abilities','Abilities observed']]){const group=el('section','analytics-quick-evidence');group.append(el('h4','',label));for(const v of sc[kind])group.append(append(el('div','analytics-scout-item'),el('strong','',v.name),el('small','muted',v.games+' '+(v.games===1?'battle':'battles'))));if(!sc[kind].length)group.append(el('p','small muted',sc.available?'None revealed in available evidence.':'Evidence unavailable.'));if(kind==='items')group.append(el('small','muted','Unrevealed items are unknown; items may change during battle.'));box.append(group);}
+   const actions=el('div','lp-toolbar analytics-scout-actions');
+   const jump=(id,fn)=>{if(!layout.some(x=>x.id===id&&x.visible))return;const d=box.closest('dialog');if(d?.open)d.close();fn();activateSection(id);};
+   if(layout.some(x=>x.id==='scouting'&&x.visible))actions.append(btn('Battle history',()=>jump('scouting',()=>{scoutSide.value=m.franchiseId===rosterId(left)?'0':'1';fillScoutMons();scoutMon.value=m.name;scoutingPaint();})));
+   if(layout.some(x=>x.id==='coverage'&&x.visible))actions.append(btn('Offensive coverage',()=>jump('coverage',()=>{covSide.value=m.franchiseId===rosterId(left)?'0':'1';fillCoverageMons();covMon.value=m.name;void coverageLoad();})));
+   box.append(actions);return box;
   }
-  const overview=panel('overview','Choose your six directly on the roster. Open a Pokémon for scouting details.');
+  const overview=card('Matchup','Select an opponent to scout them immediately. Your planned six is optional.');
   const sides=el('div','lp-team-sides'),selectionStrip=el('div','lp-selection-strip'),pickedCount=el('strong',''),picks=el('div','lp-sprite-grid'),enemyTiles=el('div','lp-sprite-grid');
-  const pickReset=btn('Clear',()=>{selected=[];updateSelection();});
+  const pickReset=btn('Clear selection',()=>{selected=[];updateSelection();});
   function plannerPaint(){
    pickedCount.textContent=selected.length+'/6 selected';selectionStrip.replaceChildren();
    for(let i=0;i<6;i++){const m=ours.find(x=>x.name===selected[i]),slot=el('div','lp-selection-slot');if(m){slot.append(icon('taken',m.name),el('small','',m.name));}else slot.append(el('span','',String(i+1)),el('small','muted','Empty'));selectionStrip.append(slot);}
    picks.replaceChildren();for(const m of ours){const wrap=el('div','lp-roster-tile'),b=monButton(m,()=>{if(selected.includes(m.name))selected=selected.filter(n=>n!==m.name);else if(selected.length<6)selected.push(m.name);updateSelection();});b.setAttribute('aria-pressed',String(selected.includes(m.name)));b.disabled=selected.length===6&&!selected.includes(m.name);wrap.append(b,btn('Details',()=>dossier(m),'lp-detail-link'));picks.append(wrap);}
   }
-  for(const m of theirs){const tile=monButton(m,()=>dossier(m));tile.append(el('small','muted',m.scout.available?m.scout.brought+' confirmed brought · '+m.scout.entered+' entered':'Replay evidence unavailable'));enemyTiles.append(tile);}
+  for(const m of theirs){const tile=monButton(m,()=>dossier(m));tile.append(el('small','muted',m.scout.available?m.scout.brought+' brought':'Replay evidence unavailable'));tile.setAttribute('aria-label','Scout '+m.name);enemyTiles.append(tile);}
   const yours=el('section','lp-team-side'),enemy=el('section','lp-team-side');
   yours.append(append(el('div','lp-side-head'),el('h3','',left.franchiseName),pickedCount),picks);
   enemy.append(append(el('div','lp-side-head'),el('h3','',right.franchiseName),el('small','muted',theirs.length+' Pokémon')),enemyTiles);
@@ -198,8 +219,8 @@ function render(root,data,ui){
   const reloadSaved=btn('Reload saved worksheet',()=>{if(state.worksheetDrafts[selectionKey]&&!confirm('Discard unsaved edits and reload the saved worksheet?'))return;delete state.worksheetDrafts[selectionKey];delete state.selections[selectionKey];void load();});
   saveSix.disabled=!remote||conflict;
   const saveArea=el('div','analytics-worksheet-save');
-  if(privateAllowed)saveArea.append(el('h4','',week?'Private fixture worksheet · '+week:'Private opponent worksheet'),worksheetNotes,append(el('div','lp-toolbar'),saveSix,reloadSaved),saveFeedback);
-  overview.panel.append(selectionStrip,append(el('div','lp-toolbar'),el('small','muted','Analysis uses your selection, or the full roster until you choose.'),pickReset),sides,saveArea);set('overview',overview);
+  if(privateAllowed){worksheetNotes.placeholder='Your game plan, reminders, or matchup notes…';const recovery=el('details','lp-disclosure');recovery.append(el('summary','','More save options'),reloadSaved);saveSix.classList.add('primary-action');saveArea.append(el('h4','',week?'Private fixture worksheet · '+week:'Private opponent worksheet'),el('small','muted','Only you can see this plan. Save to use it on another device.'),worksheetNotes,append(el('div','lp-toolbar'),saveSix,recovery),saveFeedback);}
+  const plan=el('details','lp-disclosure analytics-optional-plan');plan.append(el('summary','','Your planned six (optional)'),append(el('div','analytics-plan-heading'),el('h4','','Selected Pokémon'),pickReset),selectionStrip);const shortcuts=el('div','analytics-prep-shortcuts');for(const [id,label] of [['coverage','Type coverage'],['utility','Utility finder'],['speed','Speed comparison'],['notebook','Game plan']])if(layout.some(x=>x.id===id&&x.visible))shortcuts.append(btn(label,()=>activateSection(id)));overview.panel.append(sides,shortcuts,plan,saveArea);set('overview',overview);
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   const cell=n=>({text:ratio(n),tone:n===null?'unknown':n===0?'immune':n>1?'weak':n<1?'resist':''});
   const chart=card('Type matchups','Type-only comparisons. Abilities, items, Tera and other battle effects are not assumed.');
@@ -220,34 +241,94 @@ function render(root,data,ui){
    chartBody.replaceChildren(matrix(['Your '+(selected.length?'selection':'roster'),'Opponent roster'],aa.map((r,i)=>[r.type,[{text:label(r)},{text:label(bb[i])}]])));
    const a=chartSide.value==='ours'?first:second;chartMatrix.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));pairPaint();
   }
-  const utility=card('Utility moves','Observed replay moves and exact-form catalogue candidates, grouped by function. Catalogue candidates are not verified league legality.');
-  const utilityMode=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
-  utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'));
-  let utilityRun=0;
+  const scouting=card('Scouting','Inspect the moves used, items revealed and abilities observed for each Pokémon in recorded battles.');
+  const scoutSide=el('select'),scoutMon=el('select'),scoutBody=el('div','analytics-scouting-body');
+  scoutSide.append(new Option('Opponent','1'),new Option('Your team','0'));
+  const scoutingRoster=()=>scoutSide.value==='1'?theirs:ours;
+  function fillScoutMons(){scoutMon.replaceChildren();for(const m of scoutingRoster())scoutMon.append(new Option(m.name,m.name));}
+  function scoutingPaint(){
+    scoutBody.replaceChildren();const m=scoutingRoster().find(x=>x.name===scoutMon.value);if(!m)return;
+    const identity=el('div','analytics-coverage-identity');identity.append(icon('taken',m.name),el('strong','',m.name),typePills(m));scoutBody.append(identity);
+    SBL.laminaScouting.render(scoutBody,m.scout,{el,append});
+    const sets=SBL.laminaScouting.battleSets(perf,m.franchiseId,m.formId);
+    scoutBody.append(el('h3','','Recorded battle sets'),el('p','small muted','Only revealed information is shown. Items and abilities may change during a battle. Unused moves and unrevealed starting items are unknown.'));
+    if(!sets.length){scoutBody.append(el('p','small muted','No attributed battle-set evidence available.'));return;}
+    const list=el('div','analytics-scouting-sets');
+    for(const g of sets){
+      const tile=el('article','analytics-scouting-set'),head=el('div','analytics-scouting-set-head');
+      head.append(el('strong','',/^week\\b/i.test(String(g.week))?String(g.week):'Week '+g.week),el('small','muted',g.entered?'Entered':g.brought?'Brought, no recorded entry':'Entry unknown'));
+      if(perf?.source!=='synthetic-preview'&&/^[a-z0-9-]+$/i.test(g.id))head.append(link('Watch replay','https://replay.pokemonshowdown.com/'+g.id));
+      tile.append(head);
+      for(const [label,values] of [['Moves used',g.moves],['Items revealed',g.items],['Abilities observed',g.abilities]]){
+        const row=el('div','analytics-scouting-set-row'),valuesNode=el('div','analytics-utility-chips');row.append(el('strong','',label),valuesNode);
+        if(!g.entered||!Array.isArray(values)||!values.length)valuesNode.append(el('small','muted',!g.entered?'Not revealed':values===null?'Evidence unavailable':'None revealed'));
+        else for(const v of values){const chip=el('span','analytics-utility-chip',typeof v==='string'?v:v.name+(v.uses>0?' · '+v.uses+' uses':''));valuesNode.append(chip);}
+        tile.append(row);
+      }list.append(tile);
+    }scoutBody.append(list);
+  }
+  fillScoutMons();scoutSide.addEventListener('change',()=>{fillScoutMons();scoutingPaint();});scoutMon.addEventListener('change',scoutingPaint);
+  scouting.panel.append(append(el('div','lp-toolbar'),select(scoutSide,'Scouting side'),select(scoutMon,'Scouting Pokémon')),scoutBody);set('scouting',scouting);sectionHooks.set('scouting',()=>{if(!scoutBody.children.length)scoutingPaint();});
+  const coverage=card('Type Coverage','Offensive scouting for one Pokémon against every opponent. Physical and special options are based on its exact-form damaging move candidates.');
+  const covMon=el('select'),covSide=el('select'),covCategory=el('select'),covMode=el('select'),covBody=el('div','analytics-coverage-body'),covStatus=el('p','small muted');
+  covSide.append(new Option('Your team','0'),new Option('Opponent','1'));
+  covCategory.append(new Option('All attacks','all'),new Option('Physical','physical'),new Option('Special','special'));
+  covMode.append(new Option('Catalogue + observed','all'),new Option('Observed only','seen'));
+  let covToken=0,covType=null;
+  const covTeams=()=>covSide.value==='1'?[theirs,ours]:[ours,theirs];
+  function fillCoverageMons(){const [attackers]=covTeams();covMon.replaceChildren();for(const m of attackers)covMon.append(new Option(m.name,m.name));covType=null;}
+  fillCoverageMons();
+  function coveragePaint(){
+    const [attackers,targets]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);if(!mon)return;
+    const intel=SBL.matchupIntelligence;if(!intel)return;
+    const c=W.offensiveCoverage(mon,targets,intel,M,{category:covCategory.value,seenOnly:covMode.value==='seen'});
+    covBody.replaceChildren();
+    const identity=el('div','analytics-coverage-identity');identity.append(icon('taken',mon.name),el('strong','',mon.name),typePills(mon));covBody.append(identity);
+    const meaningful=new Set(c.types.flatMap(t=>t.targets.filter(x=>x.attack.estimatedPercent!==null&&x.attack.estimatedPercent>=20).map(x=>x.mon.name)));
+    covBody.append(el('p','small muted',c.moves.length?meaningful.size+' of '+targets.length+' opponents have a super-effective candidate estimated at 20% or more in the original neutral baseline.':'No assessable move candidates in this selection. Unknown is not zero coverage.'));
+    if(c.custom)covBody.append(el('p','small muted','Custom Mega-Z: only replay-observed candidates are assessed.'));
+    const typeGrid=el('div','analytics-coverage-types');
+    for(const t of c.types){const button=btn('',()=>{covType=covType===t.type?null:t.type;coveragePaint();},'analytics-coverage-type');button.disabled=!t.moves.length;button.dataset.coverage=t.meaningful?'meaningful':t.moves.length?'candidate':'unknown';button.setAttribute('aria-pressed',String(covType===t.type));button.append(el('strong','',t.type),el('small','',t.moves.length?t.meaningful+' meaningful · '+t.moves.length+' moves':'No candidates'));typeGrid.append(button);}
+    covBody.append(typeGrid);
+    if(covType){const t=c.types.find(x=>x.type===covType);if(t){const panel=el('section','analytics-coverage-moves');panel.append(el('h4','',covType+' damaging moves'));for(const m of t.moves.slice().sort((a,b)=>b.power-a.power||a.name.localeCompare(b.name))){const row=el('div','analytics-coverage-move');row.append(el('strong','',m.name),el('span','',m.category+' · '+m.power+' BP'),el('small','muted',m.evidence==='observed'?'Observed':'Catalogue possibility'));panel.append(row);}covBody.append(panel);}}
+    const grid=el('div','analytics-coverage-opponents');
+    for(const {mon:target,attacks} of c.pairs){const options=attacks.filter(a=>!covType||a.type===covType).sort((a,b)=>(b.estimatedPercent??-1)-(a.estimatedPercent??-1)),best=options.find(a=>a.estimatedPercent!==null),superTypes=[...new Set(options.filter(a=>a.multiplier>=2&&a.estimatedPercent!==null&&a.estimatedPercent>=20).map(a=>a.type))];const tile=el('article','analytics-coverage-target');tile.append(icon('taken',target.name),el('strong','',target.name),typePills(target),el('small','muted',best?best.name+' · '+best.category+' · ~'+best.estimatedPercent+'% baseline':'Damage unassessed'),el('small','',superTypes.length?'Meaningful 2×+ types: '+superTypes.join(', '):'No established meaningful 2×+ candidate'));grid.append(tile);}
+    covBody.append(grid);
+  }
+  async function coverageLoad(){const [attackers]=covTeams(),mon=attackers.find(x=>x.name===covMon.value),n=++covToken;if(!mon)return;covStatus.textContent='Loading exact-form move candidates…';await movesFor(mon,profiles.version);if(n!==covToken||run!==token||!valid())return;covStatus.textContent=mon.moveEvidenceStatus==='available'?'Catalogue candidates, not verified league legality. Neutral uninvested standard baseline; no abilities, items, field effects or conditional moves.':'Exact-form move evidence unavailable. Retry to check again.';coveragePaint();}
+  covSide.addEventListener('change',()=>{fillCoverageMons();void coverageLoad();});covMon.addEventListener('change',()=>{covType=null;void coverageLoad();});covCategory.addEventListener('change',()=>{covType=null;coveragePaint();});covMode.addEventListener('change',()=>{covType=null;coveragePaint();});
+  coverage.panel.append(append(el('div','lp-toolbar'),select(covSide,'Attacking side'),select(covMon,'Pokémon'),select(covCategory,'Move category'),select(covMode,'Move evidence'),btn('Retry',()=>void coverageLoad())),covStatus,covBody);set('coverage',coverage);sectionHooks.set('coverage',()=>{if(!covBody.children.length)void coverageLoad();});
+  const utility=card('Utility finder','Find what each roster can do. Observed moves are distinguished from catalogue possibilities.');
+  const utilityMode=el('select'),utilityRoster=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
+  utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'),new Option('Catalogue possibilities only','possible'));utilityRoster.setAttribute('aria-label','Your utility roster');utilityRoster.append(new Option('Full roster','all'),new Option('Selected Pokémon','selected'));
+  let utilityRun=0,utilityLoading=false,utilityStarted=false,utilityCategory='Entry hazards';const utilityTabs=el('div','analytics-utility-tabs');
   function utilityPaint(){
     utilityBody.replaceChildren();
-    const aa=W.utilityRows(selectedOrAll(),{possible:utilityMode.value==='all'}),bb=W.utilityRows(theirs,{possible:utilityMode.value==='all'});
-    for(const [i,category] of aa.entries()){const group=el('section','analytics-utility-group');group.append(el('h4','',category.title));const cols=el('div','analytics-utility-sides');
+    const roster=utilityRoster.value==='selected'?active():ours,options={possible:utilityMode.value!=='seen'};
+    const aa=W.utilityRows(roster,options),bb=W.utilityRows(theirs,options);
+    utilityTabs.replaceChildren();for(const category of aa){const tab=btn(category.title,()=>{utilityCategory=category.title;utilityPaint();});tab.setAttribute('aria-pressed',String(category.title===utilityCategory));utilityTabs.append(tab);}for(const [i,category] of aa.entries()){if(category.title!==utilityCategory)continue;const group=el('section','analytics-utility-group');group.append(el('h4','',category.title));const cols=el('div','analytics-utility-sides');
       for(const [title,rows] of [[left.franchiseName,category.rows],[right.franchiseName,bb[i].rows]]){const side=el('div','analytics-utility-side');side.append(el('h5','',title));
-        for(const r of rows){const row=el('div','analytics-utility-row');row.append(el('strong','',r.pokemon),el('span','',r.name),el('small','muted',r.observed?'Seen in '+(r.games??'?')+' recorded battle(s)':'Catalogue possibility'));side.append(row);}
-        if(!rows.length)side.append(el('p','small muted','No matching records in available evidence.'));cols.append(side);
+        const grouped=new Map();for(const r of rows){if(utilityMode.value==='possible'&&r.observed)continue;const list=grouped.get(r.pokemon)||[];list.push(r);grouped.set(r.pokemon,list);}
+        for(const [name,moves] of grouped){const row=el('div','analytics-utility-pokemon'),identity=el('div','analytics-utility-identity'),chips=el('div','analytics-utility-chips');identity.append(icon('taken',name),el('strong','',name));for(const r of moves){const chip=el('span','analytics-utility-chip',r.name+(r.observed?' · '+(r.games??'?')+' seen':' · possible'));chip.dataset.evidence=r.observed?'seen':'possible';chips.append(chip);}row.append(identity,chips);side.append(row);}
+        if(!grouped.size)side.append(el('p','small muted',utilityLoading?'Checking catalogue options…':'No matching records in available evidence.'));cols.append(side);
       }group.append(cols);utilityBody.append(group);
     }
   }
   async function utilityLoad(){
-    const n=++utilityRun,pending=[...ours,...theirs];utilityStatus.textContent='Loading exact-form learnsets…';
+    if(utilityLoading||run!==token||!valid())return;utilityLoading=true;utilityStarted=true;const n=++utilityRun,pending=[...ours,...theirs];utilityStatus.textContent='Loading exact-form learnsets…';
     for(let i=0;i<pending.length;i+=4){await Promise.all(pending.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(n!==utilityRun||run!==token||!valid())return;}
-    const unavailable=pending.filter(m=>m.moveEvidenceStatus!=='available').length;
+    utilityLoading=false;const unavailable=pending.filter(m=>m.moveEvidenceStatus!=='available').length;
     utilityStatus.textContent=unavailable?unavailable+' Pokémon have unavailable or incomplete catalogue evidence.':'Catalogue candidates loaded; legality remains unverified.';
     utilityPaint();
   }
-  utilityStatus.textContent='Observed moves shown. Load catalogue options to include possible moves.';utilityMode.addEventListener('change',utilityPaint);utility.panel.append(utilityMode,btn('Load / retry catalogue options',()=>void utilityLoad()),utilityStatus,utilityBody);set('utility',utility);
-  const speed=panel('speed','Compare both rosters at common investment benchmarks.');
+  utilityStatus.textContent='Observed moves shown first. Catalogue possibilities load when you open this tab.';utilityMode.addEventListener('change',()=>{utilityPaint();if(utilityMode.value!=='seen'&&!utilityStarted)void utilityLoad();});utilityRoster.addEventListener('change',utilityPaint);utility.panel.append(append(el('div','lp-toolbar'),utilityMode,utilityRoster,btn('Retry catalogue options',()=>void utilityLoad())),utilityStatus,utilityTabs,utilityBody);set('utility',utility);
+  sectionHooks.set('utility',()=>{if(!utilityStarted&&utilityMode.value!=='seen')void utilityLoad();});
+  const speed=card('Speed Workbench','Choose your comparison Pokémon. Every opponent is shown in the matrix, fastest base Speed first.');
   const speedTools=el('div','lp-speed-controls'),speedBody=el('div'),benchmarkBody=el('div'),benchmarkLevel=el('select'),speedSelection=btn('Select comparison Pokémon',()=>openMonPicker({title:'Speed comparison rows',candidates:ours.map(m=>m.name),selected:speedNames??selectedOrAll().map(m=>m.name),multiple:true,onApply:v=>{speedNames=v;speedPaint();}}));
-  let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;
+  let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;const speedConfig=new Map();const baseOrder=(a,b)=>(b.stats.spe??-1)-(a.stats.spe??-1)||a.name.localeCompare(b.name);const configFor=(m,i)=>speedConfig.get(i+'|'+m.name)||mods[i];
   for(let i=0;i<2;i++){const group=el('div','lp-speed-side');group.append(el('strong','',i?'Opponent side':'Your side'));for(const [k,label] of [['tailwind','Tailwind'],['paralysis','Paralysis'],['scarf','Choice Scarf'],['webs','Webs']]){const b=btn(label,()=>{mods[i][k]=!mods[i][k];b.setAttribute('aria-pressed',String(!!mods[i][k]));speedPaint();});b.setAttribute('aria-pressed','false');group.append(b);}const stage=el('select');for(let n=-6;n<=6;n++)stage.append(new Option(n>0?'+'+n:String(n),String(n)));stage.value='0';stage.setAttribute('aria-label','Speed stage');stage.addEventListener('change',()=>{mods[i].stage=Number(stage.value);speedPaint();});const ev=el('input');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value='252';ev.setAttribute('aria-label','Speed EVs');ev.addEventListener('input',()=>{if(ev.value!==''&&ev.checkValidity()){mods[i].ev=Number(ev.value);speedPaint();}});const nat=el('select');for(const [v,t] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(t,String(v)));nat.value='1.1';nat.addEventListener('change',()=>{mods[i].nature=Number(nat.value);speedPaint();});group.append(stage,select(ev,'Speed EVs'),nat);speedTools.append(group);}
   const tr=btn('Trick Room',()=>{trick=!trick;tr.setAttribute('aria-pressed',String(trick));speedPaint();});
-  function speedValue(m,i,ev=mods[i].ev){if(!m.stats.spe)return null;const ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{ev,nature:mods[i].nature}),{types:m.types,ability},mods[i]);}
+  function speedValue(m,i,ev=configFor(m,i).ev){if(!m.stats.spe)return null;const cfg=configFor(m,i),ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{level:Number(benchmarkLevel.value)||100,ev,nature:cfg.nature}),{types:m.types,ability},mods[i]);}
   const solverOwn=el('select'),solverEnemy=el('select'),solverResult=el('div','lp-speed-result');for(const m of ours)solverOwn.append(new Option(m.name,m.name));for(const m of theirs)solverEnemy.append(new Option(m.name,m.name));
   function speedPaint(){
    const level=Number(benchmarkLevel.value)||100;
@@ -255,14 +336,24 @@ function render(root,data,ui){
    benchmarkBody.replaceChildren(matrix(['Side','Base','0 EV','252','252+','Scarf 252','Scarf 252+'],list.map(({m,side})=>[m,[{text:side},{text:String(m.stats.spe??'?')},...W.speedBenchmarks(m.stats.spe,level,C).map(n=>({text:String(n??'?')}))]])));
    const a=ours.find(m=>m.name===solverOwn.value),b=theirs.find(m=>m.name===solverEnemy.value),target=b?speedValue(b,1):null,result=a&&Pilot.minimumSpeedEV(ev=>speedValue(a,0,ev),target,trick);
    solverResult.textContent=!a||!b||target===null?'Speed unavailable':result?result.ev+' Speed EVs to move first ('+result.speed+' vs '+target+')':'Cannot move first with 0–252 EVs in this scenario';
-   const rows=ours.filter(m=>(speedNames??selectedOrAll().map(x=>x.name)).includes(m.name)),all=[...rows.map(m=>({m,i:0,v:speedValue(m,0)})),...theirs.map(m=>({m,i:1,v:speedValue(m,1)}))].sort((a,b)=>a.v===null?1:b.v===null?-1:trick?a.v-b.v:b.v-a.v),max=Math.max(1,...all.map(x=>x.v||0)),ladder=el('div','lp-speed-ladder');
+   const rows=ours.filter(m=>(speedNames??selectedOrAll().map(x=>x.name)).includes(m.name)).sort(baseOrder),opponents=[...theirs].sort(baseOrder),all=[...rows.map(m=>({m,i:0,v:speedValue(m,0)})),...theirs.map(m=>({m,i:1,v:speedValue(m,1)}))].sort((a,b)=>a.v===null?1:b.v===null?-1:trick?a.v-b.v:b.v-a.v),max=Math.max(1,...all.map(x=>x.v||0)),ladder=el('div','lp-speed-ladder');
    for(const x of all){const bar=el('span','lp-speed-track'),fill=el('span');fill.style.width=(x.v===null?0:x.v/max*100)+'%';bar.append(fill);const row=append(el('div','lp-speed-row'),icon('taken',x.m.name),append(el('div'),el('strong','',x.m.name),el('small','muted',x.i?'Opponent':'Your team')),bar,el('strong','',x.v??'?'));row.dataset.side=String(x.i);ladder.append(row);}
-   const detail=el('details','lp-disclosure');detail.append(el('summary','','Compare every pair'),matrix(theirs,rows.map(m=>[m,theirs.map(o=>{const a=speedValue(m,0),b=speedValue(o,1);return {text:a===null||b===null?'?':a+' / '+b,tone:a===null||b===null?'unknown':a===b?'':(trick?a<b:a>b)?'resist':'weak'};})])));speedBody.replaceChildren(ladder,detail);
+   const wrap=el('div','analytics-speed-matrix-wrap'),tableNode=el('table','analytics-speed-matrix'),thead=el('thead'),head=el('tr'),body=el('tbody');
+   head.append(el('th','','Your Pokémon / Opponent'));
+   for(const m of opponents){const th=el('th'),v=speedValue(m,1);th.append(speedIdentity(m,1,v));head.append(th);}thead.append(head);
+   for(const m of rows){const tr=el('tr'),th=el('th'),a=speedValue(m,0);th.append(speedIdentity(m,0,a));tr.append(th);
+     for(const o of opponents){const b=speedValue(o,1),td=el('td'),cell=el('div','analytics-speed-cell'),outcome=a===null||b===null?'Unknown':a===b?'Tie':(trick?a<b:a>b)?'You':'Opp.';cell.dataset.outcome=outcome.toLowerCase().replace('.','');cell.append(el('strong','',outcome),el('small','',a===null||b===null?'Speed unavailable':a+' vs '+b));td.append(cell);tr.append(td);}body.append(tr);
+   }
+   if(!rows.length){const tr=el('tr'),td=el('td','','Select your Pokémon above.');td.colSpan=opponents.length+1;tr.append(td);body.append(tr);}
+   tableNode.append(thead,body);wrap.append(tableNode);wrap.tabIndex=0;wrap.setAttribute('aria-label','Speed comparison matrix, scroll to see all opponents');speedBody.replaceChildren(wrap);
+   const extra=el('details','lp-disclosure');extra.append(el('summary','','Effective speed ladder'),ladder);speedBody.append(extra);
+
   }
+  function speedIdentity(m,i,v){const node=el('div','analytics-speed-identity');const edit=btn('',()=>{const cfg=configFor(m,i),d=el('dialog','lamina-mon-picker lp-dossier'),ev=el('input'),nat=el('select');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value=String(cfg.ev);for(const [v,label] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(label,String(v)));nat.value=String(cfg.nature);const save=btn('Apply',()=>{if(!ev.checkValidity()||ev.value==='')return;speedConfig.set(i+'|'+m.name,{ev:Number(ev.value),nature:Number(nat.value)});d.close();speedPaint();});d.append(el('h3','',m.name+' Speed'),select(ev,'Speed EVs'),select(nat,'Nature'),append(el('div','lp-toolbar'),save,btn('Use side defaults',()=>{speedConfig.delete(i+'|'+m.name);d.close();speedPaint();}),btn('Cancel',()=>d.close())));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();},'analytics-speed-edit');edit.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',(v??'?')+' Spe · edit'));node.append(edit);return node;}
   solverOwn.addEventListener('change',speedPaint);solverEnemy.addEventListener('change',speedPaint);
   benchmarkLevel.append(new Option('Level 100','100'),new Option('Level 50','50'));benchmarkLevel.setAttribute('aria-label','Benchmark level');benchmarkLevel.addEventListener('change',speedPaint);
-  const speedAdvanced=el('details','lp-disclosure');speedAdvanced.append(el('summary','','Custom speed scenarios and EV solver'),append(el('div','lp-toolbar'),speedSelection,tr),speedTools,append(el('div','lp-speed-solver'),select(solverOwn,'Your Pokémon'),select(solverEnemy,'Target'),solverResult),speedBody,el('p','small muted','Custom scenarios use standard level 100, 31 IVs. Explicit modifiers only.'));
-  speed.panel.append(el('p','small muted','Standard stat formula benchmarks, 31 IVs; not observed Speed or verified custom-format mechanics.'),benchmarkLevel,benchmarkBody,speedAdvanced);set('speed',speed);
+  const speedAdvanced=el('details','lp-disclosure');speedAdvanced.append(el('summary','','Standard speed benchmarks'),benchmarkBody);
+  speed.panel.append(el('p','small muted','Standard stat formula, 31 IVs. Click a Pokémon header to adjust its EVs and nature. These are hypothetical scenarios, not verified custom-format mechanics.'),append(el('div','lp-toolbar'),speedSelection,select(benchmarkLevel,'Level'),tr),speedBody,speedTools,append(el('div','lp-speed-solver'),select(solverOwn,'Your Pokémon'),select(solverEnemy,'Target'),solverResult),speedAdvanced);set('speed',speed);
   const sw=panel('switch','League-specific mechanics are not verified. You can explicitly opt into a standard Gen 9 hypothetical sandbox. It is not a Champions or custom-format calculator.');
   const swControls=el('div','lp-switch-controls'),swBody=el('div','lp-damage-results'),defenders=el('div','lp-defender-settings'),atk=el('select'),mv=el('select');
   let reverse=false,moveRows=[],moveToken=0,calcToken=0,defenderRows=[];
@@ -325,7 +416,7 @@ function render(root,data,ui){
   const games=(perf?.history||[]).filter(g=>g.franchiseIds?.includes(rosterId(right))).slice().sort((a,b)=>String(b.week).localeCompare(String(a.week),undefined,{numeric:true}));
   const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
   for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),...(perf?.source==='synthetic-preview'?[]:[link('Watch replay','https://replay.pokemonshowdown.com/'+id)])));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
-  if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=true;history.append(el('summary','','Opponent replay history'),matches.panel);overview.panel.append(history);
+  if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=false;history.append(el('summary','','Opponent replay history'),matches.panel);scouting.panel.append(history);
   function updateSelection(){state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();}
   plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();fillAttack();layoutPaint();
  }

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {projectReplayFacts} from '../worker/lamina-replay-facts.mjs';
 const ctx={window:{}};vm.runInNewContext(readFileSync(new URL('../public/js/services/lamina-scouting.js',import.meta.url),'utf8'),ctx);
-const {summarize}=ctx.window.SBL.laminaScouting;
+const {summarize,battleSets}=ctx.window.SBL.laminaScouting;
 const aliases=[{showdownUsername:'Alpha',franchiseId:'a',franchiseName:'Azure'},{showdownUsername:'Beta',franchiseId:'b',franchiseName:'Crimson'}];
 const six=['Mew','Pikachu','Ditto','Gengar','Alakazam','Machamp'];
 function replay(id,{preview=true,items=true,ability=true}={}){
@@ -28,3 +28,5 @@ test('bounded scouting projection explicitly flags truncated evidence',()=>{
  const p=projectReplayFacts(Array.from({length:301},(_,i)=>replay('gen9-test-'+i)),aliases,{scouting:true});
  assert.equal(p.scoutingGames.length,300);assert.equal(p.scoutingLimited,true);assert.equal(summarize(p,'a','mew').partial,true);
 });
+
+test('battle sets retain each battle and do not substitute opposing items or absent evidence',()=>{const p=projectReplayFacts([replay('gen9-test-1'),replay('gen9-test-2',{items:false,ability:false})],aliases,{scouting:true});const a=battleSets(p,'a','mew');assert.equal(a.length,2);assert.equal(a.find(x=>x.id==='gen9-test-1').items[0],'Leftovers');assert.equal(a.find(x=>x.id==='gen9-test-2').items,null);assert.equal(battleSets(p,'b','mew')[0].items[0],'Choice Scarf');});
