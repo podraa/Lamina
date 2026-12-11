@@ -18,6 +18,23 @@ const server=createServer(async(req,res)=>{
    try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
    catch{return new Response('Not found',{status:404});}
   }}});
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='consistency'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{const timer=setInterval(()=>{try{
+     const root=document.querySelector('#viewRoot'),metrics=[...root.querySelectorAll('.analytics-overview-metric')],prep=root.querySelector('.analytics-prep-sections');
+     if(metrics.length!==4&&!prep?.querySelector('button'))return;
+     const tokens=getComputedStyle(document.documentElement),radius=parseFloat(tokens.getPropertyValue('--ui-card-radius'))*parseFloat(tokens.fontSize);
+     const buttons=[...root.querySelectorAll('.section-tab')].filter(b=>b.getBoundingClientRect().height>0);
+     const min=innerWidth<=780?44:38;
+     if(!buttons.length||buttons.some(b=>b.getBoundingClientRect().height<min-1))throw Error('Inconsistent tab height');
+     if(metrics.length===4){if(metrics.some(m=>Math.abs(parseFloat(getComputedStyle(m).borderTopLeftRadius)-radius)>1))throw Error('Metric corner radius not shared');const sizes=metrics.map(m=>getComputedStyle(m.querySelector('strong')).fontSize);if(new Set(sizes).size!==1)throw Error('Metric type sizes diverge');}
+     if(root.getBoundingClientRect().right>document.documentElement.clientWidth+1)throw Error('Workspace exceeds viewport');
+     document.body.dataset.uiConsistencySmoke='passed';clearInterval(timer);
+   }catch(e){document.body.dataset.uiConsistencySmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='report'){
    const html=await response.text();
    const script=`<script>
@@ -142,6 +159,7 @@ async function run(view,size,markers,smoke=''){
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const size of ['1440,900','390,844'])for(const view of ['stats','prep'])await run(view,size,['data-ui-consistency-smoke="passed"'],'consistency');
  for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
