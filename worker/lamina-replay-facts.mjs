@@ -270,7 +270,7 @@ export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming
 
 export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,rosterHints=new Map(),rosterForWeek=null,includeIdentityMap=false,battleObserved=false,allowObservedTiming=false}={}){
  const map=resolvedAliases(aliasRows),output=new Map(),seen=new Set();
- let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0,observedTimingRecoveries=0;const history=[],observations=new Map(),identityMap={},unresolvedDetails=[];
+ let attributed=0,skipped=0,partialRows=0,unresolvedRosterForms=0,observedTimingRecoveries=0;const history=[],scoutingGames=[],observations=new Map(),identityMap={},unresolvedDetails=[];
  for(const raw of replayRows||[]){
   const id=String(raw.replayId||raw.replay_id||'');
   if(!id||id.startsWith('__')||seen.has(id))continue;
@@ -279,7 +279,10 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
   const p1=map.get(showdown(r?.players?.p1)),p2=map.get(showdown(r?.players?.p2));
   if(!r?.mons||typeof r.mons!=='object'||!p1||!p2||p1.franchiseId===p2.franchiseId){skipped++;continue;}
   attributed++;
-  if(scouting&&/^[a-z0-9-]{5,180}$/i.test(id))history.push({id,week:String(r.week??'Unassigned').slice(0,80),teams:[p1.franchiseName,p2.franchiseName],franchiseIds:[p1.franchiseId,p2.franchiseId],winner:showdown(r.winner)===showdown(r.players.p1)?p1.franchiseName:showdown(r.winner)===showdown(r.players.p2)?p2.franchiseName:null});
+  const game=scouting&&/^[a-z0-9-]{5,180}$/i.test(id)?{id,week:String(r.week??'Unassigned').slice(0,80),teams:[p1.franchiseName,p2.franchiseName],franchiseIds:[p1.franchiseId,p2.franchiseId],winner:showdown(r.winner)===showdown(r.players.p1)?p1.franchiseName:showdown(r.winner)===showdown(r.players.p2)?p2.franchiseName:null}:null;
+  if(game)history.push(game);
+  const scout=game&&scoutingGames.length<300?{...game,lineups:[]}:null;
+  if(scout)scoutingGames.push(scout);
   for(const [side,franchise] of [['p1',p1],['p2',p2]]){
    const mons=Object.values(r.mons).filter(m=>m&&m.side===side&&typeof m.species==='string'&&formId(m.species));
    const specials=new Map(),ambiguous=new Set(),labels=new Map();
@@ -348,6 +351,20 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
      const games=hasBrought||seenFallback.has(key)?0:Math.min(1,integer(m.appearances));if(games)seenFallback.add(key);
      add(key,labelFor(key,m.species),stat,games);
    }
+   if(scout){
+     const formKeys=new Set([...seenBrought,...seenSent]);
+     const records=[];
+     for(const key of formKeys){
+       const matching=mons.filter(m=>actual(formId(m.species))===key);
+       const perGame=gameMoves.get(franchise.franchiseId+'|'+key);
+       const entered=seenSent.has(key);
+       const moves=entered&&matching.length&&matching.every(m=>m.moves&&typeof m.moves==='object'&&!Array.isArray(m.moves))?[...(perGame?.values()||[])].slice(0,80):null;
+       const items=entered&&matching.length&&matching.every(m=>m.confirmedItems&&typeof m.confirmedItems==='object'&&!Array.isArray(m.confirmedItems))?[...new Set(matching.flatMap(m=>Object.keys(m.confirmedItems)).filter(n=>n&&n.length<=100))].slice(0,30):null;
+       const abilities=entered&&Array.isArray(r.abilityEvidence?.events)&&r.abilityEvidence.limited===false?[...new Set(r.abilityEvidence.events.filter(e=>e?.side===side&&actual(formId(e.pokemon))===key&&['revealed','activated','effect','changed'].includes(e.kind)).map(e=>e.ability).filter(n=>typeof n==='string'&&n&&n.length<=100))].slice(0,30):null;
+       records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:hasBrought&&seenBrought.size===6?false:null,entered,moves,items,abilities});
+     }
+     scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete:hasBrought&&brought.length===6&&seenBrought.size===6,records});
+   }
    if(scouting)for(const [k,moves] of gameMoves){const total=observations.get(k)||new Map();for(const [id,m] of moves){const v=total.get(id)||{name:m.name,uses:0,games:0};v.uses+=m.uses;v.games++;total.set(id,v);}observations.set(k,total);}
   }
  }
@@ -357,7 +374,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
  })).sort((a,b)=>b.games-a.games||b.kills-a.kills||a.franchiseName.localeCompare(b.franchiseName)||a.formId.localeCompare(b.formId));
  return {status:seen.size===0?'no_replays':skipped||partialRows||unresolvedRosterForms?'partial':'projected',
    replaysInspected:seen.size,replaysAttributed:attributed,unattributedReplays:skipped,partialSideRosters:partialRows,unresolvedRosterForms,observedTimingRecoveries,...(includeIdentityMap?{identityMap,unresolvedDetails}:{}),
-   pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500)}:{}),
+   pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500),scoutingGames,scoutingLimited:history.length>scoutingGames.length}:{}),
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
 export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false,scouting=false}={}){
