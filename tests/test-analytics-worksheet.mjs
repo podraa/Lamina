@@ -76,8 +76,8 @@ test('replacement coverage is opponent-first, retains all seen/possible super-ef
  const other={name:'Garchomp',species:'Garchomp',formId:'garchomp',moveEvidenceStatus:'available',observedMoves:[],candidateMoves:[{name:'Crunch',type:'Dark',category:'Physical',power:80}]};
  const out=W.matchupCoverage([mon,other],[{name:'Gengar',types:['Ghost','Poison']},{name:'Quagsire',types:['Water','Ground']},{name:'Unknown',types:[]}],I,M);
  const ghost=out.targets[0];assert.equal(ghost.status,'options');assert.equal(ghost.groups.length,2);
- assert.deepEqual(plain(ghost.groups[0].moves.map(x=>[x.name,x.evidence,x.multiplier])),[['Phantom Force','possible',2],['Shadow Ball','seen',2]]);
- assert.ok(ghost.groups[0].moves[0].conditions.length>0);
+ assert.deepEqual(plain(ghost.groups[0].moves.map(x=>[x.name,x.evidence,x.multiplier])),[['Shadow Ball','seen',2],['Phantom Force','possible',2]]);
+ assert.ok(ghost.groups[0].moves[1].conditions.length>0);
  assert.ok(out.sources[0].special.some(x=>x.name==='Night Shade'));assert.ok(out.sources[0].special.some(x=>x.name==='Tera Blast'));
  assert.equal(out.targets[1].groups[0].moves.find(x=>x.name==='Solar Beam').multiplier,4);
  assert.equal(out.targets[2].status,'unknown');
@@ -144,4 +144,15 @@ test('scoped ownership cache never freezes newly loaded move candidates',()=>{
  const mon={name:'Mew',franchiseId:'a',formId:'mew',candidateMoves:[]};
  W.worksheetEvidence({},[mon],scout,cache);const next=W.worksheetEvidence({},[{...mon,candidateMoves:[{name:'Psychic'}]}],scout,cache);
  assert.equal(calls,1);assert.equal(next[0].candidateMoves.length,1);
+});
+
+test('replacement coverage distinguishes missing catalogue, failed request, unverified legality and excluded attacks',()=>{
+ const I=context.window.SBL.matchupIntelligence,target={name:'Snorlax',types:['Normal']},base={name:'Mew',species:'Mew',formId:'mew',profile:{id:'mew'},moveEvidenceStatus:'available',observedMoves:[],candidateMoves:[]};
+ const assess=mon=>W.matchupCoverage([mon],[target],I,M).targets[0];
+ assert.equal(assess(base).status,'none_in_catalogued_moves');
+ const missing=assess({...base,moveEvidenceStatus:'unavailable'});assert.equal(missing.exclusions.missingCatalogue,true);assert.equal(missing.status,'unknown');
+ const failed=assess({...base,moveEvidenceStatus:'request_failed'});assert.equal(failed.exclusions.requestFailed,true);assert.equal(failed.exclusions.missingCatalogue,false);
+ const custom=assess({...base,species:'Mew-Mega-Z',name:'Mew-Mega-Z'});assert.equal(custom.exclusions.unverifiedFormat,true);assert.equal(custom.status,'unknown');
+ const special=assess({...base,candidateMoves:[{name:'Seismic Toss',type:'Fighting',category:'Physical',power:0}]});assert.equal(special.exclusions.notAssessed,true);assert.equal(special.status,'unknown');
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');assert.ok(ui.includes("unknown?'Weaknesses unknown':'No recorded weaknesses'"));assert.ok(ui.includes('Not verified for this format'));assert.ok(ui.includes("Damage calculation isn't supported for this format yet"));
 });
