@@ -77,9 +77,10 @@ test('normal event projection excludes technical provenance while preserving rea
 });
 
 
-test('season leaderboards no longer expose redundant Scope selectors; replay browser retains Week filter',()=>{
+test('season leaderboards no longer expose redundant Scope selectors; overview and replay browser retain Week filters',()=>{
  assert.doesNotMatch(source,/\['week','Scope',/);
- assert.equal((source.match(/scoped\(controls\.week\.value\)/g)||[]).length,1);
+ assert.equal((source.match(/scoped\(controls\.week\.value\)/g)||[]).length,2);
+ assert.match(source,/\['week','Show',weekOptions\]/);
  assert.match(source,/\['week','Week',weekOptions\]/);
  assert.match(source,/const selection=games,all=aggregate\(selection\)/);
  assert.match(source,/const selection=games,covered=selection\.filter/);
