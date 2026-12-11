@@ -87,7 +87,7 @@ function render(root,data,ui){
    }
  }
  workspace.panel.append(status,tabs,editor);shell.append(workspace.panel,grid);
- const notePanel=notes();
+ const notePanel=ui.canAudit?.()?el('div',''):notes();
  function activateSection(id){
    if(!layout.some(x=>x.id===id&&x.visible))id='overview';
    activeSection=id;state.prepSection=id;
@@ -118,7 +118,7 @@ function render(root,data,ui){
   return mon.movePending;
  }
  async function load(){
-  const run=++token,measure=ui.canAudit?.()===true,loadStarted=performance.now();let readyMeasurement=null,selectionMeasurement=null;shell.querySelector('.prep-sheet-preview')?.remove();workspace.panel.hidden=false;grid.hidden=false;title.panel.hidden=false;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();sectionHooks.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
+  const run=++token,measure=ui.canAudit?.()===true,loadStarted=performance.now();let readyMeasurement=null,selectionMeasurement=null;shell.querySelector('.prep-sheet-preview')?.remove();workspace.panel.hidden=measure;grid.hidden=measure;title.panel.hidden=measure;document.querySelectorAll('dialog.lp-dossier[open]').forEach(d=>d.close());state.your=your.value;state.opponent=opp.value;status.textContent='Loading matchup…';widgets.clear();sectionHooks.clear();grid.replaceChildren(el('p','lp-empty','Loading matchup…'));
   const left=teamFor(your.value),right=teamFor(opp.value);if(!left||!right)return;
   const week=weekSelect.value,selectionKey=JSON.stringify([seasonId,rosterId(left),rosterId(right),week]);
   const privateAllowed=!!myId&&rosterId(left)===myId&&data.team?.season?.id===seasonId&&data.team?.league?.leagueId===leagueId;
@@ -241,7 +241,7 @@ function render(root,data,ui){
    const toggle=(label,on,action)=>{const b=btn(label,action,'prep-sheet-chip');b.setAttribute('aria-pressed',String(on));return b;};
    const utility=m=>W.utilityRows([m],{possible}).flatMap(g=>g.rows.filter(r=>common||!commonMoves.has(C.key(r.name))).map(r=>({...r,category:g.title}))).filter(r=>!category||r.category===category);
    function utilityTags(m){const wrap=el('div','prep-sheet-tags');const seen=new Set();for(const u of utility(m)){const id=C.key(u.name);if(seen.has(id))continue;seen.add(id);const t=el('span','prep-sheet-tag '+(u.observed?'seen':'possible'),u.name+(u.observed&&u.games!=null?' '+u.games:''));t.title=u.category;wrap.append(t);}if(!wrap.children.length)wrap.append(el('span','muted',m.moveEvidenceStatus==='available'?'None':'?'));return wrap;}
-   const openSheet=btn('Open matchup sheet preview',async()=>{
+   const openSheet=btn('Open matchup sheet',async()=>{
     if(!permitted()||loading)return;
     if(opened){closeSheet();return;}
     loading=true;openSheet.disabled=true;notice.textContent='Loading matchup sheet…';
@@ -249,7 +249,7 @@ function render(root,data,ui){
      if(!permitted())return;if(result.league?.leagueId!==leagueId||result.season?.id!==seasonId||result.prepOwnership?.version!==1)throw Error('Ownership scope not confirmed.');
      evidence=result;opened=true;sheet.hidden=false;openSheet.setAttribute('aria-expanded','true');openSheet.textContent='Close matchup sheet preview';openSheet.hidden=true;notice.textContent='';
      workspace.panel.hidden=true;grid.hidden=true;title.panel.hidden=true;previewPaint();void loadMoves();
-    }catch(e){if(permitted())notice.textContent='Preview unavailable: '+e.message;}
+    }catch(e){if(permitted()){notice.textContent='Matchup sheet unavailable: '+e.message;openSheet.textContent='Retry matchup sheet';}}
     finally{loading=false;if(permitted())openSheet.disabled=false;}
    },'primary-action');
    function closeSheet(){opened=false;sheet.hidden=true;workspace.panel.hidden=true;grid.hidden=true;title.panel.hidden=true;openSheet.setAttribute('aria-expanded','false');openSheet.textContent='Open matchup sheet';openSheet.hidden=false;}
@@ -261,7 +261,7 @@ function render(root,data,ui){
    function openProfile(m){let direction=isOwn(m)?'in':'out';const body=el('div');const d=dialog(m.name,body);const paint=()=>{
      if(!d.open||!permitted())return;const raw=(isOwn(m)?ours:theirs).find(x=>x.formId===m.formId&&x.name===m.name)||m;const fresh=project([raw])[0],sc=fresh.scout;body.replaceChildren();
      body.append(append(el('div','prep-sheet-profile-id'),icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m),el('small','muted',isOwn(m)?left.franchiseName:right.franchiseName))),el('p','small muted','Base / Min / Max / Max+: '+[m.stats.spe,...bench(m)].map(fmt).join(' / ')));
-     body.append(el('p','',sc.available?(sc.replays===0?'No included battles':sc.brought+' of '+sc.previewCovered+' complete lineups brought · '+sc.entered+' of '+sc.replays+' included battles entered'+(sc.partial?' · partial evidence':'')):'Current ownership evidence unknown'));
+     body.append(el('p','',sc.available?(sc.replays===0?'No included battles':sc.brought+' confirmed brought · '+sc.entered+' of '+sc.replays+' included battles entered · '+sc.previewCovered+' complete lineups'+(sc.partial?' · partial evidence':'')):'Current ownership evidence unknown'));
      for(const [kind,label,covered] of [['moves','Moves seen','moveCovered'],['items','Items revealed','itemCovered'],['abilities','Abilities seen','abilityCovered']]){
       body.append(el('h4','',label));if(!sc[kind]?.length)body.append(el('p','small muted',sc.available?(sc.replays===0?'No included battles':sc.entered===0?'Never entered in included battles':sc[covered]===0?'Evidence unavailable':kind==='items'?'Not revealed in '+sc[covered]+' recorded battles':'Not seen in '+sc[covered]+' recorded battles'):'Unknown'));
       for(const item of sc[kind]||[]){const details=el('details','prep-sheet-evidence');details.append(el('summary','',item.name+' · '+item.games+' of '+sc.entered+' entered'+(sc[covered]<sc.entered?' (partial)':'')));for(const battle of item.battles||[])details.append(el('div','small muted','Week '+String(battle.week).replace(/^week\\s*/i,'')));if(kind==='moves'&&item.uses>0)details.append(el('small','muted',item.uses+' total uses'));body.append(details);}
@@ -330,6 +330,7 @@ function render(root,data,ui){
     if(!movesLoaded||movesLoading)sheet.append(el('small','muted','Loading utility…'));if([...ours,...theirs].some(m=>m.moveEvidenceStatus==='request_failed'))sheet.append(btn('Retry failed moves',()=>void loadMoves()));
     const typeDetails=el('details','prep-sheet-type-summary');typeDetails.append(el('summary','','Team typing summary'));for(const [name,mons] of [[left.franchiseName,own],[right.franchiseName,opponents]]){const summary=el('div','prep-sheet-summary');summary.append(el('strong','',name),el('span','',W.typeSummary(mons,M).filter(x=>x.weak).map(x=>x.type+': '+x.weak+' weak, '+x.resists+' resist, '+x.immune+' immune').join(' · ')||'No recorded weaknesses'));typeDetails.append(summary);}sheet.append(typeDetails);
    };
+   startSheet();return;
   }
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   const cell=n=>({text:ratio(n),tone:n===null?'unknown':n===0?'immune':n>1?'weak':n<1?'resist':''});
@@ -559,8 +560,8 @@ function render(root,data,ui){
   const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
   for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),...(perf?.source==='synthetic-preview'?[]:[link('Watch replay','https://replay.pokemonshowdown.com/'+id)])));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=false;history.append(el('summary','','Opponent replay history'),matches.panel);scouting.panel.append(history);
-  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();previewPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
-  plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();if(!measure)fillAttack();layoutPaint();if(measure)startSheet();
+  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();if(measure){previewPaint();return;}plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();previewPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
+  plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();fillAttack();layoutPaint();
   if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now(),start=data.prepAudit?.startedAt;readyMeasurement={matchupToNextFrameMs:Math.round(end-loadStarted),initialLoadToNextFrameMs:Number.isFinite(start)?Math.round(end-start):null,completedApiRequestsDuringMatchup:apiCount(loadStarted,end),completedApiRequestsSinceInitialRead:Number.isFinite(start)?apiCount(start,end):null};if(auditPanel.open)refreshAudit();});
  }
  your.addEventListener('change',()=>{fill(opp,your.value,opp.value);fillWeeks('');void load();});opp.addEventListener('change',()=>{fillWeeks(state.weeks[seasonId+'|'+opp.value]);void load();});weekSelect.addEventListener('change',()=>void load());layoutPaint();void load();
