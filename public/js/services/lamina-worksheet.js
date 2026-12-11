@@ -32,9 +32,39 @@ function typeSummary(mons,M){return M.types.map(type=>{
 });}
 function speedBenchmarks(base,level,C){const a=C.speed(base,{level,ev:0,nature:1}),b=C.speed(base,{level,ev:252,nature:1}),c=C.speed(base,{level,ev:252,nature:1.1});return [a,b,c,b===null?null:Math.floor(b*1.5),c===null?null:Math.floor(c*1.5)];}
 // Restored offensive scouting baseline, not an optimal moveset or league-verified calc.
+// The diagnostic and existing coverage UI use the exact same exclusion order.
+function coverageExclusion(m,seen,custom,I,M,{category='all',seenOnly=false}={}){
+ const kind=String(m.category).toLowerCase();
+ if(!(Number(m.power)>0))return ['physical','special'].includes(kind)?'nonpositive_or_variable_power':'non_damaging_or_unknown_category';
+ if(!['physical','special'].includes(kind))return 'non_damaging_or_unknown_category';
+ if(!M.normalizeTypeName(m.type))return 'unknown_type';
+ if(I.isConditionalMove(m))return 'conditional_move';
+ if(!seen.has(key(m.name))){
+   if(custom)return 'custom_form_unverified';
+   if(seenOnly)return 'observed_only_filter';
+ }
+ if(category!=='all'&&kind!==category)return 'category_filter';
+ return null;
+}
+function coverageAudit(attacker,I,M,{category='all',seenOnly=false,catalogueVersion=null}={}){
+ const candidates=Array.isArray(attacker.candidateMoves)?attacker.candidateMoves:[],custom=I.unverifiedCustomForm(attacker);
+ const observations=[...new Map((attacker.observedMoves||[]).filter(n=>typeof n==='string'&&key(n)).map(n=>[key(n),n])).values()];
+ const seen=new Set(observations.map(key)),catalogued=new Set(candidates.map(m=>key(m.name)));
+ const included=[],excluded={};
+ for(const m of candidates){
+   const reason=coverageExclusion(m,seen,custom,I,M,{category,seenOnly});
+   const entry={name:m.name,type:m.type??null,category:m.category??null,power:m.power??null,seen:seen.has(key(m.name))};
+   if(reason)(excluded[reason]??=[]).push(entry);else included.push(entry);
+ }
+ return {name:attacker.name??attacker.species??null,franchiseId:attacker.franchiseId??null,replayFormId:attacker.formId??null,catalogueFormId:attacker.profile?.id??null,catalogueVersion,
+   source:attacker.moveEvidenceStatus==='request_failed'?'request_failed':!attacker.profile?.id?'exact_profile_missing':!catalogueVersion?'version_missing':attacker.moveEvidenceStatus==='unavailable'?'exact_learnset_unavailable':attacker.moveEvidenceStatus==='available'?'available':'not_loaded',
+   customFormRestricted:custom,filters:{category,seenOnly},candidateCount:candidates.length,observedCount:observations.length,observedMoves:observations,
+   observedMissingFromCatalogue:observations.filter(n=>!catalogued.has(key(n))),includedCount:included.length,excludedCounts:Object.fromEntries(Object.entries(excluded).map(([k,v])=>[k,v.length])),
+   included,excluded,scouting:{available:attacker.scout?.available===true,partial:attacker.scout?.partial??null,entered:attacker.scout?.available?attacker.scout.entered:null,moveCovered:attacker.scout?.available?attacker.scout.moveCovered:null}};
+}
 function offensiveCoverage(attacker,opponents,I,M,{category='all',seenOnly=false}={}){
  const seen=new Set((attacker.observedMoves||[]).map(key)),custom=I.unverifiedCustomForm(attacker);
- const moves=(attacker.candidateMoves||[]).filter(m=>Number(m.power)>0&&['physical','special'].includes(String(m.category).toLowerCase())&&M.normalizeTypeName(m.type)&&!I.isConditionalMove(m)&&(!(seenOnly||custom)||seen.has(key(m.name)))&&(category==='all'||String(m.category).toLowerCase()===category));
+ const moves=(attacker.candidateMoves||[]).filter(m=>coverageExclusion(m,seen,custom,I,M,{category,seenOnly})===null);
  const pairs=opponents.map(mon=>({mon,attacks:(I.pair({...attacker,candidateMoves:moves},mon,moves).attacks||[]).filter(a=>!['conditional','ruleset-unverified','observed-untyped','typing-only'].includes(a.evidence))}));
  const types=M.types.map(type=>{
    const candidates=moves.filter(m=>M.normalizeTypeName(m.type)===type),targets=pairs.flatMap(({mon,attacks})=>{const options=attacks.filter(a=>a.type===type&&a.multiplier>=2).sort((a,b)=>(b.estimatedPercent??-1)-(a.estimatedPercent??-1));return options.length?[{mon,attack:options[0]}]:[];});
@@ -42,5 +72,5 @@ function offensiveCoverage(attacker,opponents,I,M,{category='all',seenOnly=false
  });
  return {custom,types,pairs,moves};
 }
-SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks,offensiveCoverage};
+SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit};
 })();
