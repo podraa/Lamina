@@ -80,6 +80,24 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='directory'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;let name='';const timer=setInterval(()=>{try{
+     const root=document.querySelector('#viewRoot');
+     if(stage===0){const tab=root?.querySelector('[data-section="leaderboards"]');if(tab){tab.click();stage++;}}
+     else if(stage===1){const grid=root?.querySelector('.analytics-pokemon-directory');if(grid){
+       const cards=[...grid.querySelectorAll('button.analytics-directory-card')],entry=cards.find(b=>b.textContent.includes('No recorded performance'));
+       if(!entry)throw Error('Unplayed roster entry missing');name=entry.querySelector('div strong').textContent;entry.click();stage++;
+     }}
+     else if(stage===2){const dialog=document.querySelector('dialog.stat-analysis-drawer[open]');if(dialog&&dialog.textContent.includes(name)&&dialog.querySelector('.analytics-profile-base-stats')){
+       if(dialog.querySelector('.stat-mon-hero-record'))throw Error('Unplayed Pokémon presented as a recorded result');
+       document.body.dataset.analyticsDirectorySmoke='passed';clearInterval(timer);
+     }}
+   }catch(e){document.body.dataset.analyticsDirectorySmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
  }catch{res.writeHead(500);res.end();}
 });
@@ -102,5 +120,6 @@ try{
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
  for(const size of ['1440,900','390,844'])await run('prep',size,['data-analytics-layout-smoke="passed"'],'layout');
+ for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-directory-smoke="passed"'],'directory');
  for(const size of ['1440,900','390,844']){worksheetFixture.reset();await run('prep',size,['data-analytics-worksheet-smoke="passed"'],'worksheet');}
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));worksheetFixture.close();}
