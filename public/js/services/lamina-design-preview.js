@@ -1,5 +1,5 @@
-/* Isolated Design V1 reference components. Demonstration records only.
-   No API calls, saved preferences, production layout switches or writes. */
+/* Design V1 reference and shared leaderboard component.
+   Preview records are illustrative; live callers supply canonical data and actions. */
 (()=>{
 'use strict';
 const SBL=window.SBL=window.SBL||{},T=window.SBLTheme;
@@ -19,8 +19,8 @@ function applyRoles(node,theme){
  const p=T.designPalette(theme);for(const [key,value] of Object.entries(p.roles))node.style.setProperty('--dv-'+key,value);
  node.dataset.mode=p.dark?'dark':'light';node.dataset.panelBorder=String(p.panelBorder);return p;
 }
-function dot(team,p){
- const n=e('span','dv-dot');n.setAttribute('aria-hidden','true');const color=teamColours[team]||p.roles['text-3'];n.style.backgroundColor=color;if(p.contrast(color,p.roles.surface)<3)n.style.boxShadow='inset 0 0 0 1px var(--dv-line-strong)';return n;
+function dot(team,p,teamColor){
+ const n=e('span','dv-dot');n.setAttribute('aria-hidden','true');const color=teamColor?teamColor(team):teamColours[team];n.style.backgroundColor=/^#[0-9a-f]{6}$/i.test(color||'')?color:'var(--dv-text-3)';n.style.boxShadow='inset 0 0 0 1px var(--dv-line-strong)';return n;
 }
 function sprite(name,cls=''){
  const wrap=e('span','dv-sprite '+cls);wrap.setAttribute('aria-hidden','true');
@@ -29,20 +29,20 @@ function sprite(name,cls=''){
  const img=e('img');img.alt='';img.loading='lazy';img.decoding='async';let i=0;
  img.addEventListener('error',()=>{if(++i<urls.length)img.src=urls[i];else fallback();});wrap.append(img);img.src=urls[0];return wrap;
 }
-function metric(group,value,cls){const n=e('strong',cls,value);if(group.signed)n.classList.add(value.startsWith('-')?'dv-negative':'dv-positive');return n;}
-function identity(row,p,lead){
- const copy=e('span','dv-identity'),meta=add(e('span','dv-meta'),dot(row[1],p),e('span','',row[1]));
+function metric(group,value,cls){const n=e('strong',cls,value);if(group.signed&&value.startsWith('-'))n.classList.add('dv-negative');else if(group.signed&&value.startsWith('+'))n.classList.add('dv-positive');return n;}
+function identity(row,p,lead,teamColor){
+ const copy=e('span','dv-identity'),meta=add(e('span','dv-meta'),dot(row[1],p,teamColor),e('span','',row[1]));
  if(lead&&row[3])meta.append(e('span','dv-count',' · '+row[3]));
  return add(copy,e('strong','dv-name',row[0]),meta);
 }
-function leaderboard(group,p,{onProfile,onLeaderboard}){
+function leaderboard(group,p,{onProfile,onLeaderboard,spriteFor=sprite,teamColor,linkLabel='Full leaderboard'}){
  const panel=e('section','dv-leaderboard'),head=e('header','dv-leader-head');
- head.append(add(e('div','dv-heading'),e('h3','',group.title),e('p','dv-secondary',group.description)),button('Full leaderboard',()=>onLeaderboard(group),'dv-link'));
+ head.append(add(e('div','dv-heading'),e('h3','',group.title),e('p','dv-secondary',group.description)),button(linkLabel,()=>onLeaderboard(group),'dv-link'));
  panel.append(head);
  const lead=group.rows[0];
- if(lead){const hero=button('',()=>onProfile(lead,group),'dv-lead');hero.append(sprite(lead[0],'dv-sprite-lead'),identity(lead,p,true),metric(group,lead[2],'dv-value'));panel.append(hero);}
+ if(lead){const hero=button('',()=>onProfile(lead,group),'dv-lead');hero.append(spriteFor(lead[0],'dv-sprite-lead'),identity(lead,p,true,teamColor),metric(group,lead[2],'dv-value'));panel.append(hero);}else panel.append(e('p','dv-secondary','No comparable recorded results.'));
  const runners=e('div','dv-runners');
- for(const [i,row] of group.rows.slice(1).entries()){const n=button('',()=>onProfile(row,group),'dv-runner');n.append(e('span','dv-rank',i+2),sprite(row[0]),identity(row,p,false),metric(group,row[2],'dv-row-value'));runners.append(n);}
+ for(const [i,row] of group.rows.slice(1).entries()){const n=button('',()=>onProfile(row,group),'dv-runner');n.append(e('span','dv-rank',i+2),spriteFor(row[0]),identity(row,p,false,teamColor),metric(group,row[2],'dv-row-value'));runners.append(n);}
  panel.append(runners);return panel;
 }
 function render(root,{allowed}){
@@ -80,5 +80,6 @@ function render(root,{allowed}){
  for(const id of reviewIds){const theme=find(id),cell=e('div','dv-scope dv-comparison-cell'),p=applyRoles(cell,theme);cell.append(e('h3','dv-theme-name',theme.name),leaderboard(groups[1],p,actions(p,theme)));comparison.append(cell);}
  paint();
 }
+SBL.laminaDesignComponents={leaderboard};
 SBL.laminaDesignPreview={render,leaderboard};
 })();
