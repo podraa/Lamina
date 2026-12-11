@@ -49,10 +49,12 @@ test('coverage audit explains exact current filters, missing observed moves and 
  const audit=W.coverageAudit(mon,I,M,{catalogueVersion:'snapshot',seenOnly:true});
  assert.equal(audit.source,'available');assert.equal(audit.candidateCount,6);assert.equal(audit.includedCount,1);
  assert.deepEqual(plain(audit.observedMissingFromCatalogue),['Surf']);
- assert.deepEqual(plain(audit.excludedCounts),{observed_only_filter:1,conditional_move:1,nonpositive_or_variable_power:1,non_damaging_or_unknown_category:1,unknown_type:1});
+ assert.deepEqual(plain(audit.excludedCounts),{observed_only_filter:2,conditional_move:1,nonpositive_or_variable_power:1,non_damaging_or_unknown_category:1});
+ assert.deepEqual(plain(audit.unrecognizedTypeCandidates),[{name:'Unknown attack',type:'invalid'}]);
+ const unfiltered=W.coverageAudit(mon,I,M,{catalogueVersion:'snapshot'});assert.equal(unfiltered.includedCount,3);assert.equal(unfiltered.displayedTypeCandidateCount,2);
  assert.equal(audit.includedCount,W.offensiveCoverage(mon,[],I,M,{seenOnly:true}).moves.length);
  const custom=W.coverageAudit({...mon,species:'Mew-Mega-Z'},I,M,{catalogueVersion:'snapshot'});
- assert.equal(custom.excludedCounts.custom_form_unverified,1);
+ assert.equal(custom.excludedCounts.custom_form_unverified,2);
  assert.equal(W.coverageAudit({...mon,profile:null},I,M).source,'exact_profile_missing');
  assert.equal(W.coverageAudit({...mon,moveEvidenceStatus:'unavailable'},I,M,{catalogueVersion:'snapshot'}).source,'exact_learnset_unavailable');
  assert.equal(W.coverageAudit({...mon,moveEvidenceStatus:'request_failed'},I,M,{catalogueVersion:'snapshot'}).source,'request_failed');
