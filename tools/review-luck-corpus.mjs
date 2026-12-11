@@ -31,7 +31,7 @@ for(const r of records){
  if(conflicts.has(id)){counts.conflicts++;continue;}
  if(seen.has(id)||seen.has(hash)){counts.duplicates++;continue;}seen.add(id);seen.add(hash);counts.replays++;
  const raw=rawById.get(id),formatProfile=raw?.logSha===hash&&raw.raw?formatEvidence(raw.raw).profile:profileFromReplayId(id);
- const review=reviewLuckOpportunities(r.comparison?.evidence?.luckOpportunities,{formatProfile,rulesetFingerprint:approvals.replayFingerprints?.[id]??null,approvedRulesets:approvals.approvedStandardParalysis??[],approvedMechanicsRulesets:approvals.approvedStandardMechanics??[],replaySha:hash,candidateSha:r.candidateSha,reviewedEvents:approvals.reviewedEventsByLogSha?.[hash]??[]});
+ const review=reviewLuckOpportunities(r.comparison?.evidence?.luckOpportunities,{formatProfile,rulesetFingerprint:approvals.replayFingerprints?.[id]??null,approvedRulesets:approvals.approvedStandardParalysis??[],approvedChampionsParalysis:approvals.approvedChampionsParalysis??[],reviewedGroups:approvals.reviewedGroupsByLogSha?.[hash]??[],approvedMechanicsRulesets:approvals.approvedStandardMechanics??[],replaySha:hash,candidateSha:r.candidateSha,reviewedEvents:approvals.reviewedEventsByLogSha?.[hash]??[]});
  reviews.push({logSha:hash,candidateSha:r.candidateSha,review});
  if(!review.available){counts.unavailable++;continue;}
  if(review.limited)counts.limited++;
