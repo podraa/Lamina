@@ -34,7 +34,7 @@ const server=createServer(async(req,res)=>{
   }
   if(activeSmoke==='prep-replacement'&&url.pathname.startsWith('/api/pilot/replay-facts/')&&url.searchParams.get('prepIdentity')==='1'){
    const p=await (await preview.fetch(request,{})).json(),leagueId=url.pathname.split('/').at(-1),rosters=await (await preview.fetch(new Request(new URL('/api/pilot/read/rosters/'+leagueId,url)),{})).json();
-   const key=x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,''),current=[];
+   const {formId:key}=await import('../worker/lamina-replay-facts.mjs'),current=[];
    for(const team of rosters.teams)for(const mon of team.pokemon){
     const id=key(mon.name),episodeId=team.franchiseId+'|'+id;
     current.push({franchiseId:team.franchiseId,formId:id,ownership:id==='gengar'?{status:'unknown',reason:'synthetic_unknown'}:{status:'derived',episodeId,startWeek:1,basis:'initial_roster'}});
@@ -59,7 +59,8 @@ const server=createServer(async(req,res)=>{
     const root=document.querySelector('#viewRoot'),p=root?.querySelector('.prep-replacement-preview'),body=p?.querySelector('.prep-replacement-body');if(!p||!body)return;
     if(stage===0){if(!body.hidden)throw Error('Admin replacement not opt-in');p.querySelector('button[aria-expanded]').click();stage++;}
     else if(stage===1&&!body.hidden&&body.querySelector('.prep-preview-response')){if(body.querySelectorAll('.prep-preview-target').length!==8)throw Error('Opponent roster incomplete');const unknown=body.querySelector('[aria-label="Prepare for Gengar"]');if(!unknown)throw Error('Unknown ownership fixture missing');unknown.click();if(!body.textContent.includes('No previous episode has been substituted'))throw Error('Unverified evidence silently substituted');body.querySelector('[aria-label="Prepare for Corviknight"]').click();const load=[...body.querySelectorAll('button')].find(b=>b.textContent==='Load roster move coverage');if(!load)throw Error('Coverage is not on demand');load.click();stage++;}
-    else if(stage===2&&body.querySelector('.prep-preview-attack-group')){if(!body.textContent.includes('Catalogue possibilities')&&!body.textContent.includes('catalogue possibilities'))throw Error('Coverage provenance missing');if(!body.querySelector('[data-evidence="possible"],[data-evidence="seen"]'))throw Error('Coverage move evidence missing');document.body.dataset.prepReplacementSmoke='passed';clearInterval(timer);}
+    else if(stage===2&&body.querySelector('.prep-preview-attack-group')){if(!body.textContent.includes('Catalogue possibilities')&&!body.textContent.includes('catalogue possibilities'))throw Error('Coverage provenance missing');if(!body.querySelector('[data-evidence="possible"],[data-evidence="seen"]'))throw Error('Coverage move evidence missing');const mode=body.querySelector('[aria-label="Stat model"]');if(!mode)throw Error('Speed scenario model missing');mode.value='champions';mode.dispatchEvent(new Event('change'));stage++;}
+    else if(stage===3){if(!body.querySelector('[aria-label="Your team Speed SP"]')||!body.querySelector('.prep-preview-minimum'))throw Error('Champions Speed scenario missing');document.body.dataset.prepReplacementSmoke='passed';clearInterval(timer);}
    }catch(e){document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
