@@ -44,8 +44,9 @@ const server=createServer(async(req,res)=>{
       editor.open=true;
       editor.querySelector('[aria-label="Show Utility moves"]').click();
       if(grid.querySelector('[data-widget="utility"]'))throw Error('Hidden utility section still rendered');
-      editor.querySelector('[aria-label="Move Speed up"]').click();
-      if(grid.children[1]?.dataset.widget!=='speed')throw Error('Section order not updated');
+      const before=[...grid.children].findIndex(x=>x.dataset.widget==='speed');
+      editor.querySelector('[aria-label="Move Speed Workbench up"]').click();
+      if(grid.children[before-1]?.dataset.widget!=='speed')throw Error('Section order not updated');
       if(!grid.querySelector('[data-widget="overview"]')||!grid.querySelector('[data-widget="notebook"]'))throw Error('Required section lost');
       editor.querySelector('[aria-label="Show Utility moves"]').click();
       if(!grid.querySelector('[data-widget="utility"]'))throw Error('Section failed to restore');
@@ -98,6 +99,36 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='health'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const root=document.querySelector('#viewRoot');
+    if(stage===0){const b=root?.querySelector('[data-section="leaderboards"]');if(b){b.click();stage++;}}
+    else if(stage===1){const b=root?.querySelector('[data-stat-board="hp-flow"]');if(b){b.click();stage++;}}
+    else if(stage===2){const b=root?.querySelector('.analytics-flow-rank');if(b){if(root.querySelector('.analytics-flow-summary')?.children.length!==4)throw Error('Health summary missing');b.click();stage++;}}
+    else if(stage===3){const drill=root?.querySelector('.analytics-flow-drill');if(drill&&!drill.hidden&&drill.querySelector('.analytics-flow-interaction')){const full=[...root.querySelectorAll('summary')].find(x=>x.textContent.startsWith('Full Pokémon breakdown'));if(!full)throw Error('Full details lost');full.parentElement.open=true;stage++;}}
+    else if(stage===4&&root?.querySelector('[aria-label="Filter Pokémon health breakdown"]')){document.body.dataset.analyticsHealthSmoke='passed';clearInterval(timer);}
+   }catch(e){document.body.dataset.analyticsHealthSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='prep-tabs'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+     const root=document.querySelector('#viewRoot'),tabs=root?.querySelector('.analytics-prep-sections'),grid=root?.querySelector('.analytics-worksheet');
+     const open=id=>tabs.querySelector('[data-section="'+id+'"]').click();
+     const visible=id=>grid.querySelector('[data-widget="'+id+'"]:not([hidden])');
+     if(stage===0&&tabs&&visible('overview')){if(grid.querySelectorAll(':scope > [data-widget]:not([hidden])').length!==1)throw Error('Multiple prep sections visible');open('speed');stage++;}
+     else if(stage===1&&visible('speed')){const m=visible('speed').querySelector('.analytics-speed-matrix');if(m){if(m.querySelectorAll('thead th').length!==9)throw Error('Opponent roster not fully displayed');if(!m.querySelector('[data-outcome="you"],[data-outcome="opp"],[data-outcome="tie"]'))throw Error('Speed outcomes missing');open('utility');stage++;}}
+     else if(stage===2&&visible('utility')?.querySelector('[data-evidence="possible"]')){open('coverage');stage++;}
+     else if(stage===3&&visible('coverage')?.querySelector('.analytics-coverage-type:not(:disabled)')){visible('coverage').querySelector('.analytics-coverage-type:not(:disabled)').click();if(!visible('coverage').querySelector('.analytics-coverage-move'))throw Error('Type move drilldown missing');open('scouting');stage++;}
+     else if(stage===4&&visible('scouting')?.querySelector('.analytics-scouting-set')){if(grid.querySelectorAll(':scope > [data-widget]:not([hidden])').length!==1)throw Error('Multiple prep sections visible');document.body.dataset.analyticsPrepTabsSmoke='passed';clearInterval(timer);}
+   }catch(e){document.body.dataset.analyticsPrepTabsSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
  }catch{res.writeHead(500);res.end();}
 });
@@ -116,5 +147,7 @@ try{
  for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
  for(const size of ['1440,900','390,844'])await run('prep',size,['data-analytics-layout-smoke="passed"'],'layout');
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-directory-smoke="passed"'],'directory');
+ for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-health-smoke="passed"'],'health');
+ for(const size of ['1440,900','390,844'])await run('prep',size,['data-analytics-prep-tabs-smoke="passed"'],'prep-tabs');
  for(const size of ['1440,900','390,844']){worksheetFixture.reset();await run('prep',size,['data-analytics-worksheet-smoke="passed"'],'worksheet');}
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));worksheetFixture.close();}
