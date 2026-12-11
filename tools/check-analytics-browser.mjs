@@ -1,6 +1,6 @@
 // Exercise the real branch UI against the isolated synthetic worker.
 import {createServer} from 'node:http';
-import {spawn} from 'node:child_process';
+import {browserDOM} from './analytics-browser-runner.mjs';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import preview from '../preview/analytics-worker.mjs';
@@ -105,12 +105,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const host='http://127.0.0.1:'+server.address().port;
 const chrome=process.env.CHROME_BIN||'google-chrome';
 async function run(view,size,markers,smoke=''){
- const output=await new Promise((resolve,reject)=>{
-   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--window-size='+size,'--virtual-time-budget=18000','--dump-dom',host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')]);
-   let out='',err='';const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('Browser timed out'));},45000);
-   child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>err+=b);
-   child.on('error',e=>{clearTimeout(timer);reject(e);});child.on('close',code=>{clearTimeout(timer);code===0?resolve(out):reject(Error('Chrome exit '+code+' '+err.slice(-1000)));});
- });
+ const output=await browserDOM({chrome,size,markers,url:host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')});
  for(const marker of markers)if(!output.includes(marker))throw Error(view+' '+size+' missing '+marker+'\n'+output.match(/<div id="viewRoot"[\s\S]{0,2000}/)?.[0]);
  if(view==='prep'&&/Assess all threats|High threat|Matchup pressure/.test(output))throw Error('Retired threat UI rendered');
  console.log('Analytics browser preview passed',view,size);
