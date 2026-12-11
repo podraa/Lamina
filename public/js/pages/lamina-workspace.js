@@ -1407,17 +1407,17 @@ function renderMvpOverview(root,data,{settings=false}={}){
  identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',s.userPreview?'Coach preview':activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
  const choices=el('div','sprite-choice-grid');
  for(const [style,title,description] of [['3d','HOME','Modern artwork'],['2d','Gen 5','Classic pixel sprites']]){
-   const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style,false);store.set(accountKey('sprite'),style);void persistPreference({spriteStyle:style}).catch(()=>{});refreshWorkspaceSprites();for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));},'sprite-choice');
+   const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style,false);store.set(accountKey('sprite'),style);void persistPreference({spriteStyle:style}).catch(()=>{});refreshWorkspaceSprites();for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));paintMotion();},'sprite-choice');
    b.dataset.spriteStyle=style;b.setAttribute('aria-pressed',String(window.SBL.pokemon.getSpriteStyle()===style));b.append(icon('taken','Pikachu',style),append(el('div'),el('strong','',title),el('small','muted',description)));choices.append(b);
  }
- const motionRow=el('div','account-sprite-motion'),motionCopy=append(el('div'),el('strong','','Animated sprites'),el('small','muted','Use animated Pokémon where available. Your chosen style is the fallback. Reduced motion and data saver take priority.'));
- const motionToggle=btn('',async()=>{if(!s.profile?.accountId)return;const account=s.profile.accountId,prior=window.SBL.pokemon.getAnimatedSprites(),next=!prior;
+ const motionRow=el('div','account-sprite-motion'),motionHint=el('small','muted'),motionCopy=append(el('div'),el('strong','','Animated sprites'),motionHint);let motionSaving=false;
+ const motionToggle=btn('',async()=>{if(!s.profile?.accountId||motionSaving||window.SBL.pokemon.getSpriteStyle()!=='3d')return;const account=s.profile.accountId,prior=window.SBL.pokemon.getAnimatedSprites(),next=!prior;motionSaving=true;
   window.SBL.pokemon.setAnimatedSprites(next);store.set(accountKey('animated-sprites'),next?'on':'off');refreshWorkspaceSprites();paintMotion();motionToggle.disabled=true;
   try{await persistPreference({animatedSprites:next});}catch{if(s.profile?.accountId===account){window.SBL.pokemon.setAnimatedSprites(prior);store.set(accountKey('animated-sprites'),prior?'on':'off');refreshWorkspaceSprites();paintMotion();}}
-  finally{if(s.profile?.accountId===account)motionToggle.disabled=false;}
+  finally{motionSaving=false;if(s.profile?.accountId===account)paintMotion();}
  },'small-button account-sprite-switch');
  motionToggle.setAttribute('role','switch');motionToggle.setAttribute('aria-label','Animated sprites');
- function paintMotion(){const enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=enabled?'On':'Off';motionToggle.setAttribute('aria-checked',String(enabled));}
+ function paintMotion(){const home=window.SBL.pokemon.getSpriteStyle()==='3d',enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=home?(enabled?'On':'Off'):'Off';motionToggle.setAttribute('aria-checked',String(home&&enabled));motionToggle.disabled=!home||motionSaving;motionHint.textContent=home?'Animate available Pokémon. Reduced motion and data saver take priority.':'Animated sprites are available in HOME mode. Your HOME preference is preserved.';}
  paintMotion();motionRow.append(motionCopy,motionToggle);
  sprite.panel.append(choices,motionRow);shell.append(identity.panel,sprite.panel);root.append(shell);
  renderPaletteLibrary(root);

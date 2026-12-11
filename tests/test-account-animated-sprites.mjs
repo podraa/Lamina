@@ -27,10 +27,11 @@ test('animation opt-in respects style, exact form, fallback and explicit present
  assert.ok(P.spriteUrlCandidates('Garchomp-Mega-Z').every(x=>!x.endsWith('.webp')&&!x.endsWith('.gif')));
  assert.ok(P.staticSpriteUrlCandidates('Pikachu').every(x=>x.endsWith('.png')));
  for(const style of ['2d','3d','hd','broadcast'])assert.ok(P.spriteUrlCandidates('Pikachu',style).every(x=>!x.endsWith('.gif')));
- P.setSpriteStyle('2d',false);assert.equal(P.spriteUrlCandidates('Pikachu')[0],'https://play.pokemonshowdown.com/sprites/gen5ani/pikachu.gif');
+ P.setSpriteStyle('2d',false);for(const name of ['Pikachu','Mega Swampert','Mega Froslass','Garchomp-Mega-Z']){assert.equal(P.animationCandidate(name),null);assert.ok(P.spriteUrlCandidates(name).every(x=>!x.endsWith('.gif')&&!x.endsWith('.webp')));}assert.equal(P.getAnimatedSprites(),true);assert.equal(P.animationAllowed(),false);
+ P.setSpriteStyle('3d',false);assert.ok(P.animationCandidate('Pikachu').url.endsWith('/pikachu.gif'));
  reduce(true);assert.ok(P.spriteUrlCandidates('Pikachu').every(x=>!x.endsWith('.gif')));reduce(false);
  saveData(true);assert.ok(P.spriteUrlCandidates('Pikachu').every(x=>!x.endsWith('.gif')));saveData(false);
- P.setAnimatedSprites(false);assert.ok(P.spriteUrlCandidates('Pikachu')[0].includes('/gen5/'));
+ P.setSpriteStyle('2d',false);P.setAnimatedSprites(false);assert.ok(P.spriteUrlCandidates('Pikachu')[0].includes('/gen5/'));
  assert.equal(P.getSpriteStyle(),'2d');
 });
 test('account switch and layout keep motion opt-in and independent of Broadcast',()=>{

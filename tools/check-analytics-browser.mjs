@@ -75,7 +75,9 @@ const server=createServer(async(req,res)=>{
     else if(stage===1&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='false'||P.getAnimatedSprites())throw Error('Animation preference did not disable');
       if(P.animationCandidate('Pikachu')!==null)throw Error('Disabled animation still resolves');
       toggle.click();stage++;
-    }else if(stage===2&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('Animation preference did not enable');document.body.dataset.animatedSpriteSmoke='passed';clearInterval(timer);}
+    }else if(stage===2&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('Animation preference did not enable');const choice=root.querySelector('[data-sprite-style="2d"]');if(!choice)throw Error('Gen 5 choice missing');choice.click();stage++;}
+    else if(stage===3){if(!toggle.disabled||P.animationAllowed()||P.animationCandidate('Mega Swampert')||!P.getAnimatedSprites())throw Error('Gen 5 motion not disabled or HOME preference lost');root.querySelector('[data-sprite-style="3d"]').click();stage++;}
+    else if(stage===4){if(toggle.disabled||toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('HOME preference not restored');document.body.dataset.animatedSpriteSmoke='passed';clearInterval(timer);}
    }catch(e){document.body.dataset.animatedSpriteSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;

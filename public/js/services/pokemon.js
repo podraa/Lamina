@@ -21,7 +21,7 @@
   };
   const SPRITE_PREF_KEY='sbl_sprite_style';
   let accountSpriteStyle=null,accountAnimatedSprites=false;
-  const animationAllowed=()=>accountAnimatedSprites&&!(typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)&&!window.navigator?.connection?.saveData;
+  const animationAllowed=()=>accountAnimatedSprites&&getSpriteStyle()==='3d'&&!(typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)&&!window.navigator?.connection?.saveData;
   function getAnimatedSprites(){return accountAnimatedSprites;}
   function refreshRemoteSprites(){
     document.querySelectorAll('img.sbl-remote-sprite').forEach(img=>{
@@ -581,7 +581,7 @@
       return source?.kind==='webp'?{url:source.url,kind:'webp',width:source.width,height:source.height,bytes:source.bytes}:null;
     }
     const file=spriteFilename(name);if(!file)return null;
-    const root=getSpriteStyle()==='2d'?'https://play.pokemonshowdown.com/sprites/gen5ani/':SPRITE_ROOTS.ani;
+    const root=SPRITE_ROOTS.ani;
     return {url:root+encodeURIComponent(file)+'.gif',kind:'gif'};
   }
   function spriteUrlCandidates(name,styleOverride){
