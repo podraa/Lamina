@@ -37,3 +37,32 @@ test('offensive coverage distinguishes physical/special candidates, conditional 
  assert.equal(W.offensiveCoverage({...a,species:'Mew-Mega-Z'},[b],I,M).moves.length,1);
  assert.equal(W.offensiveCoverage(a,[b],I,M,{seenOnly:true}).moves[0].name,'Earthquake');
 });
+
+test('coverage audit explains exact current filters, missing observed moves and unavailable evidence',()=>{
+ const I=context.window.SBL.matchupIntelligence,mon={name:'Mew',species:'Mew',profile:{id:'mew'},formId:'mew',moveEvidenceStatus:'available',types:['Psychic'],observedMoves:['Earthquake','Surf'],scout:{available:true,partial:true,entered:3,moveCovered:2},candidateMoves:[
+ {name:'Earthquake',type:'Ground',category:'physical',power:100},
+ {name:'Flamethrower',type:'Fire',category:'special',power:90},
+ {name:'Solar Beam',type:'Grass',category:'special',power:120},
+ {name:'Low Kick',type:'Fighting',category:'physical',power:0},
+ {name:'Rest',type:'Psychic',category:'status',power:0},
+ {name:'Unknown attack',type:'invalid',category:'physical',power:50}]};
+ const audit=W.coverageAudit(mon,I,M,{catalogueVersion:'snapshot',seenOnly:true});
+ assert.equal(audit.source,'available');assert.equal(audit.candidateCount,6);assert.equal(audit.includedCount,1);
+ assert.deepEqual(plain(audit.observedMissingFromCatalogue),['Surf']);
+ assert.deepEqual(plain(audit.excludedCounts),{observed_only_filter:2,conditional_move:1,nonpositive_or_variable_power:1,non_damaging_or_unknown_category:1});
+ assert.deepEqual(plain(audit.unrecognizedTypeCandidates),[{name:'Unknown attack',type:'invalid'}]);
+ const unfiltered=W.coverageAudit(mon,I,M,{catalogueVersion:'snapshot'});assert.equal(unfiltered.includedCount,3);assert.equal(unfiltered.displayedTypeCandidateCount,2);
+ assert.equal(audit.includedCount,W.offensiveCoverage(mon,[],I,M,{seenOnly:true}).moves.length);
+ const custom=W.coverageAudit({...mon,species:'Mew-Mega-Z'},I,M,{catalogueVersion:'snapshot'});
+ assert.equal(custom.excludedCounts.custom_form_unverified,2);
+ assert.equal(W.coverageAudit({...mon,profile:null},I,M).source,'exact_profile_missing');
+ assert.equal(W.coverageAudit({...mon,moveEvidenceStatus:'unavailable'},I,M,{catalogueVersion:'snapshot'}).source,'exact_learnset_unavailable');
+ assert.equal(W.coverageAudit({...mon,moveEvidenceStatus:'request_failed'},I,M,{catalogueVersion:'snapshot'}).source,'request_failed');
+});
+test('coverage audit is local, read only and site-admin gated',()=>{
+ const prep=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8'),workspace=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ assert.ok(prep.includes('if(measure)coverage.panel.append(auditPanel)'));
+ assert.ok(prep.includes('auditOutput.readOnly=true'));
+ assert.ok(workspace.includes("canAudit:()=>canSiteAdmin()&&scope===currentScope()&&s.view==='prep'"));
+ assert.ok(workspace.includes('new TextEncoder().encode(JSON.stringify(scopedPerformance)).length'));
+});
