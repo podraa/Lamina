@@ -36,6 +36,14 @@ const sources=Object.freeze({
   if(!Object.hasOwn(championsBytes,id))return null;
   return {kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/champions/'+id+'.webp',source:'https://pokeapi.co/api/v2/pokemon/'+id+'/',width:512,height:512,bytes:championsBytes[id]};
  }
+// Exact Iron Paradox assets absent from Showdown ani index on 2026-12-11.
+// PokeAPI RIFF length, VP8X animation bit and 512x512 canvas checked; full decode is not implied.
+const svParadox=Object.freeze({"irontreads":[990,5493962],"ironbundle":[991,2944058],"ironhands":[992,8843186],"ironjugulis":[993,8554458],"ironmoth":[994,11859394],"ironthorns":[995,11740638],"ironvaliant":[1006,3291738],"ironleaves":[1010,7369506],"ironboulder":[1022,13861538],"ironcrown":[1023,11707302]});
+function svParadoxSourceFor(file){
+ if(!Object.hasOwn(svParadox,file))return null;
+ const [id,bytes]=svParadox[file];
+ return {kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/scarlet-violet/'+id+'.webp',source:'https://pokeapi.co/api/v2/pokemon/'+id+'/',width:512,height:512,bytes};
+}
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
  const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id==='mega-garchomp-z'?'garchomp-mega-z':id==='mega-crabominable'?'crabominable-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
@@ -111,5 +119,5 @@ function attach(node,name,{motion=true,slot='spotlight'}={}){
  a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stopSlot(slot);});a.observer.observe(document.body,{childList:true,subtree:true});
  node.append(media);start(warmed);return true;
 }
-window.LaminaHdMotion={sourceFor,championsSourceFor,enabled,attach,stop,stopScene,warm,clearWarm,recordingReady};
+window.LaminaHdMotion={sourceFor,championsSourceFor,svParadoxSourceFor,enabled,attach,stop,stopScene,warm,clearWarm,recordingReady};
 })();
