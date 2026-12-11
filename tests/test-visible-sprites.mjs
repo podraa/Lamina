@@ -67,35 +67,21 @@ test('Free Agency Charizard Y optical scale is scoped to HOME and both motion la
  assert.ok(rule.includes('[data-sprite-name="Mega Charizard Y" i]'));
  assert.ok(rule.includes('>img:is(.workspace-sprite,.lm-visible-motion)'));
  assert.ok(!rule.includes('width:')&&!rule.includes('height:'));
- assert.ok(html.includes('lamina-visible-sprites.css?v=fa-optical-1'));
+ assert.ok(html.includes('lamina-visible-sprites.css?v=context-motion-1'));
 });
 
-test('nearby Free Agency GIFs warm one at a time and promote without reloading',async()=>{
- const {s,loads,states,register}=setup({maxLoading:3,maxActive:5,maxWarm:2});
- const a=register(1,'gif'),b=register(2,'gif'),c=register(3,'gif'),heavy=register(4,'webp');
- s.near(a,true);s.near(b,true);s.near(c,true);s.near(heavy,true);
- assert.equal(loads.length,1);assert.equal(states.get(a),'warming');
- loads[0].resolve();await flush();assert.equal(states.get(a),'warm');assert.equal(loads.length,2);
- s.visible(a,true);assert.equal(states.get(a),'playing');assert.equal(loads.filter(m=>m.n===a).length,1);
- loads[1].resolve();await flush();assert.equal(loads.length,3);loads[2].resolve();await flush();
- assert.equal(s.metrics().warm,2);assert.equal(s.metrics().webp,0);
- s.near(b,false);assert.equal(states.get(b),'still');
- s.setEnabled(false);assert.equal(s.metrics().warm,0);assert.equal(s.metrics().playing,0);
-});
-test('visible sprites evict speculative loads and a cancelled warm completion cannot flash',async()=>{
- const {s,loads,states,register}=setup({maxLoading:2,maxActive:2,maxWarm:1});
- const a=register(1,'gif'),b=register(2,'gif'),c=register(3,'gif');
- s.near(a,true);s.visible(b,true);s.visible(c,true);
- assert.equal(states.get(a),'still');assert.equal(s.metrics().warm,0);
- assert.equal(loads.at(-1).n,c);loads[0].resolve();await flush();assert.equal(states.get(a),'still');
- loads.filter(m=>m.n!==a).forEach(m=>m.resolve());await flush();assert.equal(s.metrics().playing,2);
-});
-test('near-only work is scoped to Free Agency and heavy WebPs remain visible-only',()=>{
- const js=read('public/js/services/lamina-visible-sprites.js');
- assert.ok(js.includes("source.kind==='gif'&&node.closest('.fa-grid')"));
- assert.ok(js.includes("rootMargin:mobile?'360px 0px':'650px 0px'"));
- assert.ok(js.includes("maxActive:mobile?12:32"));
- assert.ok(js.includes("maxLoading:mobile?3:4"));
+test('context policy is static by default and only allows focal sprites or deliberate previews',()=>{
+ const {motionContext}=window.LaminaVisibleSprites;
+ const node=(...matches)=>({closest:selector=>matches.includes(selector)?{}:null});
+ assert.equal(motionContext(node()),'static');
+ assert.equal(motionContext(node('.bd-desk','.fa-motion-preview')),'static');
+ assert.equal(motionContext(node('.fa-motion-preview')),'preview');
+ assert.equal(motionContext(node('.selected-roster-grid,.stat-mon-hero,.dv-live .dv-lead')),'auto');
+ const js=read('public/js/services/lamina-visible-sprites.js'),ui=read('public/js/pages/lamina-workspace.js');
+ assert.ok(js.includes("node===hovered||(!hovered&&node===selected)"));
+ assert.ok(!js.includes('lookAhead'));
+ assert.ok(ui.includes("'fa-motion-preview'"));
+ assert.ok(ui.includes("preview.setAttribute('aria-pressed','false')"));
 });
 
 test('design leaderboard still-image failure unregisters the overlay and ignores stale error events',()=>{
