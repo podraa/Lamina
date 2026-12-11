@@ -32,7 +32,7 @@ function profileHistory(games,query){
 function profileScouting(games,query){
  if(query.teams?.length!==1)return null;
  const team=query.teams[0],included=games.filter(g=>g.teams?.includes(team));
- const ids=[...new Set(included.flatMap(g=>Array.isArray(g.scoutingLineups)?g.scoutingLineups.filter(l=>g.teams[g.scoutingLineups.indexOf(l)]===team).map(l=>l.franchiseId):[]).filter(Boolean))];
+ const ids=[...new Set(included.flatMap(g=>Array.isArray(g.scoutingLineups)?g.scoutingLineups.filter(l=>l.franchiseName===team).map(l=>l.franchiseId):[]).filter(Boolean))];
  if(ids.length!==1)return null;
  return {franchiseId:ids[0],performance:{status:included.some(g=>!Array.isArray(g.scoutingLineups)||g.unresolvedRosterForms)?'partial':'projected',scoutingGames:included.filter(g=>Array.isArray(g.scoutingLineups)).map(g=>({id:g.id,week:g.week,lineups:g.scoutingLineups}))}};
 }
