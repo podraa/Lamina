@@ -228,7 +228,7 @@ function render(root,data,ui){
    const preview=el('section','prep-replacement-preview'),previewBody=el('div','prep-replacement-body'),previewStatus=el('p','small muted');
    let evidence=null,previewLoading=false,previewStarted=false,previewTarget=theirs[0]?.name??null,previewMoveLoading=false,previewMoveReady=false;
    const speedScenario={mode:'off',level:50,ours:32,theirs:32,ourNature:1.1,theirNature:1.1,ourMods:{},theirMods:{},trick:false};
-   const damageScenario={enabled:false,mode:'champions',level:50,direction:'out',mon:null,type:'',category:'physical',power:80,attackPoints:32,defensePoints:0,hpPoints:0,attackNature:1,defenseNature:1,critical:false,burn:false};
+   const damageScenario={enabled:false,mode:'champions',level:50,direction:'out',mon:null,type:'',category:'physical',power:80,attackPoints:32,defensePoints:0,hpPoints:0,attackNature:1,defenseNature:1,attackStage:0,defenseStage:0,critical:false,burn:false};
    const permitted=()=>valid()&&run===token&&ui.canAudit?.();
    const openPreview=btn('Open opponent-first worksheet preview',async()=>{
     if(!permitted()||previewLoading)return;
@@ -343,7 +343,7 @@ function render(root,data,ui){
     }planning.append(planRoster);
     if(privateAllowed)planning.append(btn('Go to private notes and save',()=>{worksheetNotes.scrollIntoView({block:'center'});worksheetNotes.focus({preventScroll:true});}));
     else planning.append(el('small','muted','Comparison only. No private worksheet writes for another franchise.'));
-    const damage=el('section','prep-preview-coverage');damage.append(el('h4','','Damage scenarios'),el('p','small muted','Champions stat-point, neutral single-hit baseline only. Enter an explicit fixed-power attack; no ability, item, field, variable-power, multi-hit or move-specific effects. Not a league-validated damage calculator.'));
+    const damage=el('section','prep-preview-coverage');damage.append(el('h4','','Damage scenarios'),el('p','small muted','Champions stat-point, neutral single-hit baseline only. Enter an explicit fixed-power attack; No ability, item, field, variable-power, multi-hit or move-specific effects. Critical hits ignore negative attacking stages and positive defending stages. Not a league-validated damage calculator.'));
     const launch=btn(damageScenario.enabled?'Hide baseline':'Open fixed-power baseline',()=>{damageScenario.enabled=!damageScenario.enabled;previewPaint();});launch.setAttribute('aria-expanded',String(damageScenario.enabled));damage.append(launch);
     if(damageScenario.enabled){
      const controls=el('div','prep-preview-controls'),choose=(label,entries,value,change)=>{const n=el('select');for(const [v,t] of entries)n.append(new Option(t,String(v)));n.value=String(value);n.addEventListener('change',()=>{change(n.value);previewPaint();});controls.append(select(n,label));return n;};
@@ -361,6 +361,9 @@ function render(root,data,ui){
      const natures=[[0.9,'Negative'],[1,'Neutral'],[1.1,'Positive']];
      choose('Attack nature',natures,damageScenario.attackNature,v=>damageScenario.attackNature=Number(v));
      choose('Defense nature',natures,damageScenario.defenseNature,v=>damageScenario.defenseNature=Number(v));
+     const stages=Array.from({length:13},(_,i)=>[i-6,String(i-6)]);
+     choose('Attack stage',stages,damageScenario.attackStage,v=>damageScenario.attackStage=Number(v));
+     choose('Defense stage',stages,damageScenario.defenseStage,v=>damageScenario.defenseStage=Number(v));
      for(const [key,label] of [['critical','Critical hit'],['burn','Attacker burned']]){const b=btn(label,()=>{damageScenario[key]=!damageScenario[key];previewPaint();});b.setAttribute('aria-pressed',String(damageScenario[key]));controls.append(b);}
      damage.append(controls);
      const levelClause=damageScenario.mode==='champions-level',out=W.championsDamage({...damageScenario,attacker,defender,level:levelClause?damageScenario.level:50,levelClause},M);
