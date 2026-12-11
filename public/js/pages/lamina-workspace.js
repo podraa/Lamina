@@ -115,7 +115,7 @@ async function hydratePreferences(){
  try{const p=await fetchPreferences(league);if(scope!==currentScope()||!p)return;
  setTheme(p.theme||store.get(accountKey('theme'),'snowfall'),false);
  const sprite=p.spriteStyle||store.get(accountKey('sprite'),'3d');window.SBL.pokemon.setSpriteStyle(sprite,false);store.set(accountKey('sprite'),window.SBL.pokemon.getSpriteStyle());
- const animated=typeof p.animatedSprites==='boolean'?p.animatedSprites:store.get(accountKey('animated-sprites'),'off')==='on';window.SBL.pokemon.setAnimatedSprites(animated);store.set(accountKey('animated-sprites'),animated?'on':'off');
+ const animated=p.animatedSprites!==false;window.SBL.pokemon.setAnimatedSprites(animated);store.set(accountKey('animated-sprites'),animated?'on':'off');
  if(Array.isArray(p.themeFavorites))saveAccountList('favorites',p.themeFavorites);
  if(Array.isArray(p.themeRecent))saveAccountList('recent',p.themeRecent);
  if(Array.isArray(p.watchlist))store.set(watchKey(),JSON.stringify(p.watchlist));
@@ -2253,7 +2253,7 @@ async function initialise(){
    if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
    const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
    if(!memberships.length){location.replace('/auth-pilot.html?mode=join');return;}
-   setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);window.SBL.pokemon.setAnimatedSprites(store.get(accountKey('animated-sprites'),'off')==='on');
+   setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);window.SBL.pokemon.setAnimatedSprites(store.get(accountKey('animated-sprites'),'on')==='on');
    const requested=params.get('league')||store.get(accountKey('last-league'),LEAGUE_DEFAULT);
    const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];
    if(params.has('league')&&selected.leagueId!==requested)throw Error('Requested league is not available to this account');
