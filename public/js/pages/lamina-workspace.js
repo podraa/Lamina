@@ -1058,7 +1058,7 @@ function renderReplays(root,data){
 function renderPrep(root,data){
  renderAnalyticsNav(root,'prep');
  const scope=currentScope();
- window.SBL.laminaPrep.render(root,data,{el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,valid:()=>scope===currentScope()&&s.view==='prep',notes:()=>renderPrepNotes(data),state:uiState('prep')});
+ window.SBL.laminaPrep.render(root,data,{el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,valid:()=>scope===currentScope()&&s.view==='prep',notes:()=>renderPrepNotes(data),state:uiState('prep'),openProfile:(mon,team)=>void openWorkspaceAnalysis({...data,season:data.rosters?.season},a=>a.profile(mon,team))});
 }
 function renderPrepNotes(data){
  const synced=data.note?.source==='cloudflare-d1'&&data.note.seasonId===data.team?.season?.id;
