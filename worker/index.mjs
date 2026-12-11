@@ -188,6 +188,10 @@ export default {
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handlePreferences}=await import('./lamina-preferences.mjs');return handlePreferences(request,env,ctx,getPilotSession);
     }
+    if (url.pathname.startsWith('/api/pilot/personal/worksheet/')) {
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handleWorksheet}=await import('./lamina-worksheet.mjs');return handleWorksheet(request,env,ctx,getPilotSession);
+    }
     if (url.pathname.startsWith('/api/pilot/personal/prep-items/')) {
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handlePrepItems}=await import('./lamina-prep-items.mjs');return handlePrepItems(request,env,ctx,getPilotSession);
