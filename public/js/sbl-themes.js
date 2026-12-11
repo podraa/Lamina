@@ -144,6 +144,34 @@
     }
     return t;
   }
+  // Workspace foreground roles: keep the chosen surfaces, only adjust text
+  // colours when they do not meet contrast on all ordinary palette surfaces.
+  function workspacePalette(theme){
+    const t=normalizeTheme(theme),surfaces=[t.bg,t.panel,t.panelAlt];
+    const minimum=(color,backgrounds)=>Math.min(...backgrounds.map(bg=>contrast(color,bg)));
+    function readable(color,backgrounds,ratio=4.5){
+      if(minimum(color,backgrounds)>=ratio)return color;
+      const options=[];
+      for(const target of ['#000000','#ffffff']){
+        for(let step=1;step<=100;step++){
+          const candidate=mixHex(color,target,step/100);
+          if(minimum(candidate,backgrounds)>=ratio){options.push({candidate,step});break;}
+        }
+      }
+      if(options.length)return options.sort((a,b)=>a.step-b.step)[0].candidate;
+      return ['#000000','#ffffff'].sort((a,b)=>minimum(b,backgrounds)-minimum(a,backgrounds))[0];
+    }
+    const dark=relativeLuminance(t.panel)<.179;
+    const ink=readable(t.text,surfaces),muted=readable(t.textDim,surfaces),accent=readable(t.accent,surfaces);
+    const accentInk=readable(t.accentText,[accent]);
+    const roles={bg:t.bg,surface:t.panel,'surface-2':t.panelAlt,'surface-3':t.panelAlt,ink,muted,line:t.border,accent,'accent-ink':accentInk,'accent-2':readable(t.accent2||t.accent,surfaces),focus:accent,chip:t.panelAlt,'chip-ink':ink,rail:t.panel,'rail-ink':ink,'control-line':readable(t.border,[t.panel,t.panelAlt],3)};
+    for(const [name,seed] of Object.entries(dark?{green:'#89dbaf',amber:'#f4cf85',red:'#ff9da8'}:{green:'#176f52',amber:'#855900',red:'#a62e42'})){
+      const soft=mixHex(t.panel,seed,dark?.12:.09);
+      roles[name]=readable(seed,[...surfaces,soft]);
+      roles[name+'-soft']=soft;
+    }
+    return {dark,roles};
+  }
   function favoriteIds(){return readJSON(FAVORITES_KEY,[]).filter(id=>typeof id==='string')}
   function recentIds(){return readJSON(RECENT_KEY,[]).filter(id=>typeof id==='string')}
   function setFavorites(ids){writeJSON(FAVORITES_KEY,[...new Set(ids)])}
@@ -681,6 +709,7 @@
   // their own theme state/apply functions.
   window.SBLTheme = {
     list: () => THEMES.map(normalizeTheme),
+    workspacePalette,
     getSavedId: () => read(THEME_KEY,'amber'),
     getCustom: () => custom(),
     getFavorites: () => favoriteIds(),

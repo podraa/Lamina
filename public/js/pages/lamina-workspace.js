@@ -116,9 +116,8 @@ function setTheme(value,sync=true){
  const legacy={trainer:'snowfall',clubhouse:'lavender-light'};
  const palette=window.SBLTheme.resolve(value==='custom'?'snowfall':legacy[value]||value||'snowfall');
  s.theme=palette.id;document.body.dataset.theme='palette';
- const map={bg:'bg',surface:'panel','surface-2':'panelAlt','surface-3':'panelAlt',ink:'text',muted:'textDim',line:'border',accent:'accent','accent-ink':'accentText','accent-2':'accent2',focus:'accent',chip:'panelAlt','chip-ink':'text',rail:'panel','rail-ink':'text'};
- for(const [key,field] of Object.entries(map))if(/^#[0-9a-f]{6}$/i.test(palette[field]||''))document.body.style.setProperty('--'+key,palette[field]);
- const dark=parseInt(palette.bg.slice(1,3),16)+parseInt(palette.bg.slice(3,5),16)+parseInt(palette.bg.slice(5,7),16)<384;
+ const {roles,dark}=window.SBLTheme.workspacePalette(palette);
+ for(const [key,color] of Object.entries(roles))if(/^#[0-9a-f]{6}$/i.test(color||''))document.body.style.setProperty('--'+key,color);
  document.body.dataset.paletteMode=dark?'dark':'light';document.documentElement.style.colorScheme=dark?'dark':'light';
  $('themeSelect').value=palette.id;if(s.profile?.accountId)store.set(accountKey('theme'),palette.id);
  const trigger=$('themePickerButton');if(trigger){trigger.textContent=palette.name;trigger.style.setProperty('--palette-dot',palette.accent);}
