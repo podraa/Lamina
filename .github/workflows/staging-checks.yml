@@ -46,6 +46,7 @@ jobs:
           path: |
             public/parser-v2.34.js
             public/parser-v2.35.js
+            public/parser-v2.36.js
             worker/lamina-luck-*.mjs
             tools/audit-luck-private-corpus.mjs
           if-no-files-found: error
