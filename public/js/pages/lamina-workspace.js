@@ -47,13 +47,14 @@ function icon(availability='unknown',name='?',style){
  paintWorkspaceSprite(k,name,style);return k;
 }
 function paintWorkspaceSprite(k,name,style){
- const urls=window.SBL?.pokemon?.spriteUrlCandidates?.(name,style)||[];
+ window.LaminaVisibleSprites?.unregister(k);
+ const urls=window.SBL?.pokemon?.staticSpriteUrlCandidates?.(name,style)||[];
  if(!urls.length){k.textContent=name.slice(0,1).toUpperCase();return;}
  const img=el('img','workspace-sprite');img.alt='';img.loading=style==='broadcast'?'eager':'lazy';img.decoding='async';
  let i=0;
- const source=()=>{img.dataset.animatedSprite=String(urls[i].toLowerCase().endsWith('.gif'));img.src=urls[i];};
+ const source=()=>{img.src=urls[i];};
  img.addEventListener('error',()=>{if(img.parentNode!==k)return;if(++i<urls.length)source();else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
- k.replaceChildren(img);source();
+ k.replaceChildren(img);source();if(!style)window.LaminaVisibleSprites?.register(k,name);
 }
 function refreshWorkspaceSprites(){
  renderedViews.clear();
@@ -62,6 +63,7 @@ function refreshWorkspaceSprites(){
   paintWorkspaceSprite(n,n.dataset.spriteName);
  });
  document.querySelectorAll('[data-crest-sprites]').forEach(n=>{try{paintCrest(n,JSON.parse(n.dataset.crestSprites),n.dataset.crestLabel);}catch{}});
+ window.LaminaVisibleSprites?.refresh();
 }
 function tag(text,kind=''){return el('span','chip '+kind,text);}
 function line(label,value){
@@ -951,10 +953,11 @@ function franchiseCrest(team,name){
 }
 function paintCrest(node,names,name){
  const fallback=()=>{node.replaceChildren(el('span','ladder-initial',String(name||'?').slice(0,1).toUpperCase()));};
- const candidates=[...new Set(names.flatMap(mon=>window.SBL?.pokemon?.spriteUrlCandidates?.(mon)||[]))];
+ window.LaminaVisibleSprites?.unregister(node);
+ const candidates=[...new Set(names.flatMap(mon=>window.SBL?.pokemon?.staticSpriteUrlCandidates?.(mon)||[]))];
  if(!candidates.length){fallback();return;}
  const img=el('img','franchise-crest-img');img.alt='';img.loading='lazy';img.decoding='async';let i=0;
- img.addEventListener('error',()=>{if(img.parentNode!==node)return;if(++i<candidates.length)img.src=candidates[i];else fallback();});node.replaceChildren(img);img.src=candidates[0];
+ img.addEventListener('error',()=>{if(img.parentNode!==node)return;if(++i<candidates.length)img.src=candidates[i];else fallback();});node.replaceChildren(img);img.src=candidates[0];if(names[0])window.LaminaVisibleSprites?.register(node,names[0]);
 }
 function renderReplayReprocess(root,info){
  const scope=currentScope(),leagueId=info.league.leagueId,seasonId=info.season.id;
