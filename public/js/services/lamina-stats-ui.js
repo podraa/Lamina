@@ -6,6 +6,24 @@ const numeric=x=>typeof x==='number'&&Number.isFinite(x)?x:0;
 const ident=x=>{let id=String(x??'').trim().toLowerCase().replace(/[’']/g,'').replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/[.:_]/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');const regional=id.match(/^(alolan|galarian|hisuian)-(.+)$/);if(regional){const suffix={alolan:'alola',galarian:'galar',hisuian:'hisui'}[regional[1]];if(!regional[2].endsWith('-'+suffix))id=regional[2]+'-'+suffix;}if(/^(?:squawkabilly-?b|squawkabilly-?blue(?:-?plumage)?)$/.test(id))return 'squawkabilly-blue';if(/^squawkabilly-?(?:green)(?:-?plumage)?$/.test(id))return 'squawkabilly';const plumage=id.match(/^squawkabilly-?(yellow|white)(?:-?plumage)?$/);if(plumage)return 'squawkabilly-'+plumage[1];if(/^maushold-(?:four|three)$/.test(id))return 'maushold';if(/^dudunsparce-(?:two|three)-segment$/.test(id))return 'dudunsparce';return id.replace(/^mega-(.+?)(?:-([xyz]))?$/,'$1-mega-$2').replace(/-$/,'').replace(/-mega([xyz])$/,'-mega-$1').replace(/^primal-(kyogre|groudon)$/,'$1-primal');};
 const base=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');
 const columns=['games','sentInGames','sentOut','kills','deaths','assists','damageDealt','damageTaken','directDamage','indirectDamage','damageHealed','healingProvided'];
+// Season overview: compare recorded health changes without mixing source and recipient credit.
+function healthOverview(games){
+ const covered=games.filter(g=>g.hpFlow),partial=covered.length!==games.length||covered.some(g=>g.hpFlow.unknownEvents>0||g.hpFlow.limited||g.unresolvedRosterForms);
+ const all=covered.flatMap(g=>g.hpFlow.rows||[]),redistributed=all.filter(x=>x.category==='HP redistribution').reduce((n,x)=>n+numeric(x.amount),0);
+ function summarize(direction,role){
+   const rows=all.filter(x=>x.direction===direction&&x.category!=='HP redistribution'),categories=new Map(),ranks=new Map();
+   let total=0,unassigned=0;
+   for(const x of rows){
+     const amount=numeric(x.amount);total+=amount;
+     const c=categories.get(x.category)||{label:x.category,amount:0};c.amount+=amount;categories.set(x.category,c);
+     const formId=x[role+'FormId'],team=x[role+'Team'],species=x[role];
+     if(!formId||!team||!species){unassigned+=amount;continue;}
+     const key=JSON.stringify([formId,team]),r=ranks.get(key)||{formId,species,teams:[team],amount:0};r.amount+=amount;ranks.set(key,r);
+   }
+   return {total,unassigned,categories:[...categories.values()].sort((a,b)=>b.amount-a.amount||a.label.localeCompare(b.label)),ranked:[...ranks.values()].filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount||a.species.localeCompare(b.species)||a.teams[0].localeCompare(b.teams[0]))};
+ }
+ return {covered:covered.length,selected:games.length,partial,redistributed,damage:summarize('damage','source'),recovery:summarize('healing','target')};
+}
 function aggregate(games,byTeam=true){
  const out=new Map();
  for(const g of games)for(const m of g.pokemon||[]){
@@ -703,7 +721,48 @@ function render(root,data,u,{analysisOnly=false}={}){
    });
  }
  function flowBoard(parent){
-   const result=section(parent,'Damage & Recovery','Explore recorded health changes across the season.');
+   const result=section(parent,'Damage & Recovery','How HP was lost and restored across the selected battles.');
+   const model=healthOverview(games),overview=el('div','health-overview');
+   const hp=x=>format(x/100,1);
+   const coverage=el('p','small muted health-overview-coverage',model.covered+' of '+model.selected+' replays have health tracking'+(model.partial?' · Incomplete records':'')+' · Values in full HP bars (100% = one bar).');
+   result.append(coverage);
+   const column=(key,title,subtitle,rankTitle,rankHint,summary)=>{
+     const panel=el('section','health-overview-column');panel.dataset.healthOverview=key;
+     const head=el('div','health-overview-head'),total=el('div','health-overview-total');
+     head.append(el('h3','',title),el('p','small muted',subtitle));
+     total.append(el('strong','',model.covered?hp(summary.total):'—'),el('small','muted','HP bars'));
+     panel.append(head,total);
+     const breakdown=el('div','health-overview-breakdown');
+     breakdown.append(el('h4','','How it happened'));
+     if(!summary.categories.length)breakdown.append(el('p','small muted','No recorded changes.'));
+     for(const c of summary.categories){
+       const row=el('div','health-overview-category'),label=el('div','health-overview-category-label'),track=el('div','health-overview-track'),fill=el('span');
+       const share=summary.total>0?c.amount/summary.total*100:0;
+       label.append(el('span','',c.label),el('strong','',hp(c.amount)),el('small','muted',format(share)+'%'));
+       fill.style.width=Math.max(0,Math.min(100,share))+'%';track.append(fill);row.append(label,track);breakdown.append(row);
+     }
+     panel.append(breakdown);
+     const ranks=el('div','health-overview-leaders');
+     ranks.append(el('h4','',rankTitle),el('p','small muted',rankHint));
+     if(!summary.ranked.length)ranks.append(el('p','small muted','No verified Pokémon to rank.'));
+     for(const [i,m] of summary.ranked.slice(0,5).entries()){
+       const row=el('div','health-overview-leader'),identity=el('div','health-overview-identity');
+       identity.append(monLabel(m,()=>profile(m,games)),el('small','muted',m.teams[0]));
+       row.append(el('small','muted',String(i+1)),identity,el('strong','',hp(m.amount)));ranks.append(row);
+     }
+     if(summary.unassigned>0)ranks.append(el('p','small muted health-overview-unassigned',hp(summary.unassigned)+' HP bars with unverified '+(key==='damage'?'source':'recipient')+' identity; not ranked.'));
+     panel.append(ranks);overview.append(panel);
+   };
+   column('damage','Damage','Total actual HP lost','Largest recorded damage sources','Includes verified self-inflicted losses; not KO credit.',model.damage);
+   column('recovery','Recovery','Total actual HP restored','Most HP recovered','Ranked by the Pokémon receiving healing.',model.recovery);
+   result.append(overview);
+   if(model.redistributed>0)result.append(el('p','small muted health-overview-coverage',hp(model.redistributed)+' HP bars of absolute redistribution changes are recorded separately, not counted as damage or recovery.'));
+   const explorer=reveal(result,'Explore individual effects, Pokémon and interactions',body=>flowExplorer(body));
+   explorer.classList.add('health-overview-explorer');explorer.dataset.healthExplorer='true';
+   parent.append(result);
+ }
+ function flowExplorer(parent){
+   const result=section(parent,'Health change explorer','Inspect effects, source and recipient attribution, and individual interactions.');
    state.controls=state.controls||{};
    const saved=state.controls['hp-flow-v2']||(state.controls['hp-flow-v2']={direction:'damage',category:'all',group:'effect'});
    const tabs=el('div','stat-story-controls health-flow-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Health change');
@@ -991,5 +1050,5 @@ function render(root,data,u,{analysisOnly=false}={}){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='replays')replays(body);else leaderboardHub(body,key);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,profileHistory,profileScouting,battleSourceGroups,rosterUtilisation,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
+window.LaminaStatsUI={healthOverview,render,profileHistory,profileScouting,battleSourceGroups,rosterUtilisation,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
