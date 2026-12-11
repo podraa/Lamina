@@ -4,6 +4,7 @@
 import {calculate,Pokemon,Move,Field,Generations} from '@smogon/calc';
 import {catalogueProfiles,catalogueLearnset,openCatalogue} from './lamina-catalogue.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey} from './lamina-ownership.mjs';
 const gen=Generations.get(9),stats=['hp','atk','def','spa','spd','spe'];
 const mechanicsVersion='smogon-calc@0.11.0/gen9';
@@ -86,6 +87,15 @@ export async function handleBattleMechanics(req,env,ctx,getSession){
  if(req.headers.get('origin')!==new URL(req.url).origin||!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return reply(403,{error:'Invalid origin or content type'});
  try{const session=await getSession(req,env,ctx),u=session?.user;if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
  const raw=await req.text();if(raw.length>16000)return reply(413,{error:'Scenario too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
- const r=await calculateMatchup(env.AUTH_DB,p,await openCatalogue(env,new URL(req.url).origin));return reply(r.status,r.body);
+ // No authoritative league mechanics registry exists yet. Only an explicit
+ // standard Gen 9 sandbox is supported; never treat an observed replay
+ // format or catalogue match as proof of the league rules.
+ if(!p||p.ruleset!=='standard-gen9-singles-sandbox'||typeof p.leagueId!=='string'||typeof p.seasonId!=='string')return reply(422,{error:'League mechanics are unverified. Choose the standard Gen 9 sandbox explicitly.'});
+ if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(p.leagueId)||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(p.seasonId))return reply(400,{error:'Invalid league or season'});
+ const access=await loadPilotLeague(env.AUTH_DB,u.id,u.email,p.leagueId);
+ if(access.status!==200)return reply(access.status,access.body);
+ if(!access.body.seasons.some(s=>s.seasonId===p.seasonId&&s.seasonStatus==='active'))return reply(409,{error:'Season changed; refresh the matchup'});
+ const r=await calculateMatchup(env.AUTH_DB,p,await openCatalogue(env,new URL(req.url).origin));
+ return reply(r.status,r.status===200?{...r.body,ruleset:p.ruleset,leagueMechanicsVerified:false}:r.body);
  }catch{return reply(503,{error:'Battle calculator unavailable'});}
 }
