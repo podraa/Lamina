@@ -44,12 +44,23 @@ function link(text,url,cls='link-action'){
 function icon(availability='unknown',name='?',style){
  const k=el('span','mon-glyph '+availability);
  k.setAttribute('aria-hidden','true');k.dataset.spriteName=name;if(style)k.dataset.spriteOverride=style;
+ paintWorkspaceSprite(k,name,style);return k;
+}
+function paintWorkspaceSprite(k,name,style){
  const urls=window.SBL?.pokemon?.spriteUrlCandidates?.(name,style)||[];
- if(!urls.length){k.textContent=name.slice(0,1).toUpperCase();return k;}
+ if(!urls.length){k.textContent=name.slice(0,1).toUpperCase();return;}
  const img=el('img','workspace-sprite');img.alt='';img.loading=style==='broadcast'?'eager':'lazy';img.decoding='async';
  let i=0;
- img.addEventListener('error',()=>{if(++i<urls.length)img.src=urls[i];else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
- k.append(img);img.src=urls[0];return k;
+ const source=()=>{img.dataset.animatedSprite=String(/\\.gif(?:$|\\?)/i.test(urls[i]));img.src=urls[i];};
+ img.addEventListener('error',()=>{if(img.parentNode!==k)return;if(++i<urls.length)source();else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
+ k.replaceChildren(img);source();
+}
+function refreshWorkspaceSprites(){
+ renderedViews.clear();
+ document.querySelectorAll('[data-sprite-name]:not([data-sprite-override])').forEach(n=>{
+  if(n.closest('.bd-desk'))return;
+  paintWorkspaceSprite(n,n.dataset.spriteName);
+ });
 }
 function tag(text,kind=''){return el('span','chip '+kind,text);}
 function line(label,value){
@@ -101,6 +112,7 @@ async function hydratePreferences(){
  try{const p=await fetchPreferences(league);if(scope!==currentScope()||!p)return;
  setTheme(p.theme||store.get(accountKey('theme'),'snowfall'),false);
  const sprite=p.spriteStyle||store.get(accountKey('sprite'),'3d');window.SBL.pokemon.setSpriteStyle(sprite,false);store.set(accountKey('sprite'),window.SBL.pokemon.getSpriteStyle());
+ const animated=typeof p.animatedSprites==='boolean'?p.animatedSprites:store.get(accountKey('animated-sprites'),'off')==='on';window.SBL.pokemon.setAnimatedSprites(animated);store.set(accountKey('animated-sprites'),animated?'on':'off');
  if(Array.isArray(p.themeFavorites))saveAccountList('favorites',p.themeFavorites);
  if(Array.isArray(p.themeRecent))saveAccountList('recent',p.themeRecent);
  if(Array.isArray(p.watchlist))store.set(watchKey(),JSON.stringify(p.watchlist));
@@ -631,7 +643,7 @@ function renderRosters(root,data){
    if(requested===t.franchiseName&&displayed===t.franchiseName)return;
    const was=displayed;requested=t.franchiseName;
    // Warm only the incoming roster; avoid animation on individual sprites.
-   for(const mon of t.pokemon){const src=window.SBL?.pokemon?.spriteUrlCandidates?.(mon.name)?.[0];if(src){const image=new Image();image.src=src;}}
+   for(const mon of t.pokemon){const src=window.SBL?.pokemon?.spriteUrlCandidates?.(mon.name,window.SBL.pokemon.getSpriteStyle())?.[0];if(src){const image=new Image();image.src=src;}}
    const update=()=>{
    displayed=t.franchiseName;
    s.selected=t.franchiseName;uiState('rosters').selected=t.franchiseName;
@@ -1385,10 +1397,19 @@ function renderMvpOverview(root,data,{settings=false}={}){
  identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',s.userPreview?'Coach preview':activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
  const choices=el('div','sprite-choice-grid');
  for(const [style,title,description] of [['3d','HOME','Modern artwork'],['2d','Gen 5','Classic pixel sprites']]){
-   const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style,false);store.set(accountKey('sprite'),style);void persistPreference({spriteStyle:style}).catch(()=>{});renderedViews.clear();document.querySelectorAll('[data-sprite-name]:not([data-sprite-override])').forEach(n=>n.replaceWith(icon(n.classList.contains('available')?'available':n.classList.contains('taken')?'taken':'unknown',n.dataset.spriteName)));for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));},'sprite-choice');
+   const b=btn('',()=>{window.SBL.pokemon.setSpriteStyle(style,false);store.set(accountKey('sprite'),style);void persistPreference({spriteStyle:style}).catch(()=>{});refreshWorkspaceSprites();for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.spriteStyle===style));},'sprite-choice');
    b.dataset.spriteStyle=style;b.setAttribute('aria-pressed',String(window.SBL.pokemon.getSpriteStyle()===style));b.append(icon('taken','Pikachu',style),append(el('div'),el('strong','',title),el('small','muted',description)));choices.append(b);
  }
- sprite.panel.append(choices);shell.append(identity.panel,sprite.panel);root.append(shell);
+ const motionRow=el('div','account-sprite-motion'),motionCopy=append(el('div'),el('strong','','Animated sprites'),el('small','muted','Use animated Pokémon where available. Your chosen style is the fallback. Reduced motion and data saver take priority.'));
+ const motionToggle=btn('',async()=>{if(!s.profile?.accountId)return;const account=s.profile.accountId,prior=window.SBL.pokemon.getAnimatedSprites(),next=!prior;
+  window.SBL.pokemon.setAnimatedSprites(next);store.set(accountKey('animated-sprites'),next?'on':'off');refreshWorkspaceSprites();paintMotion();motionToggle.disabled=true;
+  try{await persistPreference({animatedSprites:next});}catch{if(s.profile?.accountId===account){window.SBL.pokemon.setAnimatedSprites(prior);store.set(accountKey('animated-sprites'),prior?'on':'off');refreshWorkspaceSprites();paintMotion();}}
+  finally{if(s.profile?.accountId===account)motionToggle.disabled=false;}
+ },'small-button account-sprite-switch');
+ motionToggle.setAttribute('role','switch');motionToggle.setAttribute('aria-label','Animated sprites');
+ function paintMotion(){const enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=enabled?'On':'Off';motionToggle.setAttribute('aria-checked',String(enabled));}
+ paintMotion();motionRow.append(motionCopy,motionToggle);
+ sprite.panel.append(choices,motionRow);shell.append(identity.panel,sprite.panel);root.append(shell);
  renderPaletteLibrary(root);
  const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());try{const prefix=notesKey()+'|';for(const k of Object.keys(localStorage))if(k.startsWith(prefix))store.remove(k);}catch{}void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
 }
@@ -2205,7 +2226,8 @@ async function initialise(){
  void fetch('/api/health',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(h=>{if(typeof h?.workspaceRelease==='string'&&/^CP4\.\d+$/.test(h.workspaceRelease))$('workspaceRelease').textContent=h.workspaceRelease+(h.backendCutoverComplete?'':' · Staging');}).catch(()=>{});
  const themeSelect=$('themeSelect');themeSelect.replaceChildren();
  for(const p of themeList())themeSelect.append(new Option(p.name,p.id));
- setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);
+ setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);window.SBL.pokemon.setAnimatedSprites(false);
+ window.matchMedia?.('(prefers-reduced-motion: reduce)')?.addEventListener?.('change',()=>{window.SBL.pokemon.setAnimatedSprites(window.SBL.pokemon.getAnimatedSprites());refreshWorkspaceSprites();});
  document.querySelectorAll('button[data-view]').forEach(button=>{button.addEventListener('click',()=>setView(button.dataset.view));let intent;button.addEventListener('pointerenter',()=>{intent=setTimeout(()=>prefetch(button.dataset.view),100);});button.addEventListener('pointerleave',()=>clearTimeout(intent));button.addEventListener('focus',()=>prefetch(button.dataset.view));});
  installMobileNavigation();installWorkspaceSearch();installPresence();
  $('themePickerButton').addEventListener('click',()=>{const d=$('themePickerDialog'),body=$('themePickerBody');body.replaceChildren();renderPaletteLibrary(body);d.showModal();});
@@ -2221,7 +2243,7 @@ async function initialise(){
    if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
    const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
    if(!memberships.length){location.replace('/auth-pilot.html?mode=join');return;}
-   setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);
+   setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);window.SBL.pokemon.setAnimatedSprites(store.get(accountKey('animated-sprites'),'off')==='on');
    const requested=params.get('league')||store.get(accountKey('last-league'),LEAGUE_DEFAULT);
    const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];
    if(params.has('league')&&selected.leagueId!==requested)throw Error('Requested league is not available to this account');
