@@ -25,7 +25,7 @@ body[data-theme="trainer"]{
   --hero-border:rgba(133,200,216,.35);
   --chip:#204353;--chip-ink:#bae9e7;--green:#72dec0;--green-soft:#164b45;
   --amber:#f0c57b;--amber-soft:#54452e;--red:#ffadb6;--red-soft:#59373e;
-  --canvas-highlight:radial-gradient(ellipse at 83% 0%,rgba(59,137,160,.17),transparent 42%);
+  --canvas-highlight:none;
   --shadow:0 12px 40px rgba(0,0,0,.20);
 }
 body[data-theme="clubhouse"]{
@@ -37,7 +37,7 @@ body[data-theme="clubhouse"]{
   --hero-border:rgba(213,181,217,.6);
   --chip:#f5eaf5;--chip-ink:#804e9c;--green:#268979;--green-soft:#d8f2e9;
   --amber:#926327;--amber-soft:#fff0d1;--red:#ab426d;--red-soft:#ffe1e8;
-  --canvas-highlight:radial-gradient(ellipse at 86% 0%,rgba(244,176,205,.25),transparent 40%);
+  --canvas-highlight:none;
   --shadow:0 9px 34px rgba(128,63,100,.10);
 }
 body{background:var(--bg);color:var(--ink)}
