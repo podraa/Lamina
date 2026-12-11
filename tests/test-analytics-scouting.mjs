@@ -30,3 +30,21 @@ test('bounded scouting projection explicitly flags truncated evidence',()=>{
 });
 
 test('battle sets retain each battle and do not substitute opposing items or absent evidence',()=>{const p=projectReplayFacts([replay('gen9-test-1'),replay('gen9-test-2',{items:false,ability:false})],aliases,{scouting:true});const a=battleSets(p,'a','mew');assert.equal(a.length,2);assert.equal(a.find(x=>x.id==='gen9-test-1').items[0],'Leftovers');assert.equal(a.find(x=>x.id==='gen9-test-2').items,null);assert.equal(battleSets(p,'b','mew')[0].items[0],'Choice Scarf');});
+
+test('current Prep episode never combines an earlier acquisition or unresolved evidence',()=>{
+ const ownership={status:'derived',episodeId:'new',basis:'dated_acquisition',startWeek:3},record=(id,name)=>({formId:'mew',species:'Mew',brought:true,entered:true,moves:[{name,uses:2}],items:[],abilities:[],ownership:id?{status:'derived',episodeId:id}:{status:'unknown',episodeId:null}});
+ const g=(id,week,records)=>({id,week:String(week),lineups:[{franchiseId:'a',previewComplete:true,records}]});
+ const p={status:'projected',prepOwnership:{current:[{franchiseId:'a',formId:'mew',ownership}],partial:false},scoutingGames:[g('old',1,[record('old','Psychic')]),g('new',3,[record('new','Shadow Ball')]),g('unclear',4,[record(null,'Knock Off')]),g('absent',5,[])]};
+ const result=ctx.window.SBL.laminaScouting.currentEpisode(p,'a','mew');
+ assert.equal(result.status,'derived');assert.equal(result.summary.brought,1);assert.equal(result.summary.replays,2);assert.equal(result.summary.moves[0].name,'Shadow Ball');assert.equal(result.summary.moves.length,1);assert.equal(result.earlier,1);assert.equal(result.unknown,1);assert.equal(result.summary.partial,true);assert.equal(result.battles.length,1);assert.equal(result.history.length,2);
+ assert.equal(summarize(p,'a','mew').brought,3);
+ assert.equal(ctx.window.SBL.laminaScouting.currentEpisode({...p,prepOwnership:undefined},'a','mew').summary,null);
+});
+test('ownership metadata is opt-in and only the scouting projection receives it',()=>{
+ const row=replay('gen9-identity');
+ const ordinary=projectReplayFacts([row],aliases,{scouting:true});
+ const enriched=projectReplayFacts([row],aliases,{scouting:true,episodeFor:(f,id,w)=>({status:'derived',episodeId:f.franchiseId+'|'+id+'|'+w})});
+ assert.equal(ordinary.scoutingGames[0].lineups[0].records[0].ownership,undefined);
+ assert.deepEqual(enriched.pokemon,ordinary.pokemon);
+ assert.ok(enriched.scoutingGames[0].lineups[0].records.every(r=>r.ownership?.episodeId.startsWith('a|')));
+});
