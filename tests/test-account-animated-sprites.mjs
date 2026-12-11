@@ -7,6 +7,7 @@ const source=read('public/js/services/pokemon.js');
 function fixture(){
  let reduced=false;const window={matchMedia:()=>({matches:reduced}),navigator:{connection:{saveData:false}}},document={documentElement:{dataset:{}},querySelectorAll:()=>[]},localStorage={getItem:()=>null,setItem:()=>{}};
  vm.runInNewContext(source,{window,document,localStorage});
+ vm.runInNewContext(read('public/js/services/lamina-hd-motion.js'),{window,document});
  return {P:window.SBL.pokemon,document,reduce:v=>{reduced=v},saveData:v=>{window.navigator.connection.saveData=v}};
 }
 test('animation opt-in respects style, exact form, fallback and explicit presentation overrides',()=>{
@@ -17,7 +18,13 @@ test('animation opt-in respects style, exact form, fallback and explicit present
  assert.equal(P.spriteUrlCandidates('Pikachu')[0],'https://play.pokemonshowdown.com/sprites/ani/pikachu.gif');
  assert.deepEqual([...P.spriteUrlCandidates('Pikachu').slice(1)],still);
  const exact=[...P.spriteUrlCandidates('Mega Charizard X')];assert.ok(exact[0].endsWith('/charizard-megax.gif'));assert.ok(exact.every(x=>!x.endsWith('/charizard.gif')&&!x.endsWith('/charizard.png')));
- assert.ok(P.spriteUrlCandidates('Garchomp-Mega-Z')[0].endsWith('/garchomp-megaz.gif'));
+ assert.equal(P.animationCandidate('Garchomp-Mega-Z').kind,'webp');
+ assert.ok(P.animationCandidate('Mega Garchomp Z').url.endsWith('/10309.webp'));
+ assert.ok(P.animationCandidate('Mega Crabominable').url.endsWith('/10315.webp'));
+ assert.equal(P.animationCandidate('Garchomp').kind,'gif');
+ assert.equal(P.animationCandidate('Mega Froslass'),null);
+ assert.ok(P.spriteUrlCandidates('Garchomp-Mega-Z').every(x=>!x.endsWith('.webp')&&!x.endsWith('.gif')));
+ assert.ok(P.staticSpriteUrlCandidates('Pikachu').every(x=>x.endsWith('.png')));
  for(const style of ['2d','3d','hd','broadcast'])assert.ok(P.spriteUrlCandidates('Pikachu',style).every(x=>!x.endsWith('.gif')));
  P.setSpriteStyle('2d',false);assert.equal(P.spriteUrlCandidates('Pikachu')[0],'https://play.pokemonshowdown.com/sprites/gen5ani/pikachu.gif');
  reduce(true);assert.ok(P.spriteUrlCandidates('Pikachu').every(x=>!x.endsWith('.gif')));reduce(false);
