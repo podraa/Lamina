@@ -29,7 +29,7 @@
       const name=img.getAttribute('alt')||img.getAttribute('title')||'';applySpriteSource(img,name);
     });
   }
-  function setAnimatedSprites(enabled){accountAnimatedSprites=enabled===true;document.documentElement.dataset.sblAnimatedSprites=String(accountAnimatedSprites);refreshRemoteSprites();return accountAnimatedSprites;}
+  function setAnimatedSprites(enabled){accountAnimatedSprites=enabled===true;document.documentElement.dataset.sblAnimatedSprites=String(accountAnimatedSprites);refreshRemoteSprites();window.LaminaVisibleSprites?.refresh();return accountAnimatedSprites;}
   function getSpriteStyle(){
     if(accountSpriteStyle!==null)return accountSpriteStyle;
     // Keep the existing stored values for backwards compatibility: 3d = HOME,
@@ -41,7 +41,7 @@
     accountSpriteStyle=persist?null:next;
     try { if(persist) localStorage.setItem(SPRITE_PREF_KEY,next); } catch {}
     document.documentElement.dataset.sblSpriteStyle=next;
-    refreshRemoteSprites();
+    refreshRemoteSprites();window.LaminaVisibleSprites?.refresh();
     return next;
   }
   document.documentElement.dataset.sblSpriteStyle=getSpriteStyle();
