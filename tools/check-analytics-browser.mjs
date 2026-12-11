@@ -7,6 +7,9 @@ import preview from '../preview/analytics-worker.mjs';
 import {createWorksheetBrowserFixture} from './analytics-worksheet-browser-fixture.mjs';
 const worksheetFixture=await createWorksheetBrowserFixture();
 const root=resolve('public'),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json'};
+// Each browser run is isolated and awaited sequentially. Keep its fixture mode
+// on the local test server: production HTML intentionally sends no Referer.
+let activeSmoke='',benchPreferenceReads=0;
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1:'+server.address().port);
@@ -14,10 +17,10 @@ const server=createServer(async(req,res)=>{
   // Local deterministic benchmark images: browser runner blocks external hosts.
   // These measure layout/queue overhead, not real CDN transfer or decoder cost.
   if(url.pathname==='/__sprite-fixture.gif'){res.writeHead(200,{'content-type':'image/gif','cache-control':'public, max-age=3600'});res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));return;}
-  const referer=new URL(req.headers.referer||url.href);
-  const bench=referer.searchParams.get('smoke')?.startsWith('sprite-bench-');
-  if(bench&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
-   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({leagueId:url.pathname.split('/').at(-1),theme:'snowfall',spriteStyle:'3d',animatedSprites:referer.searchParams.get('smoke')==='sprite-bench-on',signatures:[]}));return;
+  const bench=activeSmoke.startsWith('sprite-bench-');
+  if(bench&&req.method==='GET'&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
+   benchPreferenceReads++;
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({leagueId:url.pathname.split('/').at(-1),theme:'snowfall',spriteStyle:'3d',animatedSprites:activeSmoke==='sprite-bench-on',signatures:[]}));return;
   }
   if(bench&&url.pathname.startsWith('/api/pilot/read/free-agency/')){
    const leagueId=url.pathname.split('/').at(-1),names=['Pikachu','Charizard','Gengar','Sinistcha','Garchomp','Mega Crabominable','Mega Garchomp Z','Mega Froslass','Mega Clefable','Mega Glimmora','Mega Dragonite','Mega Scrafty'];
@@ -49,6 +52,7 @@ const server=createServer(async(req,res)=>{
      if(!slots.length||!root.querySelector('.fa-grid,.selected-roster-grid,.dv-live'))return;
      if(ready===null)ready=Math.round(performance.now()-start);
      if(performance.now()-start<ready+300)return;
+     if(P.getAnimatedSprites()!==on)throw Error('Benchmark account preference mismatch');
      const m=window.LaminaVisibleSprites.metrics();
      if(m.loading>3||m.webp>3||m.playing+m.loading>(matchMedia('(max-width: 767px)').matches?12:24))throw Error('Animation scheduler cap exceeded');
      if(!on&&(m.loading||m.playing))throw Error('Disabled animation loaded');
@@ -256,7 +260,9 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const host='http://127.0.0.1:'+server.address().port;
 const chrome=process.env.CHROME_BIN||'google-chrome';
 async function run(view,size,markers,smoke=''){
+ activeSmoke=smoke;benchPreferenceReads=0;
  const output=await browserDOM({chrome,size,markers,url:host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')});
+ if(smoke.startsWith('sprite-bench-')&&!benchPreferenceReads)throw Error('Benchmark preference fixture was not read');
  for(const marker of markers)if(!output.includes(marker))throw Error(view+' '+size+' missing '+marker+'\n'+output.match(/<div id="viewRoot"[\s\S]{0,2000}/)?.[0]);
  if(view==='prep'&&/Assess all threats|High threat|Matchup pressure/.test(output))throw Error('Retired threat UI rendered');
  if(smoke.startsWith('sprite-bench-'))console.log('Synthetic sprite benchmark',output.match(/data-sprite-bench="([^"]*)"/)?.[1]?.replaceAll('&quot;','"'));
