@@ -6,6 +6,7 @@ import {analyzeLuckSensitivity,summarizeSensitivity} from './lamina-luck-sensiti
 import {resolveStatusRoll} from './lamina-luck-status.mjs';
 import {reviewOrdinalObservation,summarizeOrdinal} from './lamina-luck-distributions.mjs';
 import {explicitCheck,inspectExplicitChecks} from './lamina-luck-explicit.mjs';
+import {referenceParalysis} from './lamina-luck-format.mjs';
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const validProbability=x=>finite(x)&&x>=0&&x<=1;
 const participant=x=>x&&['p1','p2'].includes(x.side)&&typeof x.pokemon==='string'&&x.pokemon.trim();
@@ -13,11 +14,12 @@ const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const rulesetId=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const kinds=new Set(['accuracy','critical','secondary','paralysis','confusion','protect','sleep','freeze','multihit']);
 const canonical=x=>x===null||typeof x!=='object'?JSON.stringify(x):Array.isArray(x)?'['+x.map(canonical).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}';
-export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5,approvedMechanicsRulesets=[],reviewedEvents=[],replaySha=null,candidateSha=null}={}){
+export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approvedRulesets=[],minimumVariance=5,approvedMechanicsRulesets=[],reviewedEvents=[],replaySha=null,candidateSha=null,formatProfile=ledger?.referenceProfile??'standard-gen9'}={}){
+ const standard=formatProfile==='standard-gen9',par=referenceParalysis(formatProfile);
  if(!Array.isArray(approvedRulesets)||approvedRulesets.some(x=>!rulesetId(x)))throw Error('Expected approved SHA-256 ruleset fingerprints');
- const approved=rulesetId(rulesetFingerprint)&&approvedRulesets.includes(rulesetFingerprint);
+ const approved=standard&&rulesetId(rulesetFingerprint)&&approvedRulesets.includes(rulesetFingerprint);
  if(!Array.isArray(approvedMechanicsRulesets)||approvedMechanicsRulesets.some(x=>!rulesetId(x))||!Array.isArray(reviewedEvents))throw Error('Invalid mechanic review configuration');
- const mechanicsApproved=rulesetId(rulesetFingerprint)&&approvedMechanicsRulesets.includes(rulesetFingerprint)&&rulesetId(replaySha)&&rulesetId(candidateSha);
+ const mechanicsApproved=standard&&rulesetId(rulesetFingerprint)&&approvedMechanicsRulesets.includes(rulesetFingerprint)&&rulesetId(replaySha)&&rulesetId(candidateSha);
  // Proofs are tied to the exact log SHA, row index, category and outcome.
  // They must originate from independent review, not the parser's candidate label.
  const proofs=new Map();
@@ -48,7 +50,7 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
    const k=x.actor.side+'|'+norm(x.actor.pokemon)+'|'+x.turn;
    if(seenPar.has(k)){row.reason='duplicate individual/turn observation';}
    else{
-    seenPar.add(k);row.probability=.75;row.probabilityKind='gen9-standard-assumption';row.classification='conditional';row.reason='requires independent standard-paralysis ruleset review';
+    seenPar.add(k);row.probability=par;row.probabilityKind=standard?'gen9-standard-assumption':formatProfile==='champions-gen9'?'champions-reference-only':'unknown';row.classification=par===null?'unresolved':'conditional';row.reason='requires independent format-specific paralysis ruleset review';
     // The approved fingerprint confirms only the standard paralysis mechanic;
     // it is not permission to promote other conditional observations.
     if(approved&&!ledger.limited&&x.probabilityKind==='gen9-standard-assumption'&&x.probability===.75){
@@ -57,7 +59,7 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
     }
    }
   }
-  if(opposite&&['accuracy','critical','secondary'].includes(x.kind)&&row.classification!=='not-reached'){
+  if(standard&&opposite&&['accuracy','critical','secondary'].includes(x.kind)&&row.classification!=='not-reached'){
    const resolved=resolveStandardProbability(x);
    if(resolved.probability!==null){
     const success=['hit','crit','deterministic-crit','proc-observed'].includes(x.outcome);
@@ -73,7 +75,7 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
     }
    }
   }
-  if(x.target===null&&['confusion','protect','freeze','sleep','multihit'].includes(x.kind)){
+  if(standard&&x.target===null&&['confusion','protect','freeze','sleep','multihit'].includes(x.kind)){
    const resolved=resolveStatusRoll(x);
    row.reason=resolved.reason;
    if(resolved.probability!==null){
@@ -88,14 +90,15 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
     }
    }
   }
-  if(opposite&&['accuracy','critical','secondary'].includes(x.kind))row.sensitivity=analyzeLuckSensitivity(x);
-  if(['sleep','multihit'].includes(x.kind))row.ordinal=reviewOrdinalObservation(x);
-  const protocolCheck=explicitCheck(x);if(protocolCheck)row.protocolCheck={...protocolCheck,verified:false,scope:'explicit observation, ruleset and denominator validation required'};
+  if(!standard&&['accuracy','critical','secondary','protect','freeze','sleep','multihit'].includes(x.kind)&&row.classification!=='not-reached'){row.classification='unresolved';row.probability=null;row.probabilityKind='unknown';row.reason='format-specific mechanics not independently established';}
+  if(standard&&opposite&&['accuracy','critical','secondary'].includes(x.kind))row.sensitivity=analyzeLuckSensitivity(x);
+  if(standard&&['sleep','multihit'].includes(x.kind))row.ordinal=reviewOrdinalObservation(x);
+  const protocolCheck=explicitCheck(x,formatProfile);if(protocolCheck)row.protocolCheck={...protocolCheck,verified:false,scope:'explicit observation, ruleset and denominator validation required'};
   const bucket=counts[row.kind]??={verified:0,conditional:0,unresolved:0,'not-reached':0,'deterministic-observed':0};bucket[row.classification]++;
   rows.push(row);
  }
  // Coverage is of recorded candidates only, not of all simulator RNG calls.
  const total=Object.values(ledger.counts||{}).reduce((n,x)=>n+(Number.isInteger(x)&&x>=0?x:0),0);
  const scored=scoreVerifiedRolls(rolls,{minimumVariance});
- return {version:1,available:true,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,verifiedRandomCandidates:scored.accepted,verifiedDeterministicCandidates:scored.deterministic,recordedCoverage:total?rolls.length/total:null,counts,rows,sensitivity:summarizeSensitivity(rows),ordinal:summarizeOrdinal(rows),explicitChecks:inspectExplicitChecks(ledger.rows),score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
+ return {version:1,available:true,formatProfile,approvedStandardParalysis:approved,limited:!!ledger.limited,recordedCandidates:total,reviewedCandidates:rows.length,verifiedCandidates:rolls.length,verifiedRandomCandidates:scored.accepted,verifiedDeterministicCandidates:scored.deterministic,recordedCoverage:total?rolls.length/total:null,counts,rows,sensitivity:summarizeSensitivity(rows),ordinal:summarizeOrdinal(rows),explicitChecks:inspectExplicitChecks(ledger.rows,formatProfile),score:scored,rankable:false,scope:'offline review; partial evidence, not a complete luck metric'};
 }
