@@ -199,3 +199,11 @@
 .analytics-scouting-set-row{display:grid;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
 .analytics-scouting-set-row>strong{font-size:.85rem}
 @media(max-width:700px){.analytics-coverage-move{grid-template-columns:1fr auto}.analytics-coverage-move small{grid-column:1/-1}.analytics-coverage-types{grid-template-columns:repeat(3,minmax(0,1fr))}.analytics-coverage-type{padding:7px}.analytics-coverage-type small{font-size:.7rem}}
+
+.analytics-plan-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0}
+.analytics-plan-heading h4{margin:0;font-size:1rem}
+.lp-pilot .lp-roster-tile .lp-mon[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
+.lp-pilot .lp-roster-tile .lp-mon:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.analytics-prep-sections{scrollbar-width:thin}
+.analytics-prep-sections .section-tab{white-space:nowrap}
+.analytics-worksheet-save textarea{min-height:100px}
