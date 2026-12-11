@@ -31,5 +31,16 @@ function typeSummary(mons,M){return M.types.map(type=>{
  return row;
 });}
 function speedBenchmarks(base,level,C){const a=C.speed(base,{level,ev:0,nature:1}),b=C.speed(base,{level,ev:252,nature:1}),c=C.speed(base,{level,ev:252,nature:1.1});return [a,b,c,b===null?null:Math.floor(b*1.5),c===null?null:Math.floor(c*1.5)];}
-SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks};
+// Restored offensive scouting baseline, not an optimal moveset or league-verified calc.
+function offensiveCoverage(attacker,opponents,I,M,{category='all',seenOnly=false}={}){
+ const seen=new Set((attacker.observedMoves||[]).map(key)),custom=I.unverifiedCustomForm(attacker);
+ const moves=(attacker.candidateMoves||[]).filter(m=>Number(m.power)>0&&['physical','special'].includes(String(m.category).toLowerCase())&&M.normalizeTypeName(m.type)&&!I.isConditionalMove(m)&&(!(seenOnly||custom)||seen.has(key(m.name)))&&(category==='all'||String(m.category).toLowerCase()===category));
+ const pairs=opponents.map(mon=>({mon,attacks:(I.pair({...attacker,candidateMoves:moves},mon,moves).attacks||[]).filter(a=>!['conditional','ruleset-unverified','observed-untyped','typing-only'].includes(a.evidence))}));
+ const types=M.types.map(type=>{
+   const candidates=moves.filter(m=>M.normalizeTypeName(m.type)===type),targets=pairs.flatMap(({mon,attacks})=>{const options=attacks.filter(a=>a.type===type&&a.multiplier>=2).sort((a,b)=>(b.estimatedPercent??-1)-(a.estimatedPercent??-1));return options.length?[{mon,attack:options[0]}]:[];});
+   return {type,moves:candidates,targets,meaningful:targets.filter(x=>x.attack.estimatedPercent!==null&&x.attack.estimatedPercent>=20).length};
+ });
+ return {custom,types,pairs,moves};
+}
+SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks,offensiveCoverage};
 })();
