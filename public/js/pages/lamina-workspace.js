@@ -379,7 +379,7 @@ async function refreshView(force=false){
    else if(view==='prep'){
      // Local, read-only admin measurement. Never transmit or persist telemetry.
      const prepAudit=canSiteAdmin()?{startedAt:globalThis.performance.now()}:null;
-     const scout=async()=>{const start=globalThis.performance.now();try{return await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1');}catch{return null;}finally{if(prepAudit)prepAudit.scoutingReadMs=Math.round(globalThis.performance.now()-start);}};
+     const scout=async()=>{const start=globalThis.performance.now();try{return await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1'+(prepAudit?'&prepIdentity=1':''));}catch{return null;}finally{if(prepAudit)prepAudit.scoutingReadMs=Math.round(globalThis.performance.now()-start);}};
      const [rosters,team,note,performance,fixtures]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),scout(),readSection('season',force).catch(()=>null)]);
      const scopedPerformance=performance?.league?.leagueId===league&&performance?.season?.id===rosters?.season?.id?performance:null;
      if(prepAudit){prepAudit.scoutingJsonBytes=scopedPerformance?new TextEncoder().encode(JSON.stringify(scopedPerformance)).length:null;prepAudit.scoutingGames=scopedPerformance?.scoutingGames?.length??null;prepAudit.scoutingSource=scopedPerformance?.source??null;}
