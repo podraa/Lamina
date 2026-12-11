@@ -133,3 +133,106 @@ body{font-size:var(--ui-body);line-height:1.55}
   .fixture-week-head{align-items:flex-start}
 }
 @media(max-width:380px){.filter-grid{grid-template-columns:1fr}}
+
+/* Shared workspace finish. Match the same hierarchy, rhythm and controls across
+   operational views. Broadcast slides and their artwork are deliberately excluded. */
+:root{
+  --ui-space-xs:.375rem;--ui-space-sm:.625rem;--ui-space-md:1rem;
+  --ui-control-radius:.5rem;--ui-card-radius:.75rem;--ui-metric-size:clamp(1.25rem,2.2vw,1.75rem);
+}
+#viewRoot :is(.panel,.stat-insight-card,.analytics-flow-panel,.analytics-contribution-lane,.analytics-leader-grid .analytics-leader-card):not(.bd-desk *){
+  border-radius:var(--ui-card-radius);min-width:0
+}
+#viewRoot :is(.panel .subtitle,.lp-widget .subtitle):not(.bd-desk *){
+  font-size:var(--ui-label);line-height:1.55;margin-bottom:var(--ui-gap);max-width:80ch
+}
+#viewRoot :is(.panel .panel-title,.lp-widget .panel-title):not(.bd-desk *){
+  padding-bottom:var(--ui-space-sm);gap:var(--ui-space-sm)
+}
+#viewRoot :is(.panel h3,.lp-widget .panel-title h3):not(.bd-desk *){
+  font-size:var(--ui-card-title);line-height:1.35;font-weight:650
+}
+#viewRoot :is(.section-pane,.stat-board-content,.analytics-overview-body) > h3{
+  font-size:var(--ui-section-title);line-height:1.35;letter-spacing:-.02em;margin:0
+}
+#viewRoot .stat-readable .stat-season-heading{margin:0 0 var(--ui-gap)}
+#viewRoot .stat-readable .stat-season-heading h2{font-size:var(--ui-section-title);line-height:1.3}
+#viewRoot :is(.analytics-overview-body,.analytics-leader-grid,.analytics-flow-dashboard,.analytics-flow-summary,.analytics-overview-metrics,.lp-pilot .analytics-worksheet){
+  gap:var(--ui-gap);min-width:0
+}
+#viewRoot :is(.analytics-overview-metric,.analytics-flow-metric,.analytics-scout-metric){
+  padding:var(--ui-panel-padding);border-radius:var(--ui-card-radius);gap:var(--ui-space-xs);min-width:0
+}
+#viewRoot :is(.analytics-overview-metric,.analytics-flow-metric,.analytics-scout-metric)>small{
+  font-size:var(--ui-caption);line-height:1.4;overflow-wrap:anywhere
+}
+#viewRoot :is(.analytics-overview-metric,.analytics-flow-metric,.analytics-scout-metric)>strong{
+  font-size:var(--ui-metric-size);line-height:1.2;letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#viewRoot .analytics-overview-body>p.small{margin:0}
+#viewRoot .analytics-leader-grid .analytics-leader-card{padding:var(--ui-panel-padding);gap:var(--ui-space-sm)}
+#viewRoot :is(.analytics-leader-card h4,.analytics-flow-panel h3,.analytics-contribution-lane h4){
+  font-size:var(--ui-card-title);line-height:1.35;font-weight:650
+}
+/* One selected state for regular and preparation navigation. */
+#viewRoot :is(.section-tabs,.lp-pilot .lp-workspace>.lp-pages){
+  gap:var(--ui-space-xs);min-width:0;max-width:100%;scrollbar-width:thin
+}
+#viewRoot :is(.section-tab,.lp-pilot .lp-pages .section-tab){
+  min-height:38px;border-radius:var(--ui-control-radius);font-size:var(--ui-label);line-height:1.3;
+  padding:8px 12px;flex-shrink:0
+}
+#viewRoot :is(.section-tab[aria-pressed=true],.lp-pilot .lp-pages .section-tab[aria-current=page]){
+  background:color-mix(in srgb,var(--surface) 86%,var(--accent));color:var(--ink);
+  border-color:var(--accent)!important
+}
+#viewRoot :is(.small-button,.primary-action,.link-action):not(.stat-text-action):not(.stat-hub-link):not(.bd-desk *){
+  min-height:var(--ui-control-height);padding:8px 12px;font-size:var(--ui-label);
+  line-height:1.35;border-radius:var(--ui-control-radius);font-weight:650;white-space:normal
+}
+#viewRoot :is(.filter-field,.txn-label,.lp-match-controls label):not(.bd-desk *){
+  font-size:var(--ui-label);font-weight:650;line-height:1.4;min-width:0
+}
+#viewRoot :is(.filter-field,.txn-label,.lp-match-controls,.lp-toolbar,.lp-switch-controls,.lp-defender-fields,.toolbar,.member-directory-tools,.roster-toolbar)
+  :is(select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]):not([type=file])):not(.bd-desk *){
+  font-family:inherit;font-size:var(--ui-body);line-height:1.35;min-height:var(--ui-control-height);height:auto;
+  border-radius:var(--ui-control-radius);padding:8px 10px;max-width:100%;min-width:0
+}
+#viewRoot :is(.toolbar,.lp-toolbar,.lp-match-controls,.stat-controls,.analytics-prep-shortcuts,.analytics-utility-tabs):not(.bd-desk *){
+  gap:var(--ui-space-sm);flex-wrap:wrap;max-width:100%;min-width:0
+}
+#viewRoot .lp-pilot :is(.lp-match-header,.lp-workspace,.lp-widget>.panel){padding:var(--ui-panel-padding)}
+#viewRoot .lp-pilot .lp-workspace>.lp-pages{flex-wrap:nowrap;overflow-x:auto}
+#viewRoot .lp-pilot .lp-workspace>.analytics-layout-editor{max-width:100%;min-width:0}
+#viewRoot .lp-pilot .lp-mon strong{font-size:var(--ui-caption);line-height:1.35}
+#viewRoot :is(.selected-mon,.team-roster-card,.fa-tile,.fixture-card,.analytics-directory-card):not(.bd-desk *){
+  border-radius:var(--ui-card-radius);min-width:0
+}
+#viewRoot :is(.team-roster-card strong,.selected-mon strong,.fa-tile-head strong){line-height:1.35;overflow-wrap:anywhere}
+#viewRoot :is(.analytics-coverage-target,.analytics-scouting-set,.analytics-worksheet-save){border-radius:var(--ui-card-radius)}
+/* Keep long labels and numbers inside their cards rather than forcing overflow. */
+#viewRoot :is(.analytics-overview-metric,.analytics-flow-metric,.analytics-directory-card,.analytics-leader-hero,.pickem-team-copy,.fixture-team,.lp-roster-tile)>*{min-width:0}
+#viewRoot .analytics-leader-number{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:right}
+#viewRoot .analytics-leader-hero{grid-template-columns:64px minmax(0,1fr) minmax(0,auto)}
+#viewRoot :is(.section-tabs,.stats-scroll,.lp-matrix-scroll,.analytics-speed-matrix-wrap){overscroll-behavior-x:contain}
+dialog.analytics-quick-scout .analytics-scout-metric{padding:var(--ui-space-sm);border-radius:var(--ui-card-radius)}
+dialog.analytics-quick-scout .analytics-scout-metric strong{font-size:var(--ui-metric-size);line-height:1.2}
+dialog.analytics-quick-scout :is(h3,h4){font-size:var(--ui-card-title);line-height:1.35}
+dialog.analytics-quick-scout .lp-toolbar .small-button{min-height:var(--ui-control-height);font-size:var(--ui-label);border-radius:var(--ui-control-radius)}
+@media(max-width:780px){
+  #viewRoot :is(.section-tab,.lp-pilot .lp-pages .section-tab){min-height:44px;font-size:var(--ui-caption);padding:8px 10px}
+  #viewRoot :is(.filter-field,.txn-label,.lp-match-controls,.lp-toolbar,.lp-switch-controls,.lp-defender-fields,.toolbar,.member-directory-tools,.roster-toolbar)
+    :is(select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]):not([type=file])):not(.bd-desk *){font-size:1rem;min-height:44px}
+  #viewRoot .analytics-leader-hero{grid-template-columns:48px minmax(0,1fr) minmax(0,auto);gap:var(--ui-space-sm)}
+  #viewRoot :is(.analytics-overview-metric,.analytics-flow-metric){padding:var(--ui-space-sm)}
+  #viewRoot :is(.analytics-overview-metric,.analytics-flow-metric)>strong{font-size:clamp(1.125rem,5vw,1.5rem)}
+  #viewRoot .lp-pilot .lp-workspace{gap:var(--ui-space-xs)}
+  #viewRoot .lp-pilot .lp-workspace>.lp-pages{flex-basis:100%}
+  #viewRoot .lp-pilot .lp-match-controls label{flex-basis:100%}
+  dialog.analytics-quick-scout .analytics-scout-metric strong{font-size:1.125rem}
+}
+@media(max-width:380px){
+  #viewRoot .analytics-leader-hero{grid-template-columns:40px minmax(0,1fr)}
+  #viewRoot .analytics-leader-number{grid-column:2;text-align:left}
+  dialog.analytics-quick-scout .analytics-scout-metric{padding:6px}
+}
