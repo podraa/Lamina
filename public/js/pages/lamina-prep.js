@@ -53,19 +53,52 @@ function render(root,data,ui){
  const workspace=card('Matchup worksheet',null);workspace.panel.classList.add('lp-workspace');
  const status=el('span','small muted'),tabs=el('nav','lp-pages analytics-prep-sections'),grid=el('div','lp-widget-grid analytics-worksheet'),widgets=new Map();
  const sections=[['overview','Rosters'],['typechart','Typing'],['speed','Speed'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
+ const labels=new Map(sections),defaults=()=>sections.map(([id])=>({id,visible:true}));
+ const loadedLayout=data.team?.preferences?.prepWorksheetLayout;
+ let layout=Array.isArray(loadedLayout)&&loadedLayout.length===sections.length&&new Set(loadedLayout.map(x=>x.id)).size===sections.length&&loadedLayout.every(x=>labels.has(x.id)&&typeof x.visible==='boolean')&&loadedLayout[0].id==='overview'&&loadedLayout.every(x=>!['overview','notebook'].includes(x.id)||x.visible)?loadedLayout.map(x=>({...x})):defaults();
+ const editor=el('details','analytics-layout-editor'),editorBody=el('div','analytics-layout-rows'),layoutStatus=el('p','small muted');
+ editor.append(el('summary','','Customise worksheet'),el('p','small muted','Keep the sections you use most. Rosters and notes always remain available.'),editorBody);
+ layoutStatus.setAttribute('aria-live','polite');let savingLayout=false;
+ const saveLayout=btn('Save layout',async()=>{
+   if(savingLayout||!valid())return;
+   savingLayout=true;paintEditor();layoutStatus.textContent='Saving layout…';
+   const snapshot=layout.map(x=>({...x}));
+   try{const r=await persist({prepWorksheetLayout:snapshot});if(r?.saved!==true)throw Error('Layout save not confirmed');
+     if(valid())layoutStatus.textContent='Layout saved to your account.';
+   }catch(e){if(valid())layoutStatus.textContent='Layout not synced. '+(e?.message||'Try again.');}
+   finally{savingLayout=false;if(valid())paintEditor();}
+ });
+ const resetLayout=btn('Reset layout',()=>{layout=defaults();paintEditor();layoutPaint();layoutStatus.textContent='Default layout restored. Save to sync.';});
+ editor.append(append(el('div','lp-toolbar'),saveLayout,resetLayout),layoutStatus);
  tabs.setAttribute('aria-label','Preparation sections');
- for(const [id,label] of sections)tabs.append(btn(label,()=>{const node=grid.querySelector('[data-widget="'+id+'"]');if(node){const d=node.querySelector(':scope > details');if(d)d.open=true;node.scrollIntoView({block:'start'});}},'section-tab'));
- workspace.panel.append(status,tabs);shell.append(workspace.panel,grid);
+ function paintEditor(){
+   editorBody.replaceChildren();saveLayout.disabled=savingLayout;resetLayout.disabled=savingLayout;
+   for(const [i,section] of layout.entries()){
+     const mandatory=['overview','notebook'].includes(section.id),row=el('div','analytics-layout-row'),check=el('input');
+     check.type='checkbox';check.checked=section.visible;check.disabled=mandatory||savingLayout;check.setAttribute('aria-label','Show '+labels.get(section.id));
+     check.addEventListener('change',()=>{section.visible=check.checked;layoutPaint();layoutStatus.textContent='Unsaved layout changes.';});
+     const label=append(el('label','lp-prep-check'),check,document.createTextNode(labels.get(section.id)+(mandatory?' (required)':'')));
+     const move=delta=>{const j=i+delta;if(i===0||j<1||j>=layout.length||savingLayout)return;[layout[i],layout[j]]=[layout[j],layout[i]];paintEditor();layoutPaint();layoutStatus.textContent='Unsaved layout changes.';};
+     const up=btn('↑',()=>move(-1)),down=btn('↓',()=>move(1));up.setAttribute('aria-label','Move '+labels.get(section.id)+' up');down.setAttribute('aria-label','Move '+labels.get(section.id)+' down');up.disabled=i<=1||savingLayout;down.disabled=i===0||i===layout.length-1||savingLayout;
+     row.append(label,append(el('div','analytics-layout-order'),up,down));editorBody.append(row);
+   }
+ }
+ workspace.panel.append(status,tabs,editor);shell.append(workspace.panel,grid);
  const notePanel=notes();
  function layoutPaint(){
-   grid.replaceChildren();
-   for(const [id,label] of sections){const node=widgets.get(id);if(!node)continue;
+   const opened=new Set([...grid.querySelectorAll(':scope > [data-widget] > details[open]')].map(d=>d.parentElement.dataset.widget));
+   tabs.replaceChildren();grid.replaceChildren();
+   for(const {id,visible} of layout){
+     if(!visible)continue;const label=labels.get(id);
+     tabs.append(btn(label,()=>{const node=grid.querySelector('[data-widget="'+id+'"]');if(node){const d=node.querySelector(':scope > details');if(d)d.open=true;node.scrollIntoView({block:'start'});}},'section-tab'));
+     const node=widgets.get(id);if(!node)continue;
      const wrap=el('section','lp-widget lp-full');wrap.dataset.widget=id;
-     if(id==='switch'||id==='notebook'){const detail=el('details','analytics-prep-disclosure');detail.append(el('summary','',label),node);wrap.append(detail);}
+     if(id==='switch'||id==='notebook'){const detail=el('details','analytics-prep-disclosure');detail.open=opened.has(id);detail.append(el('summary','',label),node);wrap.append(detail);}
      else wrap.append(node);
      grid.append(wrap);
    }
  }
+ paintEditor();
  const perf=data.performance?.season?.id===data.rosters?.season?.id?data.performance:null;
  const evidence=new Map();
  for(const row of perf?.pokemon||[]){const k=row.franchiseId+'|'+C.key(row.species),list=evidence.get(k)||[];list.push(row);evidence.set(k,list);}
@@ -91,8 +124,8 @@ function render(root,data,ui){
   let remote=null,readError='',draft=state.worksheetDrafts[selectionKey];
   if(privateAllowed)try{
     const q=new URLSearchParams({season:seasonId,opponent:rosterId(right),week});
-    const x=await request(endpoint+'?'+q);
-    if(!same(x))throw Error('Worksheet scope mismatch');
+    const response=await fetch(endpoint+'?'+q,{credentials:'same-origin',cache:'no-store',headers:{'accept':'application/json','x-lamina-expected-account':scope.split('|')[0]}});
+    const x=await response.json();if(!response.ok||!same(x))throw Error('Worksheet scope mismatch');
     remote=x;
   }catch(e){readError='Saved worksheet unavailable. Retry by reopening this matchup.';}
   if(run!==token||!valid())return;
@@ -145,10 +178,10 @@ function render(root,data,ui){
     saving=true;saveSix.disabled=true;reloadSaved.disabled=true;saveFeedback.textContent='Saving worksheet…';
     const snapshot={selected:[...selected],notes:worksheetNotes.value};
     try{
-      const response=await fetch(endpoint,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...scopeFields,revision,...snapshot})});
+      const response=await fetch(endpoint,{method:'PUT',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-expected-account':scope.split('|')[0]},body:JSON.stringify({...scopeFields,revision,...snapshot})});
       const result=await response.json();
       if(!response.ok||!result.saved||!same(result))throw Error(result.error||'Save not confirmed');
-      revision=result.revision;remote=result;
+      if(!valid())return;revision=result.revision;remote=result;
       const current=state.worksheetDrafts[selectionKey];
       if(!current||(JSON.stringify(current.selected)===JSON.stringify(snapshot.selected)&&current.notes===snapshot.notes))delete state.worksheetDrafts[selectionKey];
       else state.worksheetDrafts[selectionKey]={...current,revision};

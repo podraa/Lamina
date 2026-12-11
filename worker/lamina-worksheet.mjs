@@ -68,6 +68,8 @@ export async function handleWorksheet(req,env,ctx,getSession){
  const session=await getSession(req,env,ctx),u=session?.user;
  if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
+ const expected=req.headers.get('x-lamina-expected-account');
+ if(expected!==null&&expected!==u.id)return reply(409,{error:'Account changed; refresh the worksheet'});
  let p;
  if(req.method==='GET')p={seasonId:url.searchParams.get('season'),opponentId:url.searchParams.get('opponent'),week:url.searchParams.get('week')??''};
  else{if(req.headers.get('origin')!==url.origin||!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return reply(403,{error:'Invalid request origin or content type'});const raw=await req.text();if(raw.length>12000)return reply(413,{error:'Worksheet too large'});try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}}

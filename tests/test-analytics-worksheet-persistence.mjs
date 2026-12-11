@@ -48,3 +48,13 @@ test('worksheet requires an authenticated session before any D1 access',async()=
  const env={AUTH_PILOT_ENABLED:'true',AUTH_DB:{prepare(){throw Error('no db access')}}};
  assert.equal((await handleWorksheet(new Request('https://example.test/api/pilot/personal/worksheet/'+id(2)),env,{},async()=>null)).status,401);
 });
+
+test('stale account worksheet requests fail before accessing the private notes table',async()=>{
+ const env={AUTH_PILOT_ENABLED:'true',AUTH_PILOT_EMAIL:'pilot@example.test',AUTH_DB:{prepare(){throw Error('no db access')}}};
+ const session=async()=>({session:{id:'ok'},user:{id:id(1),email:'pilot@example.test'}});
+ const url='https://example.test/api/pilot/personal/worksheet/'+id(2);
+ for(const method of ['GET','PUT']){
+ const req=new Request(url,{method,headers:{origin:'https://example.test','content-type':'application/json','x-lamina-expected-account':id(7)},...(method==='PUT'?{body:'{}'}:{})});
+ assert.equal((await handleWorksheet(req,env,{},session)).status,409);
+ }
+});
