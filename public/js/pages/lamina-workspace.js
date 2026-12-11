@@ -130,6 +130,9 @@ function setTheme(value,sync=true){
  const palette=window.SBLTheme.resolve(value==='custom'?'snowfall':legacy[value]||value||'snowfall');
  s.theme=palette.id;document.body.dataset.theme='palette';
  const {roles,dark}=window.SBLTheme.workspacePalette(palette);
+ const design=window.SBLTheme.designPalette(palette);
+ for(const [key,color] of Object.entries(design.roles))document.body.style.setProperty('--dv-'+key,color);
+ document.body.dataset.dvPanelBorder=String(design.panelBorder);
  for(const [key,color] of Object.entries(roles))if(/^#[0-9a-f]{6}$/i.test(color||''))document.body.style.setProperty('--'+key,color);
  document.body.dataset.paletteMode=dark?'dark':'light';document.documentElement.style.colorScheme=dark?'dark':'light';
  $('themeSelect').value=palette.id;if(s.profile?.accountId)store.set(accountKey('theme'),palette.id);
