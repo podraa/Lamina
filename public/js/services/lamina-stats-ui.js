@@ -96,6 +96,17 @@ function timelineTurns(events){
   }return {turn,entries};
  });
 }
+// Group observed changes by verified source identity without crediting
+// unassigned effects or folding opposite-side copies of one species together.
+function battleSourceGroups(flow,direction,team){
+ const groups=new Map();
+ for(const row of flow?.rows||[]){
+   if(row.direction!==direction||row.sourceTeam!==team||row.category==='HP redistribution'||!row.sourceFormId)continue;
+   const key=row.sourceFormId,group=groups.get(key)||{source:row.source||'Unknown source',formId:key,team,amount:0,rows:[]};
+   group.amount+=numeric(row.amount);group.rows.push(row);groups.set(key,group);
+ }
+ return [...groups.values()].sort((a,b)=>b.amount-a.amount||a.source.localeCompare(b.source)).map(x=>({...x,rows:x.rows.slice().sort((a,b)=>b.amount-a.amount)}));
+}
 function battleHealthGroups(flow,direction,team){
  const groups=new Map();
  for(const row of flow?.rows||[]){
@@ -499,21 +510,32 @@ function render(root,data,u,{analysisOnly=false}={}){
  reveal(parent,'Raw event table',b=>table(b,['Turn','Pokémon','Franchise','Event','Target','Cause','HP / contribution'],(g.events||[]).slice().sort((a,b)=>(a.turn??Infinity)-(b.turn??Infinity)).map(e=>[e.turn,e.species,e.team,e.kind,e.victim,e.cause,format(e.damage,1)])));
  }
  function battleHealth(parent,g){
- parent.append(el('h3','','Health changes'),el('p','muted','Select damage or recovery, then expand a Pokémon to see its recorded sources.'));
+ parent.append(el('h3','','Health changes'),el('p','muted','Explore measured HP changes by the Pokémon that received them or the verified Pokémon that caused them.'));
  if(!g.hpFlow){childrenEmpty(parent,'Health details unavailable','This replay does not contain detailed health records.');return;}
  healthNote(parent);if(g.hpFlow.unknownEvents||g.hpFlow.limited||g.unresolvedRosterForms)parent.append(el('p','stat-status-note','Partial records: these are recorded amounts, not necessarily complete battle totals.'));
- const nav=el('div','stat-story-controls'),content=el('div','stat-health-content');let direction='damage';const buttons=[];
+ const nav=el('div','stat-story-controls'),roleNav=el('div','stat-story-controls'),content=el('div','stat-health-content');
+ let direction='damage',role='target';const buttons=[],roles=[];
  function paint(){
-  content.replaceChildren();for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.direction===direction));const title=direction==='damage'?'HP lost':'HP restored',comparison=el('div','stat-health-summary');
-  for(const team of g.teams){const total=battleHealthGroups(g.hpFlow,direction,team).reduce((n,x)=>n+x.amount,0),card=tint(el('div','stat-health-total'),[team]);card.append(el('small','muted',team),el('strong','',format(total,1)+'%'),el('span','muted',title+' recorded'));comparison.append(card);}content.append(comparison);
-  for(const team of g.teams){const groups=battleHealthGroups(g.hpFlow,direction,team),section=tint(el('section','stat-health-team'),[team]);section.append(el('h4','',team));if(!groups.length)section.append(el('p','muted','No recorded entries.'));
-   for(const group of groups){const box=el('details','stat-health-mon'),head=el('summary'),copy=el('span','stat-health-mon-copy'),val=el('span','stat-health-mon-value');copy.append(el('strong','',group.targetLabel||group.target),el('small','muted',group.rows.length+' source groups · '+group.rows.reduce((n,r)=>n+numeric(r.events),0)+' recorded events'));val.append(el('strong','',format(group.amount,1)+'%'),el('small','muted',title));head.append(icon('taken',group.target),copy,val);box.append(head);
-    const lines=el('div','stat-health-source-list');for(const r of group.rows){const line=el('div','stat-health-source'),words=el('div','stat-health-source-copy');words.append(el('strong','',r.effect||'Unspecified effect'),el('small','muted','From '+flowName(r,'source')+(r.sourceTeam&&r.sourceTeam!==team?' · '+r.sourceTeam:'')+(r.events>0?' · '+r.events+(r.events===1?' occurrence':' occurrences'):'')+' · total'));line.append(words,el('strong','',format(r.amount,1)+'%'));lines.append(line);}box.append(lines);section.append(box);}content.append(section);}
+  content.replaceChildren();for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.direction===direction));for(const b of roles)b.setAttribute('aria-pressed',String(b.dataset.role===role));
+  const source=role==='source',title=direction==='damage'?(source?'Damage caused':'HP lost'):(source?'Healing caused':'HP restored'),groups=team=>source?battleSourceGroups(g.hpFlow,direction,team):battleHealthGroups(g.hpFlow,direction,team),comparison=el('div','stat-health-summary');
+  for(const team of g.teams){const total=groups(team).reduce((n,x)=>n+x.amount,0),card=tint(el('div','stat-health-total'),[team]);card.append(el('small','muted',team),el('strong','',format(total,1)+'%'),el('span','muted',title+' recorded'));comparison.append(card);}content.append(comparison);
+  if(source){
+    const unassigned=(g.hpFlow.rows||[]).filter(x=>x.direction===direction&&x.category!=='HP redistribution'&&(!x.sourceFormId||!g.teams.includes(x.sourceTeam)));
+    const amount=unassigned.reduce((n,x)=>n+numeric(x.amount),0);
+    content.append(el('p','small muted','Only measured changes with a verified Pokémon source appear in these totals. Self-inflicted damage is included; these are not kill or opponent-damage credits.'));
+    if(unassigned.length)reveal(content,'Unassigned sources · '+format(amount,1)+'% recorded',b=>table(b,['Effect','Recorded source','Recipient','HP (%)'],unassigned.map(x=>[x.effect,flowName(x,'source'),flowName(x,'target')+' · '+x.targetTeam,format(x.amount,1)])));
+  }
+  for(const team of g.teams){const list=groups(team),section=tint(el('section','stat-health-team'),[team]);section.append(el('h4','',team));if(!list.length)section.append(el('p','muted','No recorded entries.'));
+   for(const group of list){const box=el('details','stat-health-mon'),head=el('summary'),copy=el('span','stat-health-mon-copy'),val=el('span','stat-health-mon-value'),name=source?group.source:group.target;
+    copy.append(el('strong','',source?name:group.targetLabel||name),el('small','muted',group.rows.length+' effect groups · '+group.rows.reduce((n,r)=>n+numeric(r.events),0)+' recorded events'));val.append(el('strong','',format(group.amount,1)+'%'),el('small','muted',title));head.append(icon('taken',name),copy,val);box.append(head);
+    const lines=el('div','stat-health-source-list');for(const r of group.rows){const line=el('div','stat-health-source'),words=el('div','stat-health-source-copy'),other=source?'target':'source';words.append(el('strong','',r.effect||'Unspecified effect'),el('small','muted',(source?'To ':'From ')+flowName(r,other)+(r[other+'Team']&&r[other+'Team']!==team?' · '+r[other+'Team']:'')+(r.events>0?' · '+r.events+(r.events===1?' occurrence':' occurrences'):'')+' · total'));line.append(words,el('strong','',format(r.amount,1)+'%'));lines.append(line);}box.append(lines);section.append(box);}content.append(section);}
   const redistribution=(g.hpFlow.rows||[]).filter(x=>x.category==='HP redistribution');if(redistribution.length)reveal(content,'HP redistribution (separate from damage and recovery)',b=>table(b,['Change','Effect','Pokémon','HP (%)'],redistribution.map(x=>[x.direction,x.effect,x.target,format(x.amount,1)])));
   reveal(content,'Full '+(direction==='damage'?'damage':'recovery')+' records',b=>table(b,['Effect','Source','Recipient','HP (%)','Times'],g.hpFlow.rows.filter(x=>x.direction===direction&&x.category!=='HP redistribution').map(x=>[x.effect,flowName(x,'source')+(x.sourceTeam?' · '+x.sourceTeam:''),flowName(x,'target')+' · '+x.targetTeam,format(x.amount,1),x.events])));
  }
- for(const [key,label] of [['damage','Damage taken'],['healing','Recovery received']]){const b=btn(label,()=>{direction=key;paint();},'stat-story-filter');b.dataset.direction=key;buttons.push(b);nav.append(b);}parent.append(nav,content);paint();
- readingNote(parent,'Why these totals differ from damage inflicted','These totals count actual recorded health changes to each franchise, including self-inflicted damage. They are not KO credit or damage credited to the attacking franchise. Entries are grouped totals, not a chronological timeline.');
+ for(const [key,label] of [['damage','Damage'],['healing','Recovery']]){const b=btn(label,()=>{direction=key;paint();},'stat-story-filter');b.dataset.direction=key;buttons.push(b);nav.append(b);}
+ for(const [key,label] of [['target','By recipient'],['source','By verified source']]){const b=btn(label,()=>{role=key;paint();},'stat-story-filter');b.dataset.role=key;roles.push(b);roleNav.append(b);}
+ parent.append(nav,roleNav,content);paint();
+ readingNote(parent,'Why these totals differ from damage inflicted','These totals count actual recorded health changes, including self-inflicted damage. They are not KO credit or opponent damage credit. Entries are grouped totals, not a chronological timeline.');
  }
  function battleLuck(parent,g){
  parent.append(el('h3','','Random events'),el('p','muted','Compare what happened to both sides. Counts alone do not establish which side was luckier.'));
@@ -844,5 +866,5 @@ function render(root,data,u,{analysisOnly=false}={}){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='replays')replays(body);else leaderboardHub(body,key);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,profileHistory,profileScouting,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
+window.LaminaStatsUI={render,profileHistory,profileScouting,battleSourceGroups,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
