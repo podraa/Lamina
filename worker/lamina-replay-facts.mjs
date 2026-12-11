@@ -285,8 +285,8 @@ export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franc
  if(roster.blocked.has(familyKey))return unknown('roster_identity_unresolved');
  if(!owned.has(id))return unknown('form_not_on_reconstructed_roster');
  // A published roster slot and explicit confirmed ownership are not interchangeable.
- const current=roster.currentTeams?.get(team);
- if(!current)return unknown('current_roster_unavailable');
+ const currentSlots=roster.currentTeams?.get(team);
+ if(!currentSlots)return unknown('current_roster_unavailable');
  const start=/^\d{4}-\d{2}-\d{2}$/.test(data.settings?.seasonStartDate||'')?Date.parse(data.settings.seasonStartDate+'T00:00:00Z'):NaN;
  const upload=timestamp(replayUploadTime),events=[],ids=new Set(),weeks=new Set();
  const validOps=ops=>Array.isArray(ops)&&ops.length>0&&ops.every(o=>typeof o?.franchise==='string'&&norm(o.franchise)&&Array.isArray(o.remove)&&Array.isArray(o.add)&&[...o.remove,...o.add].every(x=>typeof x==='string'&&formId(x)));
@@ -325,7 +325,7 @@ export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franc
  // This also catches impossible repeated acquisitions/departures before the
  // requested week that the ordinary per-week projection need not reverse.
  events.sort((a,b)=>b.week-a.week);
- let present=current.has(id),atBattle=present;
+ let present=currentSlots.has(id),atBattle=present;
  for(const event of events){
   if(event.add!==present)return unknown('movement_chain_conflict');
   present=!present;
