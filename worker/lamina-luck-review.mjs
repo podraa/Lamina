@@ -6,6 +6,7 @@ import {analyzeLuckSensitivity,summarizeSensitivity} from './lamina-luck-sensiti
 import {resolveStatusRoll} from './lamina-luck-status.mjs';
 import {reviewOrdinalObservation,summarizeOrdinal} from './lamina-luck-distributions.mjs';
 import {explicitCheck,inspectExplicitChecks} from './lamina-luck-explicit.mjs';
+import {referenceMoveOverride} from './lamina-luck-reference.mjs';
 import {referenceParalysis} from './lamina-luck-format.mjs';
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
 const validProbability=x=>finite(x)&&x>=0&&x<=1;
@@ -91,6 +92,7 @@ export function reviewLuckOpportunities(ledger,{rulesetFingerprint=null,approved
    }
   }
   if(!standard&&['accuracy','critical','secondary','protect','freeze','sleep','multihit'].includes(x.kind)&&row.classification!=='not-reached'){row.classification='unresolved';row.probability=null;row.probabilityKind='unknown';row.reason='format-specific mechanics not independently established';}
+  const referenceOverride=referenceMoveOverride(x,formatProfile);if(referenceOverride)row.referenceOverride=referenceOverride;
   if(standard&&opposite&&['accuracy','critical','secondary'].includes(x.kind))row.sensitivity=analyzeLuckSensitivity(x);
   if(standard&&['sleep','multihit'].includes(x.kind))row.ordinal=reviewOrdinalObservation(x);
   const protocolCheck=explicitCheck(x,formatProfile);if(protocolCheck)row.protocolCheck={...protocolCheck,verified:false,scope:'explicit observation, ruleset and denominator validation required'};
