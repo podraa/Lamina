@@ -53,7 +53,7 @@ function paintWorkspaceSprite(k,name,style){
  const img=el('img','workspace-sprite');img.alt='';img.loading=style==='broadcast'?'eager':'lazy';img.decoding='async';
  let i=0;
  const source=()=>{img.src=urls[i];};
- img.addEventListener('error',()=>{if(img.parentNode!==k)return;if(++i<urls.length)source();else{k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
+ img.addEventListener('error',()=>{if(img.parentNode!==k)return;if(++i<urls.length)source();else{window.LaminaVisibleSprites?.unregister(k);k.replaceChildren();k.textContent=name.slice(0,1).toUpperCase();}});
  k.replaceChildren(img);source();if(!style)window.LaminaVisibleSprites?.register(k,name);
 }
 function refreshWorkspaceSprites(){
@@ -952,7 +952,7 @@ function franchiseCrest(team,name){
  paintCrest(node,names,name);return node;
 }
 function paintCrest(node,names,name){
- const fallback=()=>{node.replaceChildren(el('span','ladder-initial',String(name||'?').slice(0,1).toUpperCase()));};
+ const fallback=()=>{window.LaminaVisibleSprites?.unregister(node);node.replaceChildren(el('span','ladder-initial',String(name||'?').slice(0,1).toUpperCase()));};
  window.LaminaVisibleSprites?.unregister(node);
  const candidates=[...new Set(names.flatMap(mon=>window.SBL?.pokemon?.staticSpriteUrlCandidates?.(mon)||[]))];
  if(!candidates.length){fallback();return;}
