@@ -117,5 +117,21 @@ function matchupCoverage(attackers,opponents,I,M){
  });
  return {targets,sources,legality:'catalogue_possibilities_not_verified_format_legality'};
 }
-SBL.laminaWorksheet={utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
+// The replacement worksheet is an explicit preview. A missing ownership
+// projection is not equivalent to zero usage or an all-season current set.
+function worksheetEvidence(performance,mons,scouting){
+ return mons.map(mon=>{
+   const episode=scouting.currentEpisode(performance,mon.franchiseId,mon.formId);
+   const confirmed=episode.status==='derived'&&episode.summary?.available===true;
+   return {...mon,episode,scout:confirmed?episode.summary:{available:false,moves:[],items:[],abilities:[]},observations:confirmed?episode.summary.moves:[],observedMoves:confirmed?episode.summary.moves.map(x=>x.name):[]};
+ });
+}
+// Pure type-only defensive options. Unknown typing never produces a safe switch.
+function defensiveOptions(ours,target,M){
+ return ours.map(mon=>{
+   const incoming=M.bestStabMultiplier(target.types,mon.types),outgoing=M.bestStabMultiplier(mon.types,target.types);
+   return {mon,incoming,outgoing,status:incoming===null?'unknown':incoming<1?'resists_all_stab':incoming>1?'weak_to_stab':'neutral_stab'};
+ }).sort((a,b)=>(a.incoming??Infinity)-(b.incoming??Infinity)||a.mon.name.localeCompare(b.mon.name));
+}
+SBL.laminaWorksheet={worksheetEvidence,defensiveOptions,utilityRows,typeSummary,speedBenchmarks,offensiveCoverage,coverageAudit,matchupCoverage};
 })();
