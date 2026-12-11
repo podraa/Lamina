@@ -67,14 +67,14 @@ const scheduler=createScheduler({
 const observer=new IntersectionObserver(items=>{for(const i of items)scheduler.visible(i.target,i.isIntersecting&&i.intersectionRatio>0);},{threshold:[0,.01]});
 function unobserve(node){observer.unobserve(node);observed.delete(node);scheduler.remove(node);delete node.dataset.visibleMotion;}
 function observe(node){
- if(!eligible(node)||observed.has(node))return;
+ if(!allowed()||!eligible(node)||observed.has(node))return;
  const source=P()?.animationCandidate(registrations.get(node));
  if(!source)return;
  node.classList.add('lm-visible-sprite');observed.add(node);scheduler.register(node,source);observer.observe(node);
 }
 function register(node,name){unobserve(node);registrations.set(node,name);node.classList.add('lm-visible-sprite');node.dataset.visibleSprite='true';observe(node);}
 function unregister(node){unobserve(node);registrations.delete(node);delete node.dataset.visibleSprite;node.classList.remove('lm-visible-sprite');}
-function scan(root){if(root.nodeType!==1)return;if(root.matches('[data-visible-sprite]'))observe(root);for(const n of root.querySelectorAll('[data-visible-sprite]'))observe(n);}
+function scan(root){if(!allowed()||root.nodeType!==1)return;if(root.matches('[data-visible-sprite]'))observe(root);for(const n of root.querySelectorAll('[data-visible-sprite]'))observe(n);}
 let scheduled=false;
 function refresh(){
  scheduler.setEnabled(false);
@@ -82,11 +82,12 @@ function refresh(){
  scheduler.setEnabled(allowed());if(allowed())scan(document.body);
 }
 const mutation=new MutationObserver(records=>{
+ if(!observed.size&&!allowed())return;
  for(const r of records)for(const n of r.addedNodes)scan(n);
  if(!scheduled){scheduled=true;queueMicrotask(()=>{scheduled=false;for(const n of [...observed])if(!eligible(n))unobserve(n);scheduler.reconcile();});}
 });
 mutation.observe(document.body,{childList:true,subtree:true});
-document.addEventListener('visibilitychange',()=>scheduler.setEnabled(allowed()));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)scheduler.setEnabled(false);else refresh();});
 window.matchMedia?.('(prefers-reduced-motion: reduce)')?.addEventListener?.('change',refresh);
 window.navigator?.connection?.addEventListener?.('change',refresh);
 window.LaminaVisibleSprites=Object.assign(window.LaminaVisibleSprites,{register,unregister,refresh,metrics:scheduler.metrics});
