@@ -28,6 +28,20 @@ const server=createServer(async(req,res)=>{
    res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({readOnly:true,league:{leagueId},season:{id:'22222222-2222-4222-8222-222222222222',name:'Demo season'},section:'free-agency',pokemon,available:120,taken:0,unknown:0}));return;
   }
   const request=new Request(url,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});
+  // Synthetic admin identity is confined to this local browser test server.
+  if(activeSmoke==='prep-replacement'&&url.pathname==='/api/pilot/admin/access'){
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({readOnly:true,siteAdmin:{isSiteAdmin:true},leagueAdministration:[]}));return;
+  }
+  if(activeSmoke==='prep-replacement'&&url.pathname.startsWith('/api/pilot/replay-facts/')&&url.searchParams.get('prepIdentity')==='1'){
+   const p=await (await preview.fetch(request,{})).json(),leagueId=url.pathname.split('/').at(-1),rosters=await (await preview.fetch(new Request(new URL('/api/pilot/read/rosters/'+leagueId,url)),{})).json();
+   const {formId:key}=await import('../worker/lamina-replay-facts.mjs'),current=[];
+   for(const team of rosters.teams)for(const mon of team.pokemon){
+    const id=key(mon.name),episodeId=team.franchiseId+'|'+id;
+    current.push({franchiseId:team.franchiseId,formId:id,ownership:id==='gengar'?{status:'unknown',reason:'synthetic_unknown'}:{status:'derived',episodeId,startWeek:1,basis:'initial_roster'}});
+   }
+   for(const game of p.scoutingGames||[])for(const side of game.lineups||[])for(const row of side.records||[])row.ownership={status:'derived',episodeId:side.franchiseId+'|'+key(row.formId)};
+   p.prepOwnership={version:1,current,partial:true};res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(p));return;
+  }
   // Browser smoke only: acknowledge the isolated boolean preference write.
   if(req.method==='PUT'&&url.pathname.startsWith('/api/pilot/personal/preferences/')){
     try{const p=JSON.parse(Buffer.concat(chunks).toString());if(Object.keys(p).length===1&&typeof p.animatedSprites==='boolean'){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({saved:true}));return;}}catch{}
@@ -38,6 +52,20 @@ const server=createServer(async(req,res)=>{
    try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
    catch{return new Response('Not found',{status:404});}
   }}});
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='prep-replacement'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const root=document.querySelector('#viewRoot'),p=root?.querySelector('.prep-replacement-preview'),body=p?.querySelector('.prep-replacement-body');if(!p||!body)return;
+    if(stage===0){if(!body.hidden)throw Error('Admin replacement not opt-in');p.querySelector('button[aria-expanded]').click();stage++;}
+    else if(stage===1&&!body.hidden&&body.querySelector('.prep-preview-response')){if(body.querySelectorAll('.prep-preview-target[aria-label^="Prepare for "]').length!==8)throw Error('Opponent roster incomplete');const unknown=body.querySelector('[aria-label="Prepare for Gengar"]');if(!unknown)throw Error('Unknown ownership fixture missing');unknown.click();if(!body.textContent.includes('No previous episode has been substituted'))throw Error('Unverified evidence silently substituted');body.querySelector('[aria-label="Prepare for Corviknight"]').click();const load=[...body.querySelectorAll('button')].find(b=>b.textContent==='Load roster move coverage');if(!load)throw Error('Coverage is not on demand');load.click();stage++;}
+    else if(stage===2&&body.querySelector('.prep-preview-attack-group')){if(!body.textContent.includes('Catalogue possibilities')&&!body.textContent.includes('catalogue possibilities'))throw Error('Coverage provenance missing');if(!body.querySelector('[data-evidence="possible"],[data-evidence="seen"]'))throw Error('Coverage move evidence missing');const mode=body.querySelector('[aria-label="Stat model"]');if(!mode)throw Error('Speed scenario model missing');mode.value='champions';mode.dispatchEvent(new Event('change'));stage++;}
+    else if(stage===3){if(!body.querySelector('[aria-label="Your team Speed SP"]')||!body.querySelector('.prep-preview-minimum'))throw Error('Champions Speed scenario missing');const model=body.querySelector('.prep-preview-calc-link');if(!model)throw Error('Coverage to damage action missing');model.click();stage++;}
+    else if(stage===4){if(!body.querySelector('.prep-preview-damage-result')||!body.querySelector('[aria-label="Attack stage"]'))throw Error('Damage scenario missing');const stageInput=body.querySelector('[aria-label="Attack stage"]');stageInput.value='2';stageInput.dispatchEvent(new Event('change'));if(body.querySelector('[aria-label="Attack stage"]').value!=='2')throw Error('Attack stage not retained');if(!body.querySelector('[aria-label^="Select "]'))throw Error('Planning controls missing');document.body.dataset.prepReplacementSmoke='passed';clearInterval(timer);}
+   }catch(e){document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')?.startsWith('sprite-bench-')){
    const html=await response.text();
    const script=`<script>
@@ -255,7 +283,7 @@ const server=createServer(async(req,res)=>{
      const open=id=>tabs.querySelector('[data-section="'+id+'"]').click();
      const visible=id=>grid.querySelector('[data-widget="'+id+'"]:not([hidden])');
      if(stage===0&&tabs&&visible('overview')){if(grid.querySelectorAll(':scope > [data-widget]:not([hidden])').length!==1)throw Error('Multiple prep sections visible');const scout=visible('overview').querySelector('button[aria-label^="Scout "]');if(!scout)throw Error('Direct opponent scouting missing');scout.click();const dialog=document.querySelector('dialog.analytics-quick-scout[open]');if(!dialog||dialog.querySelectorAll('.analytics-scout-metric').length!==3||!dialog.textContent.includes('Moves used this season')||!dialog.textContent.includes('Items revealed'))throw Error('Scouting dossier incomplete');dialog.close();open('speed');stage++;}
-     else if(stage===1&&visible('speed')){const m=visible('speed').querySelector('.analytics-speed-matrix');if(m){if(m.querySelectorAll('thead th').length!==9)throw Error('Opponent roster not fully displayed');if(!m.querySelector('[data-outcome="you"],[data-outcome="opp"],[data-outcome="tie"]'))throw Error('Speed outcomes missing');open('utility');stage++;}}
+     else if(stage===1&&visible('speed')){const panel=visible('speed'),m=panel.querySelector('.analytics-speed-matrix'),opt=panel.querySelector('[aria-label="Use standard Gen 9 Speed sandbox"]');if(m){if(!opt||opt.checked||m.querySelector('[data-outcome="you"],[data-outcome="opp"],[data-outcome="tie"]'))throw Error('Unverified speed scenario enabled by default');opt.click();const active=panel.querySelector('.analytics-speed-matrix');if(active.querySelectorAll('thead th').length!==9)throw Error('Opponent roster not fully displayed');if(!active.querySelector('[data-outcome="you"],[data-outcome="opp"],[data-outcome="tie"]'))throw Error('Speed outcomes missing after opt-in');opt.click();if(panel.querySelector('[data-outcome="you"],[data-outcome="opp"],[data-outcome="tie"]'))throw Error('Speed outcomes remain after opt-out');open('utility');stage++;}}
      else if(stage===2&&visible('utility')?.querySelector('.analytics-utility-tabs button')){const u=visible('utility'),tabs=[...u.querySelectorAll('.analytics-utility-tabs button')];if(tabs.length<2)throw Error('Utility categories missing');if(!u.querySelector('[data-evidence="possible"]')){const i=tabs.findIndex(b=>b.getAttribute('aria-pressed')==='true');tabs[(i+1)%tabs.length].click();}else{open('coverage');stage++;}}
      else if(stage===3&&visible('coverage')?.querySelector('.analytics-coverage-type:not(:disabled)')){visible('coverage').querySelector('.analytics-coverage-type:not(:disabled)').click();if(!visible('coverage').querySelector('.analytics-coverage-move'))throw Error('Type move drilldown missing');open('scouting');stage++;}
      else if(stage===4&&visible('scouting')?.querySelector('.analytics-scouting-set')){if(grid.querySelectorAll(':scope > [data-widget]:not([hidden])').length!==1)throw Error('Multiple prep sections visible');document.body.dataset.analyticsPrepTabsSmoke='passed';clearInterval(timer);}
@@ -291,5 +319,6 @@ try{
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-directory-smoke="passed"'],'directory');
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-health-smoke="passed"'],'health');
  for(const size of ['1440,900','390,844'])await run('prep',size,['data-analytics-prep-tabs-smoke="passed"'],'prep-tabs');
+ for(const size of ['1440,900','390,844'])await run('prep',size,['data-prep-replacement-smoke="passed"'],'prep-replacement');
  for(const size of ['1440,900','390,844']){worksheetFixture.reset();await run('prep',size,['data-analytics-worksheet-smoke="passed"'],'worksheet');}
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));worksheetFixture.close();}

@@ -66,3 +66,82 @@ test('coverage audit is local, read only and site-admin gated',()=>{
  assert.ok(workspace.includes("canAudit:()=>canSiteAdmin()&&scope===currentScope()&&s.view==='prep'"));
  assert.ok(workspace.includes('new TextEncoder().encode(JSON.stringify(scopedPerformance)).length'));
 });
+
+test('replacement coverage is opponent-first, retains all seen/possible super-effective attacks and distinguishes special damage',()=>{
+ const I=context.window.SBL.matchupIntelligence;
+ const mon={name:'Sinistcha',species:'Sinistcha',formId:'sinistcha',moveEvidenceStatus:'available',observedMoves:['Scald','Shadow Ball','Trick Room','Strength Sap'],candidateMoves:[
+ {name:'Scald',type:'Water',category:'Special',power:80},{name:'Shadow Ball',type:'Ghost',category:'Special',power:80},{name:'Phantom Force',type:'Ghost',category:'Physical',power:90},
+ {name:'Solar Beam',type:'Grass',category:'Special',power:120},{name:'Night Shade',type:'Ghost',category:'Special',power:0},{name:'Tera Blast',type:'Normal',category:'Special',power:80},
+ {name:'Strength Sap',type:'Grass',category:'Status',power:0},{name:'Trick Room',type:'Psychic',category:'Status',power:0}]};
+ const other={name:'Garchomp',species:'Garchomp',formId:'garchomp',moveEvidenceStatus:'available',observedMoves:[],candidateMoves:[{name:'Crunch',type:'Dark',category:'Physical',power:80}]};
+ const out=W.matchupCoverage([mon,other],[{name:'Gengar',types:['Ghost','Poison']},{name:'Quagsire',types:['Water','Ground']},{name:'Unknown',types:[]}],I,M);
+ const ghost=out.targets[0];assert.equal(ghost.status,'options');assert.equal(ghost.groups.length,2);
+ assert.deepEqual(plain(ghost.groups[0].moves.map(x=>[x.name,x.evidence,x.multiplier])),[['Phantom Force','possible',2],['Shadow Ball','seen',2]]);
+ assert.ok(ghost.groups[0].moves[0].conditions.length>0);
+ assert.ok(out.sources[0].special.some(x=>x.name==='Night Shade'));assert.ok(out.sources[0].special.some(x=>x.name==='Tera Blast'));
+ assert.equal(out.targets[1].groups[0].moves.find(x=>x.name==='Solar Beam').multiplier,4);
+ assert.equal(out.targets[2].status,'unknown');
+ assert.equal(W.matchupCoverage([other],[{name:'Snorlax',types:['Normal']}],I,M).targets[0].status,'none_in_catalogued_moves');
+ assert.equal(W.matchupCoverage([{...other,moveEvidenceStatus:'request_failed'}],[{name:'Snorlax',types:['Normal']}],I,M).targets[0].status,'unknown');
+ const custom=W.matchupCoverage([{...other,name:'Garchomp-Mega-Z',species:'Garchomp-Mega-Z'}],[{name:'Gengar',types:['Ghost','Poison']}],I,M);
+ assert.equal(custom.targets[0].status,'unknown');assert.equal(custom.targets[0].groups.length,0);
+});
+
+test('unverified format Speed workbench gates effective outcomes and unknown solver inputs',()=>{
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.ok(ui.includes("speedSandbox.type='checkbox'"));
+ assert.ok(ui.includes("if(!speedSandbox.checked||!Number.isFinite(m.stats.spe)||m.stats.spe<=0)return null"));
+ assert.ok(ui.includes("speedValue(a,0,0)===null?'Speed unavailable'"));
+ assert.ok(ui.includes("edit.disabled=!speedSandbox.checked"));
+});
+
+test('preview evidence never falls back to season aggregates and typing does not imply safe switches',()=>{
+ const mons=[{name:'Mew',formId:'mew',franchiseId:'a',observedMoves:['Psychic'],observations:[{name:'Psychic'}],types:['Psychic']},{name:'Unknown',formId:'unknown',franchiseId:'a',types:[]}];
+ const scout={currentEpisode:(p,id,form)=>form==='mew'?{status:'derived',summary:{available:true,moves:[{name:'Shadow Ball'}],items:[],abilities:[]}}:{status:'unknown',summary:null}};
+ const rows=W.worksheetEvidence({},mons,scout);
+ assert.deepEqual(plain(rows[0].observedMoves),['Shadow Ball']);assert.equal(rows[1].scout.available,false);assert.equal(rows[1].observedMoves.length,0);
+ const responses=W.defensiveOptions(rows,{types:['Ghost']},M);assert.equal(responses[0].incoming,2);assert.equal(responses[1].status,'unknown');
+ assert.equal(W.defensiveOptions([{name:'Umbreon',types:['Dark']}],{types:['Ghost','Fighting']},M)[0].incoming,2);
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.ok(ui.includes("if(measure){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(own,[target],intel,M)"));assert.ok(ui.includes("previewPaint();if(measure)"));
+});
+
+test('Champions stat points use the published fixed-50 and Level Clause formulas',()=>{
+ assert.equal(W.championsSpeed(102,{points:0}),122);
+ assert.equal(W.championsSpeed(102,{points:32,nature:1.1}),169);
+ assert.equal(W.championsSpeed(102,{points:32,nature:1.1,level:100,levelClause:true}),333);
+ assert.equal(W.championsSpeed(102,{points:1,level:100,levelClause:true}),241);
+ assert.equal(W.championsSpeed(102,{points:0,level:100,levelClause:true}),240);
+ assert.equal(W.championsSpeed(102,{points:33}),null);assert.equal(W.championsSpeed(102,{level:100}),null);
+});
+test('limited Speed scenario chains Scarf and Tailwind before paralysis and treats Webs as one stage',()=>{
+ const mon={types:['Normal'],abilities:[]};
+ assert.equal(W.scenarioSpeed(101,mon,{scarf:true,tailwind:true},M),303);
+ assert.equal(W.scenarioSpeed(101,mon,{scarf:true,tailwind:true,paralysis:true},M),151);
+ assert.equal(W.scenarioSpeed(101,mon,{stage:1,webs:true,assumeWebs:true},M),101);
+ assert.equal(W.scenarioSpeed(101,mon,{stage:-6,webs:true,assumeWebs:true},M),25);
+ assert.equal(W.scenarioSpeed(101,{types:['Flying']},{webs:true},M),101);
+ assert.equal(W.scenarioSpeed(101,{types:['Electric'],abilities:['Levitate']},{webs:true,assumeWebs:true},M),null);
+ assert.equal(W.scenarioSpeed(101,{types:['Normal'],abilities:['Quick Feet']},{paralysis:true},M),null);
+ assert.deepEqual(plain(W.minimumInvestment(sp=>100+sp,110,{max:32,step:1})),{amount:11,speed:111});
+ assert.deepEqual(plain(W.minimumInvestment(sp=>100+sp,110,{max:32,step:1,trick:true})),{amount:0,speed:100});
+ assert.equal(W.minimumInvestment(()=>null,100,{max:32,step:1}),null);
+});
+
+test('Champions fixed-power baseline follows the stat and damage arithmetic and rejects unsupported inputs',()=>{
+ const a={types:['Fire'],stats:{atk:100,spa:100,hp:100,def:100,spd:100}},d={types:['Grass'],stats:{hp:100,def:100,spd:100}},q={attacker:a,defender:d,type:'Fire',category:'physical',power:80};
+ const r=W.championsDamage(q,M);assert.equal(r.attack,152);assert.equal(r.defense,120);assert.equal(r.hp,175);
+ assert.deepEqual(plain(r.rolls),[116,116,120,120,120,122,122,126,126,128,128,132,132,134,134,138]);
+ assert.equal(W.championsDamage({...q,defender:{...d,types:['Ghost']},type:'Normal'},M).max,0);
+ assert.equal(W.championsDamage({...q,attackStage:-2,defenseStage:2,critical:true},M).max,W.championsDamage({...q,critical:true},M).max);
+ assert.ok(W.championsDamage({...q,attackStage:2},M).max>r.max);
+ assert.ok(W.championsDamage({...q,burn:true},M).max<r.max);
+ assert.equal(W.championsDamage({...q,attackStage:7},M),null);assert.equal(W.championsDamage({...q,power:0},M),null);
+ assert.equal(W.championsDamage({...q,defender:{...d,types:[]}},M),null);
+});
+test('scoped ownership cache never freezes newly loaded move candidates',()=>{
+ const cache=new Map();let calls=0;const scout={currentEpisode:()=>{calls++;return {status:'derived',summary:{available:true,moves:[{name:'Psychic'}]}};}};
+ const mon={name:'Mew',franchiseId:'a',formId:'mew',candidateMoves:[]};
+ W.worksheetEvidence({},[mon],scout,cache);const next=W.worksheetEvidence({},[{...mon,candidateMoves:[{name:'Psychic'}]}],scout,cache);
+ assert.equal(calls,1);assert.equal(next[0].candidateMoves.length,1);
+});

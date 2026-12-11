@@ -221,6 +221,165 @@ function render(root,data,ui){
   const saveArea=el('div','analytics-worksheet-save');
   if(privateAllowed){worksheetNotes.placeholder='Your game plan, reminders, or matchup notes…';const recovery=el('details','lp-disclosure');recovery.append(el('summary','','More save options'),reloadSaved);saveSix.classList.add('primary-action');saveArea.append(el('h4','',week?'Private fixture worksheet · '+week:'Private opponent worksheet'),el('small','muted','Only you can see this plan. Save to use it on another device.'),worksheetNotes,append(el('div','lp-toolbar'),saveSix,recovery),saveFeedback);}
   const plan=el('details','lp-disclosure analytics-optional-plan');plan.append(el('summary','','Your planned six (optional)'),append(el('div','analytics-plan-heading'),el('h4','','Selected Pokémon'),pickReset),selectionStrip);const shortcuts=el('div','analytics-prep-shortcuts');for(const [id,label] of [['coverage','Type coverage'],['utility','Utility finder'],['speed','Speed comparison'],['notebook','Game plan']])if(layout.some(x=>x.id===id&&x.visible))shortcuts.append(btn(label,()=>activateSection(id)));overview.panel.append(sides,shortcuts,plan,saveArea);set('overview',overview);
+  // Explicit site-admin-only preview; the existing worksheet and private
+  // save paths remain intact until live evidence validation is complete.
+  let previewPaint=()=>{};
+  if(measure){
+   const preview=el('section','prep-replacement-preview'),previewBody=el('div','prep-replacement-body'),previewStatus=el('p','small muted');
+   let evidence=null,previewLoading=false,previewStarted=false,previewTarget=theirs[0]?.name??null,previewMoveLoading=false,previewMoveReady=false;
+   const episodeCache=new Map();
+   const speedScenario={mode:'off',level:50,ours:32,theirs:32,ourNature:1.1,theirNature:1.1,ourMods:{},theirMods:{},trick:false};
+   const damageScenario={enabled:false,mode:'champions',level:50,direction:'out',mon:null,type:'',category:'physical',power:80,attackPoints:32,defensePoints:0,hpPoints:0,attackNature:1,defenseNature:1,attackStage:0,defenseStage:0,critical:false,burn:false};
+   const permitted=()=>valid()&&run===token&&ui.canAudit?.();
+   const openPreview=btn('Open opponent-first worksheet preview',async()=>{
+    if(!permitted()||previewLoading)return;
+    if(previewStarted){previewBody.hidden=!previewBody.hidden;openPreview.setAttribute('aria-expanded',String(!previewBody.hidden));return;}
+    previewLoading=true;openPreview.disabled=true;previewStatus.textContent='Checking exact-form ownership and scouting evidence…';
+    try{
+     const result=await ui.request('/api/pilot/replay-facts/'+encodeURIComponent(leagueId)+'?scouting=1&prepIdentity=1');
+     if(!permitted())return;
+     if(result.league?.leagueId!==leagueId||result.season?.id!==seasonId||result.prepOwnership?.version!==1)throw Error('Ownership projection not confirmed for this season.');
+     evidence=result;previewStarted=true;previewBody.hidden=false;openPreview.setAttribute('aria-expanded','true');
+     previewStatus.textContent='Admin preview · '+(result.prepOwnership.partial?'Partial ownership evidence.':'Ownership projection received.')+' Recorded season evidence, not a pre-fixture cutoff.';
+     previewPaint();
+    }catch(e){if(permitted())previewStatus.textContent='Preview unavailable: '+(e?.message||'Try again.');}
+    finally{previewLoading=false;if(permitted())openPreview.disabled=false;}
+   },'primary-action');
+   openPreview.setAttribute('aria-expanded','false');previewBody.hidden=true;
+   preview.append(el('h3','','Opponent-first worksheet · Admin preview'),el('p','small muted','Current ownership episode evidence only. Type comparisons do not predict safe switches, damage or format legality.'),openPreview,previewStatus,previewBody);
+   overview.panel.prepend(preview);
+   const loadCoverage=async()=>{
+    if(!permitted()||previewMoveLoading)return;
+    previewMoveLoading=true;previewPaint();
+    try{for(let i=0;i<ours.length;i+=4){await Promise.all(ours.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(!permitted())return;}previewMoveReady=true;}
+    finally{previewMoveLoading=false;if(permitted())previewPaint();}
+   };
+   previewPaint=()=>{
+    if(!evidence||!permitted())return;
+    const project=mons=>W.worksheetEvidence(evidence,mons,SBL.laminaScouting,episodeCache);
+    const own=project(selectedOrAll()),opponents=project(theirs);
+    const target=opponents.find(m=>m.name===previewTarget)||opponents[0];if(!target)return;
+    previewBody.replaceChildren();
+    const header=el('div','prep-preview-roster');
+    for(const m of opponents){
+     const b=btn('',()=>{previewTarget=m.name;previewPaint();},'prep-preview-target');b.setAttribute('aria-pressed',String(m===target));b.setAttribute('aria-label','Prepare for '+m.name);
+     b.append(icon('taken',m.name),el('strong','',m.name),typePills(m),el('small','muted',m.scout.available?m.scout.brought+' brought in current episode':'Ownership or scouting unknown'));header.append(b);
+    }
+    previewBody.append(header);
+    const summary=el('div','prep-preview-summary'),identity=el('div','prep-preview-heading');
+    identity.append(icon('taken',target.name),append(el('div'),el('h3','',target.name),typePills(target),el('small','muted','Base Speed: '+(target.stats.spe??'Unknown'))));
+    summary.append(identity);
+    if(target.scout.available){
+     summary.append(el('p','small muted',target.scout.brought+' confirmed brought · '+target.scout.entered+' entered · '+target.scout.previewCovered+' complete lineups'+(target.scout.partial?' · Partial evidence':'')));
+     for(const [kind,label] of [['moves','Observed moves'],['items','Revealed items'],['abilities','Observed abilities']]){
+      const list=el('div','analytics-utility-chips');for(const v of target.scout[kind])list.append(el('span','analytics-utility-chip',v.name+' · '+v.games+' battles'));
+      summary.append(el('h4','',label),list);if(!list.children.length)list.append(el('small','muted','None revealed in available evidence.'));
+     }
+     if(target.episode.earlier||target.episode.unknown||target.episode.unscoped)summary.append(el('p','small muted',(target.episode.earlier||0)+' earlier-episode · '+(target.episode.unknown||0)+' unresolved · '+(target.episode.unscoped||0)+' unscoped records; excluded from current evidence.'));
+    }else summary.append(el('p','small muted','Current ownership episode unavailable. No previous episode has been substituted.'));
+    const responses=el('section','prep-preview-responses');responses.append(el('h4','',selected.length?'Your selected responses':'Your roster responses'),el('p','small muted','Incoming / outgoing best STAB type multiplier only. Abilities, items, coverage moves and actual damage are not included.'));
+    for(const r of W.defensiveOptions(own,target,M)){
+     const row=el('div','prep-preview-response');row.append(icon('taken',r.mon.name),el('strong','',r.mon.name),el('span','',r.incoming===null?'?':r.incoming+'× in'),el('span','',r.outgoing===null?'?':r.outgoing+'× out'));responses.append(row);
+    }
+    const coverage=el('section','prep-preview-coverage');coverage.append(el('h4','','Super-effective attacking options'),el('p','small muted','Observed current-episode moves and catalogue possibilities are distinguished. No arbitrary damage cutoff. Conditional effects and format legality are unverified.'));
+    if(!previewMoveReady){
+     const load=btn(previewMoveLoading?'Loading exact-form moves…':'Load roster move coverage',()=>void loadCoverage());load.disabled=previewMoveLoading;coverage.append(load);
+    }else{
+     const intel=SBL.matchupIntelligence,model=W.matchupCoverage(own,[target],intel,M),match=model.targets[0];
+     if(!match.groups.length)coverage.append(el('p','small muted',match.status==='unknown'?'Insufficient move or typing evidence.':'No super-effective option among catalogued moves.'));
+     for(const g of match.groups){const group=el('div','prep-preview-attack-group'),chips=el('div','analytics-utility-chips');group.append(el('strong','',g.pokemon),chips);
+      for(const m of g.moves){const label=m.name+' · '+m.multiplier+'× · '+m.evidence+(m.conditions.length?' · conditional':'');const usable=Number.isInteger(m.basePower)&&m.basePower>0&&m.basePower<=250&&!m.conditions.length;const chip=usable?btn(label,()=>{Object.assign(damageScenario,{enabled:true,direction:'out',mon:g.pokemon,type:m.type,category:m.category,power:m.basePower});previewPaint();previewBody.querySelector('[data-prep-damage-scenario]')?.scrollIntoView({block:'start'});},'analytics-utility-chip prep-preview-calc-link'):el('span','analytics-utility-chip',label);chip.dataset.evidence=m.evidence;if(usable)chip.setAttribute('aria-label','Model '+g.pokemon+' '+m.name+' as fixed power');chips.append(chip);}coverage.append(group);
+     }
+     const special=model.sources.flatMap(x=>x.special.map(m=>x.mon.name+' · '+m.name+' — '+(m.reason||'Type unavailable')));
+     if(special.length||match.unknown.length){const d=el('details','lp-disclosure');d.append(el('summary','','Conditional or unavailable evidence'));for(const reason of [...special,...match.unknown])d.append(el('p','small muted',reason));coverage.append(d);}
+     if(ours.some(m=>m.moveEvidenceStatus==='request_failed'))coverage.append(btn('Retry failed move requests',()=>void loadCoverage()));
+    }
+    if(target.episode?.history?.length){
+     const historical=el('details','lp-disclosure');historical.append(el('summary','','Earlier or unresolved ownership records'));
+     for(const g of target.episode.history){const item=el('div','prep-preview-attack-group'),moves=(g.record?.moves||[]).map(m=>m.name).join(', ');
+      item.append(el('strong','',String(g.week)+' · '+(g.classification==='earlier_episode'?'Earlier ownership episode':'Ownership unresolved')),el('small','muted',moves||'No moves revealed'));historical.append(item);
+     }
+     summary.append(historical);
+    }
+    const speedSection=el('section','prep-preview-coverage');speedSection.append(el('h4','','Speed scenarios'),el('p','small muted','Explicit hypothetical stat points, not predicted sets. Equal move priority only. League-specific mechanics and custom base stats remain unverified.'));
+    const speedControls=el('div','prep-preview-controls'),mode=el('select');mode.append(new Option('Base Speed only','off'),new Option('Champions SP · fixed level 50','champions'),new Option('Champions SP · Level Clause Mod','champions-level'));mode.value=speedScenario.mode;mode.addEventListener('change',()=>{speedScenario.mode=mode.value;previewPaint();});speedControls.append(select(mode,'Stat model'));
+    if(speedScenario.mode!=='off'){
+     if(speedScenario.mode==='champions-level'){const lv=el('select');lv.append(new Option('Level 50','50'),new Option('Level 100','100'));lv.value=String(speedScenario.level);lv.addEventListener('change',()=>{speedScenario.level=Number(lv.value);previewPaint();});speedControls.append(select(lv,'Scenario level'));}
+     for(const [side,pointKey,natureKey,modKey] of [['Your team','ours','ourNature','ourMods'],['Opponent','theirs','theirNature','theirMods']]){
+      const group=el('div','prep-preview-speed-side'),points=el('input'),nature=el('select');points.type='number';points.min='0';points.max='32';points.step='1';points.value=String(speedScenario[pointKey]);
+      points.addEventListener('change',()=>{if(points.value!==''&&points.checkValidity()){speedScenario[pointKey]=Number(points.value);previewPaint();}else points.value=String(speedScenario[pointKey]);});
+      for(const [value,label] of [[0.9,'Negative'],[1,'Neutral'],[1.1,'Positive']])nature.append(new Option(label,String(value)));nature.value=String(speedScenario[natureKey]);nature.addEventListener('change',()=>{speedScenario[natureKey]=Number(nature.value);previewPaint();});
+      group.append(el('strong','',side),select(points,side+' Speed SP'),select(nature,side+' nature'));
+      const modifiers=el('div','lp-toolbar');
+      for(const [key,label] of [['scarf','Choice Scarf'],['tailwind','Tailwind'],['paralysis','Paralysis'],['webs','Webs landed']]){const toggle=btn(label,()=>{speedScenario[modKey][key]=!speedScenario[modKey][key];previewPaint();});toggle.setAttribute('aria-pressed',String(!!speedScenario[modKey][key]));modifiers.append(toggle);}
+      const stage=el('select');for(let n=-6;n<=6;n++)stage.append(new Option(String(n),String(n)));stage.value=String(speedScenario[modKey].stage||0);stage.addEventListener('change',()=>{speedScenario[modKey].stage=Number(stage.value);previewPaint();});group.append(select(stage,side+' initial Speed stage'),modifiers);speedControls.append(group);
+     }
+     const trick=btn('Trick Room',()=>{speedScenario.trick=!speedScenario.trick;previewPaint();});trick.setAttribute('aria-pressed',String(speedScenario.trick));speedControls.append(trick);
+    }
+    speedSection.append(speedControls);
+    const calc=(mon,side,points=speedScenario[side?'theirs':'ours'])=>{
+     if(speedScenario.mode==='off')return null;
+     const levelClause=speedScenario.mode==='champions-level',base=W.championsSpeed(mon.stats.spe,{points,nature:speedScenario[side?'theirNature':'ourNature'],level:levelClause?speedScenario.level:50,levelClause});
+     return W.scenarioSpeed(base,{types:mon.types,abilities:mon.profile?.abilities||[]},{...speedScenario[side?'theirMods':'ourMods'],assumeWebs:true},M);
+    };
+    const opponentSpeed=calc(target,1);
+    for(const m of own){
+     const value=calc(m,0),row=el('div','prep-preview-response prep-preview-speed-row');let outcome='Base '+(m.stats.spe??'?')+' vs '+(target.stats.spe??'?'),minimum='';
+     if(speedScenario.mode!=='off'){
+      outcome=value===null||opponentSpeed===null?'Scenario unavailable':value===opponentSpeed?'Speed tie':(speedScenario.trick?value<opponentSpeed:value>opponentSpeed)?'Moves first':'Moves second';
+      if(value!==null&&opponentSpeed!==null){const solved=W.minimumInvestment(sp=>calc(m,0,sp),opponentSpeed,{max:32,step:1,trick:speedScenario.trick});minimum=solved?solved.amount+' SP minimum':'No strict win at 0–32 SP';}
+     }
+     row.append(icon('taken',m.name),el('strong','',m.name),el('span','',speedScenario.mode==='off'?outcome:(value??'?')+' vs '+(opponentSpeed??'?')),el('span','',speedScenario.mode==='off'?'':outcome));if(minimum)row.append(el('small','muted prep-preview-minimum',minimum));speedSection.append(row);
+    }
+    if(speedScenario.mode!=='off')speedSection.append(el('p','small muted','Webs are treated as one successful Speed-stage drop unless Flying or an uncertain ability prevents assessment. Other ability and item modifiers are not modelled; minimum SP is Speed-only, not a full legal set.'));
+    const utilitySection=el('section','prep-preview-coverage');utilitySection.append(el('h4','','Your utility options'),el('p','small muted',previewMoveReady?'Current-episode observations and exact-form catalogue candidates; legality not guaranteed.':'Current-episode observations only. Load coverage to include catalogue candidates.'));
+    for(const group of W.utilityRows(own,{possible:previewMoveReady})){
+     if(!group.rows.length)continue;const disclosure=el('details','lp-disclosure'),list=el('div','analytics-utility-chips');disclosure.append(el('summary','',group.title+' · '+group.rows.length+' options'),list);
+     for(const r of group.rows){const chip=el('span','analytics-utility-chip',r.pokemon+' · '+r.name+' · '+(r.observed?'seen':'possible'));chip.dataset.evidence=r.observed?'seen':'possible';list.append(chip);}utilitySection.append(disclosure);
+    }
+    if(!utilitySection.querySelector('details'))utilitySection.append(el('p','small muted','No verified utility options in the available evidence.'));
+    const planning=el('section','prep-preview-coverage');planning.append(el('h4','','Your planned six'),el('p','small muted',selected.length+'/6 selected · '+(selected.length?'Comparisons use your selected Pokémon.':'Comparisons currently use the full roster.')));
+    const planRoster=el('div','prep-preview-roster');for(const m of ours){
+     const picked=selected.includes(m.name),b=btn('',()=>{if(picked)selected=selected.filter(n=>n!==m.name);else if(selected.length<6)selected.push(m.name);updateSelection();},'prep-preview-target');
+     b.setAttribute('aria-label',(picked?'Remove ':'Select ')+m.name+' for plan');b.setAttribute('aria-pressed',String(picked));b.disabled=!picked&&selected.length>=6;b.append(icon('taken',m.name),el('strong','',m.name));planRoster.append(b);
+    }planning.append(planRoster);
+    if(privateAllowed)planning.append(btn('Go to private notes and save',()=>{worksheetNotes.scrollIntoView({block:'center'});worksheetNotes.focus({preventScroll:true});}));
+    else planning.append(el('small','muted','Comparison only. No private worksheet writes for another franchise.'));
+    const damage=el('section','prep-preview-coverage');damage.dataset.prepDamageScenario='true';damage.append(el('h4','','Damage scenarios'),el('p','small muted','Champions stat-point, neutral single-hit baseline only. Enter an explicit fixed-power attack; No ability, item, field, variable-power, multi-hit or move-specific effects. Critical hits ignore negative attacking stages and positive defending stages. Not a league-validated damage calculator.'));
+    const launch=btn(damageScenario.enabled?'Hide baseline':'Open fixed-power baseline',()=>{damageScenario.enabled=!damageScenario.enabled;previewPaint();});launch.setAttribute('aria-expanded',String(damageScenario.enabled));damage.append(launch);
+    if(damageScenario.enabled){
+     const controls=el('div','prep-preview-controls'),choose=(label,entries,value,change)=>{const n=el('select');for(const [v,t] of entries)n.append(new Option(t,String(v)));n.value=String(value);n.addEventListener('change',()=>{change(n.value);previewPaint();});controls.append(select(n,label));return n;};
+     const number=(label,key,min,max)=>{const n=el('input');n.type='number';n.min=String(min);n.max=String(max);n.step='1';n.value=String(damageScenario[key]);n.addEventListener('change',()=>{if(n.value!==''&&n.checkValidity()){damageScenario[key]=Number(n.value);previewPaint();}else n.value=String(damageScenario[key]);});controls.append(select(n,label));};
+     if(!own.some(m=>m.name===damageScenario.mon))damageScenario.mon=own[0]?.name??null;
+     const oursMon=own.find(m=>m.name===damageScenario.mon),inbound=damageScenario.direction==='in',attacker=inbound?target:oursMon,defender=inbound?oursMon:target;
+     choose('Damage direction',[['out','Your attack'],['in','Opponent attack']],damageScenario.direction,v=>{damageScenario.direction=v;damageScenario.type='';});
+     choose('Your comparison Pokémon',own.map(m=>[m.name,m.name]),damageScenario.mon,v=>{damageScenario.mon=v;damageScenario.type='';});
+     choose('Damage stat model',[['champions','Champions fixed 50'],['champions-level','Champions Level Clause Mod']],damageScenario.mode,v=>damageScenario.mode=v);
+     if(damageScenario.mode==='champions-level')choose('Damage level',[[50,'50'],[100,'100']],damageScenario.level,v=>damageScenario.level=Number(v));
+     if(!M.types.includes(damageScenario.type))damageScenario.type=M.normalizedTypes(attacker?.types)[0]||'Normal';
+     choose('Attack type',M.types.map(t=>[t,t]),damageScenario.type,v=>damageScenario.type=v);
+     choose('Attack category',[['physical','Physical'],['special','Special']],damageScenario.category,v=>damageScenario.category=v);
+     number('Fixed base power','power',1,250);number('Attack SP','attackPoints',0,32);number('Defense SP','defensePoints',0,32);number('Defender HP SP','hpPoints',0,32);
+     const natures=[[0.9,'Negative'],[1,'Neutral'],[1.1,'Positive']];
+     choose('Attack nature',natures,damageScenario.attackNature,v=>damageScenario.attackNature=Number(v));
+     choose('Defense nature',natures,damageScenario.defenseNature,v=>damageScenario.defenseNature=Number(v));
+     const stages=Array.from({length:13},(_,i)=>[i-6,String(i-6)]);
+     choose('Attack stage',stages,damageScenario.attackStage,v=>damageScenario.attackStage=Number(v));
+     choose('Defense stage',stages,damageScenario.defenseStage,v=>damageScenario.defenseStage=Number(v));
+     for(const [key,label] of [['critical','Critical hit'],['burn','Attacker burned']]){const b=btn(label,()=>{damageScenario[key]=!damageScenario[key];previewPaint();});b.setAttribute('aria-pressed',String(damageScenario[key]));controls.append(b);}
+     damage.append(controls);
+     const levelClause=damageScenario.mode==='champions-level',out=W.championsDamage({...damageScenario,attacker,defender,level:levelClause?damageScenario.level:50,levelClause},M);
+     const result=el('div','prep-preview-damage-result');result.setAttribute('aria-live','polite');
+     if(!out)result.append(el('p','small muted','Scenario unavailable: exact typing or required base stats are missing.'));
+     else{
+      result.append(el('strong','',attacker.name+' → '+defender.name),el('span','',out.min+'–'+out.max+' HP ('+out.minPercent.toFixed(1)+'–'+out.maxPercent.toFixed(1)+'%)'),el('small','muted',out.attack+' attack · '+out.defense+' defense · '+out.hp+' max HP · '+(out.stab?'STAB · ':'')+out.effectiveness+'× typing'),el('small','muted',out.koRolls+'/16 rolls reach full HP before unmodelled effects.'));
+      const rolls=el('div','analytics-utility-chips');for(const r of out.rolls)rolls.append(el('span','analytics-utility-chip',String(r)));result.append(rolls);
+     }damage.append(result);
+    }
+    const standard=btn('Open detailed standard Gen 9 sandbox',()=>activateSection('switch'));standard.disabled=!layout.some(x=>x.id==='switch'&&x.visible);damage.append(standard);
+    previewBody.append(planning,summary,responses,coverage,speedSection,damage,utilitySection);
+   };
+  }
   function matrix(headers,rows){const wrap=el('div','lp-matrix-scroll'),table=el('table','lp-matrix'),head=el('thead'),hr=el('tr');hr.append(el('th','',''));for(const h of headers){const th=el('th');if(typeof h==='string')th.textContent=h;else th.append(icon('taken',h.name),el('span','',h.name));hr.append(th);}head.append(hr);table.append(head);const body=el('tbody');for(const [label,values] of rows){const tr=el('tr'),th=el('th');if(typeof label==='string')th.textContent=label;else th.append(icon('taken',label.name),el('span','',label.name));tr.append(th);for(const val of values){const td=el('td','lp-cell '+(val.tone||''),val.text);if(val.title)td.title=val.title;tr.append(td);}body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   const cell=n=>({text:ratio(n),tone:n===null?'unknown':n===0?'immune':n>1?'weak':n<1?'resist':''});
   const chart=card('Type matchups','Type-only comparisons. Abilities, items, Tera and other battle effects are not assumed.');
@@ -287,7 +446,28 @@ function render(root,data,ui){
     const d=data.prepAudit||{},report=W.coverageAudit(mon,intel,M,{category:covCategory.value,seenOnly:covMode.value==='seen',catalogueVersion:profiles.version});
     auditOutput.value=JSON.stringify({scope:{leagueId,seasonId},...report,measurements:{scoutingReadMs:d.scoutingReadMs??null,decodedScoutingJsonBytes:d.scoutingJsonBytes??null,scoutingGames:d.scoutingGames??null,scoutingSource:d.scoutingSource??null,matchupReady:readyMeasurement,selection:selectionMeasurement,note:'Local timing, not wire bytes. API counts are completed same-origin resource timing entries within the measured windows; cached or concurrent requests may affect counts.'}},null,2);auditCopy.textContent='Copy report';
   }
-  if(measure){auditPanel.append(el('summary','','Admin: coverage evidence audit'),el('p','small muted','Read-only report of the selected form and the exact current filters. Copy this report to investigate missing moves.'),auditCopy,auditOutput);auditPanel.addEventListener('toggle',()=>{if(auditPanel.open)refreshAudit();});}
+  if(measure){
+   const ownershipOutput=el('textarea');ownershipOutput.readOnly=true;ownershipOutput.rows=10;ownershipOutput.hidden=true;ownershipOutput.setAttribute('aria-label','Read-only roster ownership audit');
+   const ownershipStatus=el('p','small muted'),ownershipCheck=btn('Check ownership evidence',async()=>{
+    if(!ui.canAudit?.()||!valid()||run!==token)return;
+    ownershipCheck.disabled=true;ownershipStatus.textContent='Checking season ownership evidence…';ownershipOutput.hidden=true;
+    try{
+     const started=performance.now(),result=await ui.request('/api/pilot/replay-facts/'+encodeURIComponent(leagueId)+'?scouting=1&prepIdentity=1');
+     if(!valid()||run!==token||!ui.canAudit?.())return;
+     if(result.league?.leagueId!==leagueId||result.season?.id!==seasonId||result.prepOwnership?.version!==1)throw Error('Ownership audit scope was not confirmed.');
+     const [attackers]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);
+     const current=result.prepOwnership.current||[],records=(result.scoutingGames||[]).flatMap(g=>(g.lineups||[]).flatMap(l=>l.records||[]));
+     const count=list=>{const out={derived:0,unknown:0,reasons:{}};for(const r of list){if(r.ownership?.status==='derived')out.derived++;else{out.unknown++;const k=r.ownership?.reason||'missing';out.reasons[k]=(out.reasons[k]||0)+1;}}return out;};
+     const selected=mon?SBL.laminaScouting.currentEpisode(result,mon.franchiseId,mon.formId):null;
+     ownershipOutput.value=JSON.stringify({scope:{leagueId,seasonId},currentSlots:count(current),battleAppearances:count(records),partial:result.prepOwnership.partial===true,selected:mon?{name:mon.name,status:selected?.status,reason:selected?.reason??null,earlier:selected?.earlier??null,unknown:selected?.unknown??null,currentEpisodeBrought:selected?.summary?.brought??null,currentEpisodeEntered:selected?.summary?.entered??null}:null,decodedJsonBytes:new TextEncoder().encode(JSON.stringify(result)).length,readMs:Math.round(performance.now()-started)},null,2);
+     ownershipOutput.hidden=false;ownershipStatus.textContent='Ownership audit ready. Unknown means evidence was insufficient, not that the Pokémon was absent.';
+    }catch(e){if(valid()&&run===token&&ui.canAudit?.())ownershipStatus.textContent='Ownership audit unavailable. '+e.message;}
+    finally{if(valid()&&run===token&&ui.canAudit?.())ownershipCheck.disabled=false;}
+   });
+   const copyOwnership=btn('Copy ownership report',async()=>{if(!ui.canAudit?.()||!valid()||ownershipOutput.hidden)return;try{await navigator.clipboard.writeText(ownershipOutput.value);copyOwnership.textContent='Copied';}catch{ownershipOutput.focus();ownershipOutput.select();}});
+   auditPanel.append(el('summary','','Admin: coverage evidence audit'),el('p','small muted','Read-only report of the selected form and the exact current filters. Copy this report to investigate missing moves.'),auditCopy,auditOutput,el('h4','','Ownership evidence'),ownershipCheck,copyOwnership,ownershipStatus,ownershipOutput);
+   auditPanel.addEventListener('toggle',()=>{if(auditPanel.open)refreshAudit();});
+  }
   function coveragePaint(){
     const [attackers,targets]=covTeams(),mon=attackers.find(x=>x.name===covMon.value);if(!mon)return;
     const intel=SBL.matchupIntelligence;if(!intel)return;
@@ -333,19 +513,20 @@ function render(root,data,ui){
   }
   utilityStatus.textContent='Observed moves shown first. Catalogue possibilities load when you open this tab.';utilityMode.addEventListener('change',()=>{utilityPaint();if(utilityMode.value!=='seen'&&!utilityStarted)void utilityLoad();});utilityRoster.addEventListener('change',utilityPaint);utility.panel.append(append(el('div','lp-toolbar'),utilityMode,utilityRoster,btn('Retry catalogue options',()=>void utilityLoad())),utilityStatus,utilityTabs,utilityBody);set('utility',utility);
   sectionHooks.set('utility',()=>{if(!utilityStarted&&utilityMode.value!=='seen')void utilityLoad();});
-  const speed=card('Speed Workbench','Choose your comparison Pokémon. Every opponent is shown in the matrix, fastest base Speed first.');
+  const speed=card('Speed Workbench','Every opponent is shown in the matrix, fastest base Speed first. League-specific turn order has not been verified.');
+  const speedSandbox=el('input');speedSandbox.type='checkbox';speedSandbox.setAttribute('aria-label','Use standard Gen 9 Speed sandbox');const speedSandboxLabel=append(el('label','lp-prep-check'),speedSandbox,document.createTextNode('Use standard Gen 9 Speed sandbox (not verified league mechanics)'));
   const speedTools=el('div','lp-speed-controls'),speedBody=el('div'),benchmarkBody=el('div'),benchmarkLevel=el('select'),speedSelection=btn('Select comparison Pokémon',()=>openMonPicker({title:'Speed comparison rows',candidates:ours.map(m=>m.name),selected:speedNames??selectedOrAll().map(m=>m.name),multiple:true,onApply:v=>{speedNames=v;speedPaint();}}));
   let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;const speedConfig=new Map();const baseOrder=(a,b)=>(b.stats.spe??-1)-(a.stats.spe??-1)||a.name.localeCompare(b.name);const configFor=(m,i)=>speedConfig.get(i+'|'+m.name)||mods[i];
   for(let i=0;i<2;i++){const group=el('div','lp-speed-side');group.append(el('strong','',i?'Opponent side':'Your side'));for(const [k,label] of [['tailwind','Tailwind'],['paralysis','Paralysis'],['scarf','Choice Scarf'],['webs','Webs']]){const b=btn(label,()=>{mods[i][k]=!mods[i][k];b.setAttribute('aria-pressed',String(!!mods[i][k]));speedPaint();});b.setAttribute('aria-pressed','false');group.append(b);}const stage=el('select');for(let n=-6;n<=6;n++)stage.append(new Option(n>0?'+'+n:String(n),String(n)));stage.value='0';stage.setAttribute('aria-label','Speed stage');stage.addEventListener('change',()=>{mods[i].stage=Number(stage.value);speedPaint();});const ev=el('input');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value='252';ev.setAttribute('aria-label','Speed EVs');ev.addEventListener('input',()=>{if(ev.value!==''&&ev.checkValidity()){mods[i].ev=Number(ev.value);speedPaint();}});const nat=el('select');for(const [v,t] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(t,String(v)));nat.value='1.1';nat.addEventListener('change',()=>{mods[i].nature=Number(nat.value);speedPaint();});group.append(stage,select(ev,'Speed EVs'),nat);speedTools.append(group);}
   const tr=btn('Trick Room',()=>{trick=!trick;tr.setAttribute('aria-pressed',String(trick));speedPaint();});
-  function speedValue(m,i,ev=configFor(m,i).ev){if(!m.stats.spe)return null;const cfg=configFor(m,i),ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{level:Number(benchmarkLevel.value)||100,ev,nature:cfg.nature}),{types:m.types,ability},mods[i]);}
+  function speedValue(m,i,ev=configFor(m,i).ev){if(!speedSandbox.checked||!Number.isFinite(m.stats.spe)||m.stats.spe<=0)return null;const cfg=configFor(m,i),ability=m.profile?.abilities?.length===1?m.profile.abilities[0]:null;if(mods[i].webs&&!m.types.includes('Flying')&&!ability&&m.profile?.abilities?.includes('Levitate'))return null;return M.applySpeedModifiers(C.speed(m.stats.spe,{level:Number(benchmarkLevel.value)||100,ev,nature:cfg.nature}),{types:m.types,ability},mods[i]);}
   const solverOwn=el('select'),solverEnemy=el('select'),solverResult=el('div','lp-speed-result');for(const m of ours)solverOwn.append(new Option(m.name,m.name));for(const m of theirs)solverEnemy.append(new Option(m.name,m.name));
   function speedPaint(){
-   const level=Number(benchmarkLevel.value)||100;
+   const level=Number(benchmarkLevel.value)||100;speedAdvanced.hidden=!speedSandbox.checked;speedTools.hidden=!speedSandbox.checked;benchmarkLevel.disabled=!speedSandbox.checked;tr.disabled=!speedSandbox.checked;solverOwn.disabled=!speedSandbox.checked;solverEnemy.disabled=!speedSandbox.checked;
    const list=[...selectedOrAll().map(m=>({m,side:'You'})),...theirs.map(m=>({m,side:'Them'}))].sort((a,b)=>(b.m.stats.spe??-1)-(a.m.stats.spe??-1));
    benchmarkBody.replaceChildren(matrix(['Side','Base','0 EV','252','252+','Scarf 252','Scarf 252+'],list.map(({m,side})=>[m,[{text:side},{text:String(m.stats.spe??'?')},...W.speedBenchmarks(m.stats.spe,level,C).map(n=>({text:String(n??'?')}))]])));
    const a=ours.find(m=>m.name===solverOwn.value),b=theirs.find(m=>m.name===solverEnemy.value),target=b?speedValue(b,1):null,result=a&&Pilot.minimumSpeedEV(ev=>speedValue(a,0,ev),target,trick);
-   solverResult.textContent=!a||!b||target===null?'Speed unavailable':result?result.ev+' Speed EVs to move first ('+result.speed+' vs '+target+')':'Cannot move first with 0–252 EVs in this scenario';
+   solverResult.textContent=!speedSandbox.checked?'Enable the hypothetical sandbox to calculate EVs.':!a||!b||target===null||speedValue(a,0,0)===null?'Speed unavailable':result?result.ev+' Speed EVs to move first ('+result.speed+' vs '+target+')':'Cannot move first with 0–252 EVs in this scenario';
    const rows=ours.filter(m=>(speedNames??selectedOrAll().map(x=>x.name)).includes(m.name)).sort(baseOrder),opponents=[...theirs].sort(baseOrder),all=[...rows.map(m=>({m,i:0,v:speedValue(m,0)})),...theirs.map(m=>({m,i:1,v:speedValue(m,1)}))].sort((a,b)=>a.v===null?1:b.v===null?-1:trick?a.v-b.v:b.v-a.v),max=Math.max(1,...all.map(x=>x.v||0)),ladder=el('div','lp-speed-ladder');
    for(const x of all){const bar=el('span','lp-speed-track'),fill=el('span');fill.style.width=(x.v===null?0:x.v/max*100)+'%';bar.append(fill);const row=append(el('div','lp-speed-row'),icon('taken',x.m.name),append(el('div'),el('strong','',x.m.name),el('small','muted',x.i?'Opponent':'Your team')),bar,el('strong','',x.v??'?'));row.dataset.side=String(x.i);ladder.append(row);}
    const wrap=el('div','analytics-speed-matrix-wrap'),tableNode=el('table','analytics-speed-matrix'),thead=el('thead'),head=el('tr'),body=el('tbody');
@@ -359,11 +540,11 @@ function render(root,data,ui){
    const extra=el('details','lp-disclosure');extra.append(el('summary','','Effective speed ladder'),ladder);speedBody.append(extra);
 
   }
-  function speedIdentity(m,i,v){const node=el('div','analytics-speed-identity');const edit=btn('',()=>{const cfg=configFor(m,i),d=el('dialog','lamina-mon-picker lp-dossier'),ev=el('input'),nat=el('select');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value=String(cfg.ev);for(const [v,label] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(label,String(v)));nat.value=String(cfg.nature);const save=btn('Apply',()=>{if(!ev.checkValidity()||ev.value==='')return;speedConfig.set(i+'|'+m.name,{ev:Number(ev.value),nature:Number(nat.value)});d.close();speedPaint();});d.append(el('h3','',m.name+' Speed'),select(ev,'Speed EVs'),select(nat,'Nature'),append(el('div','lp-toolbar'),save,btn('Use side defaults',()=>{speedConfig.delete(i+'|'+m.name);d.close();speedPaint();}),btn('Cancel',()=>d.close())));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();},'analytics-speed-edit');edit.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',(v??'?')+' Spe · edit'));node.append(edit);return node;}
+  function speedIdentity(m,i,v){const node=el('div','analytics-speed-identity');const edit=btn('',()=>{const cfg=configFor(m,i),d=el('dialog','lamina-mon-picker lp-dossier'),ev=el('input'),nat=el('select');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value=String(cfg.ev);for(const [v,label] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(label,String(v)));nat.value=String(cfg.nature);const save=btn('Apply',()=>{if(!ev.checkValidity()||ev.value==='')return;speedConfig.set(i+'|'+m.name,{ev:Number(ev.value),nature:Number(nat.value)});d.close();speedPaint();});d.append(el('h3','',m.name+' Speed'),select(ev,'Speed EVs'),select(nat,'Nature'),append(el('div','lp-toolbar'),save,btn('Use side defaults',()=>{speedConfig.delete(i+'|'+m.name);d.close();speedPaint();}),btn('Cancel',()=>d.close())));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();},'analytics-speed-edit');edit.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',speedSandbox.checked?(v??'?')+' Spe · edit':(m.stats.spe??'?')+' base Spe'));edit.disabled=!speedSandbox.checked;node.append(edit);return node;}
   solverOwn.addEventListener('change',speedPaint);solverEnemy.addEventListener('change',speedPaint);
   benchmarkLevel.append(new Option('Level 100','100'),new Option('Level 50','50'));benchmarkLevel.setAttribute('aria-label','Benchmark level');benchmarkLevel.addEventListener('change',speedPaint);
-  const speedAdvanced=el('details','lp-disclosure');speedAdvanced.append(el('summary','','Standard speed benchmarks'),benchmarkBody);
-  speed.panel.append(el('p','small muted','Standard stat formula, 31 IVs. Click a Pokémon header to adjust its EVs and nature. These are hypothetical scenarios, not verified custom-format mechanics.'),append(el('div','lp-toolbar'),speedSelection,select(benchmarkLevel,'Level'),tr),speedBody,speedTools,append(el('div','lp-speed-solver'),select(solverOwn,'Your Pokémon'),select(solverEnemy,'Target'),solverResult),speedAdvanced);set('speed',speed);
+  const speedAdvanced=el('details','lp-disclosure');speedAdvanced.append(el('summary','','Standard speed benchmarks'),benchmarkBody);speedSandbox.addEventListener('change',speedPaint);
+  speed.panel.append(speedSandboxLabel,el('p','small muted','Base Speed is available without the sandbox. Standard scenarios assume 31 IVs; modifier parity and Champions mechanics are not verified. Click a Pokémon header to adjust EVs and nature after enabling the sandbox.'),append(el('div','lp-toolbar'),speedSelection,select(benchmarkLevel,'Level'),tr),speedBody,speedTools,append(el('div','lp-speed-solver'),select(solverOwn,'Your Pokémon'),select(solverEnemy,'Target'),solverResult),speedAdvanced);set('speed',speed);
   const sw=panel('switch','League-specific mechanics are not verified. You can explicitly opt into a standard Gen 9 hypothetical sandbox. It is not a Champions or custom-format calculator.');
   const swControls=el('div','lp-switch-controls'),swBody=el('div','lp-damage-results'),defenders=el('div','lp-defender-settings'),atk=el('select'),mv=el('select');
   let reverse=false,moveRows=[],moveToken=0,calcToken=0,defenderRows=[];
@@ -427,7 +608,7 @@ function render(root,data,ui){
   const lineupByGame=new Map((perf?.scoutingGames||[]).map(g=>[g.id,g.lineups.find(x=>x.franchiseId===rosterId(right))]));
   for(const g of games){const id=g.replayId||g.id;if(!id||!/^[a-z0-9-]+$/i.test(id))continue;const row=el('div','analytics-lineup-row'),lineup=lineupByGame.get(id);row.append(append(el('div','lp-detail-row'),el('span','',g.week+' · '+g.teams.join(' vs ')),el('span','small muted',g.winner?'Winner: '+g.winner:'Winner unverified'),...(perf?.source==='synthetic-preview'?[]:[link('Watch replay','https://replay.pokemonshowdown.com/'+id)])));if(lineup){const sprites=el('div','analytics-lineup-sprites');for(const mon of lineup.records){const tile=el('div','analytics-lineup-mon');tile.append(icon('taken',mon.species),el('small','',mon.species),el('small','muted',mon.entered?'Entered':'Brought, not entered'));sprites.append(tile);}row.append(sprites);if(!lineup.previewComplete)row.append(el('p','small muted','Incomplete lineup evidence.'));}else row.append(el('p','small muted','Lineup evidence unavailable.'));matches.panel.append(row);}
   if(!games.length)matches.panel.append(el('p','small muted','No attributed replay history available.'));const history=el('details','lp-disclosure');history.open=false;history.append(el('summary','','Opponent replay history'),matches.panel);scouting.panel.append(history);
-  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
+  function updateSelection(){const started=performance.now();state.selections[selectionKey]=[...selected];if(privateAllowed)rememberDraft();plannerPaint();matrixPaint();speedPaint();utilityPaint();swPaint();previewPaint();if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now();selectionMeasurement={elapsedToNextFrameMs:Math.round(end-started),completedApiRequests:apiCount(started,end)};if(auditPanel.open)refreshAudit();});}
   plannerPaint();matrixPaint();speedPaint();utilityPaint();buildDefenders();fillAttack();layoutPaint();
   if(measure)requestAnimationFrame(()=>{if(!valid()||run!==token||!ui.canAudit?.())return;const end=performance.now(),start=data.prepAudit?.startedAt;readyMeasurement={matchupToNextFrameMs:Math.round(end-loadStarted),initialLoadToNextFrameMs:Number.isFinite(start)?Math.round(end-start):null,completedApiRequestsDuringMatchup:apiCount(loadStarted,end),completedApiRequestsSinceInitialRead:Number.isFinite(start)?apiCount(start,end):null};if(auditPanel.open)refreshAudit();});
  }

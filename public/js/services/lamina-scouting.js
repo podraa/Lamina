@@ -61,5 +61,37 @@ function battleSets(performance,franchiseId,formId){
  }
  return out.sort((a,b)=>String(b.week).localeCompare(String(a.week),undefined,{numeric:true})||String(b.id).localeCompare(String(a.id)));
 }
-SBL.laminaScouting={summarize,render,battleSets};
+// A current roster slot may have more than one historical ownership episode.
+// Never combine evidence from earlier or unresolved episodes into the current one.
+// The historical selector remains available separately and is labelled as such.
+function currentEpisode(performance,franchiseId,formId){
+ const current=(performance?.prepOwnership?.current||[]).filter(x=>x.franchiseId===franchiseId&&x.formId===formId);
+ if(current.length!==1||current[0].ownership?.status!=='derived'||!current[0].ownership.episodeId)return {status:'unknown',reason:current.length===1?current[0].ownership?.reason||'unresolved':'current_identity_unavailable',summary:null,history:[]};
+ const ownership=current[0].ownership,expected=ownership.episodeId,start=ownership.startWeek??1;
+ const games=[],history=[],seen=new Set();
+ let unknown=0,earlier=0,unscoped=0;
+ for(const game of performance.scoutingGames||[]){
+  if(!game?.id||seen.has(game.id))continue;const side=(game.lineups||[]).filter(x=>x.franchiseId===franchiseId);if(side.length!==1)continue;seen.add(game.id);
+  const rows=(side[0].records||[]).filter(x=>x.formId===formId),week=Number(String(game.week??'').replace(/^week\s*/i,''));
+  if(rows.length>1){unknown++;continue;}
+  const row=rows[0];if(row&&row.ownership?.episodeId!==expected){
+   const resolved=row.ownership?.status==='derived'&&!!row.ownership.episodeId;
+   history.push({id:game.id,week:game.week,classification:resolved?'earlier_episode':'unknown_episode',record:row});
+   if(resolved)earlier++;else unknown++;
+  }
+  if(!Number.isInteger(week)||week<1){unscoped++;continue;}
+  if(week<start)continue;
+  const eligible=row?.ownership?.status==='derived'&&row.ownership.episodeId===expected;
+  // A complete lineup without this exact form is usable only when no
+  // conflicting episode record was observed. Acquisition-week absences
+  // are not asserted as evidence of benching.
+  if(!eligible&&(row||week===start&&ownership.basis==='dated_acquisition'))continue;
+  const lineup={...side[0],records:eligible?[row]:[],previewComplete:side[0].previewComplete===true};
+  games.push({...game,lineups:[lineup]});
+ }
+ const scoped={...performance,scoutingGames:games},summary=summarize(scoped,franchiseId,formId);
+ summary.partial=summary.partial||unknown>0||unscoped>0||performance.prepOwnership.partial===true;
+ return {status:'derived',ownership,summary,history,earlier,unknown,unscoped,battles:battleSets(scoped,franchiseId,formId)};
+}
+SBL.laminaScouting={summarize,render,battleSets,currentEpisode};
 })();
