@@ -1,0 +1,7 @@
+/* Overlay keeps the still's layout box intact at every context size.
+   Never expose native GIF/WebP dimensions to the surrounding layout. */
+.lm-visible-sprite{position:relative}
+.lm-visible-sprite>.lm-visible-motion{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;min-width:0;min-height:0;display:block;object-fit:contain;object-position:center;opacity:0;pointer-events:none;transform:none!important;background:none;border:0;box-shadow:none}
+.lm-visible-sprite[data-visible-motion=playing]>.lm-visible-motion{opacity:1}
+.lm-visible-sprite[data-visible-motion=playing]>img:not(.lm-visible-motion){visibility:hidden}
+@media(prefers-reduced-motion:reduce){.lm-visible-sprite>.lm-visible-motion{display:none!important}.lm-visible-sprite[data-visible-motion=playing]>img:not(.lm-visible-motion){visibility:visible}}

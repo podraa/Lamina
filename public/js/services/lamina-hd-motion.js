@@ -28,6 +28,14 @@ const sources=Object.freeze({
  'weezing':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/scarlet-violet/110.webp',source:'https://pokeapi.co/api/v2/pokemon/110/',width:512,height:512,bytes:4424462,frames:240}),
  'slowbro':Object.freeze({kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/champions/80.webp',source:'https://pokeapi.co/api/v2/pokemon/80/',width:512,height:512,bytes:1530776,frames:60})
 });
+// Exact PokeAPI Champions files checked 2026-12-11: RIFF size, VP8X animation flag,
+ // 512 x 512 canvas. 10301, 10312, 10317, 10318, 10319 returned 404.
+ // Header verification is not a full decode or visual review. No media rehosting.
+ const championsBytes=Object.freeze({"10278":847268,"10279":1476816,"10280":1631450,"10281":2384666,"10282":2276782,"10283":1893524,"10284":3071068,"10285":7845284,"10286":5338246,"10287":1711226,"10288":1428686,"10289":1078012,"10290":1339434,"10291":4525622,"10292":2464270,"10293":2768376,"10294":2547158,"10295":2152406,"10296":1232916,"10297":5157670,"10298":3045732,"10299":3735690,"10300":1517964,"10302":1667212,"10303":1463318,"10304":738126,"10305":883542,"10306":5290470,"10307":1614950,"10308":735002,"10309":4094996,"10310":3071014,"10311":4345912,"10313":4085486,"10314":2609284,"10315":2410442,"10316":1108204,"10320":2034000,"10321":18109054,"10322":5975278,"10323":5975278,"10324":5975278,"10325":1703698,"10326":2609284});
+ function championsSourceFor(id){
+  if(!Object.hasOwn(championsBytes,id))return null;
+  return {kind:'webp',url:'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-ix/champions/'+id+'.webp',source:'https://pokeapi.co/api/v2/pokemon/'+id+'/',width:512,height:512,bytes:championsBytes[id]};
+ }
 function sourceFor(name){
  const id=String(name||'').trim().toLowerCase().replace(/\s+/g,'-');
  const key=id==='mega-lopunny'?'lopunny-mega':id==='landorus-incarnate'?'landorus':id==='mega-garchomp-z'?'garchomp-mega-z':id==='mega-crabominable'?'crabominable-mega':id;return Object.hasOwn(sources,key)?sources[key]:null;
@@ -103,5 +111,5 @@ function attach(node,name,{motion=true,slot='spotlight'}={}){
  a.observer=new MutationObserver(()=>{if(current()&&!node.isConnected)stopSlot(slot);});a.observer.observe(document.body,{childList:true,subtree:true});
  node.append(media);start(warmed);return true;
 }
-window.LaminaHdMotion={sourceFor,enabled,attach,stop,stopScene,warm,clearWarm,recordingReady};
+window.LaminaHdMotion={sourceFor,championsSourceFor,enabled,attach,stop,stopScene,warm,clearWarm,recordingReady};
 })();
