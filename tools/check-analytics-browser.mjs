@@ -1,15 +1,18 @@
 // Exercise the real branch UI against the isolated synthetic worker.
 import {createServer} from 'node:http';
-import {spawn} from 'node:child_process';
+import {browserDOM} from './analytics-browser-runner.mjs';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import preview from '../preview/analytics-worker.mjs';
+import {createWorksheetBrowserFixture} from './analytics-worksheet-browser-fixture.mjs';
+const worksheetFixture=await createWorksheetBrowserFixture();
 const root=resolve('public'),types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.json':'application/json'};
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1:'+server.address().port);
-  const request=new Request(url,{method:req.method});
-  const response=await preview.fetch(request,{ASSETS:{async fetch(r){
+  const chunks=[];for await(const chunk of req)chunks.push(chunk);
+  const request=new Request(url,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});
+  const response=await worksheetFixture.fetch(request)||await preview.fetch(request,{ASSETS:{async fetch(r){
    const path=resolve(root,'.'+new URL(r.url).pathname);
    if(!path.startsWith(root+sep))return new Response('Not found',{status:404});
    try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
@@ -52,6 +55,49 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='worksheet'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;let chosen='';const find=(root,label)=>[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===label);
+    const timer=setInterval(()=>{try{
+     const area=document.querySelector('.analytics-worksheet-save'),fixture=document.querySelector('select[aria-label="Fixture"]'),grid=document.querySelector('.analytics-worksheet');
+     const save=area&&find(area,'Save private worksheet'),notes=area?.querySelector('textarea'),reload=area&&find(area,'Reload saved worksheet');
+     const selected=()=>grid?.querySelector('.lp-roster-tile button[aria-pressed="true"] strong')?.textContent;
+     const change=week=>{fixture.value=week;fixture.dispatchEvent(new Event('change'));};
+     if(stage===0&&save&&!save.disabled&&fixture?.options.length===3){stage++;change('1');}
+     else if(stage===1&&save&&!save.disabled&&area.textContent.includes('Private fixture worksheet · 1')){
+       const pick=grid.querySelector('.lp-roster-tile button.lp-mon');if(!pick)throw Error('Roster selection unavailable');chosen=pick.querySelector('strong').textContent;pick.click();notes.value='Synthetic private worksheet note';notes.dispatchEvent(new Event('input'));save.click();stage++;
+     }else if(stage===2&&area?.textContent.includes('Saved to your account')){stage++;change('2');}
+     else if(stage===3&&save&&!save.disabled&&area.textContent.includes('Private fixture worksheet · 2')){
+       if(notes.value||selected())throw Error('Worksheet leaked to another fixture');stage++;change('1');
+     }else if(stage===4&&save&&!save.disabled&&area.textContent.includes('Private fixture worksheet · 1')){
+       if(notes.value!=='Synthetic private worksheet note'||selected()!==chosen)throw Error('Saved selection or note not restored');reload.click();stage++;
+     }else if(stage===5&&save&&!save.disabled&&area.textContent.includes('Saved worksheet loaded')){
+       if(notes.value!=='Synthetic private worksheet note'||selected()!==chosen)throw Error('Server reload did not restore worksheet');
+       document.body.dataset.analyticsWorksheetSmoke='passed';clearInterval(timer);
+     }
+    }catch(e){document.body.dataset.analyticsWorksheetSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='directory'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;let name='';const timer=setInterval(()=>{try{
+     const root=document.querySelector('#viewRoot');
+     if(stage===0){const tab=root?.querySelector('[data-section="leaderboards"]');if(tab){tab.click();stage++;}}
+     else if(stage===1){const grid=root?.querySelector('.analytics-pokemon-directory');if(grid){
+       const cards=[...grid.querySelectorAll('button.analytics-directory-card')],entry=cards.find(b=>b.textContent.includes('No recorded performance'));
+       if(!entry)throw Error('Unplayed roster entry missing');name=entry.querySelector('div strong').textContent;entry.click();stage++;
+     }}
+     else if(stage===2){const dialog=document.querySelector('dialog.stat-analysis-drawer[open]');if(dialog&&dialog.textContent.includes(name)&&dialog.querySelector('.analytics-profile-base-stats')){
+       if(dialog.querySelector('.stat-mon-hero-record'))throw Error('Unplayed Pokémon presented as a recorded result');
+       document.body.dataset.analyticsDirectorySmoke='passed';clearInterval(timer);
+     }}
+   }catch(e){document.body.dataset.analyticsDirectorySmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
  }catch{res.writeHead(500);res.end();}
 });
@@ -59,12 +105,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const host='http://127.0.0.1:'+server.address().port;
 const chrome=process.env.CHROME_BIN||'google-chrome';
 async function run(view,size,markers,smoke=''){
- const output=await new Promise((resolve,reject)=>{
-   const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--window-size='+size,'--virtual-time-budget=18000','--dump-dom',host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')]);
-   let out='',err='';const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('Browser timed out'));},45000);
-   child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>err+=b);
-   child.on('error',e=>{clearTimeout(timer);reject(e);});child.on('close',code=>{clearTimeout(timer);code===0?resolve(out):reject(Error('Chrome exit '+code+' '+err.slice(-1000)));});
- });
+ const output=await browserDOM({chrome,size,markers,url:host+'/lamina-workspace.html?view='+view+(smoke?'&smoke='+smoke:'')});
  for(const marker of markers)if(!output.includes(marker))throw Error(view+' '+size+' missing '+marker+'\n'+output.match(/<div id="viewRoot"[\s\S]{0,2000}/)?.[0]);
  if(view==='prep'&&/Assess all threats|High threat|Matchup pressure/.test(output))throw Error('Retired threat UI rendered');
  console.log('Analytics browser preview passed',view,size);
@@ -74,4 +115,6 @@ try{
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','390,844'])await run('prep',size,['DEVELOPMENT PREVIEW','data-widget="overview"','data-widget="typechart"','data-widget="utility"','data-widget="speed"','Scarf 252+','Utility moves','Crimson Comets']);
  for(const size of ['1440,900','390,844'])await run('prep',size,['data-analytics-layout-smoke="passed"'],'layout');
-}finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
+ for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-directory-smoke="passed"'],'directory');
+ for(const size of ['1440,900','390,844']){worksheetFixture.reset();await run('prep',size,['data-analytics-worksheet-smoke="passed"'],'worksheet');}
+}finally{server.closeAllConnections();await new Promise(r=>server.close(r));worksheetFixture.close();}
