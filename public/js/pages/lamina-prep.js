@@ -227,6 +227,7 @@ function render(root,data,ui){
   if(measure){
    const preview=el('section','prep-replacement-preview'),previewBody=el('div','prep-replacement-body'),previewStatus=el('p','small muted');
    let evidence=null,previewLoading=false,previewStarted=false,previewTarget=theirs[0]?.name??null,previewMoveLoading=false,previewMoveReady=false;
+   const episodeCache=new Map();
    const speedScenario={mode:'off',level:50,ours:32,theirs:32,ourNature:1.1,theirNature:1.1,ourMods:{},theirMods:{},trick:false};
    const damageScenario={enabled:false,mode:'champions',level:50,direction:'out',mon:null,type:'',category:'physical',power:80,attackPoints:32,defensePoints:0,hpPoints:0,attackNature:1,defenseNature:1,attackStage:0,defenseStage:0,critical:false,burn:false};
    const permitted=()=>valid()&&run===token&&ui.canAudit?.();
@@ -255,7 +256,8 @@ function render(root,data,ui){
    };
    previewPaint=()=>{
     if(!evidence||!permitted())return;
-    const own=W.worksheetEvidence(evidence,selectedOrAll(),SBL.laminaScouting),opponents=W.worksheetEvidence(evidence,theirs,SBL.laminaScouting);
+    const project=mons=>W.worksheetEvidence(evidence,mons,SBL.laminaScouting,episodeCache);
+    const own=project(selectedOrAll()),opponents=project(theirs);
     const target=opponents.find(m=>m.name===previewTarget)||opponents[0];if(!target)return;
     previewBody.replaceChildren();
     const header=el('div','prep-preview-roster');
@@ -286,7 +288,7 @@ function render(root,data,ui){
      const intel=SBL.matchupIntelligence,model=W.matchupCoverage(own,[target],intel,M),match=model.targets[0];
      if(!match.groups.length)coverage.append(el('p','small muted',match.status==='unknown'?'Insufficient move or typing evidence.':'No super-effective option among catalogued moves.'));
      for(const g of match.groups){const group=el('div','prep-preview-attack-group'),chips=el('div','analytics-utility-chips');group.append(el('strong','',g.pokemon),chips);
-      for(const m of g.moves){const chip=el('span','analytics-utility-chip',m.name+' · '+m.multiplier+'× · '+m.evidence+(m.conditions.length?' · conditional':''));chip.dataset.evidence=m.evidence;chips.append(chip);}coverage.append(group);
+      for(const m of g.moves){const label=m.name+' · '+m.multiplier+'× · '+m.evidence+(m.conditions.length?' · conditional':'');const usable=Number.isInteger(m.basePower)&&m.basePower>0&&m.basePower<=250&&!m.conditions.length;const chip=usable?btn(label,()=>{Object.assign(damageScenario,{enabled:true,direction:'out',mon:g.pokemon,type:m.type,category:m.category,power:m.basePower});previewPaint();previewBody.querySelector('[data-prep-damage-scenario]')?.scrollIntoView({block:'start'});},'analytics-utility-chip prep-preview-calc-link'):el('span','analytics-utility-chip',label);chip.dataset.evidence=m.evidence;if(usable)chip.setAttribute('aria-label','Model '+g.pokemon+' '+m.name+' as fixed power');chips.append(chip);}coverage.append(group);
      }
      const special=model.sources.flatMap(x=>x.special.map(m=>x.mon.name+' · '+m.name+' — '+(m.reason||'Type unavailable')));
      if(special.length||match.unknown.length){const d=el('details','lp-disclosure');d.append(el('summary','','Conditional or unavailable evidence'));for(const reason of [...special,...match.unknown])d.append(el('p','small muted',reason));coverage.append(d);}
@@ -343,7 +345,7 @@ function render(root,data,ui){
     }planning.append(planRoster);
     if(privateAllowed)planning.append(btn('Go to private notes and save',()=>{worksheetNotes.scrollIntoView({block:'center'});worksheetNotes.focus({preventScroll:true});}));
     else planning.append(el('small','muted','Comparison only. No private worksheet writes for another franchise.'));
-    const damage=el('section','prep-preview-coverage');damage.append(el('h4','','Damage scenarios'),el('p','small muted','Champions stat-point, neutral single-hit baseline only. Enter an explicit fixed-power attack; No ability, item, field, variable-power, multi-hit or move-specific effects. Critical hits ignore negative attacking stages and positive defending stages. Not a league-validated damage calculator.'));
+    const damage=el('section','prep-preview-coverage');damage.dataset.prepDamageScenario='true';damage.append(el('h4','','Damage scenarios'),el('p','small muted','Champions stat-point, neutral single-hit baseline only. Enter an explicit fixed-power attack; No ability, item, field, variable-power, multi-hit or move-specific effects. Critical hits ignore negative attacking stages and positive defending stages. Not a league-validated damage calculator.'));
     const launch=btn(damageScenario.enabled?'Hide baseline':'Open fixed-power baseline',()=>{damageScenario.enabled=!damageScenario.enabled;previewPaint();});launch.setAttribute('aria-expanded',String(damageScenario.enabled));damage.append(launch);
     if(damageScenario.enabled){
      const controls=el('div','prep-preview-controls'),choose=(label,entries,value,change)=>{const n=el('select');for(const [v,t] of entries)n.append(new Option(t,String(v)));n.value=String(value);n.addEventListener('change',()=>{change(n.value);previewPaint();});controls.append(select(n,label));return n;};
