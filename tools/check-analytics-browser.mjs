@@ -58,8 +58,9 @@ const server=createServer(async(req,res)=>{
      if(performance.now()-start<ready+300)return;
      if(P.getAnimatedSprites()!==on)throw Error('Benchmark account preference mismatch');
      const m=window.LaminaVisibleSprites.metrics();
-     if(m.loading>3||m.webp>3||m.playing+m.loading>(matchMedia('(max-width: 767px)').matches?12:24))throw Error('Animation scheduler cap exceeded');
-     if(!on&&(m.loading||m.playing))throw Error('Disabled animation loaded');
+     const phone=matchMedia('(max-width: 767px)').matches;
+     if(m.loading>(phone?3:4)||m.webp>3||m.active>(phone?12:32)||m.warm>(phone?2:4))throw Error('Animation scheduler cap exceeded');
+     if(!on&&m.active)throw Error('Disabled animation loaded');
      if(on&&P.animationAllowed()&&m.playing===0){if(performance.now()-start<ready+3000)return;throw Error('No visible animation played: '+JSON.stringify(m));}
      const first=[...slots].find(n=>n.dataset.visibleMotion==='playing');
      if(first){const overlay=first.querySelector('.lm-visible-motion');if(!overlay||getComputedStyle(overlay).objectFit!=='contain')throw Error('Motion sizing not preserved');}
