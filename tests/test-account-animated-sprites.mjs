@@ -22,7 +22,8 @@ test('animation opt-in respects style, exact form, fallback and explicit present
  assert.ok(P.animationCandidate('Mega Garchomp Z').url.endsWith('/10309.webp'));
  assert.ok(P.animationCandidate('Mega Crabominable').url.endsWith('/10315.webp'));
  assert.equal(P.animationCandidate('Garchomp').kind,'gif');
- assert.equal(P.animationCandidate('Mega Froslass'),null);
+ assert.ok(P.animationCandidate('Mega Froslass').url.endsWith('/10285.webp'));
+ assert.equal(P.animationCandidate('Mega Zygarde'),null);
  assert.ok(P.spriteUrlCandidates('Garchomp-Mega-Z').every(x=>!x.endsWith('.webp')&&!x.endsWith('.gif')));
  assert.ok(P.staticSpriteUrlCandidates('Pikachu').every(x=>x.endsWith('.png')));
  for(const style of ['2d','3d','hd','broadcast'])assert.ok(P.spriteUrlCandidates('Pikachu',style).every(x=>!x.endsWith('.gif')));
@@ -36,6 +37,7 @@ test('account switch and layout keep motion opt-in and independent of Broadcast'
  const ui=read('public/js/pages/lamina-workspace.js'),css=read('public/css/pages/lamina-layout.css');
  assert.ok(ui.includes("motionToggle.setAttribute('role','switch')"));
  assert.ok(ui.includes("persistPreference({animatedSprites:next})"));
+ assert.ok(ui.includes('const animated=p.animatedSprites!==false'));
  assert.ok(ui.includes("sprite.panel.append(choices,motionRow)"));
  assert.ok(ui.includes("paintWorkspaceSprite(n,n.dataset.spriteName)"));
  assert.ok(ui.includes("style||window.SBL.pokemon.getSpriteStyle()"));
