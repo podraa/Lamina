@@ -102,18 +102,19 @@ function matchupCoverage(attackers,opponents,I,M){
    moves.push(entry);
   }
   for(const [k,name] of observed)if(!catalogued.has(k))unknown.push('Observed move absent from catalogue: '+name);
-  return {mon,moves,special,unknown:[...new Set(unknown)]};
+  return {mon,moves,special,unknown:[...new Set(unknown)],catalogueStatus:mon.moveEvidenceStatus??'not_loaded',custom};
  });
  const targets=opponents.map(target=>{
   const valid=M.types&&Array.isArray(target.types)&&target.types.length>0&&target.types.every(t=>M.types.includes(M.normalizeTypeName(t)));
   const groups=[],unknown=valid?[]:['Opponent typing unavailable'];
+  const exclusions={missingCatalogue:sources.some(s=>s.catalogueStatus==='unavailable'||(!s.mon.profile?.id&&s.catalogueStatus!=='available')),requestFailed:sources.some(s=>s.catalogueStatus==='request_failed'),pending:sources.some(s=>!['available','unavailable','request_failed'].includes(s.catalogueStatus)),unverifiedFormat:sources.some(s=>s.custom),notAssessed:!valid||sources.some(s=>s.special.length||s.unknown.some(x=>!['Exact-form learnset unavailable','Move request failed','Custom-form move legality unverified'].includes(x)&&!x.startsWith('Unverified custom-form move:')))};
   for(const source of sources){
    for(const reason of source.unknown)unknown.push(source.mon.name+': '+reason);
    if(!valid)continue;
-   const moves=source.moves.map(m=>({...m,multiplier:M.defense(m.type,target.types)})).filter(m=>m.multiplier!==null&&m.multiplier>1).sort((a,b)=>a.name.localeCompare(b.name));
+   const moves=source.moves.map(m=>({...m,multiplier:M.defense(m.type,target.types)})).filter(m=>m.multiplier!==null&&m.multiplier>1).sort((a,b)=>Number(b.evidence==='seen')-Number(a.evidence==='seen')||a.name.localeCompare(b.name));
    if(moves.length)groups.push({pokemon:source.mon.name,formId:source.mon.formId??null,moves});
   }
-  return {target,groups,unknown:[...new Set(unknown)],status:groups.length?'options':unknown.length?'unknown':'none_in_catalogued_moves'};
+  return {target,groups,exclusions,unknown:[...new Set(unknown)],status:groups.length?'options':unknown.length||exclusions.notAssessed?'unknown':'none_in_catalogued_moves'};
  });
  return {targets,sources,legality:'catalogue_possibilities_not_verified_format_legality'};
 }
