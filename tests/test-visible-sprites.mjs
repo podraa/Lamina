@@ -58,3 +58,34 @@ test('large WebP source-byte budget does not stack oversized portraits',async()=
  assert.equal(s.metrics().webpBytes,18);
  assert.equal(s.metrics().webp,1);
 });
+
+test('Free Agency Charizard Y optical scale is scoped to HOME and both motion layers',()=>{
+ const css=read('public/css/pages/lamina-visible-sprites.css'),html=read('public/lamina-workspace.html');
+ const rule=css.split('\n').find(line=>line.includes('scale:1.18'));
+ assert.ok(rule?.startsWith('html[data-sbl-sprite-style="3d"] .fa-tile-head .mon-glyph:is('));
+ assert.ok(rule.includes('[data-sprite-name="Charizard-Mega-Y" i]'));
+ assert.ok(rule.includes('[data-sprite-name="Mega Charizard Y" i]'));
+ assert.ok(rule.includes('>img:is(.workspace-sprite,.lm-visible-motion)'));
+ assert.ok(!rule.includes('width:')&&!rule.includes('height:'));
+ assert.ok(html.includes('lamina-visible-sprites.css?v=context-motion-1'));
+});
+
+test('context policy is static by default and only allows focal sprites or deliberate previews',()=>{
+ const {motionContext}=window.LaminaVisibleSprites;
+ const node=(...matches)=>({closest:selector=>matches.includes(selector)?{}:null});
+ assert.equal(motionContext(node()),'static');
+ assert.equal(motionContext(node('.bd-desk','.fa-motion-preview')),'static');
+ assert.equal(motionContext(node('.fa-motion-preview')),'preview');
+ assert.equal(motionContext(node('.selected-roster-grid,.stat-mon-hero,.dv-live .dv-lead')),'auto');
+ const js=read('public/js/services/lamina-visible-sprites.js'),ui=read('public/js/pages/lamina-workspace.js');
+ assert.ok(js.includes("node===hovered||(!hovered&&node===selected)"));
+ assert.ok(!js.includes('lookAhead'));
+ assert.ok(ui.includes("'fa-motion-preview'"));
+ assert.ok(ui.includes("preview.setAttribute('aria-pressed','false')"));
+});
+
+test('design leaderboard still-image failure unregisters the overlay and ignores stale error events',()=>{
+ const js=read('public/js/services/lamina-design-preview.js');
+ assert.ok(js.includes("fallback=()=>{window.LaminaVisibleSprites?.unregister(wrap);"));
+ assert.ok(js.includes("if(img.parentNode!==wrap)return;"));
+});

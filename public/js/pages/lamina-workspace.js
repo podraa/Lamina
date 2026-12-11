@@ -780,7 +780,7 @@ function renderAgency(root,data){
    if(!rows.length){childrenEmpty(result,loading?'Loading filters…':'No matching Pokémon',unknown?'Some reference data is unavailable; unknown entries are not guessed.':'Change your search or filters.');return;}
    const grid=el('div','fa-grid');
    for(const m of rows.slice(0,limit)){
-     const tile=el('article','fa-tile'),head=el('div','fa-tile-head');head.append(icon(m.availability,m.name),el('strong','',m.name));
+     const tile=el('article','fa-tile'),head=el('div','fa-tile-head');const glyph=icon(m.availability,m.name);if(window.SBL.pokemon.animationAllowed()){const preview=btn('',()=>{},'fa-motion-preview');preview.setAttribute('aria-label','Preview animation for '+m.name);preview.setAttribute('aria-pressed','false');preview.append(glyph);head.append(preview);}else head.append(glyph);head.append(el('strong','',m.name));
      const details=el('div','fa-tile-meta');details.append(el('span','',m.points==null?'Unpriced':m.points+' pts'),tag(m.availability==='available'?'Available':m.availability==='taken'?'Rostered':'Unverified',m.availability));
      tile.append(head,details);
      if(m.owner)tile.append(el('p','muted small',m.owner));
@@ -1417,7 +1417,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
   finally{motionSaving=false;if(s.profile?.accountId===account)paintMotion();}
  },'small-button account-sprite-switch');
  motionToggle.setAttribute('role','switch');motionToggle.setAttribute('aria-label','Animated sprites');
- function paintMotion(){const home=window.SBL.pokemon.getSpriteStyle()==='3d',enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=home?(enabled?'On':'Off'):'Off';motionToggle.setAttribute('aria-checked',String(home&&enabled));motionToggle.disabled=!home||motionSaving;motionHint.textContent=home?'Animate available Pokémon. Reduced motion and data saver take priority.':'Animated sprites are available in HOME mode. Your HOME preference is preserved.';}
+ function paintMotion(){const home=window.SBL.pokemon.getSpriteStyle()==='3d',enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=home?(enabled?'On':'Off'):'Off';motionToggle.setAttribute('aria-checked',String(home&&enabled));motionToggle.disabled=!home||motionSaving;motionHint.textContent=home?'Animate rosters, profile portraits and leaderboard winners; preview Free Agency sprites on hover or tap. Reduced motion and data saver take priority.':'Animated sprites are available in HOME mode. Your HOME preference is preserved.';}
  paintMotion();motionRow.append(motionCopy,motionToggle);
  sprite.panel.append(choices,motionRow);shell.append(identity.panel,sprite.panel);root.append(shell);
  renderPaletteLibrary(root);

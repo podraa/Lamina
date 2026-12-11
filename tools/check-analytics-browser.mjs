@@ -46,20 +46,24 @@ const server=createServer(async(req,res)=>{
     P.staticSpriteUrlCandidates=()=>['/__sprite-fixture.gif'];
     P.animationCandidate=(name,style)=>{const source=original(name,style);return source?{...source,url:'/__sprite-fixture.gif?name='+encodeURIComponent(name),width:null,height:null}:null;};
     const start=performance.now(),on=new URLSearchParams(location.search).get('smoke')==='sprite-bench-on';
-    const root=document.querySelector('#viewRoot');let ready=null;
+    const root=document.querySelector('#viewRoot');let ready=null,previewStarted=false;
     const timer=setInterval(()=>{try{
      const slots=root.querySelectorAll('[data-visible-sprite]');
      if(!slots.length||!root.querySelector('.fa-grid,.selected-roster-grid,.dv-live'))return;
      if(ready===null){
       ready=Math.round(performance.now()-start);
       // Season Leaders is below the fold: exercise a genuinely visible sprite.
-      if(new URLSearchParams(location.search).get('view')==='stats')slots[0].scrollIntoView({block:'center',behavior:'instant'});
+      if(new URLSearchParams(location.search).get('view')==='stats')root.querySelector('.dv-live .dv-lead')?.scrollIntoView({block:'center',behavior:'instant'});
      }
      if(performance.now()-start<ready+300)return;
      if(P.getAnimatedSprites()!==on)throw Error('Benchmark account preference mismatch');
      const m=window.LaminaVisibleSprites.metrics();
-     if(m.loading>3||m.webp>3||m.playing+m.loading>(matchMedia('(max-width: 767px)').matches?12:24))throw Error('Animation scheduler cap exceeded');
-     if(!on&&(m.loading||m.playing))throw Error('Disabled animation loaded');
+     const phone=matchMedia('(max-width: 767px)').matches;
+     if(m.loading>3||m.webp>3||m.active>(phone?12:24))throw Error('Animation scheduler cap exceeded');
+     if(!on&&m.active)throw Error('Disabled animation loaded');
+     if(root.querySelector('.fa-grid')&&on&&P.animationAllowed()&&!previewStarted){if(m.active)throw Error('Free Agency animated without interaction');const preview=root.querySelector('.fa-motion-preview');if(!preview)throw Error('Free Agency preview missing');preview.scrollIntoView({block:'center',behavior:'instant'});preview.click();previewStarted=true;return;}
+     if(root.querySelector('.fa-grid')&&m.active>1)throw Error('Multiple Free Agency previews active');
+     if(root.querySelector('.dv-live .dv-runner [data-visible-motion=playing]'))throw Error('Leaderboard runner animated');
      if(on&&P.animationAllowed()&&m.playing===0){if(performance.now()-start<ready+3000)return;throw Error('No visible animation played: '+JSON.stringify(m));}
      const first=[...slots].find(n=>n.dataset.visibleMotion==='playing');
      if(first){const overlay=first.querySelector('.lm-visible-motion');if(!overlay||getComputedStyle(overlay).objectFit!=='contain')throw Error('Motion sizing not preserved');}
