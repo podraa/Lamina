@@ -52,10 +52,11 @@ function render(root,data,ui){
  let token=0;
  const workspace=card('Matchup worksheet',null);workspace.panel.classList.add('lp-workspace');
  const status=el('span','small muted'),tabs=el('nav','lp-pages analytics-prep-sections'),grid=el('div','lp-widget-grid analytics-worksheet'),widgets=new Map();
- const sections=[['overview','Rosters'],['typechart','Typing'],['coverage','Type Coverage'],['speed','Speed Workbench'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
+ const sections=[['overview','Rosters'],['scouting','Scouting'],['typechart','Typing'],['coverage','Type Coverage'],['speed','Speed Workbench'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
  const labels=new Map(sections),defaults=()=>sections.map(([id])=>({id,visible:true}));
  let loadedLayout=data.team?.preferences?.prepWorksheetLayout;
  if(Array.isArray(loadedLayout)&&loadedLayout.length===6&&!loadedLayout.some(x=>x.id==='coverage')){const i=loadedLayout.findIndex(x=>x.id==='typechart');if(i>=0)loadedLayout=[...loadedLayout.slice(0,i+1),{id:'coverage',visible:true},...loadedLayout.slice(i+1)];}
+ if(Array.isArray(loadedLayout)&&loadedLayout.length===7&&!loadedLayout.some(x=>x.id==='scouting'))loadedLayout=[loadedLayout[0],{id:'scouting',visible:true},...loadedLayout.slice(1)];
  let activeSection=target?'overview':state.prepSection||'overview';const sectionHooks=new Map();
  let layout=Array.isArray(loadedLayout)&&loadedLayout.length===sections.length&&new Set(loadedLayout.map(x=>x.id)).size===sections.length&&loadedLayout.every(x=>labels.has(x.id)&&typeof x.visible==='boolean')&&loadedLayout[0].id==='overview'&&loadedLayout.every(x=>!['overview','notebook'].includes(x.id)||x.visible)?loadedLayout.map(x=>({...x})):defaults();
  const editor=el('details','analytics-layout-editor'),editorBody=el('div','analytics-layout-rows'),layoutStatus=el('p','small muted');
@@ -136,7 +137,7 @@ function render(root,data,ui){
   };
   const [profiles,worksheet]=await Promise.all([C.profiles([...left.pokemon,...right.pokemon].map(m=>m.name)).catch(()=>({version:null,entries:new Map()})),readWorksheet()]);
   if(run!==token||!valid())return;
-  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,scout:scoutFor(rosterId(t),u.formId||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
+  const build=t=>t.pokemon.map(m=>{const profile=profiles.entries.get(C.key(m.name))||null,u=stat(rosterId(t),m.name);return {species:m.name,name:m.name,franchiseId:rosterId(t),profile,formId:u.formId||profile?.id||null,scout:scoutFor(rosterId(t),u.formId||profile?.id||null),types:profile?.types||[],stats:profile?.stats||{},usage:{appearances:u.games||0,kills:u.kills||0,gameSets:[]},observedMoves:(u.observedMoves||[]).map(m=>m.name),observations:u.observedMoves||[],candidateMoves:[],record:u};});
   const ours=build(left),theirs=build(right);
   let {remote,readError}=worksheet;
   const draft=state.worksheetDrafts[selectionKey];
@@ -226,6 +227,34 @@ function render(root,data,ui){
    chartBody.replaceChildren(matrix(['Your '+(selected.length?'selection':'roster'),'Opponent roster'],aa.map((r,i)=>[r.type,[{text:label(r)},{text:label(bb[i])}]])));
    const a=chartSide.value==='ours'?first:second;chartMatrix.replaceChildren(matrix(a,M.types.map(t=>[t,a.map(m=>cell(M.defense(t,m.types)))])));pairPaint();
   }
+  const scouting=card('Scouting','Inspect the moves used, items revealed and abilities observed for each Pokémon in recorded battles.');
+  const scoutSide=el('select'),scoutMon=el('select'),scoutBody=el('div','analytics-scouting-body');
+  scoutSide.append(new Option('Opponent','1'),new Option('Your team','0'));
+  const scoutingRoster=()=>scoutSide.value==='1'?theirs:ours;
+  function fillScoutMons(){scoutMon.replaceChildren();for(const m of scoutingRoster())scoutMon.append(new Option(m.name,m.name));}
+  function scoutingPaint(){
+    scoutBody.replaceChildren();const m=scoutingRoster().find(x=>x.name===scoutMon.value);if(!m)return;
+    const identity=el('div','analytics-coverage-identity');identity.append(icon('taken',m.name),el('strong','',m.name),typePills(m));scoutBody.append(identity);
+    SBL.laminaScouting.render(scoutBody,m.scout,{el,append});
+    const sets=SBL.laminaScouting.battleSets(perf,m.franchiseId,m.formId);
+    scoutBody.append(el('h3','','Recorded battle sets'),el('p','small muted','Only revealed information is shown. Items and abilities may change during a battle. Unused moves and unrevealed starting items are unknown.'));
+    if(!sets.length){scoutBody.append(el('p','small muted','No attributed battle-set evidence available.'));return;}
+    const list=el('div','analytics-scouting-sets');
+    for(const g of sets){
+      const tile=el('article','analytics-scouting-set'),head=el('div','analytics-scouting-set-head');
+      head.append(el('strong','',/^week\\b/i.test(String(g.week))?String(g.week):'Week '+g.week),el('small','muted',g.entered?'Entered':g.brought?'Brought, no recorded entry':'Entry unknown'));
+      if(perf?.source!=='synthetic-preview'&&/^[a-z0-9-]+$/i.test(g.id))head.append(link('Watch replay','https://replay.pokemonshowdown.com/'+g.id));
+      tile.append(head);
+      for(const [label,values] of [['Moves used',g.moves],['Items revealed',g.items],['Abilities observed',g.abilities]]){
+        const row=el('div','analytics-scouting-set-row'),valuesNode=el('div','analytics-utility-chips');row.append(el('strong','',label),valuesNode);
+        if(!g.entered||!Array.isArray(values)||!values.length)valuesNode.append(el('small','muted',!g.entered?'Not revealed':values===null?'Evidence unavailable':'None revealed'));
+        else for(const v of values){const chip=el('span','analytics-utility-chip',typeof v==='string'?v:v.name+(v.uses>0?' · '+v.uses+' uses':''));valuesNode.append(chip);}
+        tile.append(row);
+      }list.append(tile);
+    }scoutBody.append(list);
+  }
+  fillScoutMons();scoutSide.addEventListener('change',()=>{fillScoutMons();scoutingPaint();});scoutMon.addEventListener('change',scoutingPaint);
+  scouting.panel.append(append(el('div','lp-toolbar'),select(scoutSide,'Scouting side'),select(scoutMon,'Scouting Pokémon')),scoutBody);set('scouting',scouting);sectionHooks.set('scouting',()=>{if(!scoutBody.children.length)scoutingPaint();});
   const coverage=card('Type Coverage','Offensive scouting for one Pokémon against every opponent. Physical and special options are based on its exact-form damaging move candidates.');
   const covMon=el('select'),covSide=el('select'),covCategory=el('select'),covMode=el('select'),covBody=el('div','analytics-coverage-body'),covStatus=el('p','small muted');
   covSide.append(new Option('Your team','0'),new Option('Opponent','1'));
