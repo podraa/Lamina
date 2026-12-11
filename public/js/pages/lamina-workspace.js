@@ -481,7 +481,7 @@ function renderTeamPage(root,data){
 }
 function renderSeasonPage(root,data){
  root.append(heading('Season',seasonText()));
- pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],['finals','Finals'],['pickem','Pick’em']],s.subview,(body,tab)=>{
+ pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],...(data.finals?.visible===true?[['finals','Finals']]:[]),['pickem','Pick’em']],s.subview,(body,tab)=>{
    if(tab==='fixtures')renderSeason(body,data);
    else if(tab==='finals')renderFinals(body,data.finals,false);
    else if(tab==='pickem')renderPickem(body,data);
@@ -1619,9 +1619,10 @@ function renderMapper(root,data,repair){
 function renderFinals(root,info,admin){
  root.append(heading(admin?'Finals Setup':'Finals'));
  if(!info){childrenEmpty(root,'Finals unavailable','Refresh to retry.');return;}
+ const c=info.config,b=info.bracket,editable=admin&&canLeagueAdmin()&&info.writeAvailable&&info.league.leagueId===s.leagueId,visibilityEditable=admin&&canLeagueAdmin()&&info.visibilityWriteAvailable===true&&info.league.leagueId===s.leagueId,scope=currentScope(),status=el('p','small muted');status.setAttribute('role','status');let busy=false;
+ const save=async(p,control)=>{if(!(p.action==='visibility'?visibilityEditable:editable)||scope!==currentScope()||s.view!=='admin'||busy)return;busy=true;control.disabled=true;status.textContent='Saving...';try{const r=await fetch('/api/pilot/finals/'+encodeURIComponent(info.league.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...p,seasonId:info.season.id,revision:info.revision})});const x=await r.json();if(!r.ok||!x.saved)throw Error(x.error||'Save not confirmed');if(scope===currentScope()){s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note('Finals updated.');}}catch(e){status.textContent=safeMsg(e);}finally{busy=false;control.disabled=false;}};
+ if(admin){const visibility=card('Finals visibility','Show or hide the Finals tab in Season for this league. Bracket setup and results are preserved.');const toggle=btn(info.visible===true?'Hide Finals tab':'Show Finals tab',()=>void save({action:'visibility',visible:info.visible!==true},toggle));toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(info.visible===true));toggle.setAttribute('aria-label','Show Finals in Season');toggle.disabled=!visibilityEditable;visibility.panel.append(el('p','small muted',info.visible===true?'Currently visible to league members.':'Currently hidden from Season navigation.'),toggle);if(!visibilityEditable)visibility.panel.append(el('p','small muted','Finals editing is unavailable.'));root.append(visibility.panel,status);}
  if(info.legacyProtected){childrenEmpty(root,'Existing finals protected','Imported finals require reconciliation before replacement.');return;}
- const c=info.config,b=info.bracket,editable=admin&&canLeagueAdmin()&&info.writeAvailable&&info.league.leagueId===s.leagueId,scope=currentScope(),status=el('p','small muted');status.setAttribute('role','status');let busy=false;
- const save=async(p,control)=>{if(!editable||scope!==currentScope()||s.view!=='admin'||busy)return;busy=true;control.disabled=true;status.textContent='Saving...';try{const r=await fetch('/api/pilot/finals/'+encodeURIComponent(info.league.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({...p,seasonId:info.season.id,revision:info.revision})});const x=await r.json();if(!r.ok||!x.saved)throw Error(x.error||'Save not confirmed');if(scope===currentScope()){s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note('Finals updated.');}}catch(e){status.textContent=safeMsg(e);}finally{busy=false;control.disabled=false;}};
  if(c){const p=card('Qualification format',c.mode==='overall'?'Overall ladder':'Conference cut');p.panel.append(metrics([['Qualifiers',String(c.mainDraw+c.playIns),''],['Main bracket',String(c.mainDraw),''],['Play-in matches',String(c.playIns),''],['Direct entry',String(c.mainDraw-c.playIns),'']]));if(c.mode==='conference')p.panel.append(el('p','small muted','Conference A: '+c.conferenceA+' · Conference B: '+c.conferenceB));root.append(p.panel);}
  if(editable&&!b){
   const p=card('Configure finals','Choose the qualifying cut, knockout bracket and play-ins.');const fields=el('div','finals-fields'),mode=el('select'),draw=el('select'),play=el('select'),a=el('input'),bb=el('input'),reseed=el('input'),description=el('p','small muted');
@@ -1641,7 +1642,7 @@ function renderFinals(root,info,admin){
   }
  }
  if(b){if(b.champion)root.append(card('Champion',b.champion).panel);const board=el('div','finals-board');for(const r of b.rounds||[]){const p=card(r.name,r.start+' to '+r.end);for(const m of r.matches){const row=el('div','finals-match');row.append(el('strong','',m.teamA||'TBD'),el('span','muted',m.winner?m.scoreA+' : '+m.scoreB:'vs'),el('strong','',m.teamB||'TBD'));if(m.winner)row.append(el('small','muted','Winner: '+m.winner));if(editable&&m.teamA&&m.teamB){const a=el('input'),bb=el('input');for(const x of [a,bb]){x.type='number';x.min='0';x.max='999';x.step='1';x.placeholder='Score';}a.value=m.scoreA??'';bb.value=m.scoreB??'';a.setAttribute('aria-label',m.teamA+' score');bb.setAttribute('aria-label',m.teamB+' score');const submit=btn(m.winner?'Correct score':'Save result',()=>{if(a.value===''||bb.value===''){status.textContent='Enter both scores.';return;}if(confirm('Save this result?'))void save({action:'score',matchId:m.id,scoreA:Number(a.value),scoreB:Number(bb.value)},submit);});row.append(append(el('div','toolbar'),a,bb,submit));}p.panel.append(row);}board.append(p.panel);}root.append(board);}else if(!editable)childrenEmpty(root,'Bracket not published','The league admin will publish finals when qualification is complete.');
- if(editable)root.append(status);
+ if(editable&&!admin)root.append(status);
 }
 function renderAdminPage(root,data){
  root.append(heading('League Admin',s.leagueName));
