@@ -231,7 +231,7 @@
 .analytics-leader-grid .analytics-leader-card{display:flex;flex-direction:column;min-width:0;gap:8px;padding:16px}
 .analytics-leader-card h4{margin:0;font-size:1rem}
 .analytics-leader-hero{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;background:none;border:0;color:var(--ink);text-align:left;width:100%;min-width:0;cursor:pointer}
-.analytics-leader-hero .mon-glyph{width:64px;height:64px}
+.analytics-leader-hero .mon-glyph,.analytics-leader-hero .workspace-sprite{width:64px;height:64px;background:transparent;border:0}
 .analytics-leader-hero>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .analytics-leader-number{font-size:clamp(1.1rem,2.3vw,1.6rem);font-variant-numeric:tabular-nums;white-space:nowrap}
 .analytics-leader-card .stat-hub-link{align-self:flex-start;margin-top:auto}
@@ -338,3 +338,14 @@
 .analytics-flow-interaction .mon-glyph{width:42px;height:42px}
 .stat-readable .analytics-coverage-compact{padding:5px 10px;font-size:.78rem;background:transparent;border:0}
 @media(max-width:780px){.analytics-flow-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-flow-dashboard{grid-template-columns:minmax(0,1fr)}.analytics-flow-panel{padding:12px}.analytics-flow-metric{padding:10px}.analytics-flow-interaction{gap:6px;font-size:.8rem}.analytics-flow-interaction .mon-glyph{width:32px;height:32px}}
+
+/* League awards use one quiet surface, regardless of the leading franchise. */
+.stat-readable .analytics-leader-card{background:var(--surface);color:var(--ink);height:auto}
+.stat-readable .analytics-leader-card .analytics-leader-hero{border-radius:var(--ui-control-radius,.5rem);padding:8px 4px;grid-template-columns:64px minmax(0,1fr) auto}
+.stat-readable .analytics-leader-card .stat-award-runner{border-top:1px solid var(--line);padding:8px 4px;min-height:42px}
+.stat-readable .analytics-leader-card .stat-award-runner>span{min-width:0;overflow-wrap:anywhere}
+.stat-readable .analytics-leader-card :is(.analytics-leader-hero,.stat-award-runner):hover{background:var(--surface-2)}
+.stat-readable .analytics-leader-card .stat-hub-link{margin-top:4px}
+.stat-readable .analytics-leader-card .analytics-leader-hero :is(.mon-glyph,.workspace-sprite){background:transparent}
+@media(max-width:780px){.stat-readable .analytics-leader-card .analytics-leader-hero{grid-template-columns:48px minmax(0,1fr) auto}.analytics-leader-hero .workspace-sprite{width:48px;height:48px}}
+@media(max-width:380px){.stat-readable .analytics-leader-card .analytics-leader-hero{grid-template-columns:40px minmax(0,1fr)}.stat-readable .analytics-leader-card .analytics-leader-number{grid-column:2;text-align:left}}
