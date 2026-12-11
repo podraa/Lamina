@@ -353,7 +353,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    }
    if(scout){
      const formKeys=new Set([...seenBrought,...seenSent]);
-     const records=[];
+     const records=[],previewComplete=hasBrought&&brought.length===6&&seenBrought.size===6&&[...seenSent].every(key=>seenBrought.has(key));
      for(const key of formKeys){
        const matching=mons.filter(m=>actual(formId(m.species))===key);
        const perGame=gameMoves.get(franchise.franchiseId+'|'+key);
@@ -361,9 +361,9 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
        const moves=entered&&matching.length&&matching.every(m=>m.moves&&typeof m.moves==='object'&&!Array.isArray(m.moves))?[...(perGame?.values()||[])].slice(0,80):null;
        const items=entered&&matching.length&&matching.every(m=>m.confirmedItems&&typeof m.confirmedItems==='object'&&!Array.isArray(m.confirmedItems))?[...new Set(matching.flatMap(m=>Object.keys(m.confirmedItems)).filter(n=>n&&n.length<=100))].slice(0,30):null;
        const abilities=entered&&Array.isArray(r.abilityEvidence?.events)&&r.abilityEvidence.limited===false?[...new Set(r.abilityEvidence.events.filter(e=>e?.side===side&&actual(formId(e.pokemon))===key&&['revealed','activated','effect','changed'].includes(e.kind)).map(e=>e.ability).filter(n=>typeof n==='string'&&n&&n.length<=100))].slice(0,30):null;
-       records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:hasBrought&&seenBrought.size===6?false:null,entered,moves,items,abilities});
+       records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:null,entered,moves,items,abilities});
      }
-     scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete:hasBrought&&brought.length===6&&seenBrought.size===6,records});
+     scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete,records});
    }
    if(scouting)for(const [k,moves] of gameMoves){const total=observations.get(k)||new Map();for(const [id,m] of moves){const v=total.get(id)||{name:m.name,uses:0,games:0};v.uses+=m.uses;v.games++;total.set(id,v);}observations.set(k,total);}
   }
