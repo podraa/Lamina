@@ -1935,7 +1935,7 @@ function renderParserTestingHub(root,data){
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
@@ -1946,6 +1946,7 @@ function renderSiteAdmin(root,data){
    else if(tab==='elo')renderSiteElo(body,data);
    else if(tab==='broadcast-desk')renderBroadcastDesk(body);
    else if(tab==='live-activity')renderLiveActivity(body);
+   else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.SBL.laminaDesignPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'});}
    else renderSiteAdminOverview(body,data);
  });
 }

@@ -18,6 +18,32 @@ const server=createServer(async(req,res)=>{
    try{return new Response(await readFile(path),{headers:{'content-type':types[extname(path)]||'application/octet-stream'}});}
    catch{return new Response('Not found',{status:404});}
   }}});
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='design-v1'){
+   const html=await response.text();
+   // Test-only isolated fixture: exercise actual reference component, never grant admin permissions.
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const root=document.querySelector('#viewRoot');
+    if(stage===0&&root?.querySelector('.analytics-leader-grid')&&window.SBL?.laminaDesignPreview){
+      const mount=document.createElement('div');root.replaceChildren(mount);window.SBL.laminaDesignPreview.render(mount,{allowed:()=>true});stage++;
+    }else if(stage===1){
+      const frame=root.querySelector('.dv-frame'),cards=[...frame.querySelectorAll('.dv-leaderboard')],comparison=[...root.querySelectorAll('.dv-comparison-cell')];
+      if(cards.length!==4||comparison.length!==6)throw Error('Incomplete theme reference');
+      for(const card of [...cards,...comparison.flatMap(c=>[...c.querySelectorAll('.dv-leaderboard')])]){
+        if(getComputedStyle(card).backgroundImage!=='none')throw Error('Decorative gradient');
+        const hero=card.querySelector('.dv-lead'),sprite=hero.querySelector('.dv-sprite');
+        if(getComputedStyle(sprite).backgroundColor!=='rgba(0, 0, 0, 0)')throw Error('Sprite tile');
+        if(hero.getBoundingClientRect().right>card.getBoundingClientRect().right+1)throw Error('Leader row overflows card');
+      }
+      if(frame.getBoundingClientRect().right>document.documentElement.clientWidth+1)throw Error('Preview overflow');
+      const chooser=root.querySelector('[aria-label="Preview theme"]');chooser.value='cobalt';chooser.dispatchEvent(new Event('change'));
+      root.querySelector('.dv-frame .dv-link').click();if(!document.querySelector('dialog.dv-dialog[open]'))throw Error('Leaderboard sheet missing');
+      document.querySelector('dialog.dv-dialog').close();document.body.dataset.designV1Smoke='passed';clearInterval(timer);
+    }
+   }catch(e){document.body.dataset.designV1Smoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='consistency'){
    const html=await response.text();
    const script=`<script>
@@ -159,6 +185,7 @@ async function run(view,size,markers,smoke=''){
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');
  for(const size of ['1440,900','390,844'])for(const view of ['stats','prep'])await run(view,size,['data-ui-consistency-smoke="passed"'],'consistency');
  for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');

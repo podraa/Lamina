@@ -172,6 +172,31 @@
     }
     return {dark,roles};
   }
+  // Design V1 roles are opt-in: normal workspace keeps workspacePalette until
+  // an administrator accepts the visual reference. Raw theme inputs stay intact.
+  function designPalette(theme){
+    const t=normalizeTheme(theme),base=workspacePalette(t),dark=base.dark,bg=t.bg;
+    let surface=t.panel;
+    if(contrast(surface,bg)>1.35){for(let n=1;n<=100;n++){const c=mixHex(t.panel,bg,n/100);if(contrast(c,bg)<=1.35){surface=c;break;}}}
+    if(contrast(surface,bg)<1.04){for(let n=1;n<=100;n++){const c=mixHex(surface,dark?'#ffffff':'#000000',n/100);if(contrast(c,bg)>=1.04){surface=c;break;}}}
+    const surfaceMuted=t.panelAlt,surfaces=[bg,surface,surfaceMuted];
+    const minimum=(c,backgrounds)=>Math.min(...backgrounds.map(b=>contrast(c,b)));
+    function ensure(c,backgrounds,ratio=4.5){
+      if(minimum(c,backgrounds)>=ratio)return c;
+      const options=[];
+      for(const target of ['#000000','#ffffff'])for(let i=1;i<=100;i++){const value=mixHex(c,target,i/100);if(minimum(value,backgrounds)>=ratio){options.push({value,i});break;}}
+      if(options.length)return options.sort((a,b)=>a.i-b.i)[0].value;
+      return ['#000000','#ffffff'].sort((a,b)=>minimum(b,backgrounds)-minimum(a,backgrounds))[0];
+    }
+    const hover=mixHex(surface,t.text,.04),selected=mixHex(surface,t.accent,.10),soft=mixHex(surface,t.accent,.12);
+    const readableSurfaces=[...surfaces,hover,selected,soft];
+    const neutral=c=>{const rgb=hexRgb(c),v=Math.round(rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722).toString(16).padStart(2,'0');return mixHex(c,'#'+v+v+v,.65);};
+    const text=ensure(t.text,readableSurfaces),text2=ensure(neutral(t.textDim),readableSurfaces),text3=ensure(mixHex(surface,text2,.7),readableSurfaces);
+    const accentText=ensure(t.accent,readableSurfaces);
+    const roles={bg,surface,'surface-muted':surfaceMuted,'surface-hover':hover,'surface-selected':selected,line:mixHex(surface,neutral(t.border),.6),'line-strong':ensure(t.border,surfaces,3),text,'text-2':text2,'text-3':text3,accent:t.accent,'accent-fg':ensure(t.accentText,[t.accent]),'accent-soft':soft,'accent-text':accentText,'accent-2':t.accent2||t.accent,positive:ensure(base.roles.green,readableSurfaces),negative:ensure(base.roles.red,readableSurfaces),warning:ensure(base.roles.amber,readableSurfaces)};
+    const typeBadge=color=>{const fill=mixHex(surface,color,.16);return {fill,text:ensure(color,[fill])};};
+    return {dark,roles,panelBorder:!dark&&contrast(surface,bg)<1.06,typeBadge,contrast};
+  }
   function favoriteIds(){return readJSON(FAVORITES_KEY,[]).filter(id=>typeof id==='string')}
   function recentIds(){return readJSON(RECENT_KEY,[]).filter(id=>typeof id==='string')}
   function setFavorites(ids){writeJSON(FAVORITES_KEY,[...new Set(ids)])}
@@ -710,6 +735,7 @@
   window.SBLTheme = {
     list: () => THEMES.map(normalizeTheme),
     workspacePalette,
+    designPalette,
     getSavedId: () => read(THEME_KEY,'amber'),
     getCustom: () => custom(),
     getFavorites: () => favoriteIds(),
