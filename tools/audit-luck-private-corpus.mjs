@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {reviewLuckOpportunities} from '../worker/lamina-luck-review.mjs';
 import vm from 'node:vm';
+import {scanStatusEpisodes,referenceMoveOverride,referenceHitDistribution} from '../worker/lamina-luck-reference.mjs';
 import {formatEvidence,auditRawActionChecks,referenceParalysis} from '../worker/lamina-luck-format.mjs';
 const [path,version='2.36']=process.argv.slice(2);
 if(!path||!/^2\.\d+$/.test(version))throw Error('Usage: node tools/audit-luck-private-corpus.mjs PRIVATE_EXPORT.json [parser-version]');
@@ -11,7 +12,7 @@ const window={SBL:{}};vm.runInNewContext(source,{window});
 const baseline={SBL:{}};vm.runInNewContext(readFileSync(new URL('../public/parser-v2.34.js',import.meta.url),'utf8'),{window:baseline});
 const data=JSON.parse(readFileSync(path,'utf8')),hash=s=>createHash('sha256').update(s).digest('hex');
 const records=new Map(data.records.map(r=>[r.replayId,r]));
-const seen=new Set(),out={version,parserSha:hash(source),logs:0,formats:{},categories:{},byFormat:{},flinches:{baseline:0,candidate:0,changedBattles:0,scoreChangedBattles:0},failures:0,missing:0,hashMismatch:0,duplicate:0,limited:0,verified:0,protectedChanges:0,statusCountMismatches:0,actionCheckMismatches:0,profiles:{}};
+const seen=new Set(),out={version,parserSha:hash(source),logs:0,formats:{},categories:{},byFormat:{},flinches:{baseline:0,candidate:0,changedBattles:0,scoreChangedBattles:0},failures:0,missing:0,hashMismatch:0,duplicate:0,limited:0,verified:0,protectedChanges:0,statusCountMismatches:0,actionCheckMismatches:0,profiles:{},episodes:{},championsOverrides:{},contextCoverage:{},hitModels:{}};
 for(const l of data.logs){
  if(seen.has(l.replayId)){out.duplicate++;continue;}seen.add(l.replayId);
  if(!records.has(l.replayId)){out.missing++;continue;}
@@ -34,6 +35,11 @@ for(const l of data.logs){
   out.actionCheckMismatches+=actionAudit.issues.length;
   const profileRow=out.profiles[profile]??={logs:0,referenceParalysis:referenceParalysis(profile),checks:{}};profileRow.logs++;
   for(const [kind,values] of Object.entries(actionAudit.counts)){const b=profileRow.checks[kind]??={};for(const [field,n] of Object.entries(values))b[field]=(b[field]||0)+n;}
+  for(const e of scanStatusEpisodes(l.raw.log,profile)){const key=profile+'|'+e.kind,b=out.episodes[key]??={episodes:0,checks:0,terminations:{},referenceChecks:0,contradictions:0};b.episodes++;b.checks+=e.checks;b.terminations[e.termination]=(b.terminations[e.termination]||0)+1;for(const c of e.checkReferences){if(c.p!==null)b.referenceChecks++;if(c.p===1&&!c.success)b.contradictions++;}}
+  for(const row of ledger.rows){const c=row.context||{},override=referenceMoveOverride(row,profile);if(override){const k=row.kind+'|'+row.move,b=out.championsOverrides[k]??={observations:0,reference:override};b.observations++;}
+   if(['accuracy','critical','secondary'].includes(row.kind)){const k=profile+'|'+row.kind,b=out.contextCoverage[k]??={total:0,allFourKnown:0,missingSourceAbility:0,missingTargetAbility:0,missingSourceItem:0,missingTargetItem:0};b.total++;for(const [field,counter] of [['sourceAbility','missingSourceAbility'],['targetAbility','missingTargetAbility'],['sourceItem','missingSourceItem'],['targetItem','missingTargetItem']])if(!c[field])b[counter]++;if(['sourceAbility','targetAbility','sourceItem','targetItem'].every(f=>!!c[f]))b.allFourKnown++;}
+   if(row.kind==='multihit'){const k=profile,b=out.hitModels[k]??={observations:0,variableReferenceAvailable:0};b.observations++;if(referenceHitDistribution(profile,'ordinary')&&['armthrust','barrage','bonerush','bulletseed','cometpunch','doubleslap','furyswipes','furyattack','iciclespear','pinmissile','rockblast','scaleshot','spikecannon','tailslap','watershuriken'].includes(String(row.move||'').toLowerCase().replace(/[^a-z0-9]/g,'')))b.variableReferenceAvailable++;}
+  }
   const review=reviewLuckOpportunities(ledger,{formatProfile:profile});out.verified+=review.verifiedCandidates;
   const format=out.byFormat[l.raw.formatid]??={logs:0,explicitChecks:{},candidates:{}};format.logs++;
   for(const row of review.rows){format.candidates[row.kind]=(format.candidates[row.kind]||0)+1;if(row.protocolCheck){const k=format.explicitChecks[row.kind]??={success:0,failure:0};k[row.protocolCheck.success?'success':'failure']++;}}
