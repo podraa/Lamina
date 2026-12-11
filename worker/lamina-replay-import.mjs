@@ -212,7 +212,7 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
 /** Change metadata only, or delete one replay identity, across both season stores.
  * The season revision serialises this action with fixture edits and imports.
  * Preserve parser data and MVP votes; no automatic replay reprocessing. */
-export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetch,loadRaw=null){
+export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetch,loadRaw=null,expectedOriginals=null){
  const id=replayId(payload?.replayId),action=payload?.action;
  if(action==='validate-replay')return res(410,{error:'Parser testing has moved to Site Admin'});
  if(!id||!['set-replay-week','delete-replay','reprocess-replay'].includes(action))return res(400,{error:'Invalid replay action'});
@@ -223,6 +223,7 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
  const rows=await Promise.all(stores.map(t=>db.prepare('SELECT replay_data AS data FROM '+t+' WHERE league_id=? AND season_id=? AND replay_id=?').bind(leagueId,season.seasonId,id).all()));
  if(rows.some(x=>x.results.length>1))return res(409,{error:'Duplicate replay storage requires reconciliation'});
  const originals=rows.map(x=>x.results[0]?.data??null);
+ if(expectedOriginals&&originals.some((value,i)=>value!==expectedOriginals[i]))return res(409,{code:'REPLAY_WRITE_CONFLICT',error:'Replay changed during batch retrieval; refresh before retrying'});
  const parsed=originals.map(x=>{try{return JSON.parse(x)}catch{return null}});
  const current=parsed.find(x=>x?.players?.p1&&x?.players?.p2)||parsed.find(Boolean);
  if(!current)return res(404,{error:'Replay not found in this season'});
@@ -321,9 +322,9 @@ export async function reprocessReplayBatch(db,userId,email,leagueId,payload,fetc
  if(parser.status!=='ready'||parser.sha!==payload.parserSha)return res(409,{error:'Active parser changed or unavailable; refresh'});
  // Do not fetch arbitrary replay URLs through the batch endpoint.
  const marks=ids.map(()=>'?').join(',');
- const known=await Promise.all(['league_replays','replays'].map(t=>db.prepare('SELECT replay_id AS replayId FROM '+t+' WHERE league_id=? AND season_id=? AND replay_id IN ('+marks+')').bind(leagueId,payload.seasonId,...ids).all()));
- const allowed=new Set(known.flatMap(x=>(x.results||[]).map(y=>y.replayId)));
- if(ids.some(id=>!allowed.has(id)))return res(409,{error:'Replay no longer belongs to this season; refresh'});
+ const known=await Promise.all(['league_replays','replays'].map(t=>db.prepare('SELECT replay_id AS replayId,replay_data AS data FROM '+t+' WHERE league_id=? AND season_id=? AND replay_id IN ('+marks+')').bind(leagueId,payload.seasonId,...ids).all()));
+ const snapshots=new Map();
+ for(const id of ids){const matches=known.map(x=>(x.results||[]).filter(y=>y.replayId===id));if(matches.some(x=>x.length>1)||matches.every(x=>!x.length))return res(409,{error:'Replay missing or duplicate in this season; refresh'});snapshots.set(id,matches.map(x=>x[0]?.data??null));}
  const start=Date.now();
  const loads=ids.map(id=>fetchReplay(id,fetcher).then(raw=>({raw}),error=>({error})));
  const fetched=await Promise.all(loads),downloadMs=Date.now()-start,writeStart=Date.now(),results=[];
@@ -334,7 +335,7 @@ export async function reprocessReplayBatch(db,userId,email,leagueId,payload,fetc
    if(id!==ids[i])throw Error('Replay identity mismatch');
    if(fetched[i].error)throw fetched[i].error;
    return fetched[i].raw;
-  });
+  },snapshots.get(ids[i]));
   results.push({replayId:ids[i],status:result.status,...result.body});
   if([401,403,404,409].includes(result.status))stopped=true;
  }
