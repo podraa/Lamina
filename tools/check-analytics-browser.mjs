@@ -27,11 +27,11 @@ const server=createServer(async(req,res)=>{
    const script=`<script>
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot'),P=window.SBL?.pokemon,toggle=root?.querySelector('button[aria-label="Animated sprites"]');
-    if(stage===0&&toggle&&P){if(!root.querySelector('.sprite-choice-grid')?.contains(toggle)&&!toggle.closest('.account-layout'))throw Error('Toggle is outside account settings');if(toggle.getAttribute('aria-checked')!=='false')throw Error('Animation not off by default');toggle.click();stage++;}
-    else if(stage===1&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('Animation preference did not enable');
-      if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!navigator.connection?.saveData&&!P.spriteUrlCandidates('Pikachu')[0].endsWith('.gif'))throw Error('Animated candidate missing');
+    if(stage===0&&toggle&&P){if(!root.querySelector('.sprite-choice-grid')?.contains(toggle)&&!toggle.closest('.account-layout'))throw Error('Toggle is outside account settings');if(toggle.getAttribute('aria-checked')!=='true')throw Error('Animation not on by default');toggle.click();stage++;}
+    else if(stage===1&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='false'||P.getAnimatedSprites())throw Error('Animation preference did not disable');
+      if(P.animationCandidate('Pikachu')!==null)throw Error('Disabled animation still resolves');
       toggle.click();stage++;
-    }else if(stage===2&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='false'||P.getAnimatedSprites())throw Error('Animation preference did not disable');document.body.dataset.animatedSpriteSmoke='passed';clearInterval(timer);}
+    }else if(stage===2&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='true'||!P.getAnimatedSprites())throw Error('Animation preference did not enable');document.body.dataset.animatedSpriteSmoke='passed';clearInterval(timer);}
    }catch(e){document.body.dataset.animatedSpriteSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
