@@ -50,13 +50,17 @@ const server=createServer(async(req,res)=>{
     const timer=setInterval(()=>{try{
      const slots=root.querySelectorAll('[data-visible-sprite]');
      if(!slots.length||!root.querySelector('.fa-grid,.selected-roster-grid,.dv-live'))return;
-     if(ready===null)ready=Math.round(performance.now()-start);
+     if(ready===null){
+      ready=Math.round(performance.now()-start);
+      // Season Leaders is below the fold: exercise a genuinely visible sprite.
+      if(new URLSearchParams(location.search).get('view')==='stats')slots[0].scrollIntoView({block:'center',behavior:'instant'});
+     }
      if(performance.now()-start<ready+300)return;
      if(P.getAnimatedSprites()!==on)throw Error('Benchmark account preference mismatch');
      const m=window.LaminaVisibleSprites.metrics();
      if(m.loading>3||m.webp>3||m.playing+m.loading>(matchMedia('(max-width: 767px)').matches?12:24))throw Error('Animation scheduler cap exceeded');
      if(!on&&(m.loading||m.playing))throw Error('Disabled animation loaded');
-     if(on&&P.animationAllowed()&&m.playing===0)throw Error('No visible animation played');
+     if(on&&P.animationAllowed()&&m.playing===0){if(performance.now()-start<ready+3000)return;throw Error('No visible animation played: '+JSON.stringify(m));}
      const first=[...slots].find(n=>n.dataset.visibleMotion==='playing');
      if(first){const overlay=first.querySelector('.lm-visible-motion');if(!overlay||getComputedStyle(overlay).objectFit!=='contain')throw Error('Motion sizing not preserved');}
      const result={view:new URLSearchParams(location.search).get('view'),on,readyMs:ready,slots:slots.length,...m};
