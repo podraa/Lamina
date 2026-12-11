@@ -21,18 +21,23 @@ export async function handleFinals(req,env,ctx,getSession){
   if(!season)return reply(409,{error:'No active season'});
   const data=JSON.parse(season.data),s=data.settings;if(!s||typeof s!=='object')return reply(409,{error:'Season settings unavailable'});
   const legacy=!!(s.finals?.rounds?.length&&s.finals.status!=='inactive'),config=readConfig(s),revision=s.laminaFinalsRevision||null,enabled=env.LAMINA_FINALS_WRITE_ENABLED==='true';
-  const out={league:{leagueId,leagueName:access.body.league.leagueName},season:{id:season.id,name:season.name},config,bracket:s.laminaFinals||null,legacyProtected:legacy,writeAvailable:canAdmin&&enabled&&!legacy,revision};
+  const visible=s.laminaFinalsVisible===true;
+  const out={visible,visibilityWriteAvailable:canAdmin&&enabled,league:{leagueId,leagueName:access.body.league.leagueName},season:{id:season.id,name:season.name},config,bracket:s.laminaFinals||null,legacyProtected:legacy,writeAvailable:canAdmin&&enabled&&!legacy,revision};
   if(req.method==='GET'){
    if(canAdmin&&out.writeAvailable&&!out.bracket){const l=await loadLadder(db,user.id,user.email,leagueId);if(l.status===200&&l.body.season?.id===season.id){out.groups=l.body.groups;out.regularComplete=!l.body.partialReplayIndex&&l.body.playedMatches>0&&l.body.unverifiedMatches===0;}}
    return reply(200,out);
   }
-  if(!out.writeAvailable)return reply(423,{error:legacy?'Existing legacy finals protected':'Finals editing disabled'});
+  if(!enabled)return reply(423,{error:'Finals editing disabled'});
   if(req.headers.get('origin')!==new URL(req.url).origin)return reply(403,{error:'Invalid origin'});
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
   const raw=await req.text();if(raw.length>30000)return reply(413,{error:'Too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
   if(p?.seasonId!==season.id||p.revision!==revision)return reply(409,{error:'Finals changed; refresh'});
   try{
-   if(p.action==='configure'||p.action==='publish'){
+   if(p.action==='visibility'){
+    if(typeof p.visible!=='boolean')throw Error('Visibility must be true or false.');
+    s.laminaFinalsVisible=p.visible;
+   }else if(legacy){return reply(423,{error:'Existing legacy finals protected'});}
+   else if(p.action==='configure'||p.action==='publish'){
     if(s.laminaFinals)throw Error('Published bracket is locked.');
     const c=validateConfig(p.config),l=await loadLadder(db,user.id,user.email,leagueId);
     if(l.status!==200||l.body.season?.id!==season.id)throw Error('Standings unavailable');
@@ -50,7 +55,7 @@ export async function handleFinals(req,env,ctx,getSession){
   const token=crypto.randomUUID();s.laminaFinalsRevision=token;
   const sql="UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
   const audit="INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'finals_update','Updated season finals',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.laminaFinalsRevision')=?";
-  const r=await db.batch([db.prepare(sql).bind(JSON.stringify(data),leagueId,season.id,season.data,user.id),db.prepare(audit).bind(user.id,JSON.stringify({seasonId:season.id,action:p.action,config:s.laminaFinalsConfig,matchId:p.matchId??null,scoreA:p.scoreA??null,scoreB:p.scoreB??null}),leagueId,season.id,token)]);
+  const r=await db.batch([db.prepare(sql).bind(JSON.stringify(data),leagueId,season.id,season.data,user.id),db.prepare(audit).bind(user.id,JSON.stringify({seasonId:season.id,action:p.action,visible:p.action==='visibility'?s.laminaFinalsVisible:undefined,config:s.laminaFinalsConfig,matchId:p.matchId??null,scoreA:p.scoreA??null,scoreB:p.scoreB??null}),leagueId,season.id,token)]);
   return r.every(x=>Number(x?.meta?.changes??x?.changes)===1)?reply(200,{saved:true}):reply(409,{error:'Finals changed; refresh'});
  }catch(e){console.warn('[Lamina finals]',e?.message||'unknown');return reply(503,{error:'Finals unavailable'});}
 }
