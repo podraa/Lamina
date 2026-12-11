@@ -7,7 +7,7 @@ const window={};const context=vm.createContext({window});
 vm.runInContext(read('public/js/services/lamina-stats-ui.js'),context);
 vm.runInContext(read('public/js/services/lamina-scouting.js'),context);
 const {profileScouting}=window.LaminaStatsUI,{summarize}=window.SBL.laminaScouting;
-const lineup=(franchiseId,name)=>({franchiseId,previewComplete:true,records:[{formId:'mew',brought:true,entered:true,moves:[{name,uses:1}],items:[],abilities:null}]});
+const lineup=(franchiseId,name)=>({franchiseId,franchiseName:franchiseId==='b'?'B':'A',previewComplete:true,records:[{formId:'mew',brought:true,entered:true,moves:[{name,uses:1}],items:[],abilities:null}]});
 test('profile evidence uses same scoped records as preparation without mixing opposing copies',()=>{
  const g={id:'one',week:'1',teams:['A','B'],scoutingLineups:[lineup('a','Psychic'),lineup('b','Protect')]};
  const {franchiseId,performance}=profileScouting([g],{teams:['A'],formId:'mew'});
