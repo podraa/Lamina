@@ -97,3 +97,9 @@ test('near-only work is scoped to Free Agency and heavy WebPs remain visible-onl
  assert.ok(js.includes("maxActive:mobile?12:32"));
  assert.ok(js.includes("maxLoading:mobile?3:4"));
 });
+
+test('design leaderboard still-image failure unregisters the overlay and ignores stale error events',()=>{
+ const js=read('public/js/services/lamina-design-preview.js');
+ assert.ok(js.includes("fallback=()=>{window.LaminaVisibleSprites?.unregister(wrap);"));
+ assert.ok(js.includes("if(img.parentNode!==wrap)return;"));
+});
