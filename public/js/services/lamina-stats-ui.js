@@ -719,7 +719,7 @@ function render(root,data,u,{analysisOnly=false}={}){
      for(const [label,value,hint] of [[unit,covered.length?hp(total):'N/A','Recorded total'],['Full health bars',covered.length?format(total/100,2):'N/A','100% equals one full bar'],['Recorded events',covered.length?format(events):'N/A','Number of health changes'],['Replay coverage',covered.length+' / '+selection.length,partial?'Incomplete records':'Replays with health tracking']]){
        const tile=el('div','analytics-flow-metric');tile.append(el('small','muted',label),el('strong','',value),el('small','muted',hint));summary.append(tile);
      }
-     result.append(summary,el('p','small muted',partial?'Showing recorded amounts only; some health changes or replays are missing.':'Showing recorded amounts. These are actual HP changes, not KO or assist credit.'));
+     result.append(summary,el('p','small muted',partial?'Showing recorded amounts only; some health changes or replays are missing. Missing records are not counted as zero.':'Showing recorded amounts. These are actual HP changes, not KO or assist credit.'));
      const info=el('details','analytics-flow-info');info.append(el('summary','','About these statistics'),el('p','small muted','100% is one full health bar. Totals combine actual changes across multiple Pokémon and battles, not a single Pokémon’s maximum HP. Unused healing and overkill are not counted. HP redistribution is separate.'));result.append(info);
      const breakdown=new Map(),totals=new Map(),categoryTotals=new Map();
      for(const x of rows){
