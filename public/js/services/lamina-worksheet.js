@@ -119,9 +119,11 @@ function matchupCoverage(attackers,opponents,I,M){
 }
 // The replacement worksheet is an explicit preview. A missing ownership
 // projection is not equivalent to zero usage or an all-season current set.
-function worksheetEvidence(performance,mons,scouting){
+function worksheetEvidence(performance,mons,scouting,cache=new Map()){
  return mons.map(mon=>{
-   const episode=scouting.currentEpisode(performance,mon.franchiseId,mon.formId);
+   const cacheKey=JSON.stringify([mon.franchiseId,mon.formId]);
+   if(!cache.has(cacheKey))cache.set(cacheKey,scouting.currentEpisode(performance,mon.franchiseId,mon.formId));
+   const episode=cache.get(cacheKey);
    const confirmed=episode.status==='derived'&&episode.summary?.available===true;
    return {...mon,episode,scout:confirmed?episode.summary:{available:false,moves:[],items:[],abilities:[]},observations:confirmed?episode.summary.moves:[],observedMoves:confirmed?episode.summary.moves.map(x=>x.name):[]};
  });
