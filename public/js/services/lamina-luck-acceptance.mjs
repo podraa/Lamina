@@ -6,7 +6,7 @@ export function auditLuckBatch(records,{expectedCount=null,minimumCorpus=138}={}
  if(!Array.isArray(records)||!Number.isSafeInteger(minimumCorpus)||minimumCorpus<1||expectedCount!==null&&(!Number.isSafeInteger(expectedCount)||expectedCount<0))throw Error('Invalid corpus audit input');
  const pairs=new Set(),ids=new Map(),hashes=new Map(),conflict=new Set(),accepted=[],seen=new Set();
  const totals={submitted:records.length,failed:0,duplicates:0,conflicts:0,compared:0,invariantFailures:0,protectedChanges:0,missingEvidence:0,limited:0,invalidLedger:0};
- const observations=Object.fromEntries(categories.map(k=>[k,0])),outcomes={};
+ const observations=Object.fromEntries(categories.map(k=>[k,0])),outcomes={},profiles={};
  const valid=r=>r?.validated===true&&r.readOnly===true&&r.testOnly===true&&typeof r.replayId==='string'&&r.replayId.length>0&&sha(r.logSha)&&sha(r.baselineSha)&&sha(r.candidateSha);
  for(const r of records){if(!valid(r))continue;pairs.add(r.baselineSha+'|'+r.candidateSha);
   const prev=ids.get(r.replayId),other=hashes.get(r.logSha);
@@ -36,6 +36,17 @@ export function auditLuckBatch(records,{expectedCount=null,minimumCorpus=138}={}
   for(const [k,n] of Object.entries(local))if(!Number.isSafeInteger(declared[k])||declared[k]<n)validLedger=false;
   for(const k of categories)if(Object.entries(declared).filter(([key])=>key.startsWith(k+'|')).reduce((n,[,v])=>n+v,0)!==counts[k])validLedger=false;
   if(!validLedger){totals.invalidLedger++;continue;}
+  // Format is candidate evidence, not a historical ruleset approval.
+  const profile=['standard-gen9','champions-gen9'].includes(l.referenceProfile)?l.referenceProfile:'unknown';
+  const group=profiles[profile]??={replays:0,observations:0,paralysis:{acted:0,blocked:0,unresolved:0,referenceActProbability:profile==='standard-gen9'?.75:profile==='champions-gen9'?.875:null}};
+  group.replays++;group.observations+=l.rows.length;
+  for(const row of l.rows.filter(x=>x.kind==='paralysis')){
+   const c=row.context||{},p=group.paralysis.referenceActProbability;
+   const validReference=p!==null&&row.probability===p&&row.probabilityKind===(profile==='standard-gen9'?'gen9-standard-assumption':'champions-reference-only');
+   if(validReference&&row.outcome==='blocked'&&c.checkEvidence==='explicit-paralysis-cant')group.paralysis.blocked++;
+   else if(validReference&&row.outcome==='acted'&&c.checkEvidence==='ordinary-move-while-paralyzed'&&c.actionStatus==='par')group.paralysis.acted++;
+   else group.paralysis.unresolved++;
+  }
   for(const k of categories)observations[k]+=counts[k];
   for(const [k,n] of Object.entries(declared))outcomes[k]=(outcomes[k]||0)+n;
   if(!invariantBad&&!protectedBad&&l.limited!==true)accepted.push(r.logSha);
@@ -46,5 +57,5 @@ export function auditLuckBatch(records,{expectedCount=null,minimumCorpus=138}={}
  else if(totals.compared!==expectedCount)blockers.push('Incomplete or inconsistent corpus');
  if(totals.compared<minimumCorpus)blockers.push('Minimum corpus not reached');
  for(const k of ['failed','duplicates','conflicts','invariantFailures','protectedChanges','missingEvidence','limited','invalidLedger'])if(totals[k])blockers.push(k+': '+totals[k]);
- return {version:1,expectedCount,minimumCorpus,totals,observations,outcomes,parserComparison:pairs.size===1?[...pairs][0].split('|'):null,accepted:accepted.length,regressionPassed:blockers.length===0,blockers,scope:'candidate observations and regression only; no eligibility or probability approval',rankable:false};
+ return {version:1,expectedCount,minimumCorpus,totals,observations,outcomes,profiles,parserComparison:pairs.size===1?[...pairs][0].split('|'):null,accepted:accepted.length,regressionPassed:blockers.length===0,blockers,scope:'candidate observations and regression only; no eligibility or probability approval',rankable:false};
 }

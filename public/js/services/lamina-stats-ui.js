@@ -143,6 +143,24 @@ function luckBattleSides(games){
  for(const g of games)for(const m of g.luckTeams||[])rows.push({...m,label:m.team+' · '+g.teams.join(' vs '),id:g.id,team:m.team,teams:[m.team],games:1});
  return rows.sort((a,b)=>numeric(b.score)-numeric(a.score)||a.label.localeCompare(b.label));
 }
+// Keep formats and categories separate; never rank these conditional observations.
+function referenceStatusRows(games,mode='team',query=null){
+ const result=new Map();
+ for(const g of games){
+  const ref=g.luckReference;if(ref?.version!==1||ref.verified!==false||ref.rankable!==false||!['standard-gen9','champions-gen9'].includes(ref.profile))continue;
+  for(const kind of ['paralysis','confusion']){
+   const c=ref.categories?.[kind];if(!c)continue;
+   for(const row of (mode==='pokemon'?c.pokemon:c.teams)||[]){
+    if(!Number.isSafeInteger(row.checks)||row.checks<=0||!Number.isSafeInteger(row.stopped)||row.stopped<0||row.stopped>row.checks||!Number.isFinite(row.expectedStopped)||row.expectedStopped<0||row.expectedStopped>row.checks)continue;
+    if(query&&(row.formId!==query.formId||query.teams?.length&&!query.teams.includes(row.team)))continue;
+    const key=JSON.stringify([ref.profile,kind,row.team,mode==='pokemon'?row.formId:null]);
+    if(!result.has(key))result.set(key,{profile:ref.profile,kind,team:row.team,formId:row.formId,species:row.species,battles:0,checks:0,stopped:0,expectedStopped:0});
+    const v=result.get(key);v.battles++;v.checks+=row.checks;v.stopped+=row.stopped;v.expectedStopped+=row.expectedStopped;
+   }
+  }
+ }
+ return [...result.values()].sort((a,b)=>a.profile.localeCompare(b.profile)||a.kind.localeCompare(b.kind)||a.team.localeCompare(b.team)||(a.species||'').localeCompare(b.species||''));
+}
 const definitions=[
  ['Move Usage','Most Used Move','counter','moveUses','Number of times a move was used.'],
  ['Move Usage','Most Missed Move','counter','misses','Raw number of misses, not miss rate.'],
@@ -403,7 +421,7 @@ function render(root,data,u,{analysisOnly=false}={}){
 
          b.append(audit);
        }],
-       ['luck','Luck',b=>{headingFor(b,'Recorded luck');const rows=group.flatMap(g=>(g.luckPokemon||[]).filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.team))).map(x=>({g,x})));if(!rows.length){childrenEmpty(b,'No luck records','');return;}
+       ['luck','Luck',b=>{paintReferenceStatus(b,group,'pokemon',m);headingFor(b,'Recorded luck');const rows=group.flatMap(g=>(g.luckPokemon||[]).filter(x=>x.formId===m.formId&&(!m.teams?.length||m.teams.includes(x.team))).map(x=>({g,x})));if(!rows.length){childrenEmpty(b,'No luck records','');return;}
          metrics(b,[['Critical hits landed',rows.reduce((n,r)=>n+numeric(r.x.crits),0)],['Attacks dodged',rows.reduce((n,r)=>n+numeric(r.x.dodges),0)],['Turns lost to paralysis',rows.reduce((n,r)=>n+numeric(r.x.fullParalysis),0)]]);
          b.append(el('p','stat-status-note','Adjusted luck is not yet available.'));readingNote(b,'About recorded luck','Recorded counts are not measures of luck by themselves. Scores from different methods cannot be added together.');
          const methods=luckGroups(group);
@@ -451,7 +469,17 @@ function render(root,data,u,{analysisOnly=false}={}){
  for(const [key,label] of [['damage','Damage taken'],['healing','Recovery received']]){const b=btn(label,()=>{direction=key;paint();},'stat-story-filter');b.dataset.direction=key;buttons.push(b);nav.append(b);}parent.append(nav,content);paint();
  readingNote(parent,'Why these totals differ from damage inflicted','These totals count actual recorded health changes to each franchise, including self-inflicted damage. They are not KO credit or damage credited to the attacking franchise. Entries are grouped totals, not a chronological timeline.');
  }
+ function paintReferenceStatus(parent,selection,mode='team',query=null){
+  parent.append(el('h3','','Status luck: observed vs expected'),el('p','small muted','Reference estimates for recorded paralysis and confusion checks only. Not a complete luck score or ranking.'));
+  const rows=referenceStatusRows(selection,mode,query),coverage=selection.filter(g=>g.luckReference?.version===1).length;
+  parent.append(el('p','small muted',coverage+' of '+selection.length+' battles have compatible status evidence.'));
+  if(!rows.length){childrenEmpty(parent,'No eligible recorded status checks','Older replays need a compatible parser. No checks is not a zero luck score.');return;}
+  const label=p=>p==='champions-gen9'?'Champions':'Standard Gen 9';
+  table(parent,[mode==='pokemon'?'Pokémon / team':'Franchise','Format','Status','Checks','Times stopped','Expected stops','Difference'],rows.map(x=>[mode==='pokemon'?x.species+' / '+x.team:x.team,label(x.profile),x.kind==='paralysis'?'Paralysis':'Confusion',x.checks,x.stopped,format(x.expectedStopped,2),format(x.stopped-x.expectedStopped,2)]));
+  parent.append(el('p','small muted','Positive difference means more stops than expected; negative means fewer. Unrevealed mechanics, missing checks and historical simulator uncertainty are not resolved by these estimates.'));
+ }
  function battleLuck(parent,g){
+ paintReferenceStatus(parent,[g]);
  parent.append(el('h3','','Random events'),el('p','muted','Compare what happened to both sides. Counts alone do not establish which side was luckier.'));
  const teams=g.teams||[],byTeam=new Map((g.luckTeams||[]).map(x=>[x.team,x]));if(!byTeam.size){childrenEmpty(parent,'No luck records','');return;}
  const compare=el('div','stat-luck-comparison'),head=el('div','stat-luck-compare-head');head.append(el('strong','',teams[0]),el('small','muted','Recorded events'),el('strong','',teams[1]));compare.append(head);
@@ -544,7 +572,8 @@ function render(root,data,u,{analysisOnly=false}={}){
    });
  }
  function luckBoard(parent){
-   const result=section(parent,'Luckiest','Recorded luck points are not yet adjusted for opportunities. Different scoring methods are kept separate.');
+   const reference=section(parent,'Status luck','A limited, reference-based view of observed random status checks.');parent.append(reference);paintReferenceStatus(reference,games);reveal(reference,'Pokémon status checks',b=>paintReferenceStatus(b,games,'pokemon'));
+   const result=section(parent,'Legacy luck points','Historical recorded-point rankings only. These are not calibrated luck rankings. Different methods are kept separate.');
    const models=luckGroups(games);
    const controls=fields(parent,[['mode','View',[['team','Franchise'],['pokemon','Pokémon'],['game','Battle side']]],['model','Comparable scoring method',models.groups.length?models.groups.map(x=>[x.id,x.label+' ('+x.games.length+' battles)']):[['none','No comparable records']]],['order','Order',[['desc','Most favourable'],['asc','Least favourable']]]],'luck');parent.append(result);
    watch(controls,()=>{result.replaceChildren();const model=models.groups.find(x=>x.id===controls.model.value);
@@ -740,5 +769,5 @@ function render(root,data,u,{analysisOnly=false}={}){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='leaderboards')leaderboardHub(body);else replays(body);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={render,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
+window.LaminaStatsUI={render,referenceStatusRows,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
