@@ -58,3 +58,14 @@ test('large WebP source-byte budget does not stack oversized portraits',async()=
  assert.equal(s.metrics().webpBytes,18);
  assert.equal(s.metrics().webp,1);
 });
+
+test('Free Agency Charizard Y optical scale is scoped to HOME and both motion layers',()=>{
+ const css=read('public/css/pages/lamina-visible-sprites.css'),html=read('public/lamina-workspace.html');
+ const rule=css.split('\n').find(line=>line.includes('scale:1.18'));
+ assert.ok(rule?.startsWith('html[data-sbl-sprite-style="3d"] .fa-tile-head .mon-glyph:is('));
+ assert.ok(rule.includes('[data-sprite-name="Charizard-Mega-Y" i]'));
+ assert.ok(rule.includes('[data-sprite-name="Mega Charizard Y" i]'));
+ assert.ok(rule.includes('>img:is(.workspace-sprite,.lm-visible-motion)'));
+ assert.ok(!rule.includes('width:')&&!rule.includes('height:'));
+ assert.ok(html.includes('lamina-visible-sprites.css?v=fa-optical-1'));
+});
