@@ -43,7 +43,7 @@ function render(root,data,ui){
  const status=el('span','small muted'),tabs=el('nav','lp-pages analytics-prep-sections'),grid=el('div','lp-widget-grid analytics-worksheet'),widgets=new Map();
  const sections=[['overview','Rosters'],['typechart','Typing'],['speed','Speed'],['utility','Utility moves'],['switch','Calculate'],['notebook','Notes']];
  tabs.setAttribute('aria-label','Preparation sections');
- for(const [id,label] of sections)tabs.append(btn(label,()=>grid.querySelector('[data-widget="'+id+'"]')?.scrollIntoView({block:'start'}),'section-tab'));
+ for(const [id,label] of sections)tabs.append(btn(label,()=>{const node=grid.querySelector('[data-widget="'+id+'"]');if(node){const d=node.querySelector(':scope > details');if(d)d.open=true;node.scrollIntoView({block:'start'});}},'section-tab'));
  workspace.panel.append(status,tabs);shell.append(workspace.panel,grid);
  const notePanel=notes();
  function layoutPaint(){
@@ -133,7 +133,7 @@ function render(root,data,ui){
   const utility=card('Utility moves','Observed replay moves and exact-form catalogue candidates, grouped by function. Catalogue candidates are not verified league legality.');
   const utilityMode=el('select'),utilityBody=el('div'),utilityStatus=el('p','small muted');
   utilityMode.setAttribute('aria-label','Move evidence filter');utilityMode.append(new Option('Seen + possible','all'),new Option('Seen only','seen'));
-  let utilityRun=0,utilityLoaded=false;
+  let utilityRun=0;
   function utilityPaint(){
     utilityBody.replaceChildren();
     const aa=W.utilityRows(selectedOrAll(),{possible:utilityMode.value==='all'}),bb=W.utilityRows(theirs,{possible:utilityMode.value==='all'});
@@ -147,12 +147,12 @@ function render(root,data,ui){
   async function utilityLoad(){
     const n=++utilityRun,pending=[...ours,...theirs];utilityStatus.textContent='Loading exact-form learnsets…';
     for(let i=0;i<pending.length;i+=4){await Promise.all(pending.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(n!==utilityRun||run!==token||!valid())return;}
-    utilityLoaded=true;const unavailable=pending.filter(m=>m.moveEvidenceStatus!=='available').length;
+    const unavailable=pending.filter(m=>m.moveEvidenceStatus!=='available').length;
     utilityStatus.textContent=unavailable?unavailable+' Pokémon have unavailable or incomplete catalogue evidence.':'Catalogue candidates loaded; legality remains unverified.';
     utilityPaint();
   }
-  utilityMode.addEventListener('change',utilityPaint);utility.panel.append(utilityMode,btn('Load / retry catalogue options',()=>void utilityLoad()),utilityStatus,utilityBody);set('utility',utility);
-  const speed=panel('speed','Compare selected Pokémon against every opponent. Positive nature, 252 Speed EVs by default; change the scenario independently for each side.');
+  utilityStatus.textContent='Observed moves shown. Load catalogue options to include possible moves.';utilityMode.addEventListener('change',utilityPaint);utility.panel.append(utilityMode,btn('Load / retry catalogue options',()=>void utilityLoad()),utilityStatus,utilityBody);set('utility',utility);
+  const speed=panel('speed','Compare both rosters at common investment benchmarks.');
   const speedTools=el('div','lp-speed-controls'),speedBody=el('div'),benchmarkBody=el('div'),benchmarkLevel=el('select'),speedSelection=btn('Select comparison Pokémon',()=>openMonPicker({title:'Speed comparison rows',candidates:ours.map(m=>m.name),selected:speedNames??selectedOrAll().map(m=>m.name),multiple:true,onApply:v=>{speedNames=v;speedPaint();}}));
   let speedNames=null,mods=[{ev:252,nature:1.1},{ev:252,nature:1.1}],trick=false;
   for(let i=0;i<2;i++){const group=el('div','lp-speed-side');group.append(el('strong','',i?'Opponent side':'Your side'));for(const [k,label] of [['tailwind','Tailwind'],['paralysis','Paralysis'],['scarf','Choice Scarf'],['webs','Webs']]){const b=btn(label,()=>{mods[i][k]=!mods[i][k];b.setAttribute('aria-pressed',String(!!mods[i][k]));speedPaint();});b.setAttribute('aria-pressed','false');group.append(b);}const stage=el('select');for(let n=-6;n<=6;n++)stage.append(new Option(n>0?'+'+n:String(n),String(n)));stage.value='0';stage.setAttribute('aria-label','Speed stage');stage.addEventListener('change',()=>{mods[i].stage=Number(stage.value);speedPaint();});const ev=el('input');ev.type='number';ev.min='0';ev.max='252';ev.step='4';ev.value='252';ev.setAttribute('aria-label','Speed EVs');ev.addEventListener('input',()=>{if(ev.value!==''&&ev.checkValidity()){mods[i].ev=Number(ev.value);speedPaint();}});const nat=el('select');for(const [v,t] of [[0.9,'Negative nature'],[1,'Neutral nature'],[1.1,'Positive nature']])nat.append(new Option(t,String(v)));nat.value='1.1';nat.addEventListener('change',()=>{mods[i].nature=Number(nat.value);speedPaint();});group.append(stage,select(ev,'Speed EVs'),nat);speedTools.append(group);}
