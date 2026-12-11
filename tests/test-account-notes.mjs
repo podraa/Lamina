@@ -58,7 +58,7 @@ test('existing UI shows account-synced status only after a confirmed D1 save',()
  assert.match(js,/D1 notes are unchanged/);
  assert.match(worker,/handlePilotPersonal/);
  assert.match(html,/data-view="my-team"/);
- assert.match(html,/data-view="prep"/);
+ assert.match(js,/renderAnalyticsNav\(root,'prep'\)/);
  execFileSync(process.execPath,['--check',new URL('../worker/lamina-personal.mjs',import.meta.url).pathname]);
  execFileSync(process.execPath,['--check',new URL('../public/js/pages/lamina-workspace.js',import.meta.url).pathname]);
 });
