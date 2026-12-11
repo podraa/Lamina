@@ -48,3 +48,5 @@ test('ownership metadata is opt-in and only the scouting projection receives it'
  assert.deepEqual(enriched.pokemon,ordinary.pokemon);
  assert.ok(enriched.scoutingGames[0].lineups[0].records.every(r=>r.ownership?.episodeId.startsWith('a|')));
 });
+
+test('ownership without a scouting payload cannot become zero battles',()=>{const current=[{franchiseId:'a',formId:'mew',ownership:{status:'derived',episodeId:'initial',startWeek:1}}];const result=ctx.window.SBL.laminaScouting.currentEpisode({prepOwnership:{current}},'a','mew');assert.equal(result.summary.available,false);});
