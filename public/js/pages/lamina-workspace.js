@@ -291,6 +291,7 @@ function setView(which,updateURL=true){
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
  if(which==='site-admin'&&!canSiteAdmin())which='home';
+ if(which==='prep'&&!activeAssignment()&&!canSiteAdmin())which='stats';
  if(s.view===which&&$('viewRoot').dataset.view===which&&$('viewRoot').dataset.league===s.leagueId&&!$('viewRoot').inert){const existing=[...$('viewRoot').querySelectorAll('.section-tab')].find(b=>b.dataset.section===s.subview);if(existing){existing.click();return;}if(!tab)return;}
  renderedViews.sync(currentScope(),s.data);
  const root=$('viewRoot');if(root.dataset.league===s.leagueId&&cacheable(root.dataset.view))renderedViews.scroll(root.dataset.view,window.scrollY);
@@ -378,7 +379,7 @@ async function refreshView(force=false){
    else if(view==='prep'){
      // Local, read-only admin measurement. Never transmit or persist telemetry.
      const prepAudit=canSiteAdmin()?{startedAt:globalThis.performance.now()}:null;
-     const scout=async()=>{const start=globalThis.performance.now();try{return await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1');}catch{return null;}finally{if(prepAudit)prepAudit.scoutingReadMs=Math.round(globalThis.performance.now()-start);}};
+     const scout=async()=>{const start=globalThis.performance.now();try{return await request('/api/pilot/replay-facts/'+encodeURIComponent(league)+'?scouting=1'+(prepAudit?'&prepIdentity=1':''));}catch{return null;}finally{if(prepAudit)prepAudit.scoutingReadMs=Math.round(globalThis.performance.now()-start);}};
      const [rosters,team,note,performance,fixtures]=await Promise.all([readSection('rosters',force),myTeam(force),request('/api/pilot/personal/notes/'+encodeURIComponent(league)).catch(()=>({source:'unavailable',content:null})),scout(),readSection('season',force).catch(()=>null)]);
      const scopedPerformance=performance?.league?.leagueId===league&&performance?.season?.id===rosters?.season?.id?performance:null;
      if(prepAudit){prepAudit.scoutingJsonBytes=scopedPerformance?new TextEncoder().encode(JSON.stringify(scopedPerformance)).length:null;prepAudit.scoutingGames=scopedPerformance?.scoutingGames?.length??null;prepAudit.scoutingSource=scopedPerformance?.source??null;}
@@ -451,7 +452,7 @@ function renderHome(root,data){
  home.append(crest(m.home),el('strong','',m.home));away.append(el('strong','',m.away),crest(m.away));
  const middle=el('div','hub-score');middle.append(el('strong','',score(m)),el('small','muted',m.result?'Final':'Pending'));row.append(home,middle,away);games.append(row);}
  if(!own)games.append(el('p','muted','No personal fixture in this round.'));
- roundCard.panel.append(games,btn('Full fixture →',()=>{uiState('season').manualWeek=false;uiState('season').tab='fixtures';setView('season');}));
+ roundCard.panel.append(games);if(own&&active){const opponent=byName.get(own.home===active.franchiseName?own.away:own.home),opponentId=opponent?.franchise?.franchiseId;if(opponentId)roundCard.panel.append(btn('Prepare matchup',()=>{uiState('prep').fixtureTarget={seasonId:data.rosters?.season?.id,opponentId,week:week.week};setView('prep');},'primary-action'));}roundCard.panel.append(btn('Full fixture →',()=>{uiState('season').manualWeek=false;uiState('season').tab='fixtures';setView('season');}));
  const standing=card('Standings','Verified league results');
  const groups=ladder?.groups||[];
  for(const g of groups){const list=el('div','hub-standings');if(groups.length>1)list.append(el('h4','muted',g.name));for(const t of (g.standings||[]).slice(0,4)){const row=el('div','hub-standing-row');row.append(el('span','hub-rank',t.games>0?String(t.rank):'–'),crest(t.team),el('strong','',t.team),el('span','hub-record',t.games>0?t.wins+'–'+t.losses:'No games'));list.append(row);}standing.panel.append(list);}
@@ -925,7 +926,7 @@ function statsUtilities(){return {el,append,heading,btn,link,icon,childrenEmpty,
 // existing stats or prep state on entry from the companion route.
 function renderAnalyticsNav(root,active){
  const bar=el('nav','section-tabs analytics-route-tabs');bar.setAttribute('aria-label','Analytics sections');
- for(const [view,label] of [['stats','Stats'],['prep','Match Prep']]){
+ for(const [view,label] of [['stats','Stats'],...((activeAssignment()||canSiteAdmin())?[['prep','Match Prep']]:[])]){
    const button=btn(label,()=>setView(view),'section-tab');
    if(view===active)button.setAttribute('aria-current','page');
    button.setAttribute('aria-pressed',String(view===active));bar.append(button);
@@ -1089,7 +1090,8 @@ function renderReplays(root,data){
  root.append(list);
 }
 function renderPrep(root,data){
- renderAnalyticsNav(root,'prep');
+ if(!data.team?.activeFranchise&&!canSiteAdmin()){root.append(el('p','muted','Match Prep is available to participating coaches.'));return;}
+ if(!canSiteAdmin())renderAnalyticsNav(root,'prep');
  const scope=currentScope();
  window.SBL.laminaPrep.render(root,data,{el,append,card,btn,icon,tag,link,openMonPicker,request,persistPreference,scope,canAudit:()=>canSiteAdmin()&&scope===currentScope()&&s.view==='prep',valid:()=>scope===currentScope()&&s.view==='prep',notes:()=>renderPrepNotes(data),state:uiState('prep'),openProfile:(mon,team)=>void openWorkspaceAnalysis({...data,season:data.rosters?.season},a=>a.profile(mon,team))});
 }

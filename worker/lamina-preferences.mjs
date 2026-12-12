@@ -27,6 +27,11 @@ export function cleanWorksheetLayout(raw){
  if(new Set(raw.map(x=>x.id)).size!==worksheetSections.length||raw[0].id!=='overview'||raw.some(x=>['overview','notebook'].includes(x.id)&&!x.visible))return null;
  return raw.map(({id,visible})=>({id,visible}));
 }
+export const prepSheetColumns=['Abilities','BST','HP','ATK','DEF','SPA','SPD','Weak to','Brought / entered'];
+export function cleanPrepSheetView(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==5||!['speed','side'].includes(raw.layout)||!['speed','draft','name'].includes(raw.sort)||typeof raw.possible!=='boolean'||typeof raw.common!=='boolean'||!Array.isArray(raw.columns)||raw.columns.length>prepSheetColumns.length||raw.columns.some(c=>!prepSheetColumns.includes(c))||new Set(raw.columns).size!==raw.columns.length)return null;
+ return {layout:raw.layout,sort:raw.sort,possible:raw.possible,common:raw.common,columns:[...raw.columns]};
+}
 const paletteIds=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&/^[a-z0-9-]{1,60}$/.test(x)&&x!=='custom');
 const safeList=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=120);
 const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
@@ -53,7 +58,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -84,6 +89,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='animatedSprites'&&typeof v==='boolean')patch={animatedSprites:v};
  else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
+ else if(field==='prepSheetView'&&cleanPrepSheetView(v))patch={leagues:{[leagueId]:{prepSheetView:cleanPrepSheetView(v)}}};
  else if(field==='prepWorksheetLayout'&&cleanWorksheetLayout(v))patch={leagues:{[leagueId]:{prepWorksheetLayout:cleanWorksheetLayout(v)}}};
  else if(field==='prepPilotLayout'&&Array.isArray(v)&&v.length<=pilotTools.size&&v.every(w=>pilotTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepPilotLayout:cleanPrepLayout(v)};
  else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepLayout:cleanPrepLayout(v)};

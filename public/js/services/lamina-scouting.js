@@ -89,7 +89,7 @@ function currentEpisode(performance,franchiseId,formId){
   const lineup={...side[0],records:eligible?[row]:[],previewComplete:side[0].previewComplete===true};
   games.push({...game,lineups:[lineup]});
  }
- const scoped={...performance,scoutingGames:games},summary=summarize(scoped,franchiseId,formId);
+ const scoped={...performance,scoutingGames:Array.isArray(performance.scoutingGames)?games:null},summary=summarize(scoped,franchiseId,formId);
  summary.partial=summary.partial||unknown>0||unscoped>0||performance.prepOwnership.partial===true;
  return {status:'derived',ownership,summary,history,earlier,unknown,unscoped,battles:battleSets(scoped,franchiseId,formId)};
 }
