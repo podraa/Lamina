@@ -229,7 +229,7 @@ const server=createServer(async(req,res)=>{
      const body=document.querySelector('.prep-sheet'),area=document.querySelector('.analytics-worksheet-save');
      if(!body||body.hidden)return;
      const visible=body.querySelector('.prep-sheet-table'),dialog=document.querySelector('.prep-sheet-drawer[open]');
-     if(!visible)return;
+     if(!visible){if(!dialog){const speed=find(body,'Speed');if(speed&&speed.getAttribute('aria-pressed')!=='true')speed.click();const combined=find(body,'Combined');if(combined&&combined.getAttribute('aria-pressed')!=='true')combined.click();}return;}
      const save=area&&find(area,'Save private worksheet'),notes=area?.querySelector('textarea'),reload=area&&find(area,'Reload saved worksheet');
      const fixtureTitle=area?.querySelector('h4')?.textContent||'';
      if(stage===0){stage++;change('1');}
