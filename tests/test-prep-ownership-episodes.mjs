@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepOwnershipEpisode,projectReplayFacts,rosterAtWeek} from '../worker/lamina-replay-facts.mjs';
+import {prepOwnershipEpisode,projectReplayFacts,rosterAtWeek,canReadPrepFacts} from '../worker/lamina-replay-facts.mjs';
 const snapshot={settings:{seasonStartDate:'2026-11-23',rosters:{A:['Garchomp'],B:['Mew'],C:['Garchomp-Mega-Z']}}};
 const trade=(id,week,from,to,extra={})=>({id,transactionType:'manual_trade',operations:[{franchise:from,remove:['Garchomp'],add:['Mew']},{franchise:to,remove:['Mew'],add:['Garchomp']}],metadata:{status:'effective',kind:'manual_trade',effectiveWeek:week,...extra}});
 const history=[trade('out',2,'A','B'),trade('back',4,'B','A')];
@@ -54,4 +54,13 @@ test('shared reconstruction preserves ownership results for each form and week',
    assert.deepEqual(get(name,week,{...args,reconstruction:{data:snapshot,roster}}),get(name,week,args));
   }
  }
+});
+
+test('Prep reads require active membership and participation in the exact season, with existing admin exception',()=>{
+ const active={status:200,body:{league:{membershipStatus:'active'},activeFranchise:{franchiseId:'A'},seasons:[{seasonId:'S',seasonStatus:'active',myParticipationStatus:'participating'}]}};
+ assert.equal(canReadPrepFacts(active,'S'),true);assert.equal(canReadPrepFacts(active,'other'),false);
+ for(const status of ['sitting_out','not_recorded',null])assert.equal(canReadPrepFacts({...active,body:{...active.body,seasons:[{...active.body.seasons[0],myParticipationStatus:status}]}},'S'),false);
+ assert.equal(canReadPrepFacts({...active,body:{...active.body,activeFranchise:null}},'S'),false);
+ assert.equal(canReadPrepFacts({...active,body:{...active.body,league:{membershipStatus:'inactive'}}},'S'),false);
+ assert.equal(canReadPrepFacts({status:404},'S',true),false);assert.equal(canReadPrepFacts({...active,body:{...active.body,activeFranchise:null}},'S',true),true);
 });

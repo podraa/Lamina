@@ -103,7 +103,7 @@ test('preview evidence never falls back to season aggregates and typing does not
  const responses=W.defensiveOptions(rows,{types:['Ghost']},M);assert.equal(responses[0].incoming,2);assert.equal(responses[1].status,'unknown');
  assert.equal(W.defensiveOptions([{name:'Umbreon',types:['Dark']}],{types:['Ghost','Fighting']},M)[0].incoming,2);
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
- assert.ok(ui.includes("if(measure){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(source,targets,SBL.matchupIntelligence,M)"));assert.ok(ui.includes("prep-sheet-table"));assert.ok(ui.includes("workspace.panel.hidden=true;grid.hidden=true;title.panel.hidden=true"));assert.ok(ui.includes("startSheet();return;"));
+ assert.ok(ui.includes("if(replacement){\n   const preview="));assert.ok(ui.includes("result.prepOwnership?.version!==1"));assert.ok(ui.includes("W.matchupCoverage(source,targets,SBL.matchupIntelligence,M)"));assert.ok(ui.includes("prep-sheet-table"));assert.ok(ui.includes("workspace.panel.hidden=true;grid.hidden=true;title.panel.hidden=true"));assert.ok(ui.includes("startSheet();return;"));
 });
 
 test('Champions stat points use the published fixed-50 and Level Clause formulas',()=>{
@@ -159,7 +159,7 @@ test('replacement coverage distinguishes missing catalogue, failed request, unve
 
 test('active admin worksheet reuses scoped ownership response and records local timings',()=>{
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8'),workspace=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
- assert.ok(workspace.includes("(prepAudit?'&prepIdentity=1':'')"));
+ assert.ok(workspace.includes("?scouting=1&prepIdentity=1"));
  assert.ok(ui.includes('reuse=scoped(data.performance)'));assert.ok(ui.includes('const result=reuse?data.performance:await ui.request'));
  assert.ok(ui.includes('Local prep diagnostics'));assert.ok(ui.includes('projectionBytes=new TextEncoder().encode(JSON.stringify(result)).length'));
 });
@@ -182,4 +182,10 @@ test('speed display preferences accept bars, numbers and old saved layouts',asyn
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
  assert.ok(ui.includes('barScale=()=>Math.max(1,...[...ours,...theirs]'));
  assert.ok(ui.includes('table(filter(own),scale)'));assert.ok(ui.includes('table(filter(opponents),scale)'));
+});
+
+test('coach worksheet access and admin audit access remain separate',()=>{
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8'),workspace=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ assert.ok(ui.includes('replacement=ui.canPrep?.()===true'));assert.ok(ui.includes('const permitted=()=>valid()&&run===token&&ui.canPrep?.()'));
+ assert.ok(ui.includes('function openDiagnostics(){if(!ui.canAudit?.())return;'));assert.ok(workspace.includes("myParticipationStatus==='participating'"));
 });

@@ -460,6 +460,14 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    pokemon:entries.slice(0,2500),truncated:entries.length>2500,...(scouting?{history:history.slice(0,1500),scoutingGames,scoutingLimited:history.length>scoutingGames.length}:{}),
    evidence:'processed_replay_facts',note:'Derived from imported processed replay records and D1 season-scoped aliases. Missing identities and unsupported records are excluded.'};
 }
+// The existing league membership gate runs first. Only an active coach in
+// this exact season, or a site admin with league access, may read Prep facts.
+export function canReadPrepFacts(access,seasonId,admin=false){
+ return access?.status===200&&!!seasonId&&(admin===true||(
+   access.body?.league?.membershipStatus==='active'&&!!access.body?.activeFranchise?.franchiseId&&
+   (access.body?.seasons||[]).some(s=>s.seasonId===seasonId&&s.seasonStatus==='active'&&s.myParticipationStatus==='participating')
+ ));
+}
 export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=false,diagnostics=false,scouting=false,prepIdentity=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
@@ -469,7 +477,7 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  if(!row)return {status:200,body:{league,readOnly:true,status:'no_active_season',
    season:null,pokemon:[],source:'cloudflare-d1-staging'}};
  const needsAdmin=(detail&&diagnostics===true)||prepIdentity===true,admin=needsAdmin&&(await siteAdminFor(db,userId)).isSiteAdmin===true;
- if(prepIdentity&&!admin)return {status:403,body:{error:'Site admin required'}};
+ if(prepIdentity&&!canReadPrepFacts(access,row.seasonId,admin))return {status:403,body:{error:'Participating coach required'}};
  const showDiagnostics=detail&&diagnostics===true&&admin;
  const raw=await readSeasonReplayInputs(db,leagueId,row.seasonId,{coachNames:detail});
  // Current-season stats follow the canonical store. Legacy-only rows must be

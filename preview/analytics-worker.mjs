@@ -38,7 +38,7 @@ const rows=Array.from({length:4},(_,i)=>{
    if(j===5&&i%2)continue;
    const d=dex.find(x=>x[0]===name),moves=Object.fromEntries(d[4].slice(0,2+i%2).map((n,k)=>[n,1+(i+j+k)%3]));
    const won=(side==='p1')===(winner==='azure'),kills=j<2?1:0,deaths=won?Number(j<2):Number(j<4);
-   mons[side+'|'+name]={side,species:name,sentOut:1+(j%3),kills,deaths,assists:j===2?1:0,damageDealt:35+17*j,directDamage:30+15*j,indirectDamage:5+2*j,damageTaken:25+13*j,moves,confirmedItems:j%2?{'Heavy-Duty Boots':1}:{Leftovers:1}};
+   mons[side+'|'+name]={side,species:name,sentOut:1+(j%3),leads:j===0?1:0,kills,deaths,assists:j===2?1:0,damageDealt:35+17*j,directDamage:30+15*j,indirectDamage:5+2*j,damageTaken:25+13*j,moves,confirmedItems:j%2?{'Heavy-Duty Boots':1}:{Leftovers:1}};
    events.push({side,pokemon:name,kind:'revealed',ability:d[3][0]});
  }
  return {replayId:'gen9-preview-demo-'+(i+1),replayData:JSON.stringify({parserVersion:9,players:{p1:'azure',p2:'crimson'},winner,week:String(i+1),format:'Demo Gen 9',uploadtime:100+i,teamRoster:{p1:rosterA,p2:rosterB},mons,hpFlow:{version:1,unit:'max-hp-percent',unknownEvents:0,rows:[{direction:'healing',category:'Move',effect:'Wish',source:rosterA[3],sourceSide:'p1',target:rosterA[0],targetSide:'p1',amount:32,events:1},{direction:'damage',category:'Direct attack',effect:'Earthquake',source:rosterA[0],sourceSide:'p1',target:rosterB[0],targetSide:'p2',amount:28,events:1},{direction:'healing',category:'Other',effect:'Unassigned recovery',target:rosterB[0],targetSide:'p2',amount:10,events:1}]},abilityEvidence:{events,limited:false},misc:{longestBattle:28+i*4}})};
@@ -55,8 +55,12 @@ export default {async fetch(req,env){
  if(p==='/api/pilot/admin/access')return json({readOnly:true,siteAdmin:{isSiteAdmin:false},leagueAdministration:[]});
  if(p==='/api/pilot/leagues/'+leagueId)return json({...base,seasons:[{seasonStatus:'active',seasonName:season.name}]});
  if(p==='/api/pilot/read/rosters/'+leagueId)return json({...base,section:'rosters',teams});
- if(p==='/api/pilot/my-team/'+leagueId)return json({...base,activeFranchise:{franchiseId:a,franchiseName:teams[0].franchiseName},pokemon:teams[0].pokemon});
- if(p==='/api/pilot/replay-facts/'+leagueId)return json({...base,...facts,...(url.searchParams.get('detail')==='1'?{detail}:{}),diagnosticsAvailable:false});
+ if(p==='/api/pilot/my-team/'+leagueId)return json({...base,activeFranchise:{franchiseId:a,franchiseName:teams[0].franchiseName},season:{...season,status:'active',myParticipationStatus:'participating'},pokemon:teams[0].pokemon});
+ if(p==='/api/pilot/replay-facts/'+leagueId){
+   const prep=url.searchParams.get('prepIdentity')==='1',projected=prep?projectReplayFacts(rows,aliases,{scouting:true,episodeFor:(f,id)=>id==='gengar'?{status:'unknown',reason:'synthetic_unknown'}:{status:'derived',episodeId:f.franchiseId+'|'+id,startWeek:1,basis:'initial_roster'}}):facts;
+   const current=teams.flatMap(t=>t.pokemon.map(m=>{const id=formId(m.name);return {franchiseId:t.franchiseId,formId:id,ownership:id==='gengar'?{status:'unknown',reason:'synthetic_unknown'}:{status:'derived',episodeId:t.franchiseId+'|'+id,startWeek:1,basis:'initial_roster'}};}));
+   return json({...base,...projected,...(prep?{prepOwnership:{version:1,current,partial:true}}:{}),...(url.searchParams.get('detail')==='1'?{detail}:{}),diagnosticsAvailable:false});
+ }
  if(p==='/api/pilot/personal/preferences/'+leagueId)return json({leagueId,seasonId,theme:'snowfall',spriteStyle:'3d',signatures:[]});
  if(p==='/api/pilot/personal/notes/'+leagueId)return json({source:'unavailable',content:null,seasonId});
  if(p==='/api/pilot/personal/prep-items/'+leagueId)return json({leagueId,seasonId,opponentId:url.searchParams.get('opponent'),items:[]});
