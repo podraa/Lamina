@@ -272,13 +272,13 @@ export function resolveRosterForms(roster,team,mons,brought,{allowObservedTiming
 // roster eligibility, scores or ballots. An episode is derived only from a
 // reconciled exact-form ownership chain; a weekly confirmation proves eligibility
 // for that week, not continuous ownership. No synthetic ID for uncertain chains.
-export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franchiseId,franchiseName,exactForm,week,current=false,historyComplete=true,replayUploadTime=null}={}){
+export function prepOwnershipEpisode(snapshot,movements,{leagueId,seasonId,franchiseId,franchiseName,exactForm,week,current=false,historyComplete=true,replayUploadTime=null,reconstruction=null}={}){
  const unknown=reason=>({status:'unknown',episodeId:null,reason});
  const w=current?Number.MAX_SAFE_INTEGER:weekNumber(week),id=formId(exactForm),team=norm(franchiseName);
  if(!leagueId||!seasonId||!franchiseId||!team||!id||!Number.isInteger(w)||w<1)return unknown('scope_or_week_missing');
  if(!historyComplete||!Array.isArray(movements)||movements.length>1000)return unknown('movement_history_incomplete');
  let data,roster;
- try{data=readSeasonSnapshot(snapshot);roster=rosterAtWeek(data,movements,w,{historyComplete,replayUploadTime});}
+ try{data=reconstruction?.data??readSeasonSnapshot(snapshot);roster=reconstruction?.roster??rosterAtWeek(data,movements,w,{historyComplete,replayUploadTime});}
  catch{return unknown('roster_unavailable');}
  const owned=roster.teams?.get(team),familyKey=rosterFamily(team,id);
  if(!roster.available||roster.unknownAll||!owned)return unknown('roster_unavailable');
@@ -482,10 +482,15 @@ export async function loadPilotReplayFacts(db,userId,email,leagueId,{detail=fals
  const project=(r,a,o={})=>projectReplayFacts(r,a,{...o,rosterForWeek,allowObservedTiming:true});
  // Opt-in Prep prototype. Do not use upload-after-movement as proof of
  // when a battle was played. Unknown episodes retain their historical evidence.
- const episodeCache=new Map();
+ const episodeCache=new Map(),prepRosterCache=new Map();
+ const prepData=prepIdentity&&scouting?readSeasonSnapshot(row.seasonData):null;
  const episode=(franchise,exactForm,week,current=false)=>{
   const key=JSON.stringify([franchise.franchiseId,exactForm,week,current]);
-  if(!episodeCache.has(key))episodeCache.set(key,prepOwnershipEpisode(row.seasonData,movements,{leagueId,seasonId:row.seasonId,franchiseId:franchise.franchiseId,franchiseName:franchise.franchiseName,exactForm,week,current,historyComplete:movements.length<=1000}));
+  if(!episodeCache.has(key)){
+   const w=current?Number.MAX_SAFE_INTEGER:weekNumber(week);
+   if(!prepRosterCache.has(w))prepRosterCache.set(w,rosterAtWeek(prepData,movements,w,{historyComplete:movements.length<=1000}));
+   episodeCache.set(key,prepOwnershipEpisode(row.seasonData,movements,{leagueId,seasonId:row.seasonId,franchiseId:franchise.franchiseId,franchiseName:franchise.franchiseName,exactForm,week,current,historyComplete:movements.length<=1000,reconstruction:{data:prepData,roster:prepRosterCache.get(w)}}));
+  }
   return episodeCache.get(key);
  };
  const facts=project(rows,raw.aliases,{scouting,...(prepIdentity&&scouting?{episodeFor:episode}:{})});
