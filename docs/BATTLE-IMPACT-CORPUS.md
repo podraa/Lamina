@@ -1,0 +1,7 @@
+# Research corpus inventory
+Run locally with Node from repository root:
+```
+node tools/research-corpus-audit.mjs /private/replays /private/research-inventory.json
+```
+Optional third argument is a JSON array of SHA-256 visible rule fingerprints independently approved after ruleset and simulator review. The default is no approvals, so matching formats remain candidates. No live DB access or network. This inventories supplied raw .json, .log and .txt files, not all Lamina records. Keep inputs/outputs outside the repository and never publish private logs. No overwrite of an existing report. Exact duplicate content is counted once; conflicting format metadata quarantines that record. A private manifest is still needed for replay-ID/version reconciliation and acquisition failures. A valid event signal is not proof of accurate reconstruction. See [protocol](BATTLE-IMPACT-PROTOCOL-2026-12-07.md).
+Source inspection at cc5c7d1597ba99e58fc0bb3d7f06c4a7d457b0dc: normal imports store parsed result (worker/lamina-replay-import.mjs 149-194), v2.22 exports summaries/event evidence (public/parser-v2.22.js 2930-2936), site-admin Parser Testing Hub acquires logs (worker/lamina-parser-testing.mjs 13-23, 45-103). d1/001_staging_schema.sql 629-638 defines separate raw_log storage; existence of rows not verified. Existing historical corpus enumeration omits league_replays archives and caps at 1500; do not use it as complete census. Live counts, retained review logs, downloadable raw logs, rule compatibility and simulator revision remain unknown.
