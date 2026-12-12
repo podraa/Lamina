@@ -180,8 +180,10 @@ test('speed display preferences accept bars, numbers and old saved layouts',asyn
  assert.equal(cleanPrepSheetView({...base,speedDisplay:'invalid'}),null);
  assert.equal(cleanPrepSheetView({...base,unexpected:true}),null);
  const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
- assert.ok(ui.includes('barScale=()=>Math.max(1,...[...ours,...theirs]'));
- assert.ok(ui.includes('table(filter(own),scale)'));assert.ok(ui.includes('table(filter(opponents),scale)'));
+ assert.ok(ui.includes('speedLeaderboard(filter([...own,...opponents]))'));
+ assert.ok(ui.includes('[...ours,...theirs].map(m=>bench(m)[speedBenchmark])'));
+ assert.ok(ui.includes('bench(mon)[speedBenchmark]'));assert.ok(ui.includes("speedBenchmark=2"));
+ assert.ok(!ui.includes('function speedBars('));
 });
 
 test('coach worksheet access and admin audit access remain separate',()=>{
