@@ -93,5 +93,23 @@ function currentEpisode(performance,franchiseId,formId){
  summary.partial=summary.partial||unknown>0||unscoped>0||performance.prepOwnership.partial===true;
  return {status:'derived',ownership,summary,history,earlier,unknown,unscoped,battles:battleSets(scoped,franchiseId,formId)};
 }
-SBL.laminaScouting={summarize,render,battleSets,currentEpisode};
+// Franchise-level historical evidence, never merged into a current roster slot.
+function recordedLeads(performance,franchiseId){
+ const available=Array.isArray(performance?.scoutingGames)&&!!franchiseId;
+ const result={available,battles:0,known:0,unknown:0,partial:!available||!!(performance?.partialImport||performance?.scoutingLimited||performance?.truncated||performance?.status==='partial'),rows:[]};
+ if(!available)return result;
+ const seen=new Set(),forms=new Map();
+ for(const game of performance.scoutingGames){
+  if(!game?.id||seen.has(game.id)||!game.franchiseIds?.includes(franchiseId))continue;
+  seen.add(game.id);result.battles++;
+  const sides=(game.lineups||[]).filter(l=>l.franchiseId===franchiseId);
+  const leads=sides.length===1?sides[0].leads:null;
+  if(!Array.isArray(leads)||!leads.length||leads.some(l=>!l.formId||!l.species)||new Set(leads.map(l=>l.formId)).size!==leads.length){result.unknown++;continue;}
+  result.known++;
+  for(const l of leads){const v=forms.get(l.formId)||{formId:l.formId,species:l.species,battles:[]};v.battles.push({id:game.id,week:game.week});forms.set(l.formId,v);}
+ }
+ result.rows=[...forms.values()].map(v=>({...v,count:v.battles.length})).sort((a,b)=>b.count-a.count||a.species.localeCompare(b.species));
+ return result;
+}
+SBL.laminaScouting={summarize,render,battleSets,currentEpisode,recordedLeads};
 })();

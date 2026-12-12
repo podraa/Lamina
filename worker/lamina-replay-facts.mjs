@@ -436,7 +436,17 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
        const ownership=episodeFor?(timingIds.has(key)?{status:'unknown',episodeId:null,reason:'roster_timing_unverified'}:episodeFor(franchise,key,r.week)):null;
        records.push({formId:key,species:labelFor(key,matching[0]?.species||key),brought:seenBrought.has(key)?true:null,entered,moves,items,abilities,...(episodeFor?{ownership}: {})});
      }
-     scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete,records});
+     // The parser marks first send-outs explicitly. Never infer a lead from
+     // team-preview order, switch totals, or the first available record.
+     let leads=null;
+     if(episodeFor){
+       const opening=mons.filter(m=>Number.isInteger(m.leads)&&m.leads>0);
+       const ids=opening.map(m=>actual(formId(m.species)));
+       if(opening.length&&ids.every(id=>id&&!timingIds.has(id))&&new Set(ids).size===ids.length&&opening.every(m=>m.leads===1)){
+         leads=opening.map((m,i)=>({formId:ids[i],species:labelFor(ids[i],m.species)}));
+       }
+     }
+     scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete,records,...(episodeFor?{leads}:{})});
    }
    if(scouting)for(const [k,moves] of gameMoves){const total=observations.get(k)||new Map();for(const [id,m] of moves){const v=total.get(id)||{name:m.name,uses:0,games:0};v.uses+=m.uses;v.games++;total.set(id,v);}observations.set(k,total);}
   }

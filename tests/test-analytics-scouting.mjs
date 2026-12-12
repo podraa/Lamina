@@ -50,3 +50,26 @@ test('ownership metadata is opt-in and only the scouting projection receives it'
 });
 
 test('ownership without a scouting payload cannot become zero battles',()=>{const current=[{franchiseId:'a',formId:'mew',ownership:{status:'derived',episodeId:'initial',startWeek:1}}];const result=ctx.window.SBL.laminaScouting.currentEpisode({prepOwnership:{current}},'a','mew');assert.equal(result.summary.available,false);});
+
+test('Prep lead evidence uses explicit first send-outs and never preview order or switch counts',()=>{
+ const row=(id,lead,other=0)=>{const v=replay(id),d=JSON.parse(v.replayData);if(lead!==undefined)d.mons.a.leads=lead;d.mons.b.leads=other;d.mons.c={side:'p1',species:'Pikachu',sentOut:1,leads:0,moves:{}};return {...v,replayData:JSON.stringify(d)};};
+ const rows=[row('gen9-lead-1',1,1),row('gen9-lead-2',undefined,1),row('gen9-lead-3',0,1)];
+ const plain=projectReplayFacts(rows,aliases,{scouting:true}),prep=projectReplayFacts(rows,aliases,{scouting:true,episodeFor:(f,id)=>({status:'derived',episodeId:f.franchiseId+'|'+id})});
+ assert.deepEqual(prep.pokemon,plain.pokemon);
+ assert.equal(plain.scoutingGames[0].lineups[0].leads,undefined);
+ assert.deepEqual(prep.scoutingGames[0].lineups[0].leads,[{formId:'mew',species:'Mew'}]);
+ assert.equal(prep.scoutingGames[1].lineups[0].leads,null);
+ assert.equal(prep.scoutingGames[2].lineups[0].leads,null);
+ const tally=ctx.window.SBL.laminaScouting.recordedLeads(prep,'a');
+ assert.equal(tally.battles,3);assert.equal(tally.known,1);assert.equal(tally.unknown,2);
+ assert.equal(tally.rows[0].species,'Mew');assert.equal(tally.rows[0].count,1);
+ assert.equal(ctx.window.SBL.laminaScouting.recordedLeads(prep,'b').known,3);
+ assert.equal(ctx.window.SBL.laminaScouting.recordedLeads(null,'a').available,false);
+ const duplicate={...prep,scoutingGames:[...prep.scoutingGames,prep.scoutingGames[0]]};
+ assert.equal(ctx.window.SBL.laminaScouting.recordedLeads(duplicate,'a').battles,3);
+});
+test('Prep lead evidence retains multiple explicitly recorded opening Pokémon',()=>{
+ const v=replay('gen9-lead-double'),d=JSON.parse(v.replayData);d.mons.a.leads=1;d.mons.c={side:'p1',species:'Pikachu',sentOut:1,leads:1,moves:{}};
+ const p=projectReplayFacts([{...v,replayData:JSON.stringify(d)}],aliases,{scouting:true,episodeFor:(f,id)=>({status:'derived',episodeId:f.franchiseId+'|'+id})});
+ const tally=ctx.window.SBL.laminaScouting.recordedLeads(p,'a');assert.equal(tally.known,1);assert.equal(tally.rows.length,2);assert.ok(tally.rows.every(r=>r.count===1));
+});
