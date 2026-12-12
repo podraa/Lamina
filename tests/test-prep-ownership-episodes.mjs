@@ -45,3 +45,13 @@ test('existing replay fact projection remains franchise/form aggregate, not epis
  const facts=projectReplayFacts([row('gen9-aaa',1,'A'),row('gen9-bbb',2,'B'),row('gen9-ccc',4,'A')],aliases,{rosterForWeek:w=>rosterAtWeek(snapshot,history,w)});
  assert.equal(facts.pokemon.find(x=>x.franchiseId==='A').kills,2);assert.ok(!facts.pokemon.some(x=>'episodeId' in x));
 });
+
+test('shared reconstruction preserves ownership results for each form and week',()=>{
+ for(const week of [1,2,3,4,Number.MAX_SAFE_INTEGER]){
+  const roster=rosterAtWeek(snapshot,history,week);
+  for(const name of ['A','B','C'])for(const exactForm of ['Garchomp','Mew','Garchomp-Mega-Z']){
+   const args={week,exactForm,current:week===Number.MAX_SAFE_INTEGER};
+   assert.deepEqual(get(name,week,{...args,reconstruction:{data:snapshot,roster}}),get(name,week,args));
+  }
+ }
+});

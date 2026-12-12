@@ -163,3 +163,11 @@ test('active admin worksheet reuses scoped ownership response and records local 
  assert.ok(ui.includes('reuse=scoped(data.performance)'));assert.ok(ui.includes('const result=reuse?data.performance:await ui.request'));
  assert.ok(ui.includes('Local prep diagnostics'));assert.ok(ui.includes('projectionBytes=new TextEncoder().encode(JSON.stringify(result)).length'));
 });
+
+test('scouting outage retains the worksheet and distinguishes unavailable evidence',()=>{
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.ok(ui.includes('Scouting temporarily unavailable. Rosters, typing and catalogue options remain available.'));
+ assert.ok(ui.includes('evidence=null;cache.clear();opened=true;sheet.hidden=false'));
+ assert.ok(ui.includes("openSheet.textContent='Retry scouting'"));
+ assert.ok(ui.includes('Array.isArray(evidence?.scoutingGames)'));
+});
