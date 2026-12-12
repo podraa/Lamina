@@ -171,3 +171,15 @@ test('scouting outage retains the worksheet and distinguishes unavailable eviden
  assert.ok(ui.includes("openSheet.textContent='Retry scouting'"));
  assert.ok(ui.includes('Array.isArray(evidence?.scoutingGames)'));
 });
+
+test('speed display preferences accept bars, numbers and old saved layouts',async()=>{
+ const {cleanPrepSheetView}=await import('../worker/lamina-preferences.mjs');
+ const base={layout:'speed',sort:'speed',possible:true,common:false,columns:[]};
+ assert.deepEqual(cleanPrepSheetView(base),base);
+ for(const speedDisplay of ['numbers','bars'])assert.deepEqual(cleanPrepSheetView({...base,speedDisplay}),{...base,speedDisplay});
+ assert.equal(cleanPrepSheetView({...base,speedDisplay:'invalid'}),null);
+ assert.equal(cleanPrepSheetView({...base,unexpected:true}),null);
+ const ui=readFileSync(new URL('../public/js/pages/lamina-prep.js',import.meta.url),'utf8');
+ assert.ok(ui.includes('barScale=()=>Math.max(1,...[...ours,...theirs]'));
+ assert.ok(ui.includes('table(filter(own),scale)'));assert.ok(ui.includes('table(filter(opponents),scale)'));
+});

@@ -29,8 +29,8 @@ export function cleanWorksheetLayout(raw){
 }
 export const prepSheetColumns=['Abilities','BST','HP','ATK','DEF','SPA','SPD','Weak to','Brought / entered'];
 export function cleanPrepSheetView(raw){
- if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==5||!['speed','side'].includes(raw.layout)||!['speed','draft','name'].includes(raw.sort)||typeof raw.possible!=='boolean'||typeof raw.common!=='boolean'||!Array.isArray(raw.columns)||raw.columns.length>prepSheetColumns.length||raw.columns.some(c=>!prepSheetColumns.includes(c))||new Set(raw.columns).size!==raw.columns.length)return null;
- return {layout:raw.layout,sort:raw.sort,possible:raw.possible,common:raw.common,columns:[...raw.columns]};
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||![5,6].includes(Object.keys(raw).length)||Object.keys(raw).some(k=>!['layout','sort','possible','common','columns','speedDisplay'].includes(k))||(Object.hasOwn(raw,'speedDisplay')&&!['numbers','bars'].includes(raw.speedDisplay))||!['speed','side'].includes(raw.layout)||!['speed','draft','name'].includes(raw.sort)||typeof raw.possible!=='boolean'||typeof raw.common!=='boolean'||!Array.isArray(raw.columns)||raw.columns.length>prepSheetColumns.length||raw.columns.some(c=>!prepSheetColumns.includes(c))||new Set(raw.columns).size!==raw.columns.length)return null;
+ return {layout:raw.layout,sort:raw.sort,possible:raw.possible,common:raw.common,columns:[...raw.columns],...(Object.hasOwn(raw,'speedDisplay')?{speedDisplay:raw.speedDisplay}:{})};
 }
 const paletteIds=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&/^[a-z0-9-]{1,60}$/.test(x)&&x!=='custom');
 const safeList=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=120);
