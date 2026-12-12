@@ -230,6 +230,7 @@ function render(root,data,ui){
    const savedView=data.team?.preferences?.prepSheetView;const extraColumns=new Set(Array.isArray(savedView?.columns)?savedView.columns:[]);
    if(savedView){speedDisplay=savedView.speedDisplay==='bars'?'bars':'numbers';layoutMode=savedView.layout==='side'?'side':'speed';sortMode=['speed','draft','name'].includes(savedView.sort)?savedView.sort:'speed';possible=savedView.possible!==false;common=savedView.common===true;}
    else if(Array.isArray(data.team?.preferences?.prepPilotLayout)&&!data.team.preferences.prepPilotLayout.some(x=>x.id==='typechart'))extraColumns.delete('Weak to');
+   let primaryView='overview',searchText='',teamFilter='both',scoutSelections=[null,null];
    let viewSave=Promise.resolve();function saveView(){const snapshot={layout:layoutMode,sort:sortMode,speedDisplay,possible,common,columns:[...extraColumns]};viewSave=viewSave.catch(()=>{}).then(async()=>{if(!permitted())return;try{const result=await persist({prepSheetView:snapshot});if(result?.saved!==true)throw Error('Not saved');}catch{if(permitted())notice.textContent='View options not synced.';}});}
    const cache=new Map(),mods=[{},{}],commonMoves=new Set(['rest','protect','substitute','sleeptalk','endure','facade','round']);
    const permitted=()=>valid()&&run===token&&ui.canPrep?.();
@@ -339,6 +340,39 @@ function render(root,data,ui){
     for(const m of order){const own=isOwn(m),tr=el('tr',own?'prep-sheet-own':'prep-sheet-them');tr.dataset.side=own?'you':'them';const cell=el('td'),name=btn('',()=>openProfile(m),'prep-sheet-name');name.setAttribute('aria-label','Open profile '+m.name+' '+(own?'You':'Them'));name.append(icon('taken',m.name),el('strong','',m.name),el('span','prep-sheet-side-code',own?'Y':'T'));cell.append(name);tr.append(cell,append(el('td','prep-sheet-type-cell'),typePills(m)));const [min,max,plus]=bench(m);for(const [n,cl] of [[m.stats.spe,'prep-sheet-wide'],[min,'prep-sheet-wide'],[max,''],[plus,'']])tr.append(el('td',cl+' prep-sheet-number',fmt(n)));tr.append(append(el('td','prep-sheet-wide'),utilityTags(m)));for(const [k,value] of extras)if(extraColumns.has(k)){const cell=el('td','prep-sheet-wide'),v=value(m);if(v instanceof Node)cell.append(v);else cell.textContent=String(v);tr.append(cell);}rows.append(tr);}
     t.append(rows);return t;
    }
+   function scoutingOverview(own,opponents){
+    const wrap=el('div','prep-overview'),rosters=el('div','prep-overview-rosters'+(layoutMode==='side'?'':' combined')),reports=el('div','prep-overview-reports');
+    for(const [i,mons] of [own,opponents].entries()){
+     const name=i?right.franchiseName:left.franchiseName,group=el('section','prep-overview-team'),tiles=el('div','prep-overview-tiles');
+     group.append(el('h3','',name),tiles);
+     for(const m of mons){const b=toggle('',scoutSelections[i]===m.name,()=>{scoutSelections[i]=scoutSelections[i]===m.name?null:m.name;previewPaint();});b.classList.add('prep-overview-tile');b.setAttribute('aria-label','Compare '+name+' '+m.name);b.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',m.scout.available?m.scout.brought+' brought':'Unknown'));tiles.append(b);}
+     rosters.append(group);
+     const report=el('section','prep-overview-report'),m=mons.find(x=>x.name===scoutSelections[i]),leads=SBL.laminaScouting.recordedLeads(evidence,i?rosterId(right):rosterId(left));
+     report.append(el('h3','',name));
+     if(m){
+      const sc=m.scout;report.append(append(el('div','prep-sheet-profile-id'),icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m))),el('p','small muted',sc.available?sc.brought+' brought · '+sc.entered+' entered · '+sc.replays+' included battles':'Current ownership evidence unknown'));
+      const lead=leads.rows.find(x=>C.key(x.species)===C.key(m.name));report.append(el('p','',leads.available&&leads.known?'Recorded leads: '+(lead?.count||0)+' / '+leads.known:'Lead evidence unknown'));
+      for(const [kind,label] of [['moves','Moves revealed'],['items','Items revealed'],['abilities','Abilities observed']]){
+       const block=el('section','prep-overview-evidence');block.append(el('h4','',label));const rows=[...(sc[kind]||[])].sort((a,b)=>b.games-a.games||a.name.localeCompare(b.name));
+       for(const v of rows){const track=el('div','prep-overview-track'),fill=el('span');fill.style.width=Math.min(100,100*v.games/Math.max(1,sc.entered))+'%';track.append(fill);block.append(append(el('div','prep-overview-evidence-row'),el('strong','',v.name),el('small','muted',v.games+' battles')),track);}
+       if(!rows.length)block.append(el('p','small muted','Not revealed or unavailable.'));report.append(block);
+      }
+      report.append(btn('Full scouting details',()=>openProfile(m),'prep-sheet-action'));
+     }else{
+      report.append(el('p','small muted','Select a Pokémon to compare its scouting report.'),el('h4','','Recorded leads'));
+      for(const l of leads.rows)report.append(append(el('div','prep-overview-evidence-row'),el('strong','',l.species),el('span','',String(l.count))));
+      if(!leads.rows.length)report.append(el('p','small muted','No confirmed lead evidence.'));
+      report.append(el('h4','','Most brought'));for(const x of [...mons].filter(x=>x.scout.available).sort((a,b)=>b.scout.brought-a.scout.brought))report.append(append(el('div','prep-overview-evidence-row'),el('span','',x.name),el('span','',String(x.scout.brought))));
+     }
+     reports.append(report);
+    }
+    wrap.append(rosters,reports);return wrap;
+   }
+   function utilityView(own,opponents){
+    const wrap=el('div','prep-overview-reports'+(layoutMode==='side'?'':' combined'));
+    const groups=layoutMode==='side'?[[left.franchiseName,own],[right.franchiseName,opponents]]:[['Both teams',[...own,...opponents]]];
+    for(const [name,mons] of groups){const panel=el('section','prep-overview-report');panel.append(el('h3','',name));for(const m of mons){if(category&&!utility(m).length&&m.moveEvidenceStatus==='available'&&m.scout?.available)continue;panel.append(append(el('div','prep-utility-row'),append(el('div','prep-sheet-profile-id'),icon('taken',m.name),el('strong','',m.name),el('small','muted',isOwn(m)?'You':'Them')),utilityTags(m)));}wrap.append(panel);}return wrap;
+   }
    previewPaint=()=>{
     if(!opened||!permitted())return;const own=project(selectedOrAll()),opponents=project(theirs);sheet.replaceChildren();
     const header=el('header','prep-sheet-header');header.append(append(el('div'),el('h2','',(week?'Week '+String(week).replace(/^week\s*/i,'')+' · ':'')+left.franchiseName+' vs '+right.franchiseName),el('small','muted','Champions Lv 50 · provisional')),el('div','prep-sheet-header-actions'));sheet.append(header);
@@ -355,11 +389,19 @@ function render(root,data,ui){
     const actions=el('div','prep-sheet-actions');
     const activeMods=mods.some(m=>m.scarf||m.tailwind||m.paralysis||m.stage)||trick;
     if(privateAllowed)actions.append(btn(selected.length?'Team '+selected.length+'/6':'Pick six',openPicks,'prep-sheet-action'));
-    actions.append(btn(activeMods?'Speed •':'Speed',openSpeed,'prep-sheet-action'),btn(category?'Utility •':'Utility',openUtility,'prep-sheet-action'));
+    for(const [id,label] of [['overview','Overview'],['speed','Speed'],['utility','Utility']])actions.append(toggle(label,primaryView===id,()=>{primaryView=id;previewPaint();}));
+    actions.append(toggle('Side by side',layoutMode==='side',()=>{layoutMode='side';saveView();previewPaint();}),toggle('Combined',layoutMode!=='side',()=>{layoutMode='speed';saveView();previewPaint();}));
+    if(primaryView==='speed')actions.append(btn(activeMods?'Speed modifiers •':'Speed modifiers',openSpeed,'prep-sheet-action'),choice('Speed display',[['numbers','Numbers'],['bars','Bars']],speedDisplay,v=>{speedDisplay=v;saveView();}));
+    if(privateAllowed)actions.append(btn('Notes',openNotes,'prep-sheet-action'));
     sheet.append(actions);
-    if(activeMods||category){const active=el('div','prep-sheet-active');for(const [i,m] of mods.entries()){const labels=[m.scarf?'Scarf':'',m.tailwind?'Tailwind':'',m.paralysis?'Paralysis':'',m.stage?String(m.stage>0?'+1':'−1'):''].filter(Boolean);if(labels.length)active.append(el('span','',(i?'Them':'You')+': '+labels.join(', ')));}if(trick)active.append(el('span','','Trick Room'));if(category)active.append(el('span','',category));active.append(btn('Reset',()=>{mods[0]={};mods[1]={};trick=false;category='';previewPaint();},'prep-sheet-text-action'));sheet.append(active);}
+    const filters=el('div','prep-visible-filters'),search=el('input');search.type='search';search.placeholder='Search Pokémon';search.value=searchText;search.setAttribute('aria-label','Search Pokémon');search.addEventListener('input',()=>{searchText=search.value;const pos=search.selectionStart;previewPaint();const next=sheet.querySelector('input[type=search]');next?.focus();try{next?.setSelectionRange(pos,pos);}catch{}});filters.append(search,choice('Team filter',[['both','Both teams'],['you','Your team'],['them','Opponent']],teamFilter,v=>{teamFilter=v;}),choice('Sort',[['speed','Speed'],['draft','Roster order'],['name','Name']],sortMode,v=>{sortMode=v;saveView();}),btn('Reset filters',()=>{searchText='';teamFilter='both';category='';possible=true;common=false;saveView();previewPaint();},'prep-sheet-action'));sheet.append(filters);
+    const visible=(mons,side)=>teamFilter!=='both'&&teamFilter!==side?[]:mons.filter(m=>m.name.toLowerCase().includes(searchText.trim().toLowerCase()));
+    const shownOwn=visible(own,'you'),shownOpp=visible(opponents,'them');
+    if(primaryView==='overview'){sheet.append(scoutingOverview(visible(project(ours),'you'),shownOpp));return;}
+    if(primaryView==='utility'){const chips=el('div','prep-visible-filters');for(const [id,label] of [['','All utility'],...W.utilityRows([]).map(g=>[g.title,g.title])])chips.append(toggle(label,category===id,()=>{category=id;previewPaint();}));chips.append(toggle('Show possible',possible,()=>{possible=!possible;saveView();previewPaint();}),toggle('Show common',common,()=>{common=!common;saveView();previewPaint();}));sheet.append(chips,el('small','muted','Filled = seen. Outline = catalogue candidate, legality unverified. ? = unknown.'),utilityView(shownOwn,shownOpp));if(!movesLoaded||movesLoading)sheet.append(el('small','muted','Loading utility…'));if([...ours,...theirs].some(m=>m.moveEvidenceStatus==='request_failed'))sheet.append(btn('Retry failed moves',()=>void loadMoves()));return;}
+    if(activeMods){const active=el('div','prep-sheet-active');for(const [i,m] of mods.entries()){const labels=[m.scarf?'Scarf':'',m.tailwind?'Tailwind':'',m.paralysis?'Paralysis':'',m.stage?String(m.stage>0?'+1':'−1'):''].filter(Boolean);if(labels.length)active.append(el('span','',(i?'Them':'You')+': '+labels.join(', ')));}if(trick)active.append(el('span','','Trick Room'));active.append(btn('Reset',()=>{mods[0]={};mods[1]={};trick=false;category='';previewPaint();},'prep-sheet-text-action'));sheet.append(active);}
     const legend=el('div','prep-sheet-legend');legend.append(append(el('span',''),el('i','prep-sheet-side-dot own'),document.createTextNode('You')),append(el('span',''),el('i','prep-sheet-side-dot them'),document.createTextNode('Them')),el('span','muted','Tap a Pokémon for details'));sheet.append(legend);
-    const filter=mons=>category?mons.filter(m=>utility(m).length):mons;if(speedDisplay==='bars'){sheet.append(speedLeaderboard(filter([...own,...opponents])));}else{const tables=el('div','prep-sheet-tables');if(extraColumns.size)tables.classList.add('expanded-columns');const merged=table(filter([...own,...opponents]));merged.classList.add('prep-sheet-merged');tables.append(merged);if(layoutMode==='side'){tables.classList.add('side');const sides=el('div','prep-sheet-sides');sides.append(append(el('section'),el('h3','',left.franchiseName),table(filter(own))),append(el('section'),el('h3','',right.franchiseName),table(filter(opponents))));tables.append(sides);}sheet.append(tables);}
+    const filter=mons=>mons.filter(m=>(isOwn(m)?shownOwn:shownOpp).includes(m));if(speedDisplay==='bars'){sheet.append(speedLeaderboard(filter([...own,...opponents])));}else{const tables=el('div','prep-sheet-tables');if(extraColumns.size)tables.classList.add('expanded-columns');const merged=table(filter([...own,...opponents]));merged.classList.add('prep-sheet-merged');tables.append(merged);if(layoutMode==='side'){tables.classList.add('side');const sides=el('div','prep-sheet-sides');sides.append(append(el('section'),el('h3','',left.franchiseName),table(filter(own))),append(el('section'),el('h3','',right.franchiseName),table(filter(opponents))));tables.append(sides);}sheet.append(tables);}
     if(!movesLoaded||movesLoading)sheet.append(el('small','muted','Loading utility…'));if([...ours,...theirs].some(m=>m.moveEvidenceStatus==='request_failed'))sheet.append(btn('Retry failed moves',()=>void loadMoves()));
     const typeDetails=el('details','prep-sheet-type-summary');typeDetails.append(el('summary','','Team typing summary'));for(const [name,mons] of [[left.franchiseName,own],[right.franchiseName,opponents]]){const summary=el('div','prep-sheet-summary'),counts=W.typeSummary(mons,M),unknown=counts[0]?.unknown??0,known=counts.filter(x=>x.weak).map(x=>x.type+': '+x.weak+' weak, '+x.resists+' resist, '+x.immune+' immune').join(' · ');summary.append(el('strong','',name),el('span','',known||(unknown?'Weaknesses unknown':'No recorded weaknesses')));if(unknown)summary.append(el('small','muted',unknown+' Pokémon with unknown typing'));typeDetails.append(summary);}sheet.append(typeDetails);
    };
