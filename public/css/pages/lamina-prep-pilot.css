@@ -305,3 +305,20 @@ dialog.analytics-quick-scout{width:min(620px,calc(100vw - 24px));max-width:calc(
 .prep-utility-row{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr);gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .prep-utility-row .mon-glyph{width:40px;height:40px;flex:none}
 @media(max-width:700px){.prep-overview-rosters,.prep-overview-reports{grid-template-columns:minmax(0,1fr)}.prep-overview-team,.prep-overview-report{padding:10px}.prep-overview-tile .mon-glyph{width:44px;height:44px}.prep-utility-row{grid-template-columns:minmax(0,1fr)}}
+
+/* Scouting refinement: one roster per report, quiet tables and compact controls. */
+.lp-pilot .prep-overview-report .prep-overview-team{padding:0 0 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
+.lp-pilot .prep-overview-evidence-row{border-bottom:1px solid color-mix(in srgb,var(--line) 45%,transparent);padding:9px 0}
+.lp-pilot .prep-overview-evidence-row small{white-space:nowrap;font-variant-numeric:tabular-nums}
+.lp-pilot .prep-visible-filters input{flex:0 1 280px}
+.lp-pilot .prep-visible-filters input,.lp-pilot .prep-visible-filters select,.lp-pilot .prep-sheet-actions select{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+.lp-pilot .prep-sheet-table,.lp-pilot .prep-utility-table{width:100%;border-collapse:collapse;border:0;background:transparent;font-size:13px}
+.lp-pilot .prep-sheet-table tr,.lp-pilot .prep-utility-table tr{background:transparent;border:0;border-bottom:1px solid var(--line)}
+.lp-pilot .prep-sheet-table th,.lp-pilot .prep-sheet-table td,.lp-pilot .prep-utility-table th,.lp-pilot .prep-utility-table td{border:0;padding:10px 8px;background:transparent}
+.lp-pilot .prep-sheet-table th,.lp-pilot .prep-utility-table th{text-align:left;color:var(--muted);font-size:11px;font-weight:600}
+.lp-pilot .prep-sheet-table tbody tr:hover,.lp-pilot .prep-utility-table tbody tr:hover{background:var(--surface-2)}
+.lp-pilot .prep-sheet-table .prep-sheet-name .mon-glyph,.lp-pilot .prep-utility-table .mon-glyph{width:36px;height:36px;flex:0 0 36px}
+.lp-pilot .prep-utility-table td:first-child{width:38%}
+.lp-pilot .prep-utility-table .prep-sheet-profile-id{margin:0;gap:6px;flex-wrap:wrap}
+.lp-pilot .prep-overview-reports .prep-speed-leaderboard{--speed-name-width:clamp(115px,40%,210px)}
+@media(max-width:600px){.lp-pilot .prep-sheet-table th,.lp-pilot .prep-sheet-table td,.lp-pilot .prep-utility-table td{padding:5px 3px}.lp-pilot .prep-utility-table{font-size:12px}.lp-pilot .prep-utility-table .mon-glyph{width:28px;height:28px;flex-basis:28px}}
