@@ -221,24 +221,27 @@ const server=createServer(async(req,res)=>{
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='worksheet'){
    const html=await response.text();
    const script=`<script>
-   (()=>{let stage=0;let chosen='';const find=(root,label)=>[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===label);
+   (()=>{let stage=0;const find=(root,label)=>[...root.querySelectorAll('button')].find(b=>b.textContent.trim()===label);
+    const menu=label=>{const root=document.querySelector('.prep-sheet');root.querySelector('.prep-sheet-header-actions button').click();const d=document.querySelector('.prep-sheet-drawer[open]');const b=find(d,label);if(!b)throw Error('Missing '+label);b.click();};
+    const change=week=>{menu('Change matchup');const fixture=document.querySelector('.prep-sheet-drawer[open] select[aria-label="Fixture"]');if(!fixture)throw Error('Fixture chooser unavailable');fixture.value=week;fixture.dispatchEvent(new Event('change'));};
+    const note=()=>menu('Private notes');
     const timer=setInterval(()=>{try{
-     const area=document.querySelector('.analytics-worksheet-save'),fixture=document.querySelector('select[aria-label="Fixture"]'),grid=document.querySelector('.analytics-worksheet');
+     const body=document.querySelector('.prep-sheet'),area=document.querySelector('.analytics-worksheet-save');
+     if(!body||body.hidden)return;
+     const visible=body.querySelector('.prep-sheet-table'),dialog=document.querySelector('.prep-sheet-drawer[open]');
+     if(!visible)return;
      const save=area&&find(area,'Save private worksheet'),notes=area?.querySelector('textarea'),reload=area&&find(area,'Reload saved worksheet');
-     const selected=()=>grid?.querySelector('.lp-roster-tile button[aria-pressed="true"] strong')?.textContent;
-     const change=week=>{fixture.value=week;fixture.dispatchEvent(new Event('change'));};
-     if(stage===0&&save&&!save.disabled&&fixture?.options.length===3){stage++;change('1');}
-     else if(stage===1&&save&&!save.disabled&&area.textContent.includes('Private fixture worksheet · 1')){
-       const pick=grid.querySelector('.lp-roster-tile button.lp-mon');if(!pick)throw Error('Roster selection unavailable');chosen=pick.querySelector('strong').textContent;pick.click();notes.value='Synthetic private worksheet note';notes.dispatchEvent(new Event('input'));save.click();stage++;
-     }else if(stage===2&&area?.textContent.includes('Saved to your account')){stage++;change('2');}
-     else if(stage===3&&save&&!save.disabled&&area.textContent.includes('Private fixture worksheet · 2')){
-       if(notes.value||selected())throw Error('Worksheet leaked to another fixture');stage++;change('1');
-     }else if(stage===4&&save&&!save.disabled&&area.textContent.includes('Private fixture worksheet · 1')){
-       if(notes.value!=='Synthetic private worksheet note'||selected()!==chosen)throw Error('Saved selection or note not restored');reload.click();stage++;
-     }else if(stage===5&&save&&!save.disabled&&area.textContent.includes('Saved worksheet loaded')){
-       if(notes.value!=='Synthetic private worksheet note'||selected()!==chosen)throw Error('Server reload did not restore worksheet');
-       document.body.dataset.analyticsWorksheetSmoke='passed';clearInterval(timer);
-     }
+     const fixtureTitle=area?.querySelector('h4')?.textContent||'';
+     if(stage===0){stage++;change('1');}
+     else if(stage===1&&body.querySelector('.prep-sheet-header h2')?.textContent.startsWith('Week 1')){const b=[...body.querySelectorAll('.prep-sheet-actions button')].find(x=>x.textContent==='Pick six');if(!b)throw Error('Six picker unavailable');b.click();const d=document.querySelector('.prep-sheet-drawer[open]'),pick=d.querySelector('[aria-label^="Select "]');if(!pick)throw Error('Roster selection unavailable');pick.click();d.close();stage++;note();}
+     else if(stage===2&&dialog&&save&&!save.disabled&&fixtureTitle.includes(' · 1')){notes.value='Synthetic private worksheet note';notes.dispatchEvent(new Event('input'));save.click();stage++;}
+     else if(stage===3&&dialog&&area?.textContent.includes('Saved to your account')){dialog.close();stage++;change('2');}
+     else if(stage===4&&body.querySelector('.prep-sheet-header h2')?.textContent.startsWith('Week 2')){if(body.querySelectorAll('.prep-sheet-merged tr[data-side="you"]').length<2)throw Error('Selection leaked to another fixture');stage++;note();}
+     else if(stage===5&&dialog&&save&&!save.disabled&&fixtureTitle.includes(' · 2')){if(notes.value)throw Error('Notes leaked to another fixture');dialog.close();stage++;change('1');}
+     else if(stage===6&&body.querySelector('.prep-sheet-header h2')?.textContent.startsWith('Week 1')){if(body.querySelectorAll('.prep-sheet-merged tr[data-side="you"]').length!==1)throw Error('Saved selection not restored');stage++;note();}
+     else if(stage===7&&dialog&&save&&!save.disabled&&fixtureTitle.includes(' · 1')){if(notes.value!=='Synthetic private worksheet note')throw Error('Saved note not restored');reload.click();stage++;}
+     else if(stage===8&&body.querySelector('.prep-sheet-header h2')?.textContent.startsWith('Week 1')&&!dialog){stage++;note();}
+     else if(stage===9&&dialog&&save&&!save.disabled&&area?.textContent.includes('Saved worksheet loaded')){if(notes.value!=='Synthetic private worksheet note'||body.querySelectorAll('.prep-sheet-merged tr[data-side="you"]').length!==1)throw Error('Server reload did not restore worksheet');dialog.close();document.body.dataset.analyticsWorksheetSmoke='passed';clearInterval(timer);}
     }catch(e){document.body.dataset.analyticsWorksheetSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
