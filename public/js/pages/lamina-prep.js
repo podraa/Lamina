@@ -260,15 +260,15 @@ function render(root,data,ui){
    function loadMoves(){if(pendingMoves)return pendingMoves;if(!permitted())return Promise.resolve();movesLoading=true;pendingMoves=(async()=>{try{const all=[...ours,...theirs];for(let i=0;i<all.length;i+=4){await Promise.all(all.slice(i,i+4).map(m=>movesFor(m,profiles.version)));if(!permitted())return;}movesLoaded=true;}finally{movesLoading=false;pendingMoves=null;if(permitted()&&opened)previewPaint();}})();return pendingMoves;}
    function dialog(titleText,content){const d=el('dialog','prep-sheet-drawer lp-dossier');d.setAttribute('aria-label',titleText);const body=el('div','prep-sheet-drawer-body');d.append(append(el('header','prep-sheet-drawer-head'),el('strong','',titleText),btn('Close',()=>d.close())),body);body.append(content);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();return d;}
    function openNotes(){if(!privateAllowed)return;const home=saveArea.parentNode,personalHome=personal.panel.parentNode;const box=el('div');box.append(saveArea,personal.panel);const saveText=btn('Save six to notes',()=>{if(!selected.length)return;const line='Planned six: '+selected.join(', ');if(worksheetNotes.value.length+line.length+1>worksheetNotes.maxLength)return;worksheetNotes.value+=(worksheetNotes.value?'\n':'')+line;rememberDraft();if(!saveSix.disabled)saveSix.click();});box.prepend(saveText);const d=dialog('Private notes',box);let timer;const saveNow=()=>{if(permitted()&&!saveSix.disabled&&state.worksheetDrafts[selectionKey])saveSix.click();};const schedule=()=>{clearTimeout(timer);timer=setTimeout(saveNow,650);};worksheetNotes.addEventListener('input',schedule);d.addEventListener('close',()=>{clearTimeout(timer);worksheetNotes.removeEventListener('input',schedule);saveNow();home?.append(saveArea);personalHome?.append(personal.panel);},{once:true});}
-   function openProfile(m){let direction=isOwn(m)?'in':'out',detailTab='Usage';const body=el('div');const d=dialog(m.name,body);d.classList.add('prep-scout-wide');body.classList.add('prep-scout-content');const paint=()=>{
+   function openProfile(m){let direction=isOwn(m)?'in':'out',detailTab='Usage';const body=el('div');const d=dialog(m.name,body);d.classList.remove('lp-dossier');d.classList.add('prep-scout-wide');body.classList.add('prep-scout-content');const paint=()=>{
      if(!d.open||!permitted())return;const raw=(isOwn(m)?ours:theirs).find(x=>x.formId===m.formId&&x.name===m.name)||m;const fresh=project([raw])[0],sc=fresh.scout;body.replaceChildren();
      body.append(append(el('div','prep-sheet-profile-id'),icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m),el('small','muted',isOwn(m)?left.franchiseName:right.franchiseName))),el('p','small muted','Base / Min / Max / Max+: '+[m.stats.spe,...bench(m)].map(fmt).join(' / ')));
      const tabs=el('div','prep-detail-tabs');for(const label of ['Usage','Matchup','History'])tabs.append(toggle(label,detailTab===label,()=>{detailTab=label;paint();}));body.append(tabs);
      if(detailTab==='Usage'){
-     body.append(el('p','',sc.available?(sc.replays===0?'No included battles':sc.brought+' confirmed brought · '+sc.entered+' of '+sc.replays+' included battles entered · '+sc.previewCovered+' complete lineups'+(sc.partial?' · partial evidence':'')):'Current ownership evidence unknown'));
-     for(const [kind,label,covered] of [['moves','Moves seen','moveCovered'],['items','Items revealed','itemCovered'],['abilities','Abilities seen','abilityCovered']]){
-      body.append(el('h4','',label));if(!sc[kind]?.length)body.append(el('p','small muted',sc.available?(sc.replays===0?'No included battles':sc.entered===0?'Never entered in included battles':sc[covered]===0?'Evidence unavailable':kind==='items'?'Not revealed in '+sc[covered]+' recorded battles':'Not seen in '+sc[covered]+' recorded battles'):'Unknown'));
-      for(const item of sc[kind]||[]){const details=el('details','prep-sheet-evidence');details.append(el('summary','',item.name+' · '+item.games+' of '+sc.entered+' entered'+(sc[covered]<sc.entered?' (partial)':'')));for(const battle of item.battles||[])details.append(el('div','small muted','Week '+String(battle.week).replace(/^week\\s*/i,'')));if(kind==='moves'&&item.uses>0)details.append(el('small','muted',item.uses+' total uses'));body.append(details);}
+     const usage=el('section','prep-scout-usage');body.append(usage);usage.append(el('p','',sc.available?(sc.replays===0?'No included battles':sc.brought+' confirmed brought · '+sc.entered+' of '+sc.replays+' included battles entered · '+sc.previewCovered+' complete lineups'+(sc.partial?' · partial evidence':'')):'Current ownership evidence unknown'));
+     const evidenceGrid=el('div','prep-scout-evidence-grid');usage.append(evidenceGrid);for(const [kind,label,covered] of [['moves','Moves seen','moveCovered'],['items','Items revealed','itemCovered'],['abilities','Abilities seen','abilityCovered']]){
+      const section=el('section','prep-scout-evidence-panel');evidenceGrid.append(section);section.append(el('h4','',label));if(!sc[kind]?.length)section.append(el('p','small muted',sc.available?(sc.replays===0?'No included battles':sc.entered===0?'Never entered in included battles':sc[covered]===0?'Evidence unavailable':kind==='items'?'Not revealed in '+sc[covered]+' recorded battles':'Not seen in '+sc[covered]+' recorded battles'):'Unknown'));
+      for(const item of sc[kind]||[]){const details=el('details','prep-sheet-evidence');details.append(el('summary','',item.name+' · '+item.games+' of '+sc.entered+' entered'+(sc[covered]<sc.entered?' (partial)':'')));for(const battle of item.battles||[])details.append(el('div','small muted','Week '+String(battle.week).replace(/^week\\s*/i,'')));if(kind==='moves'&&item.uses>0)details.append(el('small','muted',item.uses+' total uses'));section.append(details);}
      }
      }
      if(detailTab==='History'){
@@ -354,14 +354,14 @@ function render(root,data,ui){
     const select=el('select');for(const [v,t] of [['all','All attacks'],['physical','Physical'],['special','Special']])select.append(new Option(t,v));select.setAttribute('aria-label','Coverage move category');select.addEventListener('change',()=>{category=select.value;type=null;paint();});const mode=el('select');mode.append(new Option('Observed + candidates','all'),new Option('Observed only','seen'));mode.setAttribute('aria-label','Coverage evidence');mode.addEventListener('change',()=>{seen=mode.value==='seen';type=null;paint();});panel.append(el('h4','','Type coverage'),append(el('div','prep-visible-filters'),select,mode),el('p','small muted','Neutral baseline estimates; catalogue candidates are not verified league legality.'),content);paint();return panel;
    }
    function scoutingOverview(own,opponents){
-    const wrap=el('div','prep-overview'),reports=el('div','prep-overview-reports'+(layoutMode==='side'?'':' combined'));
+    const wrap=el('div','prep-overview'),rosters=el('div','prep-overview-rosters'+(layoutMode==='side'?'':' combined')),reports=el('div','prep-overview-reports'+(layoutMode==='side'?'':' combined'));
     for(const [i,mons] of [own,opponents].entries()){
      const name=i?right.franchiseName:left.franchiseName,group=el('section','prep-overview-team'),tiles=el('div','prep-overview-tiles');
      group.append(el('h3','',name),tiles);
      for(const m of mons){const b=toggle('',scoutSelections[i]===m.name,()=>{scoutSelections[i]=scoutSelections[i]===m.name?null:m.name;previewPaint();});b.classList.add('prep-overview-tile');b.setAttribute('aria-label','Compare '+name+' '+m.name);b.append(icon('taken',m.name),el('strong','',m.name),el('small','muted',m.scout.available?m.scout.brought+' brought':'Unknown'));tiles.append(b);}
 
      const report=el('section','prep-overview-report'),m=mons.find(x=>x.name===scoutSelections[i]),leads=SBL.laminaScouting.recordedLeads(evidence,i?rosterId(right):rosterId(left));
-     report.append(group);
+     rosters.append(group);
      if(m){
       const sc=m.scout;report.append(append(el('div','prep-sheet-profile-id'),icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m))));
       const lead=leads.rows.find(x=>C.key(x.species)===C.key(m.name));const metrics=el('div','prep-scout-metrics');for(const [label,value] of [['Brought',sc.available?sc.brought+'/'+sc.replays:'?'],['Entered',sc.available?sc.entered+'/'+sc.replays:'?'],['Led (team history)',leads.available&&leads.known?(lead?.count||0)+'/'+leads.known:'?']])metrics.append(append(el('div'),el('strong','',value),el('small','muted',label)));report.append(metrics);
@@ -379,7 +379,7 @@ function render(root,data,ui){
      }
      reports.append(report);
     }
-    wrap.append(reports);return wrap;
+    wrap.append(rosters,el('h3','prep-comparison-heading','Scouting comparison'),reports);return wrap;
    }
    function utilityView(own,opponents){
     const wrap=el('div','prep-utility-matrix'),cats=W.utilityRows([]).map(g=>g.title).filter(t=>!category||t===category);
