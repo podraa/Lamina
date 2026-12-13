@@ -1,3 +1,4 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 /** Manual commissioner roster transactions, not automated trade negotiation.
  * All removals/additions are planned together against one published snapshot.
  * Existing roster metadata is preserved; FA acquisitions use published cost.
@@ -89,7 +90,7 @@ export function planRosterTransaction(snapshot,directory,rules,payload,{historic
 }
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
- if(!['commissioner','manager'].includes(access.body.league.role))return res(404,{error:'League management not available'});
+ if(!isLeagueAdminRole(access.body.league.role))return res(404,{error:'League management not available'});
  const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
  if(!season)return res(409,{error:'No active season'});
  const directory=(await db.prepare("SELECT f.id AS franchiseId,f.name AS franchiseName,sm.status AS participation FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' LEFT JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=? WHERE a.league_id=? AND a.status='active' ORDER BY f.name LIMIT 201").bind(season.seasonId,leagueId).all()).results||[];
@@ -127,7 +128,7 @@ async function saveWeeklyRoster(db,c,userId,leagueId,payload){
  const own=team.franchiseName.trim().toLowerCase();
  if(!check.confirmed?.has(own))return res(400,{error:'Invalid weekly roster'});
  if([...check.hardBlocked].some(([k,why])=>JSON.parse(k)[0]===own&&why==='Duplicate ownership across franchises'))return res(409,{error:'A Pokémon is also on another reconstructed or confirmed roster for this week. Reconcile that roster first.'});
- const result=await db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId).run();
+ const result=await db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId).run();
  if(changed(result)!==1)return res(409,{error:'Season or access changed; refresh'});
  return res(200,{saved:true,week,franchise:team.franchiseName,revision});
 }
@@ -351,7 +352,7 @@ async function commitMovement(db,context,userId,leagueId,plan){
  let sql=String.raw`
  UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP
  WHERE league_id=? AND id=? AND status='active' AND data=?
- AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))
  AND EXISTS(SELECT 1 FROM league_trade_rules r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id
   AND r.salary_cap IS ? AND r.team_salary_caps=? AND r.min_roster_size=? AND r.max_roster_size IS ? AND r.team_trade_limit=? AND r.free_agency_trade_limit=? AND r.updated_at=?)
  AND (SELECT COUNT(*) FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' WHERE a.league_id=league_seasons.league_id AND a.status='active')=?
@@ -405,7 +406,7 @@ export async function activateDueMovements(db,now=Date.now()){
   try{
    const queue=orderedMovements(pendingMovements(readSeasonSnapshot(row.data)));
    for(const item of queue.filter(q=>Date.parse(q.effectiveAt)<=now)){
-    const actor=await db.prepare("SELECT l.id,l.email FROM league_members m JOIN legacy_auth_users l ON l.id=m.user_id WHERE m.league_id=? AND m.status='active' AND m.role IN ('commissioner','manager') ORDER BY CASE WHEN m.role='commissioner' THEN 0 ELSE 1 END,m.user_id LIMIT 1").bind(row.leagueId).first();
+    const actor=await db.prepare("SELECT l.id,l.email FROM league_members m JOIN legacy_auth_users l ON l.id=m.user_id WHERE m.league_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager') ORDER BY CASE WHEN m.role IN ('owner','commissioner') THEN 0 ELSE 1 END,m.user_id LIMIT 1").bind(row.leagueId).first();
     if(!actor){blocked++;break;}
     const c=await context(db,actor.id,actor.email,row.leagueId);if(c.status!==200||c.body.season.seasonId!==row.id){blocked++;break;}
     const data=readSeasonSnapshot(c.body.season.seasonData),current=pendingMovements(data).find(q=>q.id===item.id);
