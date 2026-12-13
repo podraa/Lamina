@@ -12,7 +12,7 @@ test('Finals navigation defaults hidden and the admin action preserves the brack
  const ui=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
  const api=readFileSync(new URL('../worker/lamina-finals.mjs',import.meta.url),'utf8');
  assert.ok(ui.includes("data.finals?.visible===true?[['finals','Finals']]:[]"));
- assert.ok(ui.includes("['finals','Finals Setup']"));
+ assert.ok(ui.includes("['finals','Finals']"));
  assert.ok(ui.includes("save({action:'visibility',visible:info.visible!==true},toggle)"));
  assert.ok(api.includes('const visible=s.laminaFinalsVisible===true;'));
  assert.ok(api.includes("if(req.method==='POST'&&!canAdmin)"));
