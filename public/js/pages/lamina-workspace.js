@@ -1321,9 +1321,9 @@ function renderMvpManagement(root,data){
  if(!canLeagueAdmin()){childrenEmpty(root,'Administrative access unavailable.','');return;}
  if(!data||!Array.isArray(data.matches)){childrenEmpty(root,'MVP data unavailable','Refresh to retry.');return;}
  const state=uiState('admin'),nav=el('div','mvp-private-tabs'),body=el('div','mvp-admin-content');
- const modes=[['review','My votes'],['private','Ballots'],['overview','Match status'],['settings','Settings']];
+ const modes=[...(data.matches.some(m=>m.canCoachVote)?[['coach','My coach ballots']]:[]),['review','Independent reviews'],['private','Ballots'],['overview','Match status'],['settings','Settings']];
  let mode=modes.some(x=>x[0]===state.mvpAdminMode)?state.mvpAdminMode:'review';
- function paint(){state.mvpAdminMode=mode;for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));body.replaceChildren();if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else renderMvpOverview(body,data,{settings:mode==='settings'});}
+ function paint(){state.mvpAdminMode=mode;for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));body.replaceChildren();if(mode==='coach')renderMvp(body,data);else if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else renderMvpOverview(body,data,{settings:mode==='settings'});}
  for(const [id,label] of modes){const b=btn(label,()=>{mode=id;paint();},'small-button');b.dataset.mode=id;nav.append(b);}root.append(nav,body);paint();
 }
 function renderMvpOverview(root,data,{settings=false}={}){
@@ -1762,7 +1762,7 @@ function renderAdmin(root,data){
  season.panel.append(smallLine('Franchises',fmt(t.activeFranchises)));
  season.panel.append(smallLine('Manual roster transactions',fmt(t.manualRosterTransactions)));
  panels.append(season.panel);
- const actions=card('Commissioner tools');
+ const actions=card('League administration');
  actions.panel.append(smallLine('Franchise claims',data.people?.permissions?.canApproveRequests?'Available':'Read only'));
  actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
  actions.panel.append(btn('MVP administration',()=>setView('admin-mvp')),btn('Roster editing',()=>setView('admin-rosters')));
@@ -1853,7 +1853,7 @@ function renderAdminPeople(root,people){
    if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));
    renderLeagueMemberDirectory(root,people);
    const open=el('div','card-grid');
-   const members=card('Pending league members','Requests awaiting an authorised commissioner decision.');
+   const members=card('Pending league members','Requests awaiting an authorised administrator decision.');
    if(people.joinCode)members.panel.append(smallLine('League join code',people.joinCode));
    for(const m of people.pendingMembers||[]){members.panel.append(smallLine(m.username,m.requestedFranchise||'Membership only'));if(!m.requestedFranchise&&people.permissions?.canReviewMembership){const controls=el('div','toolbar');for(const [action,label] of [['approve','Approve membership'],['reject','Reject']]){const button=btn(label,()=>submitClaimDecision(m.requestId,action,button,'membership'));controls.append(button);}members.panel.append(controls);}}
    if(!(people.pendingMembers||[]).length)
