@@ -1178,7 +1178,7 @@
     // Cumulative damage contributions against each individual victim during this replay.
     // Used to award assists when a non-killer dealt at least 50% of the victim's max HP.
     let damageContributors = {}; // victim monKey -> {attacker monKey -> {stats, damage, direct, indirect}}
-    // Separate percentage-based ledger: ordinary KO assist rules stay untouched.
+    // Percentage-based ledger for ordinary and Life Orb assists; lifetime is retained separately.
     // Lifetime damage survives healing and revival; the remaining deficit does not.
     const orbLedgers=new Map();
     const lifeOrbTag=tags=>/(?:^|\|)\[from\]\s*item:\s*Life Orb\s*(?:\||$)/i.test(tags);
@@ -1204,7 +1204,7 @@
       if(next===100)for(const c of ledger.sources.values())c.remaining=0;
       if(source&&prev!==null&&next<prev&&ledger.max===max&&source.side!==slots[slot].side){
         const c=ledger.sources.get(source.id)||{stats:source,lifetime:0,remaining:0};
-        c.lifetime+=prev-next;c.remaining+=prev-next;
+        c.lifetime+=prev-next;c.lifeDamage=(c.lifeDamage||0)+prev-next;c.remaining+=prev-next;
         ledger.sources.set(source.id,c);
       }
       ledger.hp=next;ledger.max=max;
@@ -2929,32 +2929,29 @@
           deferIdentityLabel(trade,'downsTradedFor',lastDownEvent.victimStats);
         }
         if(credited) lastDownEvent={killerId:killerStats.id,turn:currentTurn,victim:deadStats?.species||slots[slot].species,victimStats:deadStats};
-        // Assist credit: scaled damage threshold with a 25% floor, plus explicit
+        // Assist credit: per-life damage and remaining deficit, plus explicit
         // strategic contribution events (item removal and Healing Wish/Revival Blessing).
         const victimInitialHp = deadStats && Number(deadStats.initialHp) > 0 ? Number(deadStats.initialHp) : 100;
         const victimTotalHp = deadStats && Number(deadStats.totalHpAvailable) > 0 ? Number(deadStats.totalHpAvailable) : victimInitialHp;
-        const assistThresholdPct = Math.max(25, 50 * (victimInitialHp / victimTotalHp));
         const contributions = victimMk ? damageContributors[victimMk] : null;
         const candidates = new Map();
         const assistKey = stats => `${String(stats?.side||'')}|${normName(canonicalBattleSpecies(stats?.species||''))}`;
         const orbSelfKO=killerInfo?.lifeOrb===true&&killerInfo.lethal===true&&killerInfo.turn===currentTurn;
         if(orbSelfKO)orbCandidates(victimMk,deadStats,killerInfo,candidates);
         if(!orbSelfKO&&contributions){
-          for(const attackerMk of Object.keys(contributions)){
-            const contribution = contributions[attackerMk];
-            const assistStats = contribution && contribution.stats;
-            if(!assistStats || assistStats.side === slots[slot].side || (killerStats && assistStats === killerStats)) continue;
-            const percentOfPool = (Number(contribution.damage)||0) / victimTotalHp * 100;
-            if(percentOfPool + 1e-9 >= assistThresholdPct){
-              const key = assistKey(assistStats) || assistStats.id;
-              const existing = candidates.get(key);
-              if(existing){
-                existing.damage += Number(contribution.damage)||0;
-                existing.percent = victimTotalHp > 0 ? (existing.damage / victimTotalHp * 100) : 0;
-              } else {
-                candidates.set(key, {stats:assistStats, reason:'damage', damage:Number(contribution.damage)||0, percent:percentOfPool});
-              }
-            }
+          const groups=new Map();
+          const ledger=orbLedgers.get(victimMk);
+          for(const c of ledger?.sources.values()||[]){
+            const stats=c.stats;
+            if(!stats||stats.side===slots[slot].side||assistKey(stats)===assistKey(killerStats))continue;
+            const key=assistKey(stats);
+            const g=groups.get(key)||{stats,lifetime:0,remaining:0};
+            g.lifetime+=c.lifeDamage||0;g.remaining+=c.remaining;
+            groups.set(key,g);
+          }
+          for(const [key,g] of groups){
+            if(g.lifetime+1e-9>=25&&g.remaining+1e-9>=15)
+              candidates.set(key,{stats:g.stats,reason:'damage',damage:g.lifetime*victimInitialHp/100,percent:g.lifetime});
           }
         }
         const itemSources = victimMk ? itemAssistContributors[victimMk] : null;
@@ -3015,7 +3012,7 @@
           deferIdentityLabel(assistEvent,'victim',deadStats);
           if(credited) deferIdentityLabel(assistEvent,'killer',killerStats);
         }
-        const orbLife=orbLedgers.get(victimMk);if(orbLife){orbLife.hp=null;for(const c of orbLife.sources.values())c.remaining=0;}
+        const orbLife=orbLedgers.get(victimMk);if(orbLife){orbLife.hp=null;for(const c of orbLife.sources.values()){c.remaining=0;c.lifeDamage=0;}}
         if(victimMk){delete damageContributors[victimMk];delete itemAssistContributors[victimMk];delete healingWishSourceByMon[victimMk];delete revivalSourceByMon[victimMk];}
         delete lastAttacker[slot];
         delete pendingDelayedHit[slot];
