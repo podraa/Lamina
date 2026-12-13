@@ -35,12 +35,12 @@ test('ordinary assist requires both lifetime and unrecovered thresholds',()=>{
 });
 
 test('item removal alone does not award a KO assist',()=>{
- const r=parse(['|move|p1a: Skarmory|Knock Off|p2a: Pikachu','|-damage|p2a: Pikachu|90/100','|-enditem|p2a: Pikachu|Leftovers|[from] move: Knock Off',swap,...hit('Garchomp',0),faint]);
+ const r=parse(['|move|p1a: Skarmory|Knock Off|p2a: Pikachu','|-damage|p2a: Pikachu|90/100','|-enditem|p2a: Pikachu|Leftovers|[from] move: Knock Off|[of] p1a: Skarmory',swap,...hit('Garchomp',0),faint]);
  assert.equal(mon(r,'Skarmory').assists,0);
  assert.equal(mon(r,'Garchomp').kills,1);
 });
 test('qualifying damage and item removal produce one assist',()=>{
- const r=parse(['|move|p1a: Skarmory|Knock Off|p2a: Pikachu','|-damage|p2a: Pikachu|65/100','|-enditem|p2a: Pikachu|Leftovers|[from] move: Knock Off',swap,...hit('Garchomp',0),faint]);
+ const r=parse(['|move|p1a: Skarmory|Knock Off|p2a: Pikachu','|-damage|p2a: Pikachu|65/100','|-enditem|p2a: Pikachu|Leftovers|[from] move: Knock Off|[of] p1a: Skarmory',swap,...hit('Garchomp',0),faint]);
  assert.equal(mon(r,'Skarmory').assists,1);
  assert.equal(mon(r,'Skarmory').assistLog[0].cause,'damage + item removal');
 });
