@@ -1,3 +1,4 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 /** Narrow, confirmed staging migration repair. Restore ONLY absent participation
  * when published rosters and fixtures independently agree with active assignments.
  * Existing statuses, roster data, fixtures, aliases and accounts are untouched.
@@ -32,7 +33,7 @@ export function planParticipationRepair(snapshot,directory){
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
- if(!['commissioner','manager'].includes(access.body.league.role))return res(404,{error:'League administration not available'});
+ if(!isLeagueAdminRole(access.body.league.role))return res(404,{error:'League administration not available'});
  const league=await db.prepare("SELECT id FROM leagues WHERE id=? AND status='active'").bind(leagueId).first();
  if(!league)return res(404,{error:'Active league required'});
  const seasons=(await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' LIMIT 2").bind(leagueId).all()).results||[];
@@ -64,7 +65,7 @@ export async function applyParticipationRepair(db,userId,email,leagueId,payload)
  SELECT s.id AS seasonId,s.league_id AS leagueId FROM league_seasons s JOIN leagues l ON l.id=s.league_id AND l.status='active'
  WHERE s.id=? AND s.league_id=? AND s.status='active' AND s.data=?
  AND (SELECT COUNT(*) FROM league_seasons WHERE league_id=s.league_id AND status='active')=1
- AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))
  AND (SELECT COUNT(*) FROM directory)=(SELECT COUNT(*) FROM expected)
  AND NOT EXISTS(SELECT json_array(userId,franchiseId,franchiseName,participation,recordedUser) FROM directory EXCEPT SELECT row FROM expected)
  AND NOT EXISTS(SELECT row FROM expected EXCEPT SELECT json_array(userId,franchiseId,franchiseName,participation,recordedUser) FROM directory)
