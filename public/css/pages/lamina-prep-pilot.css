@@ -364,3 +364,12 @@ dialog.prep-scout-wide{width:min(960px,calc(100vw - 32px));max-width:calc(100vw 
 .prep-scout-content .prep-overview-coverage{min-width:0}
 .prep-utility-controls{align-items:center;flex-wrap:wrap;gap:8px}
 .prep-utility-categories{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}
+
+/* Scouting is a centered report, not the settings drawer. */
+dialog.prep-sheet-drawer.prep-scout-wide{position:fixed;inset:0!important;margin:auto!important;width:min(1040px,94vw)!important;max-width:94vw!important;height:fit-content;max-height:88dvh;border-radius:14px!important;overflow:auto}
+dialog.prep-sheet-drawer.prep-scout-wide .prep-sheet-drawer-body{padding:24px}
+.lp-pilot .prep-overview-tiles{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));grid-auto-rows:auto;min-height:0;gap:8px}
+.lp-pilot .prep-overview-tile{height:auto!important;min-height:120px!important;overflow:visible!important;padding:10px 6px!important;gap:5px}
+.lp-pilot .prep-overview-tile .mon-glyph{width:60px!important;height:60px!important;flex:none}
+.lp-pilot .prep-overview-tile strong{font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:600px){dialog.prep-sheet-drawer.prep-scout-wide .prep-sheet-drawer-body{padding:14px}.lp-pilot .prep-overview-tiles{grid-template-columns:repeat(auto-fit,minmax(85px,1fr))}}
