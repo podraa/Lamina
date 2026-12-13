@@ -344,3 +344,15 @@ dialog.analytics-quick-scout{width:min(620px,calc(100vw - 24px));max-width:calc(
 .lp-pilot .prep-overview-coverage{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
 .lp-pilot .prep-overview-coverage .analytics-coverage-types{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 @media(max-width:900px){.lp-pilot .prep-overview-tiles{grid-template-columns:repeat(4,minmax(0,1fr));min-height:246px}}
+
+/* Matchup comparison and capability matrix */
+.prep-overview-tiles{grid-template-columns:repeat(auto-fit,minmax(86px,1fr));grid-auto-rows:minmax(108px,auto);min-height:0}
+.prep-overview-tile{height:auto;min-height:108px;overflow:visible;padding:8px 4px;justify-content:center}
+.prep-overview-tile img{width:52px;height:52px;object-fit:contain}
+.prep-overview-tile strong{white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.2}
+.prep-utility-matrix{overflow-x:auto;max-width:100%}
+.prep-utility-matrix table{width:100%;min-width:760px;border-collapse:separate;border-spacing:0}
+.prep-utility-matrix th,.prep-utility-matrix td{padding:10px 8px;text-align:center;vertical-align:middle}
+.prep-utility-matrix th:first-child,.prep-utility-matrix td:first-child{text-align:left;position:sticky;left:0;background:var(--surface,Canvas);z-index:1}
+.prep-utility-matrix .prep-utility-team th{text-align:left;position:static;font-size:1rem}
+.prep-utility-matrix .prep-sheet-chip{white-space:normal;min-width:76px}

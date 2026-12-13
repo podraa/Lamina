@@ -278,7 +278,7 @@ function render(root,data,ui){
      const abilities=(m.profile?.abilities||[]).filter(a=>!sc.abilities?.some(x=>C.key(x.name)===C.key(a)));if(abilities.length)body.append(el('p','small muted','Possible abilities: '+abilities.join(', ')));
      const recent=el('details');recent.append(el('summary','','Recorded battles'));for(const battle of fresh.episode?.battles||[]){const detail=el('details');detail.append(el('summary','','Week '+String(battle.week).replace(/^week\\s*/i,'')+' · '+(battle.entered?'Entered':'Brought, not entered')),el('p','small muted','Moves: '+(battle.moves?.map(v=>v.name).join(', ')||'Not revealed / unavailable')),el('p','small muted','Items: '+(battle.items?.join(', ')||'Not revealed / unavailable')),el('p','small muted','Abilities: '+(battle.abilities?.join(', ')||'Not revealed / unavailable')));recent.append(detail);}body.append(recent);return;}
      if(detailTab==='History')return;
-     const u=el('details');u.append(el('summary','','Utility'),utilityTags(fresh));body.append(u);
+     body.append(overviewCoverage(fresh,project(isOwn(m)?theirs:ours))); const u=el('details');u.append(el('summary','','Utility'),utilityTags(fresh));body.append(u);
      const typing=el('details');typing.append(el('summary','','Defensive typing'));for(const t of M.types){const n=M.defense(t,m.types);if(n!==1)typing.append(el('div','prep-sheet-detail-line',t+' · '+(n===null?'?':n+'×')));}body.append(typing);
      body.append(el('h4','','Coverage'),toggle(direction==='out'?'You → Them':'Them → You',true,()=>{direction=direction==='out'?'in':'out';paint();}));
      if(!movesLoaded){body.append(el('p','small muted','Loading catalogue…'));return;}
@@ -370,7 +370,7 @@ function render(root,data,ui){
        for(const v of rows){const display=kind==='abilities'?(m.profile?.abilities||[]).find(a=>C.key(a)===C.key(v.name))||v.name:v.name;block.append(append(el('div','prep-overview-evidence-row'),el('strong','',display),el('small','muted',v.games+'/'+Math.max(v.games,sc.entered)+' battles')));}
        if(!rows.length)block.append(el('p','small muted','Not revealed or unavailable.'));report.append(block);
       }
-      report.append(btn('Full scouting details',()=>openProfile(m),'prep-sheet-action'),overviewCoverage(m,i?own:opponents));
+      report.append(btn('Full scouting details',()=>openProfile(m),'prep-sheet-action'));
      }else{
       report.append(el('p','small muted','Select a Pokémon to compare its scouting report.'),el('h4','','Recorded leads'));
       for(const l of leads.rows)report.append(append(el('div','prep-overview-evidence-row'),el('strong','',l.species),el('span','',String(l.count))));
@@ -382,9 +382,18 @@ function render(root,data,ui){
     wrap.append(reports);return wrap;
    }
    function utilityView(own,opponents){
-    const wrap=el('div','prep-overview-reports'+(layoutMode==='side'?'':' combined'));
-    const groups=layoutMode==='side'?[[left.franchiseName,own],[right.franchiseName,opponents]]:[['Both teams',[...own,...opponents]]];
-    for(const [name,mons] of groups){const panel=el('section','prep-overview-report'),t=el('table','prep-utility-table'),head=el('thead'),rows=el('tbody');head.append(append(el('tr'),el('th','','Pokémon'),el('th','','Utility moves')));t.append(head,rows);panel.append(el('h3','',name),t);for(const m of mons){if(category&&!utility(m).length&&m.moveEvidenceStatus==='available'&&m.scout?.available)continue;rows.append(append(el('tr'),append(el('td'),append(el('div','prep-sheet-profile-id'),icon('taken',m.name),el('strong','',m.name),el('small','muted',isOwn(m)?'You':'Them'))),append(el('td'),utilityTags(m))));}wrap.append(panel);}return wrap;
+    const wrap=el('div','prep-utility-matrix'),cats=W.utilityRows([]).map(g=>g.title).filter(t=>!category||t===category);
+    const t=el('table','prep-utility-table'),head=el('thead'),rows=el('tbody');head.append(append(el('tr'),el('th','','Pokémon'),...cats.map(c=>el('th','',c))));t.append(head,rows);
+    for(const [name,mons] of [[left.franchiseName,own],[right.franchiseName,opponents]]){
+     const heading=el('th','',name);heading.colSpan=cats.length+1;rows.append(append(el('tr','prep-utility-team'),heading));
+     for(const m of mons){const row=el('tr');row.append(append(el('td'),append(el('div','prep-sheet-profile-id'),icon('taken',m.name),el('strong','',m.name))));
+      const entries=utility(m);
+      for(const c of cats){const cell=el('td'),moves=entries.filter(u=>u.category===c),observed=moves.filter(u=>u.observed).length;
+       if(moves.length){const label=observed?observed+' seen'+(moves.length>observed?' / '+(moves.length-observed)+' possible':''):moves.length+' possible';cell.append(btn(label,()=>settingsDialog(m.name+' · '+c,panel=>{for(const u of moves)panel.append(el('p','',u.name+' · '+(u.observed?'Observed':'Catalogue candidate')));}), 'prep-sheet-chip '+(observed?'seen':'possible')));}
+       else cell.append(el('span','muted',m.moveEvidenceStatus==='available'&&m.scout?.available?(possible?'None listed':'Not seen'):'Unknown'));row.append(cell);
+      }rows.append(row);
+     }
+    }wrap.append(t);return wrap;
    }
    previewPaint=()=>{
     if(!opened||!permitted())return;const own=project(selectedOrAll()),opponents=project(theirs);sheet.replaceChildren();
