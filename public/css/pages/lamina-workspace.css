@@ -547,3 +547,11 @@ body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surfa
 @media(max-width:640px){.elo-history-panel .elo-toolbar button{flex:1 1 140px}.elo-history-panel .elo-table{min-width:680px}.elo-history-panel .elo-manual-row button{width:100%}}
 
 .fixture-prep-stack{display:grid;grid-template-rows:1fr auto;gap:5px;min-width:0}.fixture-prep-stack>.fixture-card{height:100%;width:100%;min-width:0}.fixture-prepare{justify-self:end;margin:0 4px 5px}
+
+/* League permission management */
+.lp-permission-search{width:100%;max-width:32rem;margin-block:0.75rem;}
+.lp-permission-list{display:grid;gap:0.5rem;margin-bottom:1rem;}
+.lp-permission-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0.75rem;padding:0.75rem 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);}
+.lp-permission-identity{display:grid;gap:0.25rem;min-width:0;overflow-wrap:anywhere;}
+.lp-permission-row .alert{grid-column:1/-1;}
+@media(max-width:600px){.lp-permission-row{grid-template-columns:minmax(0,1fr) auto;}.lp-permission-row button{grid-column:1/-1;justify-self:start;}}
