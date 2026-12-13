@@ -863,11 +863,6 @@
       else if(k==='ingrain'||k==='aquaring'||k==='leechseed'){category='Residual move';actor=target;}
       else if(!raw&&leechRecovery?.slot===slot&&leechRecovery.turn===currentTurn){category='Residual move';effect='Leech Seed';actor=target;}
       if(category==='Recovery move'&&lastMove?.turn===currentTurn&&lastMove.targets.includes(slot)&&moveKey(lastMove.move)===k)actor=actor||lastMove.sourceStats;
-      if(actor&&target&&actor!==target&&actor.side===target.side&&Number(max)>0&&amount>0&&['Team support','Recovery move'].includes(category)&&!['healingwish','revivalblessing'].includes(k)){
-        const sources=alliedHealingByMon.get(target.id)||new Map();
-        const entry=sources.get(actor.id)||{stats:actor,pct:0};
-        entry.pct+=100*amount/max;sources.set(actor.id,entry);alliedHealingByMon.set(target.id,sources);
-      }
       recordFlow('healing',category,effect,actor,target,amount,max);
     }
     function auditDamage(slot,source,target,amount,kind,cause,tags,before,after,flowSource=source){
@@ -1241,7 +1236,6 @@
       if(audit){audit.lifeOrbAssistCount++;if(audit.lifeOrbAssists.length<300)audit.lifeOrbAssists.push(decision);}
     }
     let itemAssistContributors = {}; // victim monKey -> {canonical contributor key -> {side,species,stats,turn}}
-    const alliedHealingByMon=new Map();
     let healingWishSourceByMon = {}; // recipient monKey -> healer stats
     let revivalSourceByMon = {}; // recipient monKey -> reviver stats (failsafe)
     const sideHasMadeSwitch = {p1:false,p2:false};
@@ -3009,18 +3003,6 @@
           if(existing){if(!existing.reason.includes(reason))existing.reason+=' + '+reason;}
           else candidates.set(k,{stats:source,reason,damage:0,percent:0});
         }
-        if(credited&&killerStats){
-          const heals=alliedHealingByMon.get(killerStats.id);
-          if(heals)for(const [id,h] of heals){
-            if(h.pct+1e-9<25||h.stats===killerStats||h.stats.side!==killerStats.side)continue;
-            const key=assistKey(h.stats),existing=candidates.get(key);
-            if(existing)existing.reason+=' + allied healing';
-            else candidates.set(key,{stats:h.stats,reason:'allied healing',damage:0,percent:0});
-            heals.delete(id);
-          }
-          delete healingWishSourceByMon[killerStats.id];delete revivalSourceByMon[killerStats.id];
-        }
-        if(victimMk)alliedHealingByMon.delete(victimMk);
         for(const entry of candidates.values()){
           const assistStats = entry.stats;
           assistStats.assists = (Number(assistStats.assists)||0) + 1;
