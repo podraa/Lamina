@@ -1515,7 +1515,7 @@ function renderRosterEditor(root,info){
  kindLabel.append(kind);form.append(kindLabel);
  const groups=el('div','txn-groups'),fields=[];let editingTrade=null;
  const timing=el('select'),timingLabel=el('label','txn-label','Effective week');timing.setAttribute('aria-label','Effective week');timingLabel.append(timing);form.append(timingLabel);
- const timingDate=x=>new Date(x).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'})+' UTC';
+ const timingDate=x=>new Date(x).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',timeZone:'Australia/Brisbane'})+' AEST';
  for(const c of info.timing?.choices||[])timing.append(new Option((c.weeksAhead===1?'Next week':'Week after next')+' (Week '+c.week+', '+timingDate(c.effectiveAt)+')',String(c.weeksAhead)));
  const nowOption=new Option('Apply now','now');timing.append(nowOption);
  const editingLabel=el('p','small muted');form.append(editingLabel);
