@@ -1,12 +1,12 @@
-// Match the fixture/replay calendar: date-only season start at 00:00 UTC.
+// Trade calendar: date-only season start at 00:00 AEST (fixed UTC+10).
 // Store the chosen date and week at confirmation; calendar edits cannot silently
 // change accepted movements. No browser timezone or automatic Friday cutoff.
 const WEEK=604800000;
 export function tradeTiming(snapshot,now=Date.now()){
  const settings=snapshot?.settings||{},raw=settings.seasonStartDate;
  if(typeof raw!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(raw))return null;
- const start=Date.parse(raw+'T00:00:00Z');
- if(!Number.isFinite(start)||new Date(start).toISOString().slice(0,10)!==raw||!Number.isFinite(now))return null;
+ const start=Date.parse(raw+'T00:00:00+10:00');
+ if(!Number.isFinite(start)||new Date(start+36000000).toISOString().slice(0,10)!==raw||!Number.isFinite(now))return null;
  const week=Math.floor((now-start)/WEEK)+1;
  const rounds=settings.fixture?.rounds;
  if(!Array.isArray(rounds)||!rounds.length||week<1)return null;
