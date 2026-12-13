@@ -356,3 +356,11 @@ dialog.analytics-quick-scout{width:min(620px,calc(100vw - 24px));max-width:calc(
 .prep-utility-matrix th:first-child,.prep-utility-matrix td:first-child{text-align:left;position:sticky;left:0;background:var(--surface,Canvas);z-index:1}
 .prep-utility-matrix .prep-utility-team th{text-align:left;position:static;font-size:1rem}
 .prep-utility-matrix .prep-sheet-chip{white-space:normal;min-width:76px}
+
+dialog.prep-scout-wide{width:min(960px,calc(100vw - 32px));max-width:calc(100vw - 32px)}
+.prep-scout-content{display:grid;gap:12px;min-width:0}
+.prep-scout-content .prep-detail-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.prep-scout-content .prep-sheet-evidence{padding:10px 12px}
+.prep-scout-content .prep-overview-coverage{min-width:0}
+.prep-utility-controls{align-items:center;flex-wrap:wrap;gap:8px}
+.prep-utility-categories{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}
