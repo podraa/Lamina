@@ -1721,8 +1721,8 @@ function renderFreeAgencyBoardEditor(root,info){
 }
 
 function renderAdminPage(root,data){
- root.append(heading('League Admin',s.leagueName));
- pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Roster editing'],['admin-fa','Free Agency board'],['users','User Management'],...(leagueAdminRole()==='owner'?[['permissions','League permissions']]:[]),['replays','Replay management'],['draft','Draft'],['finals','Finals Setup']],s.subview,(body,tab)=>{
+ root.append(heading('League admin',s.leagueName));
+ pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Rosters and trades'],['admin-fa','Free Agency board'],['users','Members'],...(leagueAdminRole()==='owner'?[['permissions','League permissions']]:[]),['replays','Replays'],['draft','Draft'],['finals','Finals']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
    else if(tab==='admin-mvp')renderMvpManagement(body,data.mvp);
    else if(tab==='admin-rosters')renderRosterEditor(body,data.rosterEditor);
@@ -1804,9 +1804,10 @@ function renderAdmin(root,data){
  const actions=card('League administration');
  actions.panel.append(smallLine('Franchise claims',data.people?.permissions?.canApproveRequests?'Available':'Read only'));
  actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
- actions.panel.append(btn('MVP administration',()=>setView('admin-mvp')),btn('Roster editing',()=>setView('admin-rosters')));
+ actions.panel.append(btn('MVP administration',()=>setView('admin-mvp')),btn('Rosters and trades',()=>setView('admin-rosters')),btn('Free Agency board',()=>setView('admin-fa')));
+ if(leagueAdminRole()==='owner')actions.panel.append(btn('League permissions',()=>setView('permissions')));
  if(data.mvp?.viewer?.participating)actions.panel.append(btn('My player ballots',()=>setView('mvp')));
- actions.panel.append(btn('Replays',()=>setView('replays')),btn('User Management',()=>setView('users')));
+ actions.panel.append(btn('Replays',()=>setView('replays')),btn('Members',()=>setView('users')));
  actions.panel.append(btn('Fixtures',()=>setView('season')),btn('Draft',()=>setView('draft')));
  panels.append(actions.panel);root.append(panels);
  // Dedicated admin tabs keep voting and roster tasks separate from diagnostics.
