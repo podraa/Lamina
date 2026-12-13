@@ -1688,7 +1688,7 @@ function renderFreeAgencyBoardEditor(root,info){
  if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){panel.panel.append(el('p','muted','Board editing unavailable. Reconcile ownership and enable roster writes first.'));return;}
  const scope=currentScope(),league=s.leagueId,valid=()=>scope===currentScope()&&s.view==='admin'&&root.isConnected;
  const edits=new Map(),key=n=>String(n).toLowerCase().replace(/[^a-z0-9]/g,'');
- const search=el('input'),rows=el('div'),status=el('p','small muted'),addName=el('input'),price=el('input');
+ const search=el('input'),rows=el('div','lp-fa-list'),status=el('p','small muted'),addName=el('input'),price=el('input');
  search.type='search';search.placeholder='Filter board';search.setAttribute('aria-label','Filter board');
  addName.placeholder='Search Pokémon catalogue';addName.setAttribute('aria-label','Pokémon to add');
  const suggestions=el('datalist');suggestions.id='fa-board-catalogue';addName.setAttribute('list',suggestions.id);
@@ -1710,14 +1710,14 @@ function renderFreeAgencyBoardEditor(root,info){
   rows.replaceChildren();
   const all=[...(info.available||[]),...[...edits.values()].filter(e=>e.action==='add')];
   for(const m of all.filter(m=>m.name.toLowerCase().includes(search.value.toLowerCase())).slice(0,100)){
-   const k=key(m.name),pending=edits.get(k),row=el('div','toolbar'),input=el('input');input.type='number';input.min='0';input.max='1000';input.step='1';input.value=pending?.points??m.points??'';input.setAttribute('aria-label',m.name+' points');input.disabled=pending?.action==='remove';
+   const k=key(m.name),pending=edits.get(k),row=el('div','lp-fa-row'),input=el('input');input.type='number';input.min='0';input.max='1000';input.step='1';input.value=pending?.points??m.points??'';input.setAttribute('aria-label',m.name+' points');input.disabled=pending?.action==='remove';
    input.addEventListener('change',()=>{if(input.value===''||!input.checkValidity()){status.textContent='Enter valid whole-number points';return;}edits.set(k,{action:pending?.action==='add'?'add':'price',name:m.name,points:Number(input.value),...(pending?.action==='add'?{}:{expectedPoints:m.points})});draw();});
    row.append(el('strong','',m.name),input,btn(pending?'Undo':'Remove',()=>{if(pending)edits.delete(k);else edits.set(k,{action:'remove',name:m.name,expectedPoints:m.points});draw();}));
    if(pending)row.append(tag(pending.action==='remove'?'Pending removal':'Pending edit'));rows.append(row);
-  }summary();
+  }if(!rows.childElementCount)rows.append(el('p','small muted','No matching Pokémon.'));summary();
  }
  const add=btn('Add Pokémon',()=>{const typed=addName.value.trim(),k=key(typed),name=catalogueNames.get(k)||typed;if(!k||(catalogueNames.size&&!catalogueNames.has(k))||price.value===''||!price.checkValidity()||(info.available||[]).some(m=>key(m.name)===k)||edits.has(k)){status.textContent='Enter a unique Pokémon and valid points';return;}edits.set(k,{action:'add',name,points:Number(price.value)});addName.value='';price.value='';search.value=name;draw();});
- const controls=el('div','toolbar');controls.append(addName,suggestions,price,add);panel.panel.append(controls,search,el('p','small muted','Showing up to 100 matching entries. Search to find other Pokémon.'),rows,status,save);search.addEventListener('input',draw);draw();
+ const controls=el('div','lp-fa-controls');controls.append(addName,suggestions,price,add);panel.panel.append(controls,search,el('p','small muted','Showing up to 100 matching entries. Search to find other Pokémon.'),rows,status,save);search.addEventListener('input',draw);draw();
 }
 
 function renderAdminPage(root,data){
