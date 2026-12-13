@@ -81,7 +81,7 @@ function activeAssignment(){return (s.profile?.franchiseAssignments||[]).find(a=
 function seasonText(){return s.seasonName||'No active season';}
 function leagueAdminRole(){return s.adminAccess?.leagueAdministration?.find(x=>x.leagueId===s.leagueId)?.role||null;}
 function actualSiteAdmin(){return s.adminAccess?.siteAdmin?.isSiteAdmin===true;}
-function actualLeagueAdmin(){return ['commissioner','manager'].includes(leagueAdminRole());}
+function actualLeagueAdmin(){return ['owner','admin','commissioner','manager'].includes(leagueAdminRole());}
 function canSiteAdmin(){return !s.userPreview&&actualSiteAdmin();}
 function canLeagueAdmin(){return !s.userPreview&&actualLeagueAdmin();}
 function updateAdminNav(){
@@ -1684,16 +1684,61 @@ function renderFinals(root,info,admin){
 }
 function renderAdminPage(root,data){
  root.append(heading('League Admin',s.leagueName));
- pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Roster editing'],['users','User Management'],['replays','Replay management'],['draft','Draft'],['finals','Finals Setup']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Roster editing'],['users','User Management'],...(leagueAdminRole()==='owner'?[['permissions','League permissions']]:[]),['replays','Replay management'],['draft','Draft'],['finals','Finals Setup']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
    else if(tab==='admin-mvp')renderMvpManagement(body,data.mvp);
    else if(tab==='admin-rosters')renderRosterEditor(body,data.rosterEditor);
    else if(tab==='finals')renderFinals(body,data.finals,true);
    else if(tab==='draft')renderAdminDraft(body);
+   else if(tab==='permissions')renderLeaguePermissions(body);
    else if(tab==='users'){renderMapper(body,data.mapper,data.repair);renderFranchiseColours(body,data.colours);renderAdminPeople(body,data.people);}
    else if(data.replayData||data.replayImport)renderReplays(body,{...(data.replayData||{}),importInfo:data.replayImport});
    else childrenEmpty(body,'Replay management unavailable','Refresh to retry the replay service.');
  });
+}
+function renderLeaguePermissions(root){
+ const league=s.leagueId, generation=s.renderId;
+ const valid=()=>s.leagueId===league&&s.renderId===generation&&leagueAdminRole()==='owner'&&root.isConnected;
+ const endpoint='/api/pilot/admin/permissions/'+encodeURIComponent(league);
+ const panel=card('League permissions','Only the league owner can appoint or revoke administrators.');
+ root.append(panel.panel);
+ const content=el('div');panel.panel.append(content);
+ async function load(){
+  content.replaceChildren(el('p','muted small','Loading permissions…'));
+  try{
+   const data=await request(endpoint);if(!valid())return;
+   content.replaceChildren();
+   const search=el('input');search.type='search';search.placeholder='Search members';search.setAttribute('aria-label','Search members');
+   const rows=el('div');content.append(search,rows);
+   function draw(){
+    rows.replaceChildren();
+    for(const m of data.members||[]){
+     if(!String(m.email||'').toLowerCase().includes(search.value.toLowerCase()))continue;
+     const row=el('div','toolbar');row.append(el('span','',m.email||m.userId),tag(m.role==='player'?'Member':m.role),tag(m.linked?'Linked':'Unlinked'));
+     if(m.role==='admin'||m.role==='player'){
+      const role=m.role==='admin'?'player':'admin';
+      const button=btn(role==='admin'?'Grant admin':'Revoke admin',async()=>{
+       if(!valid()||!window.confirm((role==='admin'?'Grant':'Revoke')+' administrator permissions for '+m.email+'?'))return;
+       button.disabled=true;
+       try{
+        const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({userId:m.userId,role})});
+        const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Permission change failed');
+        if(valid())await load();
+       }catch(error){if(valid()){row.append(el('p','alert',safeMsg(error)));button.disabled=false;}}
+      });row.append(button);
+     }
+     rows.append(row);
+    }
+   }
+   search.addEventListener('input',draw);draw();
+   const history=card('Permission history');
+   const names=new Map((data.members||[]).map(m=>[m.userId,m.email]));
+   for(const h of data.history||[])history.panel.append(smallLine(names.get(h.targetId)||h.targetId,h.previousRole+' → '+h.newRole+' · '+h.createdAt));
+   if(!data.history?.length)history.panel.append(el('p','muted small','No permission changes recorded.'));
+   content.append(history.panel);
+  }catch(error){if(valid())content.replaceChildren(el('p','alert',safeMsg(error)),btn('Retry',()=>void load()));}
+ }
+ void load();
 }
 function renderAdminDraft(root){
  const scope=currentScope(),generation=s.renderId;
