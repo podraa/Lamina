@@ -287,10 +287,13 @@ export function planFreeAgencyBoard(snapshot,directory,rules,edits,catalogue){
  const data=structuredClone(readSeasonSnapshot(snapshot));
  if(reconcileOwnership(data,directory).status!=='reconciled'||!Array.isArray(data.settings?.freeAgency?.mons))throw Error('Reconcile published ownership first');
  if(!Array.isArray(edits)||!edits.length||edits.length>100)throw Error('Provide 1 to 100 edits');
- const pool=data.settings.freeAgency.mons,owned=new Set(Object.values(data.settings.rosters).flat().map(key)),seen=new Set();
+ const pool=data.settings.freeAgency.mons,owned=new Set(reconcileOwnership(data,directory).rosters.teams.flatMap(t=>t.pokemon.map(key))),seen=new Set();
+ const reserved=new Set(pendingMovements(data).flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(ownershipKey));
  for(const e of edits){
   const k=key(e?.name);if(!k||seen.has(k)||owned.has(k))throw Error('Duplicate or rostered Pokémon');
   seen.add(k);const i=pool.findIndex(m=>key(m)===k);
+  if(reserved.has(k))throw Error('Resolve the queued movement before editing this Pokémon');
+  if(e.action!=='add'&&(i<0||!Object.hasOwn(e,'expectedPoints')||(pool[i]?.points==null?null:Number(pool[i].points))!==e.expectedPoints))throw Error('Board price changed; refresh before editing');
   if(e.action==='remove'){if(i<0)throw Error('Pokémon not on board');pool.splice(i,1);continue;}
   if(!['add','price'].includes(e.action)||!Number.isSafeInteger(e.points)||e.points<0||e.points>1000)throw Error('Invalid point value or action');
   if(e.action==='price'){if(i<0)throw Error('Pokémon not on board');pool[i]={...(typeof pool[i]==='object'?pool[i]:{name:pool[i]}),points:e.points};}
