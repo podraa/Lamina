@@ -1690,7 +1690,14 @@ function renderFreeAgencyBoardEditor(root,info){
  const edits=new Map(),key=n=>String(n).toLowerCase().replace(/[^a-z0-9]/g,'');
  const search=el('input'),rows=el('div'),status=el('p','small muted'),addName=el('input'),price=el('input');
  search.type='search';search.placeholder='Filter board';search.setAttribute('aria-label','Filter board');
- addName.placeholder='Exact catalogue Pokémon name';addName.setAttribute('aria-label','Pokémon to add');
+ addName.placeholder='Search Pokémon catalogue';addName.setAttribute('aria-label','Pokémon to add');
+ const suggestions=el('datalist');suggestions.id='fa-board-catalogue';addName.setAttribute('list',suggestions.id);
+ let catalogueNames=new Map();
+ void request('/api/pilot/catalogue?all=1').then(data=>{
+  if(!valid())return;
+  const excluded=new Set([...(info.available||[]).map(m=>key(m.name)),...(info.teams||[]).flatMap(t=>t.pokemon||[]).map(key)]);
+  for(const m of data.profiles||[]){if(excluded.has(key(m.name)))continue;catalogueNames.set(key(m.name),m.name);const option=el('option');option.value=m.name;suggestions.append(option);}
+ }).catch(()=>{if(valid())status.textContent='Catalogue unavailable. Exact names can still be validated when publishing.';});
  price.type='number';price.min='0';price.max='1000';price.step='1';price.placeholder='Points';price.setAttribute('aria-label','New Pokémon points');
  const save=btn('Publish changes',async()=>{
   if(!valid()||!edits.size||!confirm('Publish '+edits.size+' Free Agency board changes?'))return;
@@ -1709,8 +1716,8 @@ function renderFreeAgencyBoardEditor(root,info){
    if(pending)row.append(tag(pending.action==='remove'?'Pending removal':'Pending edit'));rows.append(row);
   }summary();
  }
- const add=btn('Add Pokémon',()=>{const name=addName.value.trim(),k=key(name);if(!k||price.value===''||!price.checkValidity()||(info.available||[]).some(m=>key(m.name)===k)||edits.has(k)){status.textContent='Enter a unique Pokémon and valid points';return;}edits.set(k,{action:'add',name,points:Number(price.value)});addName.value='';price.value='';search.value=name;draw();});
- const controls=el('div','toolbar');controls.append(addName,price,add);panel.panel.append(controls,search,el('p','small muted','Showing up to 100 matching entries. Search to find other Pokémon.'),rows,status,save);search.addEventListener('input',draw);draw();
+ const add=btn('Add Pokémon',()=>{const typed=addName.value.trim(),k=key(typed),name=catalogueNames.get(k)||typed;if(!k||(catalogueNames.size&&!catalogueNames.has(k))||price.value===''||!price.checkValidity()||(info.available||[]).some(m=>key(m.name)===k)||edits.has(k)){status.textContent='Enter a unique Pokémon and valid points';return;}edits.set(k,{action:'add',name,points:Number(price.value)});addName.value='';price.value='';search.value=name;draw();});
+ const controls=el('div','toolbar');controls.append(addName,suggestions,price,add);panel.panel.append(controls,search,el('p','small muted','Showing up to 100 matching entries. Search to find other Pokémon.'),rows,status,save);search.addEventListener('input',draw);draw();
 }
 
 function renderAdminPage(root,data){
