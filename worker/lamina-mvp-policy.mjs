@@ -1,14 +1,15 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 // Independent, balanced league-admin review. Never expose private ballot picks.
 export const matchKey=m=>JSON.stringify([m.week,m.home,m.away]);
 const norm=x=>String(x??'').trim().toLowerCase();
 const changes=r=>Number(r?.meta?.changes??r?.changes??0);
 const result=(status,body)=>({status,body});
-const manager=a=>['commissioner','manager'].includes(a?.league?.role);
+const manager=a=>isLeagueAdminRole(a?.league?.role);
 export async function policyReady(db){
  const r=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE (type='table' AND name IN ('lamina_mvp_assignments','lamina_mvp_publications')) OR (type='trigger' AND name IN ('lamina_mvp_lock_reopen','lamina_mvp_lock_insert','lamina_mvp_lock_update'))").bind().first();
  return Number(r?.n)===5;
 }
-const adminSql="SELECT m.user_id AS adminId,f.name AS franchise FROM league_members m LEFT JOIN franchise_assignments a ON a.league_id=m.league_id AND a.user_id=m.user_id AND a.status='active' LEFT JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' AND m.role IN ('commissioner','manager')";
+const adminSql="SELECT m.user_id AS adminId,f.name AS franchise FROM league_members m LEFT JOIN franchise_assignments a ON a.league_id=m.league_id AND a.user_id=m.user_id AND a.status='active' LEFT JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager')";
 const assignSql="SELECT week,home_team AS home,away_team AS away,admin_id AS adminId FROM lamina_mvp_assignments WHERE league_id=? AND season_id=?";
 const ballotSql="SELECT week,home_team AS home,away_team AS away,voter_id AS adminId FROM sbl_mvp_ballots WHERE league_id=? AND season_id=? AND voter_role='admin'";
 export async function policyState(db,leagueId,seasonId){
@@ -94,7 +95,7 @@ export async function saveReviewerSelection(db,userId,leagueId,ctx,payload){
  if(!data.settings||Array.isArray(data.settings)||typeof data.settings!=='object')return result(409,{error:'Season settings unavailable'});
  data.settings.mvpReviewerIds=[...ids].sort();data.settings.mvpReviewerRevision=token;
  const out=await db.batch([
- db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=x.value AND m.status='active' AND m.role IN ('commissioner','manager')))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId,JSON.stringify(ids)),
+ db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager')) AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=x.value AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager')))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId,JSON.stringify(ids)),
  db.prepare("DELETE FROM lamina_mvp_assignments WHERE league_id=? AND season_id=? AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.id=lamina_mvp_assignments.season_id AND s.league_id=lamina_mvp_assignments.league_id AND json_extract(s.data,'$.settings.mvpReviewerRevision')=?) AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=lamina_mvp_assignments.league_id AND b.season_id=lamina_mvp_assignments.season_id AND b.week=lamina_mvp_assignments.week AND b.home_team=lamina_mvp_assignments.home_team AND b.away_team=lamina_mvp_assignments.away_team AND b.voter_role='admin') AND NOT EXISTS(SELECT 1 FROM lamina_mvp_publications p WHERE p.league_id=lamina_mvp_assignments.league_id AND p.season_id=lamina_mvp_assignments.season_id AND p.week=lamina_mvp_assignments.week AND p.home_team=lamina_mvp_assignments.home_team AND p.away_team=lamina_mvp_assignments.away_team)").bind(leagueId,season.seasonId,token),
  db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'mvp_reviewer_selection','MVP reviewer pool updated',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.mvpReviewerRevision')=?").bind(userId,JSON.stringify({seasonId:season.seasonId,reviewerIds:ids}),leagueId,season.seasonId,token)
  ]);
@@ -118,7 +119,7 @@ export async function autoAssign(db,userId,leagueId,ctx,{rebalance=false}={}){
  const values=JSON.stringify(plan.additions.map(r=>[r.week,r.home,r.away,r.adminId]));
  const sql="WITH admins AS ("+adminSql+"), prior AS ("+assignSql+"), ballots AS ("+ballotSql+"), publications AS (SELECT week,home_team AS home,away_team AS away,released_at AS releasedAt FROM lamina_mvp_publications WHERE league_id=? AND season_id=?), valid AS ("+
  "SELECT s.id,s.league_id FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? "+
- "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) "+
+ "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=s.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager')) "+
  "AND (SELECT COUNT(*) FROM admins)=json_array_length(?) AND NOT EXISTS(SELECT json_array(adminId,franchise) FROM admins EXCEPT SELECT value FROM json_each(?)) "+
  "AND (SELECT COUNT(*) FROM prior)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM prior EXCEPT SELECT value FROM json_each(?)) "+
  "AND (SELECT COUNT(*) FROM ballots)=json_array_length(?) AND NOT EXISTS(SELECT json_array(week,home,away,adminId) FROM ballots EXCEPT SELECT value FROM json_each(?)) "+
@@ -141,7 +142,7 @@ export async function releaseResult(db,userId,leagueId,ctx,match){
  "JOIN league_seasons s ON s.id=w.season_id AND s.league_id=w.league_id AND s.status='active' "+
  "JOIN lamina_mvp_assignments a ON a.league_id=w.league_id AND a.season_id=w.season_id AND a.week=w.week AND a.home_team=w.home_team AND a.away_team=w.away_team "+
  "WHERE w.league_id=? AND w.season_id=? AND w.week=? AND w.home_team=? AND w.away_team=? AND w.voting_open=0 AND s.data=? "+
- "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=w.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager')) "+
+ "AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=w.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager')) "+
  "AND EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='admin' AND b.voter_id=a.admin_id) "+
  "AND NOT EXISTS(SELECT 1 FROM sbl_mvp_ballots b WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='coach' AND b.voter_id=a.admin_id) "+
  "AND (SELECT COUNT(DISTINCT f.name) FROM sbl_mvp_ballots b JOIN franchise_assignments fa ON fa.league_id=b.league_id AND fa.user_id=b.voter_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=b.league_id AND f.status='active' JOIN league_members lm ON lm.league_id=b.league_id AND lm.user_id=b.voter_id AND lm.status='active' JOIN league_season_memberships sm ON sm.league_id=b.league_id AND sm.season_id=b.season_id AND sm.user_id=b.voter_id AND sm.status='participating' WHERE b.league_id=w.league_id AND b.season_id=w.season_id AND b.week=w.week AND b.home_team=w.home_team AND b.away_team=w.away_team AND b.voter_role='coach' AND f.name IN(w.home_team,w.away_team))=2 "+
