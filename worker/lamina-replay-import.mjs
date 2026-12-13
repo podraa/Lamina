@@ -1,3 +1,4 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 import {readReplayIndex,fixtureReplayRows} from './lamina-replay-index.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
@@ -77,7 +78,7 @@ async function activeParser(db){
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
- if(!['commissioner','manager'].includes(access.body.league.role))return res(404,{error:'League management not available'});
+ if(!isLeagueAdminRole(access.body.league.role))return res(404,{error:'League management not available'});
  const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
  return res(200,{season,league:access.body.league});
 }
@@ -94,7 +95,7 @@ export async function saveSeasonStart(db,userId,email,leagueId,payload){
  if(!data?.settings||typeof data.settings!=='object'||Array.isArray(data.settings))return res(409,{error:'Season settings unavailable'});
  const token=crypto.randomUUID();data.settings.seasonStartDate=payload.startDate;data.settings.seasonCalendarRevision=token;
  const out=await db.batch([
- db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId),
+ db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId),
  db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'season_start_date','Season start date updated',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.seasonCalendarRevision')=?").bind(userId,JSON.stringify({seasonId:season.seasonId,startDate:payload.startDate,previousStartDate:payload.previousStartDate}),leagueId,season.seasonId,token)
  ]);
  return changed(out[0])===1&&changed(out[1])===1?res(200,{saved:true,startDate:payload.startDate}):res(409,{error:'Season calendar change not confirmed; refresh'});
@@ -193,7 +194,7 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  INSERT INTO league_replays(league_id,replay_id,replay_data,season_id)
  SELECT s.league_id,?,?,s.id FROM league_seasons s
  WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=?
- AND EXISTS(SELECT 1 FROM league_members lm WHERE lm.league_id=s.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('commissioner','manager'))
+ AND EXISTS(SELECT 1 FROM league_members lm WHERE lm.league_id=s.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('owner','admin','commissioner','manager'))
  AND EXISTS(SELECT 1 FROM replay_parser_active a JOIN replay_parser_versions v ON v.id=a.parser_id WHERE a.singleton=1 AND v.id=? AND v.sha256=? AND v.status='deployed')
  AND NOT EXISTS(SELECT 1 FROM replays r WHERE r.league_id=s.league_id AND r.replay_id=?)
  AND (SELECT COUNT(*) FROM league_replays r WHERE r.league_id=s.league_id AND r.season_id=s.id)=?
@@ -267,7 +268,7 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
  if(!seasonData||typeof seasonData!=='object'||Array.isArray(seasonData)||!seasonData.settings||typeof seasonData.settings!=='object'||Array.isArray(seasonData.settings))return res(409,{code:'SEASON_SETTINGS_INVALID',error:'Season settings are not an object; repair season settings before retrying'});
  const token=crypto.randomUUID();seasonData.settings.replayAdminRevision=token;
  const args=[JSON.stringify(seasonData),leagueId,season.seasonId,season.seasonData,userId];
- let sql="UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
+ let sql="UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))";
  for(let i=0;i<stores.length;i++){
   const t=stores[i];
   if(originals[i]===null){sql+=" AND NOT EXISTS(SELECT 1 FROM "+t+" r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id AND r.replay_id=?)";args.push(id);}
