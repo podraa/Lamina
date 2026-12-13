@@ -84,6 +84,15 @@ function actualSiteAdmin(){return s.adminAccess?.siteAdmin?.isSiteAdmin===true;}
 function actualLeagueAdmin(){return ['commissioner','manager'].includes(leagueAdminRole());}
 function canSiteAdmin(){return !s.userPreview&&actualSiteAdmin();}
 function canLeagueAdmin(){return !s.userPreview&&actualLeagueAdmin();}
+async function refreshAdminAccess(){
+ const account=s.profile?.accountId;if(!account)return false;
+ for(let attempt=0;attempt<2;attempt++){
+  try{const access=await request('/api/pilot/admin/access');if(access.readOnly!==true)throw Error('Invalid admin access response');if(s.profile?.accountId!==account)return false;s.adminAccess=access;updateAdminNav();return true;}
+  catch(e){if(s.profile?.accountId!==account)return false;if(e.status===401||e.status===403){s.adminAccess=null;updateAdminNav();return false;}if(attempt===0)await new Promise(resolve=>setTimeout(resolve,350));}
+ }
+ note('Admin permissions could not be refreshed. Retry from the workspace.',true);return false;
+}
+
 function updateAdminNav(){
  const league=canLeagueAdmin(),site=canSiteAdmin();
  $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
@@ -2264,11 +2273,10 @@ async function initialise(){
    const select=$('leagueSelect');select.replaceChildren();
    for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
    select.value=s.leagueId;
-   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set(accountKey('last-league'),s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void hydratePreferences().then(()=>{if(s.leagueId===m.leagueId)setView('home');});});
+   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set(accountKey('last-league'),s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void Promise.all([hydratePreferences(),refreshAdminAccess()]).then(()=>{if(s.leagueId===m.leagueId)setView('home');});});
    store.set(accountKey('last-league'),s.leagueId);
    await hydratePreferences();
-   s.adminAccess=await request('/api/pilot/admin/access').catch(()=>null);
-   if(s.adminAccess?.readOnly!==true)s.adminAccess=null;
+   await refreshAdminAccess();
    updateAdminNav();
    if(s.view==='admin'&&!canLeagueAdmin()||s.view==='site-admin'&&!canSiteAdmin())s.view='home';
    const overviewData=await overview().catch(()=>null);
