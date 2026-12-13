@@ -193,7 +193,7 @@ function uiState(view=s.view){
 function rememberTab(key){uiState().tab=key;s.subview=key;}
 function updateLocation(){
  const u=new URL(location.href),tab=s.subview;
- u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','draft'].includes(tab)?tab:s.view);
+ u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(tab)?tab:s.view);
  u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
 }
 function prefetch(which){
@@ -283,10 +283,10 @@ function installMobileNavigation(){
  const media=window.matchMedia('(max-width: 780px)');media.addEventListener('change',e=>{if(!e.matches)close();});
  syncMobileNavigation();
 }
-function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters','draft'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
+function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
  transitions.cancel();
- const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters','draft'].includes(which)?which:which==='mvp'?'mvp':which==='settings'?'account':null;
+ const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(which)?which:which==='mvp'?'mvp':which==='settings'?'account':null;
  which=normalizeView(which);
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
@@ -1747,7 +1747,7 @@ function renderLeaguePermissions(root){
     for(const m of data.members||[]){
      if(!String(m.email||'').toLowerCase().includes(search.value.toLowerCase()))continue;
      const row=el('div','toolbar');row.append(el('span','',m.email||m.userId),tag(m.role==='player'?'Member':m.role),tag(m.linked?'Linked':'Unlinked'));
-     if(m.role==='admin'||m.role==='player'){
+     if(m.role==='admin'||(m.role==='player'&&m.linked)){
       const role=m.role==='admin'?'player':'admin';
       const button=btn(role==='admin'?'Grant admin':'Revoke admin',async()=>{
        if(!valid()||!window.confirm((role==='admin'?'Grant':'Revoke')+' administrator permissions for '+m.email+'?'))return;
@@ -2326,7 +2326,7 @@ async function initialise(){
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
  $('userPreviewToggle').addEventListener('click',toggleUserPreview);$('exitUserPreview').addEventListener('click',toggleUserPreview);
  const params=new URLSearchParams(location.search);
- const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':['replays','users','admin-mvp','admin-rosters','draft'].includes(preferredView)?preferredView:null;
+ const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(preferredView)?preferredView:null;
  renderShell();
  try{
    s.profile=await request('/api/pilot/me');
