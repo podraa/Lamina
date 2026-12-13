@@ -2932,7 +2932,6 @@
         // Assist credit: per-life damage and remaining deficit, plus explicit
         // strategic contribution events (item removal and Healing Wish/Revival Blessing).
         const victimInitialHp = deadStats && Number(deadStats.initialHp) > 0 ? Number(deadStats.initialHp) : 100;
-        const victimTotalHp = deadStats && Number(deadStats.totalHpAvailable) > 0 ? Number(deadStats.totalHpAvailable) : victimInitialHp;
         const contributions = victimMk ? damageContributors[victimMk] : null;
         const candidates = new Map();
         const assistKey = stats => `${String(stats?.side||'')}|${normName(canonicalBattleSpecies(stats?.species||''))}`;
@@ -2961,36 +2960,11 @@
           const sourceSpecies = canonicalBattleSpecies(itemEntry?.species || source?.species || '');
           if(!source || sourceSide === String(slots[slot].side||'') || (killerStats && source === killerStats)) continue;
 
-          // IMPORTANT: item removal does NOT own a damage value.  The damage is
-          // rebuilt from the canonical damage ledger for this victim by matching
-          // side + canonical species and SUMMING every matching stint.  This is
-          // deliberately independent of the transient mon/stint ID used by the
-          // -enditem line, so a switch/form change can never turn real damage into 0.
-          let damage = 0;
-          const current = damageContributors?.[victimMk] || {};
-          for(const contribution of Object.values(current)){
-            const c = contribution?.stats;
-            if(!c) continue;
-            if(String(c.side||'') !== sourceSide) continue;
-            if(normName(canonicalBattleSpecies(c.species||'')) !== normName(sourceSpecies)) continue;
-            damage += Number(contribution.damage)||0;
-          }
-          const percent = victimTotalHp > 0 ? (damage / victimTotalHp * 100) : 0;
-          const reason = percent > 50 ? 'item removal + damage' : 'item removal';
-          // Preserve the actual contributor stats object while using the same
-          // stable identity key as ordinary damage assists. If this Pokémon
-          // already qualified for a damage assist, merge the item-removal event
-          // into that one record instead of creating a duplicate assist.
+          // Item removal is evidence of utility, not proof of causal KO credit.
+          // Annotate an independently qualifying damage assist only.
           const candidateKey = `${sourceSide}|${normName(sourceSpecies)}`;
           const existing = candidates.get(candidateKey);
-          if(existing){
-            existing.stats = source;
-            existing.damage = damage;
-            existing.percent = percent;
-            existing.reason = reason;
-          } else {
-            candidates.set(candidateKey, {stats:source, reason, damage, percent});
-          }
+          if(existing)existing.reason += ' + item removal';
         }
         // Support assists belong to the ally who enabled the credited killer,
         // not to an opposing healer of the victim. Merge with existing credit.
