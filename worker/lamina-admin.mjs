@@ -140,7 +140,9 @@ export async function handlePilotAdmin(request,env,ctx,getSession){
     if(permissionPath){
       if(!await linkedLegacyIdentity(env.AUTH_DB,user.id,user.email))return respond(409,{error:'Account identity mapping mismatch'});
       if(request.method==='GET'){const result=await loadLeaguePermissions(env.AUTH_DB,permissionPath[1],user.id);return respond(result.status,result.body);}
-      let body;try{body=await request.json();}catch{return respond(400,{error:'Invalid request body'});}
+      if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return respond(415,{error:'JSON required'});
+      const raw=await request.text();if(raw.length>4096)return respond(413,{error:'Request too large'});
+      let body;try{body=JSON.parse(raw);}catch{return respond(400,{error:'Invalid request body'});}
       if(!UUID.test(body?.userId||''))return respond(400,{error:'Invalid member identifier'});
       const result=await changeLeagueAdmin(env.AUTH_DB,permissionPath[1],user.id,body.userId,body.role);return respond(result.status,result.body);
     }
