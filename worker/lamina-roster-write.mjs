@@ -282,10 +282,48 @@ export function reverseAppliedTrade(snapshot,directory,rules,prior,records,draft
  validatePending(reversed,directory,rules,queue);
  return reversed;
 }
+export function planFreeAgencyBoard(snapshot,directory,rules,edits,catalogue){
+ const data=structuredClone(readSeasonSnapshot(snapshot));
+ if(reconcileOwnership(data,directory).status!=='reconciled'||!Array.isArray(data.settings?.freeAgency?.mons))throw Error('Reconcile published ownership first');
+ if(!Array.isArray(edits)||!edits.length||edits.length>100)throw Error('Provide 1 to 100 edits');
+ const pool=data.settings.freeAgency.mons,owned=new Set(Object.values(data.settings.rosters).flat().map(key)),seen=new Set();
+ for(const e of edits){
+  const k=key(e?.name);if(!k||seen.has(k)||owned.has(k))throw Error('Duplicate or rostered Pokémon');
+  seen.add(k);const i=pool.findIndex(m=>key(m)===k);
+  if(e.action==='remove'){if(i<0)throw Error('Pokémon not on board');pool.splice(i,1);continue;}
+  if(!['add','price'].includes(e.action)||!Number.isSafeInteger(e.points)||e.points<0||e.points>1000)throw Error('Invalid point value or action');
+  if(e.action==='price'){if(i<0)throw Error('Pokémon not on board');pool[i]={...(typeof pool[i]==='object'?pool[i]:{name:pool[i]}),points:e.points};}
+  else{const mon=catalogue.get(k);if(i>=0||!mon)throw Error('Duplicate or unknown catalogue Pokémon');pool.push({name:mon.name,points:e.points});}
+ }
+ if(reconcileOwnership(data,directory).status!=='reconciled')throw Error('Resulting ownership is inconsistent');
+ validatePending(data,directory,rules,pendingMovements(data));
+ return data;
+}
+async function saveFreeAgencyBoard(db,c,userId,leagueId,payload){
+ const {season,directory,rules}=c.body;
+ if(payload.confirm!==true||!rules)return res(400,{error:'Confirm edits and configure season rules'});
+ const snapshot=readSeasonSnapshot(season.seasonData);
+ if((snapshot.settings.freeAgencyRevision||null)!==(payload.expectedRevision??null))return res(409,{error:'Board changed; refresh'});
+ if(!Array.isArray(payload.edits)||payload.edits.length>100)return res(400,{error:'Invalid edits'});
+ const catalogue=new Map();
+ for(const e of payload.edits.filter(e=>e?.action==='add')){
+  const row=await db.prepare("SELECT p.name FROM pokemon_catalog p JOIN pokemon_catalog_meta m ON m.active_version=p.source_version AND m.singleton=1 WHERE p.pokemon_id=?").bind(key(e.name)).first();
+  if(row)catalogue.set(key(e.name),row);
+ }
+ let data;try{data=planFreeAgencyBoard(snapshot,directory,rules,payload.edits,catalogue);}catch(e){return res(400,{error:e.message});}
+ const revision=crypto.randomUUID();data.settings.freeAgencyRevision=revision;
+ const update=db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members WHERE league_id=? AND user_id=? AND status='active' AND role IN ('owner','admin','commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,leagueId,userId);
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'free_agency_board_edit','Free Agency board edited',?,? WHERE changes()=1").bind(userId,JSON.stringify({seasonId:season.seasonId,revision,edits:payload.edits}),leagueId);
+ const result=await db.batch([update,audit]);
+ if(changed(result[0])!==1||changed(result[1])!==1)return res(409,{error:'Board or permission changed; refresh'});
+ return res(200,{saved:true,revision});
+}
+
 export async function applyRosterTransaction(db,userId,email,leagueId,payload,now=Date.now()){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
+ if(payload.action==='edit-free-agency-board')return saveFreeAgencyBoard(db,c,userId,leagueId,payload);
  if(payload.action==='confirm-week-roster')return saveWeeklyRoster(db,c,userId,leagueId,payload);
  let plan;try{
   if(payload.action==='apply-now'){
