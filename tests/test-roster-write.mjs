@@ -65,7 +65,7 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  const week1=verified.body.weeklyRosters.find(w=>w.week===1).teams.find(t=>t.name==='Alpha');
  assert.equal(week1.confirmed,true);assert.deepEqual(week1.pokemon,['Pikachu']);
  d.prepare('UPDATE league_seasons SET data=?').run(before);
- const now=Date.parse('2026-12-05T12:00:00Z'),monday=Date.parse('2026-12-07T00:00:00Z'),later=Date.parse('2026-12-14T00:00:00Z');
+ const now=Date.parse('2026-12-05T12:00:00Z'),monday=Date.parse('2026-12-06T14:00:00Z'),later=Date.parse('2026-12-13T14:00:00Z');
  const payload={...trade,seasonId:'s',weeksAhead:1,expectedEffectiveAt:new Date(monday).toISOString()};
  const created=await applyRosterTransaction(db,user,email,league,payload,now);assert.equal(created.status,200);assert.equal(created.body.status,'queued');
  const current=()=>JSON.parse(d.prepare('SELECT data FROM league_seasons').get().data);
