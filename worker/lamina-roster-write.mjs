@@ -146,6 +146,7 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  });
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
+  freeAgencyRevision:snapshot.settings?.freeAgencyRevision||null,
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
   applied,appliedPartial:records.filter(isEffectiveMovement).length>100,weeklyRosters:weeklyRosterView(snapshot,records,ownership.rosters.teams.filter(t=>t.franchise.participation==='participating')),
@@ -313,7 +314,7 @@ async function saveFreeAgencyBoard(db,c,userId,leagueId,payload){
  let data;try{data=planFreeAgencyBoard(snapshot,directory,rules,payload.edits,catalogue);}catch(e){return res(400,{error:e.message});}
  const revision=crypto.randomUUID();data.settings.freeAgencyRevision=revision;
  const update=db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members WHERE league_id=? AND user_id=? AND status='active' AND role IN ('owner','admin','commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,leagueId,userId);
- const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'free_agency_board_edit','Free Agency board edited',?,? WHERE changes()=1").bind(userId,JSON.stringify({seasonId:season.seasonId,revision,edits:payload.edits}),leagueId);
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'free_agency_board_edit','Free Agency board edited',?,? WHERE EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.freeAgencyRevision')=?)").bind(userId,JSON.stringify({seasonId:season.seasonId,revision,edits:payload.edits}),leagueId,leagueId,season.seasonId,revision);
  const result=await db.batch([update,audit]);
  if(changed(result[0])!==1||changed(result[1])!==1)return res(409,{error:'Board or permission changed; refresh'});
  return res(200,{saved:true,revision});
