@@ -1748,12 +1748,12 @@ function renderLeaguePermissions(root){
    const data=await request(endpoint);if(!valid())return;
    content.replaceChildren();
    const search=el('input');search.type='search';search.placeholder='Search members';search.setAttribute('aria-label','Search members');
-   const rows=el('div');content.append(search,rows);
+   const rows=el('div','lp-permission-list');search.classList.add('lp-permission-search');content.append(search,rows);
    function draw(){
     rows.replaceChildren();
     for(const m of data.members||[]){
      if(!String(m.email||'').toLowerCase().includes(search.value.toLowerCase()))continue;
-     const row=el('div','toolbar');row.append(el('span','',m.email||m.userId),tag(m.role==='player'?'Member':m.role),tag(m.linked?'Linked':'Unlinked'));
+     const row=el('div','lp-permission-row');const identity=el('div','lp-permission-identity');identity.append(el('strong','',m.email||m.userId),el('span','small muted',m.linked?'Account linked':'Account not linked'));row.append(identity,tag(m.role==='player'?'Member':m.role==='owner'?'Owner':'Admin'));
      if(m.role==='admin'||(m.role==='player'&&m.linked)){
       const role=m.role==='admin'?'player':'admin';
       const button=btn(role==='admin'?'Grant admin':'Revoke admin',async()=>{
@@ -1768,6 +1768,7 @@ function renderLeaguePermissions(root){
      }
      rows.append(row);
     }
+    if(!rows.childElementCount)rows.append(el('p','small muted','No matching members.'));
    }
    search.addEventListener('input',draw);draw();
    const history=card('Permission history');
