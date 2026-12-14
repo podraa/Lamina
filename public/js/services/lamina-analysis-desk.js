@@ -1,0 +1,10 @@
+(()=>{'use strict';
+const $=id=>document.getElementById(id);
+function loadReplay(value){const u=new URL(value);if(u.origin!=='https://replay.pokemonshowdown.com'||!/^\/[a-z0-9-]+\/?$/i.test(u.pathname))throw Error('Enter a valid Showdown replay link.');u.pathname=u.pathname.replace(/\/$/,'')+'/embed';u.search='';u.hash='';$('replay').src=u.href;$('empty').hidden=true;}
+$('load').addEventListener('submit',e=>{e.preventDefault();try{loadReplay($('url').value);$('status').textContent='Replay loaded. If playback is unavailable, check replay access.';}catch(e){$('status').textContent=e.message;}});
+function show(){ $('kind').textContent=$('type').value.toUpperCase();$('headline').textContent=$('titleInput').value||$('type').value;$('detail').textContent=$('detailInput').value;$('match').textContent=$('matchInput').value||'Replay analysis';$('caption').textContent=$('captionInput').value||'Lamina match breakdown';const id=$('pokemon').value.trim().toLowerCase();$('sprite').hidden=!/^[a-z0-9-]+$/.test(id);if(!$('sprite').hidden)$('sprite').src='https://play.pokemonshowdown.com/sprites/gen5/'+id+'.png';}
+$('sprite').addEventListener('error',()=>{$('sprite').hidden=true;});
+function clear(){ $('kind').textContent='MATCH ANALYSIS';$('headline').textContent='The tactical breakdown';$('detail').textContent='';$('sprite').hidden=true;$('caption').textContent='Lamina match breakdown';}
+$('show').onclick=show;$('clear').onclick=clear;const toggle=()=>{$('controls').hidden=!$('controls').hidden;};$('hide').onclick=toggle;$('fullscreen').onclick=()=>{$('stage').requestFullscreen().catch(()=>{$('status').textContent='Fullscreen unavailable in this browser.';});};
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key.toLowerCase()==='h')toggle();if(e.key.toLowerCase()==='g')show();if(e.key.toLowerCase()==='c')clear();});
+})();
