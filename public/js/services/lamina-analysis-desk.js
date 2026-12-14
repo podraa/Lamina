@@ -7,10 +7,10 @@ function parse(log){
  for(const line of log.split('\n')){const [,cmd,a,b,c]=line.split('|');if(cmd==='player'&&b)players[a]=b;if(cmd==='tier')tier=a;if(cmd==='poke'&&b){(rosters[a]??=[]).push(b.split(',')[0]);}
  if(cmd==='turn'&&Number.isInteger(Number(a))){f={turn:Number(a),events:[],active:JSON.parse(JSON.stringify(active))};frames.push(f);}
  const slot=a?.match(/^p[12][a-z]:/)?.[0];
- if((cmd==='switch'||cmd==='drag'||cmd==='replace')&&slot&&b){active[slot]={name:b.split(',')[0],hp:c?.split(' ')[0]||''};f.events.push(a+' entered');}
+ if((cmd==='switch'||cmd==='drag'||cmd==='replace')&&slot&&b){active[slot]={name:b.split(',')[0],hp:c?.split(' ')[0]||''};f.events.push(b.split(',')[0]+' entered');}
  if((cmd==='-damage'||cmd==='-heal'||cmd==='-sethp')&&slot&&active[slot]&&b){active[slot].hp=b.split(' ')[0];f.events.push(a+' · '+(cmd==='-heal'?'recovered to ':'HP ')+b);}
- if(cmd==='move')f.events.push(a+' used '+b);
- if(cmd==='faint'){if(active[slot])active[slot].hp='0';f.events.push(a+' fainted');}
+ if(cmd==='move')f.events.push((active[slot]?.name||a)+' used '+b);
+ if(cmd==='faint'){if(active[slot])active[slot].hp='0';f.events.push((active[slot]?.name||a)+' fainted');}
  f.active=JSON.parse(JSON.stringify(active));
  }
  $('match').textContent=Object.values(players).join(' vs ')||'Replay analysis';$('format').textContent=tier||'MATCH BREAKDOWN';$('summary').textContent=Object.values(players).join(' vs ')+' · '+frames.at(-1).turn+' turns';
@@ -18,7 +18,7 @@ function parse(log){
 }
 function render(turn){
  const index=frames.findIndex(f=>f.turn===turn);if(index<0)return;selected=index;const f=frames[selected];if(!f)return;
- $('turnCount').textContent=f.turn+' / '+frames.at(-1).turn;
+ $('turnCount').textContent=f.turn+' / '+frames.at(-1).turn;$('seekReplay').max=frames.at(-1).turn;$('seekReplay').value=f.turn;$('playbackTurn').textContent='Turn '+f.turn+' / '+frames.at(-1).turn;
  $('lastAction').textContent=f.events.at(-1)||'No recorded action';
  $('turnEvents').replaceChildren(...f.events.map(e=>node('p',e)));
  $('activeMons').replaceChildren(...Object.values(f.active).map(m=>{const card=node('div',undefined,'mon-card'),img=node('img'),body=node('div');img.alt='';img.src='https://play.pokemonshowdown.com/sprites/gen5/'+m.name.toLowerCase().replace(/[^a-z0-9-]/g,'')+'.png';img.onerror=()=>img.hidden=true;body.append(node('strong',m.name),node('p',m.hp));const match=m.hp.match(/^(\d+)\/(\d+)$/);if(match&&Number(match[2])>0){const track=node('div',undefined,'hp-track'),bar=node('i');bar.style.width=Math.min(100,100*Number(match[1])/Number(match[2]))+'%';track.append(bar);body.append(track);}card.append(img,body);return card;}));
@@ -29,6 +29,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.query
 addEventListener('message',e=>{if(e.source!==$('replay').contentWindow||e.data?.channel!==channel||!Number.isInteger(e.data.turn))return;render(e.data.turn);});
 
 for(const [id,action] of [['playReplay','play'],['pauseReplay','pause'],['resetReplay','reset']])$(id).onclick=()=>{if(channel)$('replay').contentWindow.postMessage({channel,action},'*');};
+$('seekReplay').onchange=()=>{if(channel)$('replay').contentWindow.postMessage({channel,seek:Number($('seekReplay').value)},'*');};
 async function loadReplay(value){
  const u=new URL(value.trim());if(u.origin!=='https://replay.pokemonshowdown.com'||u.username||u.password||!/^\/[a-z0-9-]+\/?$/i.test(u.pathname))throw Error('Enter a valid Showdown replay link.');
  const id=u.pathname.replace(/^\/|\/$/g,'');
@@ -46,5 +47,5 @@ function show(){ $('overviewNote').textContent=$('detailInput').value||$('titleI
 $('sprite').addEventListener('error',()=>{$('sprite').hidden=true;});
 function clear(){ $('overviewNote').textContent='Add your own commentary below.'; $('kind').textContent='MATCH ANALYSIS';$('headline').textContent='The tactical breakdown';$('detail').textContent='';$('sprite').hidden=true;$('caption').textContent='Lamina match breakdown';}
 $('replayOnly').onclick=()=>{const active=$('stage').classList.toggle('replay-only');$('replayOnly').textContent=active?'Show graphics':'Replay only';};$('show').onclick=show;$('clear').onclick=clear;const toggle=()=>{$('controls').hidden=!$('controls').hidden;$('restore').hidden=!$('controls').hidden;};$('restore').onclick=toggle;$('hide').onclick=toggle;$('fullscreen').onclick=()=>{$('stage').requestFullscreen().catch(()=>{$('status').textContent='Fullscreen unavailable in this browser.';});};
-document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key.toLowerCase()==='h')toggle();if(e.key.toLowerCase()==='g')show();if(e.key.toLowerCase()==='c')clear();});
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target.isContentEditable||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key.toLowerCase()==='h')toggle();if(e.key.toLowerCase()==='g')show();if(e.key.toLowerCase()==='c')clear();});
 })();
