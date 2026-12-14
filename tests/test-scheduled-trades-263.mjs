@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tradeTiming,pendingMovements} from '../worker/lamina-trade-timing.mjs';
-import {prepareRosterMutation,planRosterTransaction,validatePending,reverseAppliedTrade,restoreMissingDropPrices} from '../worker/lamina-roster-write.mjs';
+import {prepareRosterMutation,planRosterTransaction,planFreeAgencyBoard,validatePending,reverseAppliedTrade,restoreMissingDropPrices} from '../worker/lamina-roster-write.mjs';
 import {projectTradeHistory} from '../worker/lamina-trade-history.mjs';
 const now=Date.parse('2026-12-05T02:00:00Z');
 const roster={settings:{seasonStartDate:'2026-11-30',fixture:{rounds:[1,2,3,4].map(week=>({week,matches:[]}))},rosters:{A:[{name:'Pikachu',points:10},{name:'Raichu',points:10}],B:[{name:'Gengar',points:10},{name:'Haunter',points:10}]},freeAgency:{mons:[{name:'Eevee',points:10},{name:'Ditto',points:10}]}}};
@@ -121,4 +121,15 @@ test('historical cap acknowledgement is not a general roster validation bypass',
  assert.deepEqual(warnings,[{franchise:'A',points:20,cap:19,overBy:1}]);
  assert.throws(()=>prepareRosterMutation(reversed,directory,strict,{...fa,historicalInverse:true,allowHistoricalCap:true},now,'T'),/salary cap/);
  assert.throws(()=>reverseAppliedTrade(applied,directory,{...strict,minRosterSize:3},prior,[],[],{allowHistoricalCap:true}),/minimum/);
+});
+
+test('Free Agency board changes preserve rosters and reject stale or reserved edits',()=>{
+ const catalogue=new Map([['bulbasaur',{name:'Bulbasaur'}]]);
+ const result=planFreeAgencyBoard(roster,directory,rules,[{action:'price',name:'Eevee',points:12,expectedPoints:10},{action:'remove',name:'Ditto',expectedPoints:10},{action:'add',name:'Bulbasaur',points:8}],catalogue);
+ assert.deepEqual(result.settings.rosters,roster.settings.rosters);
+ assert.deepEqual(result.settings.freeAgency.mons,[{name:'Eevee',points:12},{name:'Bulbasaur',points:8}]);
+ assert.throws(()=>planFreeAgencyBoard(roster,directory,rules,[{action:'price',name:'Eevee',points:12,expectedPoints:9}],catalogue),/price changed/);
+ assert.throws(()=>planFreeAgencyBoard(roster,directory,rules,[{action:'add',name:'Pikachu',points:8}],catalogue),/rostered/);
+ const queued=prepareRosterMutation(roster,directory,rules,{kind:'free_agency',reason:'Agreed',operations:[{franchise:'A',remove:[],add:['Eevee']}],weeksAhead:1,expectedEffectiveAt:trade.expectedEffectiveAt},now,'FA').data;
+ assert.throws(()=>planFreeAgencyBoard(queued,directory,rules,[{action:'price',name:'Eevee',points:12,expectedPoints:10}],catalogue),/queued movement/);
 });

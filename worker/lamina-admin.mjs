@@ -1,3 +1,4 @@
+import {isLeagueAdminRole,loadLeaguePermissions,changeLeagueAdmin} from './lamina-league-permissions.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 /**
  * Lamina: Better Auth + D1 administrator recognition and scoped read-only summaries.
@@ -16,7 +17,7 @@ const JSON_HEADERS = {
 };
 const respond = (status,body)=>new Response(JSON.stringify(body),{status,headers:JSON_HEADERS});
 const siteRoles = new Set(['admin','super_admin','superadmin']);
-const isLeagueManager = role=>role==='commissioner'||role==='manager';
+const isLeagueManager = isLeagueAdminRole;
 const canon = value=>typeof value==='string'?value.trim().toLowerCase():'';
 
 async function linkedLegacyIdentity(db,userId,email) {
@@ -43,7 +44,7 @@ export async function loadAdminAccess(db,userId,email) {
     SELECT m.league_id AS leagueId, l.name AS leagueName, m.role AS role
     FROM league_members m JOIN leagues l ON l.id=m.league_id
     WHERE m.user_id = ? AND m.status='active'
-      AND (m.role='commissioner' OR m.role='manager')
+      AND m.role IN ('owner','admin','commissioner','manager')
       AND l.status='active'
     ORDER BY l.name COLLATE NOCASE LIMIT 150
   `).bind(userId).all();
@@ -65,7 +66,7 @@ export async function loadLeagueAdminOverview(db,userId,email,leagueId){
     SELECT l.id AS leagueId,l.name AS leagueName,m.role AS role
     FROM league_members m JOIN leagues l ON l.id=m.league_id
     WHERE m.league_id=? AND m.user_id=? AND m.status='active'
-      AND m.role IN ('commissioner','manager') AND l.status='active'
+      AND m.role IN ('owner','admin','commissioner','manager') AND l.status='active'
     LIMIT 1
   `).bind(leagueId,userId).first();
   // 404 avoids revealing the existence of another league's admin resources.
@@ -117,13 +118,16 @@ export async function loadSiteAdminOverview(db,userId,email){
 
 /** All paths are GET-only, restricted to one authenticated pilot account. */
 export async function handlePilotAdmin(request,env,ctx,getSession){
-  if(request.method!=='GET')return respond(405,{error:'Method not allowed'});
+  const permissionPath=new URL(request.url).pathname.match(/^\/api\/pilot\/admin\/permissions\/([^/]+)$/);
+  if(request.method!=='GET'&&!(permissionPath&&request.method==='POST'))return respond(405,{error:'Method not allowed'});
+  if(permissionPath&&!UUID.test(permissionPath[1]))return respond(400,{error:'Invalid league identifier'});
+  if(permissionPath&&request.method==='POST'&&request.headers.get('origin')!==new URL(request.url).origin)return respond(403,{error:'Invalid request origin'});
   if(env.AUTH_PILOT_ENABLED!=='true')return respond(404,{error:'Not found'});
   if(!env.AUTH_DB||typeof env.AUTH_DB.prepare!=='function'||!env.AUTH_PILOT_EMAIL||typeof getSession!=='function')
     return respond(503,{error:'Administrator service unavailable'});
   const path=new URL(request.url).pathname;
   const leaguePath=path.match(/^\/api\/pilot\/admin\/(overview|data-health)\/([^/]+)$/);
-  if(path!=='/api/pilot/admin/access'&&path!=='/api/pilot/admin/site'&&!leaguePath)
+  if(path!=='/api/pilot/admin/access'&&path!=='/api/pilot/admin/site'&&!leaguePath&&!permissionPath)
     return respond(404,{error:'Unknown administrator endpoint'});
   if(leaguePath&&!UUID.test(leaguePath[2]))return respond(400,{error:'Invalid league identifier'});
   let session;
@@ -133,6 +137,15 @@ export async function handlePilotAdmin(request,env,ctx,getSession){
   if (!(await authorizedPilotAccount(env,user)))
     return respond(403,{error:'Outside pilot'});
   try{
+    if(permissionPath){
+      if(!await linkedLegacyIdentity(env.AUTH_DB,user.id,user.email))return respond(409,{error:'Account identity mapping mismatch'});
+      if(request.method==='GET'){const result=await loadLeaguePermissions(env.AUTH_DB,permissionPath[1],user.id);return respond(result.status,result.body);}
+      if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return respond(415,{error:'JSON required'});
+      const raw=await request.text();if(raw.length>4096)return respond(413,{error:'Request too large'});
+      let body;try{body=JSON.parse(raw);}catch{return respond(400,{error:'Invalid request body'});}
+      if(!UUID.test(body?.userId||''))return respond(400,{error:'Invalid member identifier'});
+      const result=await changeLeagueAdmin(env.AUTH_DB,permissionPath[1],user.id,body.userId,body.role);return respond(result.status,result.body);
+    }
     const result=path==='/api/pilot/admin/access'
       ?await loadAdminAccess(env.AUTH_DB,user.id,user.email)
       :path==='/api/pilot/admin/site'

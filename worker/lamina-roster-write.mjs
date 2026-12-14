@@ -1,3 +1,4 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 /** Manual commissioner roster transactions, not automated trade negotiation.
  * All removals/additions are planned together against one published snapshot.
  * Existing roster metadata is preserved; FA acquisitions use published cost.
@@ -89,7 +90,7 @@ export function planRosterTransaction(snapshot,directory,rules,payload,{historic
 }
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
- if(!['commissioner','manager'].includes(access.body.league.role))return res(404,{error:'League management not available'});
+ if(!isLeagueAdminRole(access.body.league.role))return res(404,{error:'League management not available'});
  const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
  if(!season)return res(409,{error:'No active season'});
  const directory=(await db.prepare("SELECT f.id AS franchiseId,f.name AS franchiseName,sm.status AS participation FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' LEFT JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=? WHERE a.league_id=? AND a.status='active' ORDER BY f.name LIMIT 201").bind(season.seasonId,leagueId).all()).results||[];
@@ -127,7 +128,7 @@ async function saveWeeklyRoster(db,c,userId,leagueId,payload){
  const own=team.franchiseName.trim().toLowerCase();
  if(!check.confirmed?.has(own))return res(400,{error:'Invalid weekly roster'});
  if([...check.hardBlocked].some(([k,why])=>JSON.parse(k)[0]===own&&why==='Duplicate ownership across franchises'))return res(409,{error:'A Pokémon is also on another reconstructed or confirmed roster for this week. Reconcile that roster first.'});
- const result=await db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId).run();
+ const result=await db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,userId).run();
  if(changed(result)!==1)return res(409,{error:'Season or access changed; refresh'});
  return res(200,{saved:true,week,franchise:team.franchiseName,revision});
 }
@@ -145,6 +146,7 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  });
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
+  freeAgencyRevision:snapshot.settings?.freeAgencyRevision||null,
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
   applied,appliedPartial:records.filter(isEffectiveMovement).length>100,weeklyRosters:weeklyRosterView(snapshot,records,ownership.rosters.teams.filter(t=>t.franchise.participation==='participating')),
@@ -281,10 +283,51 @@ export function reverseAppliedTrade(snapshot,directory,rules,prior,records,draft
  validatePending(reversed,directory,rules,queue);
  return reversed;
 }
+export function planFreeAgencyBoard(snapshot,directory,rules,edits,catalogue){
+ const data=structuredClone(readSeasonSnapshot(snapshot));
+ if(reconcileOwnership(data,directory).status!=='reconciled'||!Array.isArray(data.settings?.freeAgency?.mons))throw Error('Reconcile published ownership first');
+ if(!Array.isArray(edits)||!edits.length||edits.length>100)throw Error('Provide 1 to 100 edits');
+ const pool=data.settings.freeAgency.mons,owned=new Set(reconcileOwnership(data,directory).rosters.teams.flatMap(t=>t.pokemon.map(key))),seen=new Set();
+ const reserved=new Set(pendingMovements(data).flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(ownershipKey));
+ for(const e of edits){
+  const k=key(e?.name);if(!k||seen.has(k)||owned.has(k))throw Error('Duplicate or rostered Pokémon');
+  seen.add(k);const i=pool.findIndex(m=>key(m)===k);
+  if(reserved.has(k))throw Error('Resolve the queued movement before editing this Pokémon');
+  if(e.action!=='add'&&(i<0||!Object.hasOwn(e,'expectedPoints')||(pool[i]?.points==null?null:Number(pool[i].points))!==e.expectedPoints))throw Error('Board price changed; refresh before editing');
+  if(e.action==='remove'){if(i<0)throw Error('Pokémon not on board');pool.splice(i,1);continue;}
+  if(!['add','price'].includes(e.action)||!Number.isSafeInteger(e.points)||e.points<0||e.points>1000)throw Error('Invalid point value or action');
+  if(e.action==='price'){if(i<0)throw Error('Pokémon not on board');pool[i]={...(typeof pool[i]==='object'?pool[i]:{name:pool[i]}),points:e.points};}
+  else{const mon=catalogue.get(k);if(i>=0||!mon)throw Error('Duplicate or unknown catalogue Pokémon');pool.push({name:mon.name,points:e.points});}
+ }
+ if(reconcileOwnership(data,directory).status!=='reconciled')throw Error('Resulting ownership is inconsistent');
+ validatePending(data,directory,rules,pendingMovements(data));
+ return data;
+}
+async function saveFreeAgencyBoard(db,c,userId,leagueId,payload){
+ const {season,directory,rules}=c.body;
+ if(payload.confirm!==true||!rules)return res(400,{error:'Confirm edits and configure season rules'});
+ const snapshot=readSeasonSnapshot(season.seasonData);
+ if((snapshot.settings.freeAgencyRevision||null)!==(payload.expectedRevision??null))return res(409,{error:'Board changed; refresh'});
+ if(!Array.isArray(payload.edits)||payload.edits.length>100)return res(400,{error:'Invalid edits'});
+ const catalogue=new Map();
+ for(const e of payload.edits.filter(e=>e?.action==='add')){
+  const row=await db.prepare("SELECT p.name FROM pokemon_catalog p JOIN pokemon_catalog_meta m ON m.active_version=p.source_version AND m.singleton=1 WHERE p.pokemon_id=?").bind(key(e.name)).first();
+  if(row)catalogue.set(key(e.name),row);
+ }
+ let data;try{data=planFreeAgencyBoard(snapshot,directory,rules,payload.edits,catalogue);}catch(e){return res(400,{error:e.message});}
+ const revision=crypto.randomUUID();data.settings.freeAgencyRevision=revision;
+ const update=db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members WHERE league_id=? AND user_id=? AND status='active' AND role IN ('owner','admin','commissioner','manager'))").bind(JSON.stringify(data),leagueId,season.seasonId,season.seasonData,leagueId,userId);
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'free_agency_board_edit','Free Agency board edited',?,? WHERE EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.freeAgencyRevision')=?)").bind(userId,JSON.stringify({seasonId:season.seasonId,revision,edits:payload.edits}),leagueId,leagueId,season.seasonId,revision);
+ const result=await db.batch([update,audit]);
+ if(changed(result[0])!==1||changed(result[1])!==1)return res(409,{error:'Board or permission changed; refresh'});
+ return res(200,{saved:true,revision});
+}
+
 export async function applyRosterTransaction(db,userId,email,leagueId,payload,now=Date.now()){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules}=c.body;
  if(payload?.seasonId!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
+ if(payload.action==='edit-free-agency-board')return saveFreeAgencyBoard(db,c,userId,leagueId,payload);
  if(payload.action==='confirm-week-roster')return saveWeeklyRoster(db,c,userId,leagueId,payload);
  let plan;try{
   if(payload.action==='apply-now'){
@@ -351,7 +394,7 @@ async function commitMovement(db,context,userId,leagueId,plan){
  let sql=String.raw`
  UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP
  WHERE league_id=? AND id=? AND status='active' AND data=?
- AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))
  AND EXISTS(SELECT 1 FROM league_trade_rules r WHERE r.league_id=league_seasons.league_id AND r.season_id=league_seasons.id
   AND r.salary_cap IS ? AND r.team_salary_caps=? AND r.min_roster_size=? AND r.max_roster_size IS ? AND r.team_trade_limit=? AND r.free_agency_trade_limit=? AND r.updated_at=?)
  AND (SELECT COUNT(*) FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' WHERE a.league_id=league_seasons.league_id AND a.status='active')=?
@@ -405,7 +448,7 @@ export async function activateDueMovements(db,now=Date.now()){
   try{
    const queue=orderedMovements(pendingMovements(readSeasonSnapshot(row.data)));
    for(const item of queue.filter(q=>Date.parse(q.effectiveAt)<=now)){
-    const actor=await db.prepare("SELECT l.id,l.email FROM league_members m JOIN legacy_auth_users l ON l.id=m.user_id WHERE m.league_id=? AND m.status='active' AND m.role IN ('commissioner','manager') ORDER BY CASE WHEN m.role='commissioner' THEN 0 ELSE 1 END,m.user_id LIMIT 1").bind(row.leagueId).first();
+    const actor=await db.prepare("SELECT l.id,l.email FROM league_members m JOIN legacy_auth_users l ON l.id=m.user_id WHERE m.league_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager') ORDER BY CASE WHEN m.role IN ('owner','commissioner') THEN 0 ELSE 1 END,m.user_id LIMIT 1").bind(row.leagueId).first();
     if(!actor){blocked++;break;}
     const c=await context(db,actor.id,actor.email,row.leagueId);if(c.status!==200||c.body.season.seasonId!==row.id){blocked++;break;}
     const data=readSeasonSnapshot(c.body.season.seasonData),current=pendingMovements(data).find(q=>q.id===item.id);

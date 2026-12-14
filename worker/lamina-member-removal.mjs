@@ -15,6 +15,8 @@ export async function loadMemberDirectory(db,actorId,leagueId,role){
  m.created_at AS joinedAt, f.name AS linkedFranchise,
  (SELECT group_concat(af.name,', ') FROM franchise_assignments a JOIN franchises af ON af.id=a.franchise_id AND af.league_id=a.league_id WHERE a.league_id=m.league_id AND a.user_id=m.user_id AND a.status='active') AS assignedFranchise,
  CASE WHEN m.user_id=? THEN 'Your own membership'
+ WHEN m.role='owner' THEN 'League owner protected'
+ WHEN m.role='admin' THEN 'Revoke administrator permissions first'
  WHEN m.role='commissioner' THEN 'Commissioner protected'
  WHEN m.role='manager' AND ?<>'commissioner' THEN 'Commissioner approval required'
  WHEN m.status NOT IN ('active','pending') THEN 'Membership inactive'
@@ -31,13 +33,13 @@ export async function removeLeagueMember(db,actorId,email,leagueId,payload){
  const memberId=payload.membershipId;
  const member=await db.prepare(`SELECT m.user_id AS target,m.role,m.status,CASE WHEN ${ownershipGuard} THEN 1 ELSE 0 END AS safe FROM league_members m WHERE m.id=? AND m.league_id=?`).bind(memberId,leagueId).first();
  if(!member)return result(404,{error:'League member not found'});
- if(member.target===actorId||member.role==='commissioner'||(member.role==='manager'&&access.body.role!=='commissioner'))return result(403,{error:'This membership is protected'});
+ if(member.target===actorId||['owner','admin','commissioner'].includes(member.role)||(member.role==='manager'&&access.body.role!=='commissioner'))return result(403,{error:'This membership is protected'});
  if(!['active','pending'].includes(member.status))return result(409,{error:'Membership is already inactive'});
  if(!member.safe)return result(409,{error:'This member has a franchise or active season participation. Resolve ownership before removal to protect rosters and results.'});
  const update=db.prepare(`UPDATE league_members AS m SET status='removed',requested_franchise_id=NULL,updated_at=CURRENT_TIMESTAMP
  WHERE m.id=? AND m.league_id=? AND m.user_id<>? AND m.status IN ('active','pending')
  AND m.role IN ('player','manager') AND ${ownershipGuard}
- AND EXISTS(SELECT 1 FROM league_members a JOIN leagues l ON l.id=a.league_id AND l.status='active' WHERE a.league_id=m.league_id AND a.user_id=? AND a.status='active' AND (a.role='commissioner' OR (a.role='manager' AND m.role='player')))`).bind(memberId,leagueId,actorId,actorId);
+ AND EXISTS(SELECT 1 FROM league_members a JOIN leagues l ON l.id=a.league_id AND l.status='active' WHERE a.league_id=m.league_id AND a.user_id=? AND a.status='active' AND (a.role='commissioner' OR (a.role IN ('owner','admin','manager') AND m.role='player')))`).bind(memberId,leagueId,actorId,actorId);
  const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'league_member_removed','League membership removed',?,? WHERE changes()=1").bind(actorId,JSON.stringify({membershipId:memberId,previousStatus:member.status}),leagueId);
  const cancel=db.prepare("UPDATE franchise_requests SET status='cancelled',resolved_at=CURRENT_TIMESTAMP,resolved_by=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND user_id=? AND status='pending' AND changes()=1").bind(actorId,leagueId,member.target);
  const r=await db.batch([update,audit,cancel]);

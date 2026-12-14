@@ -1,9 +1,10 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {loadLadder} from './lamina-ladder.mjs';
 import {validateConfig,readConfig,qualify,generate,score} from './lamina-finals-rules.mjs';
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
-const admin=r=>['commissioner','manager'].includes(r);
+const admin=r=>isLeagueAdminRole(r);
 export async function handleFinals(req,env,ctx,getSession){
  const leagueId=new URL(req.url).pathname.split('/').pop();
  if(!['GET','POST'].includes(req.method))return reply(405,{error:'Method not allowed'});
@@ -53,7 +54,7 @@ export async function handleFinals(req,env,ctx,getSession){
    else throw Error('Unknown finals action');
   }catch(e){return reply(400,{error:e.message});}
   const token=crypto.randomUUID();s.laminaFinalsRevision=token;
-  const sql="UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
+  const sql="UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))";
   const audit="INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'finals_update','Updated season finals',?,league_id FROM league_seasons WHERE league_id=? AND id=? AND json_extract(data,'$.settings.laminaFinalsRevision')=?";
   const r=await db.batch([db.prepare(sql).bind(JSON.stringify(data),leagueId,season.id,season.data,user.id),db.prepare(audit).bind(user.id,JSON.stringify({seasonId:season.id,action:p.action,visible:p.action==='visibility'?s.laminaFinalsVisible:undefined,config:s.laminaFinalsConfig,matchId:p.matchId??null,scoreA:p.scoreA??null,scoreB:p.scoreB??null}),leagueId,season.id,token)]);
   return r.every(x=>Number(x?.meta?.changes??x?.changes)===1)?reply(200,{saved:true}):reply(409,{error:'Finals changed; refresh'});

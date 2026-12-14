@@ -81,7 +81,7 @@ function activeAssignment(){return (s.profile?.franchiseAssignments||[]).find(a=
 function seasonText(){return s.seasonName||'No active season';}
 function leagueAdminRole(){return s.adminAccess?.leagueAdministration?.find(x=>x.leagueId===s.leagueId)?.role||null;}
 function actualSiteAdmin(){return s.adminAccess?.siteAdmin?.isSiteAdmin===true;}
-function actualLeagueAdmin(){return ['commissioner','manager'].includes(leagueAdminRole());}
+function actualLeagueAdmin(){return ['owner','admin','commissioner','manager'].includes(leagueAdminRole());}
 function canSiteAdmin(){return !s.userPreview&&actualSiteAdmin();}
 function canLeagueAdmin(){return !s.userPreview&&actualLeagueAdmin();}
 async function refreshAdminAccess(){
@@ -202,7 +202,7 @@ function uiState(view=s.view){
 function rememberTab(key){uiState().tab=key;s.subview=key;}
 function updateLocation(){
  const u=new URL(location.href),tab=s.subview;
- u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','draft'].includes(tab)?tab:s.view);
+ u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(tab)?tab:s.view);
  u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
 }
 function prefetch(which){
@@ -292,10 +292,10 @@ function installMobileNavigation(){
  const media=window.matchMedia('(max-width: 780px)');media.addEventListener('change',e=>{if(!e.matches)close();});
  syncMobileNavigation();
 }
-function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters','draft'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
+function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(view)?'admin':view==='ladder'?'season':['mvp','settings'].includes(view)?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
  transitions.cancel();
- const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters','draft'].includes(which)?which:which==='mvp'?'mvp':which==='settings'?'account':null;
+ const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(which)?which:which==='mvp'?'mvp':which==='settings'?'account':null;
  which=normalizeView(which);
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
@@ -1330,9 +1330,9 @@ function renderMvpManagement(root,data){
  if(!canLeagueAdmin()){childrenEmpty(root,'Administrative access unavailable.','');return;}
  if(!data||!Array.isArray(data.matches)){childrenEmpty(root,'MVP data unavailable','Refresh to retry.');return;}
  const state=uiState('admin'),nav=el('div','mvp-private-tabs'),body=el('div','mvp-admin-content');
- const modes=[['review','My votes'],['private','Ballots'],['overview','Match status'],['settings','Settings']];
+ const modes=[...(data.matches.some(m=>m.canCoachVote)?[['coach','My coach ballots']]:[]),['review','Independent reviews'],['private','Ballots'],['overview','Match status'],['settings','Settings']];
  let mode=modes.some(x=>x[0]===state.mvpAdminMode)?state.mvpAdminMode:'review';
- function paint(){state.mvpAdminMode=mode;for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));body.replaceChildren();if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else renderMvpOverview(body,data,{settings:mode==='settings'});}
+ function paint(){state.mvpAdminMode=mode;for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));body.replaceChildren();if(mode==='coach')renderMvp(body,data);else if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else renderMvpOverview(body,data,{settings:mode==='settings'});}
  for(const [id,label] of modes){const b=btn(label,()=>{mode=id;paint();},'small-button');b.dataset.mode=id;nav.append(b);}root.append(nav,body);paint();
 }
 function renderMvpOverview(root,data,{settings=false}={}){
@@ -1691,18 +1691,103 @@ function renderFinals(root,info,admin){
  if(b){if(b.champion)root.append(card('Champion',b.champion).panel);const board=el('div','finals-board');for(const r of b.rounds||[]){const p=card(r.name,r.start+' to '+r.end);for(const m of r.matches){const row=el('div','finals-match');row.append(el('strong','',m.teamA||'TBD'),el('span','muted',m.winner?m.scoreA+' : '+m.scoreB:'vs'),el('strong','',m.teamB||'TBD'));if(m.winner)row.append(el('small','muted','Winner: '+m.winner));if(editable&&m.teamA&&m.teamB){const a=el('input'),bb=el('input');for(const x of [a,bb]){x.type='number';x.min='0';x.max='999';x.step='1';x.placeholder='Score';}a.value=m.scoreA??'';bb.value=m.scoreB??'';a.setAttribute('aria-label',m.teamA+' score');bb.setAttribute('aria-label',m.teamB+' score');const submit=btn(m.winner?'Correct score':'Save result',()=>{if(a.value===''||bb.value===''){status.textContent='Enter both scores.';return;}if(confirm('Save this result?'))void save({action:'score',matchId:m.id,scoreA:Number(a.value),scoreB:Number(bb.value)},submit);});row.append(append(el('div','toolbar'),a,bb,submit));}p.panel.append(row);}board.append(p.panel);}root.append(board);}else if(!editable)childrenEmpty(root,'Bracket not published','The league admin will publish finals when qualification is complete.');
  if(editable&&!admin)root.append(status);
 }
+function renderFreeAgencyBoardEditor(root,info){
+ const panel=card('Free Agency board','Manage the published pool without changing team rosters.');
+ root.append(panel.panel);
+ if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){panel.panel.append(el('p','muted','Board editing unavailable. Reconcile ownership and enable roster writes first.'));return;}
+ const scope=currentScope(),league=s.leagueId,valid=()=>scope===currentScope()&&s.view==='admin'&&root.isConnected;
+ const edits=new Map(),key=n=>String(n).toLowerCase().replace(/[^a-z0-9]/g,'');
+ const search=el('input'),rows=el('div','lp-fa-list'),status=el('p','small muted'),addName=el('input'),price=el('input');
+ search.type='search';search.placeholder='Filter board';search.setAttribute('aria-label','Filter board');
+ addName.placeholder='Search Pokémon catalogue';addName.setAttribute('aria-label','Pokémon to add');
+ const suggestions=el('datalist');suggestions.id='fa-board-catalogue';addName.setAttribute('list',suggestions.id);
+ let catalogueNames=new Map();
+ void request('/api/pilot/catalogue?all=1').then(data=>{
+  if(!valid())return;
+  const excluded=new Set([...(info.available||[]).map(m=>key(m.name)),...(info.teams||[]).flatMap(t=>t.pokemon||[]).map(key)]);
+  for(const m of data.profiles||[]){if(excluded.has(key(m.name)))continue;catalogueNames.set(key(m.name),m.name);const option=el('option');option.value=m.name;suggestions.append(option);}
+ }).catch(()=>{if(valid())status.textContent='Catalogue unavailable. Exact names can still be validated when publishing.';});
+ price.type='number';price.min='0';price.max='1000';price.step='1';price.placeholder='Points';price.setAttribute('aria-label','New Pokémon points');
+ const save=btn('Publish changes',async()=>{
+  if(!valid()||!edits.size||!confirm('Publish '+edits.size+' Free Agency board changes?'))return;
+  save.disabled=true;
+  try{const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'edit-free-agency-board',seasonId:info.season.id,expectedRevision:info.freeAgencyRevision,edits:[...edits.values()],confirm:true})});const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||'Board update not confirmed');if(valid()){s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note('Free Agency board updated.');}}
+  catch(e){if(valid()){status.textContent=safeMsg(e);save.disabled=false;}}
+ });
+ function summary(){status.textContent=edits.size+' pending changes';save.disabled=!edits.size||edits.size>100;}
+ function draw(){
+  rows.replaceChildren();
+  const all=[...(info.available||[]),...[...edits.values()].filter(e=>e.action==='add')];
+  for(const m of all.filter(m=>m.name.toLowerCase().includes(search.value.toLowerCase())).slice(0,100)){
+   const k=key(m.name),pending=edits.get(k),row=el('div','lp-fa-row'),input=el('input');input.type='number';input.min='0';input.max='1000';input.step='1';input.value=pending?.points??m.points??'';input.setAttribute('aria-label',m.name+' points');input.disabled=pending?.action==='remove';
+   input.addEventListener('change',()=>{if(input.value===''||!input.checkValidity()){status.textContent='Enter valid whole-number points';return;}edits.set(k,{action:pending?.action==='add'?'add':'price',name:m.name,points:Number(input.value),...(pending?.action==='add'?{}:{expectedPoints:m.points})});draw();});
+   row.append(el('strong','',m.name),input,btn(pending?'Undo':'Remove',()=>{if(pending)edits.delete(k);else edits.set(k,{action:'remove',name:m.name,expectedPoints:m.points});draw();}));
+   if(pending)row.append(tag(pending.action==='remove'?'Pending removal':'Pending edit'));rows.append(row);
+  }if(!rows.childElementCount)rows.append(el('p','small muted','No matching Pokémon.'));summary();
+ }
+ const add=btn('Add Pokémon',()=>{const typed=addName.value.trim(),k=key(typed),name=catalogueNames.get(k)||typed;if(!k||(catalogueNames.size&&!catalogueNames.has(k))||price.value===''||!price.checkValidity()||(info.available||[]).some(m=>key(m.name)===k)||edits.has(k)){status.textContent='Enter a unique Pokémon and valid points';return;}edits.set(k,{action:'add',name,points:Number(price.value)});addName.value='';price.value='';search.value=name;draw();});
+ const controls=el('div','lp-fa-controls');controls.append(addName,suggestions,price,add);panel.panel.append(controls,search,el('p','small muted','Showing up to 100 matching entries. Search to find other Pokémon.'),rows,status,save);search.addEventListener('input',draw);draw();
+}
+
 function renderAdminPage(root,data){
- root.append(heading('League Admin',s.leagueName));
- pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Roster editing'],['users','User Management'],['replays','Replay management'],['draft','Draft'],['finals','Finals Setup']],s.subview,(body,tab)=>{
+ root.append(heading('League admin',s.leagueName));
+ pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Rosters and trades'],['admin-fa','Free Agency board'],['users','Members'],...(leagueAdminRole()==='owner'?[['permissions','League permissions']]:[]),['replays','Replays'],['draft','Draft'],['finals','Finals']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
    else if(tab==='admin-mvp')renderMvpManagement(body,data.mvp);
    else if(tab==='admin-rosters')renderRosterEditor(body,data.rosterEditor);
+   else if(tab==='admin-fa')renderFreeAgencyBoardEditor(body,data.rosterEditor);
    else if(tab==='finals')renderFinals(body,data.finals,true);
    else if(tab==='draft')renderAdminDraft(body);
+   else if(tab==='permissions')renderLeaguePermissions(body);
    else if(tab==='users'){renderMapper(body,data.mapper,data.repair);renderFranchiseColours(body,data.colours);renderAdminPeople(body,data.people);}
    else if(data.replayData||data.replayImport)renderReplays(body,{...(data.replayData||{}),importInfo:data.replayImport});
    else childrenEmpty(body,'Replay management unavailable','Refresh to retry the replay service.');
  });
+}
+function renderLeaguePermissions(root){
+ const league=s.leagueId, generation=s.renderId;
+ const valid=()=>s.leagueId===league&&s.renderId===generation&&leagueAdminRole()==='owner'&&root.isConnected;
+ const endpoint='/api/pilot/admin/permissions/'+encodeURIComponent(league);
+ const panel=card('League permissions','Only the league owner can appoint or revoke administrators.');
+ root.append(panel.panel);
+ const content=el('div');panel.panel.append(content);
+ async function load(){
+  content.replaceChildren(el('p','muted small','Loading permissions…'));
+  try{
+   const data=await request(endpoint);if(!valid())return;
+   content.replaceChildren();
+   const search=el('input');search.type='search';search.placeholder='Search members';search.setAttribute('aria-label','Search members');
+   const rows=el('div','lp-permission-list');search.classList.add('lp-permission-search');content.append(search,rows);
+   function draw(){
+    rows.replaceChildren();
+    for(const m of data.members||[]){
+     if(!String(m.email||'').toLowerCase().includes(search.value.toLowerCase()))continue;
+     const row=el('div','lp-permission-row');const identity=el('div','lp-permission-identity');identity.append(el('strong','',m.email||m.userId),el('span','small muted',m.linked?'Account linked':'Account not linked'));row.append(identity,tag(m.role==='player'?'Member':m.role==='owner'?'Owner':'Admin'));
+     if(m.role==='admin'||(m.role==='player'&&m.linked)){
+      const role=m.role==='admin'?'player':'admin';
+      const button=btn(role==='admin'?'Grant admin':'Revoke admin',async()=>{
+       if(!valid()||!window.confirm((role==='admin'?'Grant':'Revoke')+' administrator permissions for '+m.email+'?'))return;
+       button.disabled=true;
+       try{
+        const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({userId:m.userId,role})});
+        const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Permission change failed');
+        if(valid())await load();
+       }catch(error){if(valid()){row.append(el('p','alert',safeMsg(error)));button.disabled=false;}}
+      });row.append(button);
+     }
+     rows.append(row);
+    }
+    if(!rows.childElementCount)rows.append(el('p','small muted','No matching members.'));
+   }
+   search.addEventListener('input',draw);draw();
+   const history=card('Permission history');
+   const names=new Map((data.members||[]).map(m=>[m.userId,m.email]));
+   for(const h of data.history||[])history.panel.append(smallLine(names.get(h.targetId)||h.targetId,h.previousRole+' → '+h.newRole+' · '+h.createdAt));
+   if(!data.history?.length)history.panel.append(el('p','muted small','No permission changes recorded.'));
+   content.append(history.panel);
+  }catch(error){if(valid())content.replaceChildren(el('p','alert',safeMsg(error)),btn('Retry',()=>void load()));}
+ }
+ void load();
 }
 function renderAdminDraft(root){
  const scope=currentScope(),generation=s.renderId;
@@ -1726,12 +1811,13 @@ function renderAdmin(root,data){
  season.panel.append(smallLine('Franchises',fmt(t.activeFranchises)));
  season.panel.append(smallLine('Manual roster transactions',fmt(t.manualRosterTransactions)));
  panels.append(season.panel);
- const actions=card('Commissioner tools');
+ const actions=card('League administration');
  actions.panel.append(smallLine('Franchise claims',data.people?.permissions?.canApproveRequests?'Available':'Read only'));
  actions.panel.append(smallLine('Roster and Free Agency editor',data.rosterEditor?.writeAvailable?'Available':'Gated or unreconciled'));
- actions.panel.append(btn('MVP administration',()=>setView('admin-mvp')),btn('Roster editing',()=>setView('admin-rosters')));
+ actions.panel.append(btn('MVP administration',()=>setView('admin-mvp')),btn('Rosters and trades',()=>setView('admin-rosters')),btn('Free Agency board',()=>setView('admin-fa')));
+ if(leagueAdminRole()==='owner')actions.panel.append(btn('League permissions',()=>setView('permissions')));
  if(data.mvp?.viewer?.participating)actions.panel.append(btn('My player ballots',()=>setView('mvp')));
- actions.panel.append(btn('Replays',()=>setView('replays')),btn('User Management',()=>setView('users')));
+ actions.panel.append(btn('Replays',()=>setView('replays')),btn('Members',()=>setView('users')));
  actions.panel.append(btn('Fixtures',()=>setView('season')),btn('Draft',()=>setView('draft')));
  panels.append(actions.panel);root.append(panels);
  // Dedicated admin tabs keep voting and roster tasks separate from diagnostics.
@@ -1817,7 +1903,7 @@ function renderAdminPeople(root,people){
    if(people.partial)root.append(el('div','alert','This directory is a limited preview. The result set is truncated; review requests in the original Admin Hub before acting.'));
    renderLeagueMemberDirectory(root,people);
    const open=el('div','card-grid');
-   const members=card('Pending league members','Requests awaiting an authorised commissioner decision.');
+   const members=card('Pending league members','Requests awaiting an authorised administrator decision.');
    if(people.joinCode)members.panel.append(smallLine('League join code',people.joinCode));
    for(const m of people.pendingMembers||[]){members.panel.append(smallLine(m.username,m.requestedFranchise||'Membership only'));if(!m.requestedFranchise&&people.permissions?.canReviewMembership){const controls=el('div','toolbar');for(const [action,label] of [['approve','Approve membership'],['reject','Reject']]){const button=btn(label,()=>submitClaimDecision(m.requestId,action,button,'membership'));controls.append(button);}members.panel.append(controls);}}
    if(!(people.pendingMembers||[]).length)
@@ -2258,7 +2344,7 @@ async function initialise(){
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
  $('userPreviewToggle').addEventListener('click',toggleUserPreview);$('exitUserPreview').addEventListener('click',toggleUserPreview);
  const params=new URLSearchParams(location.search);
- const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':['replays','users','admin-mvp','admin-rosters','draft'].includes(preferredView)?preferredView:null;
+ const preferredView=params.get('view');s.view=normalizeView(preferredView);s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':preferredView==='settings'?'account':['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(preferredView)?preferredView:null;
  renderShell();
  try{
    s.profile=await request('/api/pilot/me');

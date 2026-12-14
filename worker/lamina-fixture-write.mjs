@@ -1,3 +1,4 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 import {fixtureAliases,knownMapping} from './lamina-showdown-mapper.mjs';
 /** Commissioner-only fixture publication. Explicit reviewed corrections may
  * replace unplayed fixtures, with transactional replay and MVP guards. */
@@ -42,7 +43,7 @@ export function planFixture(snapshot,rounds,participants,{allowCorrections=false
 }
 async function context(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
- if(!['commissioner','manager'].includes(access.body.league.role))return res(404,{error:'League management not available'});
+ if(!isLeagueAdminRole(access.body.league.role))return res(404,{error:'League management not available'});
  const season=await db.prepare("SELECT id AS seasonId,name AS seasonName,data AS seasonData FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1").bind(leagueId).first();
  if(!season)return res(409,{error:'No active season'});
  const rows=await db.prepare("SELECT f.name AS franchiseName FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active' JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=? AND sm.status='participating' WHERE a.league_id=? AND a.status='active' ORDER BY f.name LIMIT 201").bind(season.seasonId,leagueId).all();
@@ -111,7 +112,7 @@ export async function publishFixture(db,userId,email,leagueId,payload){
  const q=String.raw`
  UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP
  WHERE league_id=? AND id=? AND status='active' AND data=?
- AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))
+ AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))
  AND NOT EXISTS(SELECT 1 FROM json_each(?) expected WHERE NOT EXISTS(
   SELECT 1 FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'
   JOIN league_members m ON m.league_id=a.league_id AND m.user_id=a.user_id AND m.status='active'

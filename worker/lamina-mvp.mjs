@@ -1,3 +1,4 @@
+import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 import {loadLadder} from './lamina-ladder.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {policyReady,policyState,eligible,autoAssign,releaseResult,saveReviewerSelection} from './lamina-mvp-policy.mjs';
@@ -95,7 +96,7 @@ async function ballotProgress(db,leagueId,seasonId){
 async function closeSeasonVoting(db,userId,email,leagueId,payload){
  const ctx=await scoped(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
  const {access,season}=ctx.body;
- if(!['commissioner','manager'].includes(access?.league?.role))return result(404,{error:'League management not available'});
+ if(!isLeagueAdminRole(access?.league?.role))return result(404,{error:'League management not available'});
  if(!season||payload.seasonId!==season.seasonId||payload.confirm!==true)return result(409,{error:'Confirm the active season before closing voting'});
  if(isSeasonClosed(season))return result(409,{error:'Voting already closed'});
  const completed=await completedGames(db,userId,email,leagueId,season);
@@ -103,7 +104,7 @@ async function closeSeasonVoting(db,userId,email,leagueId,payload){
  const progress=await ballotProgress(db,leagueId,season.seasonId);
  if(ctx.body.published.some(m=>!progress.get(key(m))?.complete))return result(409,{error:'Every game needs both player ballots and one assigned independent admin ballot before voting closes'});
  const stamp=new Date().toISOString(),token=crypto.randomUUID();
- const q="UPDATE league_seasons SET data=json_set(data,'$.settings.laminaMvpClosedAt',?,'$.settings.laminaMvpCloseRevision',?),updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('commissioner','manager'))";
+ const q="UPDATE league_seasons SET data=json_set(data,'$.settings.laminaMvpClosedAt',?,'$.settings.laminaMvpCloseRevision',?),updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=league_seasons.league_id AND m.user_id=? AND m.status='active' AND m.role IN ('owner','admin','commissioner','manager'))";
  const gate="EXISTS(SELECT 1 FROM league_seasons s WHERE s.league_id=? AND s.id=? AND json_extract(s.data,'$.settings.laminaMvpCloseRevision')=?)";
  const r=await db.batch([db.prepare(q).bind(stamp,token,leagueId,season.seasonId,season.seasonData,userId),db.prepare("UPDATE sbl_mvp_matches SET voting_open=0,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND season_id=? AND voting_open=1 AND "+gate).bind(userId,leagueId,season.seasonId,leagueId,season.seasonId,token),db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'mvp_season_close','Closed regular-season MVP voting',?,? WHERE "+gate).bind(userId,JSON.stringify({seasonId:season.seasonId,closedAt:stamp}),leagueId,leagueId,season.seasonId,token)]);
  return changed(r[0])===1&&changed(r[2])===1?result(200,{saved:true,closedAt:stamp}):result(409,{error:'Season changed; refresh'});
@@ -133,9 +134,9 @@ export async function loadPilotMvp(db,userId,email,leagueId,{writeAvailable=fals
   mine.get(k).push({role:v.role,firstPick:v.firstPick,secondPick:v.secondPick,thirdPick:v.thirdPick,submittedAt:v.submittedAt});
  }
  const own=access.activeFranchise?.franchiseName;
- const manager=['commissioner','manager'].includes(access.league.role);
+ const manager=isLeagueAdminRole(access.league.role);
  const progress=manager&&installed?await ballotProgress(db,leagueId,season.seasonId):new Map();
- const names=manager?await db.prepare('SELECT p.id,p.username FROM profiles p JOIN league_members m ON m.user_id=p.id WHERE m.league_id=? AND m.status=\'active\' AND m.role IN (\'commissioner\',\'manager\') LIMIT 401').bind(leagueId).all().catch(()=>({results:[]})): {results:[]};
+ const names=manager?await db.prepare('SELECT p.id,p.username FROM profiles p JOIN league_members m ON m.user_id=p.id WHERE m.league_id=? AND m.status=\'active\' AND m.role IN (\'owner\',\'admin\',\'commissioner\',\'manager\') LIMIT 401').bind(leagueId).all().catch(()=>({results:[]})): {results:[]};
  const reviewerNames=new Map((names.results||[]).map(x=>[x.id,String(x.username||'').slice(0,80)]));
  const matches=published.map(m=>{
   const canCoachVote=!!own&&participating&&(m.home===own||m.away===own);
@@ -180,7 +181,7 @@ function verifyAvailableCandidates(snapshot,match){
  return names.sort((a,b)=>a.localeCompare(b));
 }
 
-const managerRole=access=>['commissioner','manager'].includes(access?.league?.role);
+const managerRole=access=>isLeagueAdminRole(access?.league?.role);
 async function coachDirectory(db,leagueId,seasonId){
  const rows=(await db.prepare("SELECT DISTINCT f.name AS franchise,m.user_id AS voterId FROM league_members m JOIN league_season_memberships sm ON sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=? AND sm.status='participating' JOIN franchise_assignments fa ON fa.league_id=m.league_id AND fa.user_id=m.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(seasonId,leagueId).all()).results||[];
  if(rows.length>400)throw Error('Coach directory limit exceeded');
@@ -304,7 +305,7 @@ export async function castPilotCoachBallot(db,userId,email,leagueId,payload,{aut
 `;
  const args=[voterId,...picks,voterId,leagueId,season.seasonId,match.week,match.home,match.away,season.seasonData];
  if(manual){
-  const guard=" AND f.name=? AND EXISTS(SELECT 1 FROM league_members mgr WHERE mgr.league_id=w.league_id AND mgr.user_id=? AND mgr.status='active' AND mgr.role IN ('commissioner','manager')) AND (SELECT COUNT(DISTINCT fa2.user_id) FROM franchise_assignments fa2 JOIN league_members m2 ON m2.league_id=fa2.league_id AND m2.user_id=fa2.user_id AND m2.status='active' JOIN league_season_memberships sm2 ON sm2.league_id=fa2.league_id AND sm2.user_id=fa2.user_id AND sm2.season_id=w.season_id AND sm2.status='participating' WHERE fa2.league_id=w.league_id AND fa2.franchise_id=fa.franchise_id AND fa2.status='active')=1";
+  const guard=" AND f.name=? AND EXISTS(SELECT 1 FROM league_members mgr WHERE mgr.league_id=w.league_id AND mgr.user_id=? AND mgr.status='active' AND mgr.role IN ('owner','admin','commissioner','manager')) AND (SELECT COUNT(DISTINCT fa2.user_id) FROM franchise_assignments fa2 JOIN league_members m2 ON m2.league_id=fa2.league_id AND m2.user_id=fa2.user_id AND m2.status='active' JOIN league_season_memberships sm2 ON sm2.league_id=fa2.league_id AND sm2.user_id=fa2.user_id AND sm2.season_id=w.season_id AND sm2.status='participating' WHERE fa2.league_id=w.league_id AND fa2.franchise_id=fa.franchise_id AND fa2.status='active')=1";
   const existing="SELECT 1 FROM sbl_mvp_ballots old WHERE old.league_id=w.league_id AND old.season_id=w.season_id AND old.week=w.week AND old.home_team=w.home_team AND old.away_team=w.away_team AND old.voter_id=lm.user_id AND old.voter_role='coach'";
   sql=sql.replace(' ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)',guard+(previous?" AND EXISTS("+existing+" AND old.first_pick=? AND old.second_pick=? AND old.third_pick=? AND old.submitted_at=?)":" AND NOT EXISTS("+existing+")")+' ON CONFLICT(league_id,season_id,week,home_team,away_team,voter_id,voter_role)');
   args.push(payload.franchise,userId);if(previous)args.push(...picksOf(previous),previous.submittedAt);
@@ -328,7 +329,7 @@ export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
  const {season,published,access}=ctx.body;
  if(!season)return result(409,{error:'No active season'});
  if(payload.seasonId!==season.seasonId)return result(409,{error:'Active season changed; refresh before updating'});
- if(!['commissioner','manager'].includes(access.league.role))
+ if(!isLeagueAdminRole(access.league.role))
   return result(404,{error:'League management not available'});
  const match=findMatch(published,payload);
  if(!match)return result(404,{error:'Published fixture match not found'});
@@ -339,7 +340,7 @@ export async function setPilotMvpWindow(db,userId,email,leagueId,payload){
  INSERT INTO sbl_mvp_matches(league_id,season_id,week,home_team,away_team,voting_open,updated_by)
  SELECT s.league_id,s.id,?,?,?, ?,?
  FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=?
- AND EXISTS (SELECT 1 FROM league_members lm WHERE lm.league_id=s.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('commissioner','manager'))
+ AND EXISTS (SELECT 1 FROM league_members lm WHERE lm.league_id=s.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('owner','admin','commissioner','manager'))
  AND EXISTS (
    SELECT 1 FROM json_each(json_extract(s.data,'$.settings.fixture.rounds')) AS round,
      json_each(json_extract(round.value,'$.matches')) AS game
@@ -367,7 +368,7 @@ export async function castPilotAdminBallot(db,userId,email,leagueId,payload,{aut
  if(ctx.status!==200)return ctx;
  const {season,published,access}=ctx.body;
  if(!season||payload.seasonId!==season.seasonId)return result(409,{error:'Active season changed; refresh before voting'});
- if(!['commissioner','manager'].includes(access.league.role))return result(404,{error:'League management not available'});
+ if(!isLeagueAdminRole(access.league.role))return result(404,{error:'League management not available'});
  const match=findMatch(published,payload);
  if(!match)return result(404,{error:'Published fixture match not found'});
  const completed=automatic?await completedGames(db,userId,email,leagueId,season):null;
@@ -383,7 +384,7 @@ export async function castPilotAdminBallot(db,userId,email,leagueId,payload,{aut
  INSERT INTO sbl_mvp_ballots(league_id,season_id,week,home_team,away_team,voter_id,voter_role,first_pick,second_pick,third_pick)
  SELECT w.league_id,w.season_id,w.week,w.home_team,w.away_team,?,'admin',?,?,?
  FROM sbl_mvp_matches w JOIN league_seasons s ON s.id=w.season_id AND s.league_id=w.league_id AND s.status='active'
- JOIN league_members lm ON lm.league_id=w.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('commissioner','manager')
+ JOIN league_members lm ON lm.league_id=w.league_id AND lm.user_id=? AND lm.status='active' AND lm.role IN ('owner','admin','commissioner','manager')
  WHERE w.league_id=? AND w.season_id=? AND w.week=? AND w.home_team=? AND w.away_team=? AND w.voting_open=1 AND s.data=?
  AND EXISTS(SELECT 1 FROM lamina_mvp_assignments a WHERE a.league_id=w.league_id AND a.season_id=w.season_id AND a.week=w.week AND a.home_team=w.home_team AND a.away_team=w.away_team AND a.admin_id=lm.user_id)
  AND NOT EXISTS(SELECT 1 FROM franchise_assignments fa JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE fa.league_id=w.league_id AND fa.user_id=lm.user_id AND fa.status='active' AND lower(trim(f.name)) IN(lower(trim(w.home_team)),lower(trim(w.away_team))))

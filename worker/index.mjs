@@ -93,7 +93,8 @@ export default {
     if (url.pathname === '/api/pilot/admin/access' ||
         url.pathname === '/api/pilot/admin/site' ||
         url.pathname.startsWith('/api/pilot/admin/overview/') ||
-        url.pathname.startsWith('/api/pilot/admin/data-health/')) {
+        url.pathname.startsWith('/api/pilot/admin/data-health/') ||
+        url.pathname.startsWith('/api/pilot/admin/permissions/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');
       const { handlePilotAdmin } = await import('./lamina-admin.mjs');
       return handlePilotAdmin(request, env, ctx, getPilotSession);

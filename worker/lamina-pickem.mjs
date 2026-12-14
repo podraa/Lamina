@@ -8,7 +8,7 @@ export const PICKEM_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_pickem (\n league_
 
 // One eligibility policy for directory and atomic writes. Site admins must
 // still be active members of this league; a role is not a franchise.
-export const PICKEM_ADMIN_SQL="(m.role IN ('commissioner','manager') OR EXISTS(SELECT 1 FROM site_admins sa WHERE sa.user_id=m.user_id AND lower(trim(sa.status))='active' AND lower(trim(sa.role)) IN ('admin','super_admin','superadmin')))";
+export const PICKEM_ADMIN_SQL="(m.role IN ('owner','admin','commissioner','manager') OR EXISTS(SELECT 1 FROM site_admins sa WHERE sa.user_id=m.user_id AND lower(trim(sa.status))='active' AND lower(trim(sa.role)) IN ('admin','super_admin','superadmin')))";
 export const PICKEM_ELIGIBLE_SQL=`(${PICKEM_ADMIN_SQL} OR EXISTS(SELECT 1 FROM league_season_memberships sm JOIN franchise_assignments fa ON fa.league_id=sm.league_id AND fa.user_id=sm.user_id AND fa.status='active' JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active' WHERE sm.league_id=m.league_id AND sm.user_id=m.user_id AND sm.season_id=SEASON_REF AND sm.status='participating'))`;
 const roundWeek=(r)=>`CAST(trim(replace(lower(CAST(json_extract(${r}.replay_data,'$.week') AS TEXT)),'week','')) AS INTEGER)`;
 const completed=(r)=>`${r}.league_id IS NOT NULL AND ${r}.season_id IS NOT NULL AND ${roundWeek(r)}>0 AND length(trim(COALESCE(json_extract(${r}.replay_data,'$.winner'),'')))>0 AND lower(json_extract(${r}.replay_data,'$.winner')) IN (lower(json_extract(${r}.replay_data,'$.players.p1')),lower(json_extract(${r}.replay_data,'$.players.p2')))`;
