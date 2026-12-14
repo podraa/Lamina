@@ -717,6 +717,23 @@ function render(root,data,u,{analysisOnly=false}={}){
      if(type!=='all'&&dex&&!dex.dex)result.append(el('p','muted small','Type reference data is unavailable.'));else if(type!=='all'&&rows.some(m=>window.SBL.laminaFaFilters.matches({name:m.species},{type,move:'',ability:'',stat:''},dex)===null))result.append(el('p','muted small','Some Pokémon lack type reference data and are excluded.'));
    });
  }
+ function priorRankSample(sample){
+   if(sourceIncomplete||sample.length<2||!sample.every(g=>g.winner&&Number.isFinite(g.uploadtime)&&g.uploadtime>0))return null;
+   const latest=Math.max(...sample.map(g=>g.uploadtime));
+   return sample.filter(g=>g.uploadtime===latest).length===1?sample.filter(g=>g.uploadtime<latest):null;
+ }
+ function rankChanges(rows,previous,identity){
+   if(!previous)return null;
+   const keys=rows.map(identity),old=previous.map(identity);
+   if(new Set(keys).size!==keys.length||new Set(old).size!==old.length)return null;
+   const ranks=new Map(old.map((k,i)=>[k,i+1]));
+   return new Map(keys.map((k,i)=>[k,ranks.has(k)?ranks.get(k)-i-1:null]));
+ }
+ function movementCell(i,changes,key){
+   const rank=el('span','stat-rank-index',String(i+1)),delta=changes?.get(key);
+   if(delta!==undefined&&delta!==0){const marker=el('small','stat-rank-movement',delta===null?'NEW':delta>0?'▲'+delta:'▼'+Math.abs(delta));marker.dataset.direction=delta===null?'new':delta>0?'up':'down';rank.append(marker);}
+   return rank;
+ }
  function luckBoard(parent){
    const result=section(parent,'Luckiest','Recorded luck points are not yet adjusted for opportunities. Different scoring methods are kept separate.');
    const models=luckGroups(games);
@@ -728,7 +745,10 @@ function render(root,data,u,{analysisOnly=false}={}){
      if(controls.order.value==='asc')rows.reverse();
      result.append(el('p','small muted',model.label+' · '+model.games.length+' of '+games.length+' battles. Recorded points only; no opportunity adjustment. Battle sides are ranked individually, not added together.'));
      const name=m=>m.species?append(monLabel(m,()=>profile({species:m.species,formId:m.formId||ident(m.species),teams:m.teams},model.games)),el('small','muted',' · '+m.teams.join(', '))):m.id?btn(m.label,()=>{const g=model.games.find(x=>x.id===m.id);if(g)summary(g);}):btn(m.label,()=>teamPanel(m.label));
-     table(result,['#','Name','Recorded points','Crits landed','Attacks dodged','Battles','Point contributions'],rows.map((m,i)=>[i+1,name(m),format(m.score,2),numeric(m.crits),numeric(m.dodges),m.games,pointsDetail(m)]));
+     const prior=priorRankSample(model.games),identity=m=>JSON.stringify([m.id||null,m.teams,m.formId||null,m.label]);
+     const previous=prior?(mode==='game'?luckBattleSides(prior):aggregateLuck(prior,mode)):null;if(previous&&controls.order.value==='asc')previous.reverse();
+     const changes=rankChanges(rows,previous,identity);
+     table(result,['#','Name','Recorded points','Crits landed','Attacks dodged','Battles','Point contributions'],rows.map((m,i)=>[movementCell(i,changes,identity(m)),name(m),format(m.score,2),numeric(m.crits),numeric(m.dodges),m.games,pointsDetail(m)]));
      reveal(result,'More recorded event counts',b=>table(b,['Name','Low-accuracy hits','Flinches caused','Confusion self-hits','Consecutive Protect','Full paralysis','Sleep turns','Freeze turns'],rows.map(m=>[name(m),numeric(m.lowAccuracyHits),numeric(m.flinches),numeric(m.confusionSelfHits),numeric(m.protectSuccesses),numeric(m.fullParalysis),numeric(m.sleepTurns),numeric(m.freezeTurns)])));
    });
  }
@@ -736,7 +756,8 @@ function render(root,data,u,{analysisOnly=false}={}){
    const result=section(parent,'Misc','Battle records and unusual events from the original parser.');
    const controls=fields(parent,[['stat','Statistic',definitions.map((d,i)=>[String(i),d[0]+' · '+d[1]])],['sort','Order',[['desc','Highest first'],['asc','Lowest first']]]],'misc');parent.append(result);
    watch(controls,()=>{const d=definitions[Number(controls.stat.value)]||definitions[0],rows=rankMisc(games,d);if(controls.sort.value==='asc')rows.reverse();result.replaceChildren();result.append(el('h3','',d[1]),el('p','muted small',d[4]));
-     table(result,['#','Record','Value'],rows.map((m,i)=>[i+1,m.id?btn(m.label,()=>{const g=games.find(x=>x.id===m.id);if(g)summary(g);}):m.species?append(monLabel({species:m.species,teams:m.team?[m.team]:[]},()=>profile({species:m.species,formId:m.formId||ident(m.species),teams:m.team?[m.team]:[]},games)),el('small','muted',m.team?' · '+m.team:'')):m.label,m.display??format(m.value,Number.isInteger(m.value)?0:1)]));
+     const prior=games.every(g=>g.misc)?priorRankSample(games):null,previous=prior?rankMisc(prior,d):null;if(previous&&controls.sort.value==='asc')previous.reverse();const identity=m=>JSON.stringify([m.id||null,m.team||null,m.formId||null,m.label]),changes=rankChanges(rows,previous,identity);
+     table(result,['#','Record','Value'],rows.map((m,i)=>[movementCell(i,changes,identity(m)),m.id?btn(m.label,()=>{const g=games.find(x=>x.id===m.id);if(g)summary(g);}):m.species?append(monLabel({species:m.species,teams:m.team?[m.team]:[]},()=>profile({species:m.species,formId:m.formId||ident(m.species),teams:m.team?[m.team]:[]},games)),el('small','muted',m.team?' · '+m.team:'')):m.label,m.display??format(m.value,Number.isInteger(m.value)?0:1)]));
    });
  }
  function flowBoard(parent){
