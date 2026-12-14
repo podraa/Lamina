@@ -380,7 +380,7 @@ function render(root,data,u,{analysisOnly=false}={}){
    const select=key=>{const item=items.find(x=>x[0]===key);if(!item)return;for(const [id,b] of buttons)b.setAttribute('aria-pressed',String(id===key));content.replaceChildren();item[2](content);const scroll=parent.closest('.stat-dialog-body');if(scroll)scroll.scrollTop=0;};
    for(const [key,label] of items){const b=btn(label,()=>select(key),'stat-analysis-tab');b.type='button';buttons.set(key,b);nav.append(b);}parent.append(nav,content);select(items.some(x=>x[0]===initial)?initial:items[0][0]);return select;
  }
- function rankRows(parent,rows,key,selection,showValue){
+ function rankRows(parent,rows,key,selection,showValue,movement=null){
    if(!rows.length){childrenEmpty(parent,'No statistics for this selection','');return;}
    const list=el('div','stat-ranked-list stat-direct-ranks'),header=el('div','stat-ranked-columns');
    const metricLabel=({diff:'K − D',damageDealt:'Damage',dpg:'Damage / game',directDamage:'Direct',indirectDamage:'Indirect',damageHealed:'Own HP restored',healingProvided:'Healing caused',assists:'Assists'})[key]||'Value';
@@ -392,7 +392,10 @@ function render(root,data,u,{analysisOnly=false}={}){
      metric.append(el('strong','stat-rank-value',String(showValue(m))));
      if(max>0){const track=el('span','stat-rank-meter'),fill=el('span','stat-rank-meter-fill');fill.style.width=Math.max(0,Math.min(100,100*numeric(m[key])/max))+'%';track.append(fill);metric.append(track);}
      copy.append(el('small','stat-phone-rank-meta',m.games+' games · '+m.kills+'/'+m.deaths+'/'+m.assists+' K/D/A'));
-     head.append(el('span','stat-rank-index',String(i+1)),identity,el('span','stat-rank-games',String(m.games)),el('span','stat-rank-kda',m.kills+' / '+m.deaths+' / '+m.assists),metric,el('span','stat-rank-chevron','›'));list.append(head);
+     const rank=el('span','stat-rank-index',String(i+1));
+     const delta=movement?.get(JSON.stringify([m.teams[0],m.formId]));
+     if(movement&&delta!==undefined){const marker=el('small','stat-rank-movement',delta===null?'NEW':delta>0?'▲'+delta:delta<0?'▼'+Math.abs(delta):'');marker.dataset.direction=delta===null?'new':delta>0?'up':delta<0?'down':'same';marker.title=delta===null?'New ranked entry':delta===0?'Unchanged rank':(delta>0?'Up ':'Down ')+Math.abs(delta)+' places';rank.append(marker);}
+     head.append(rank,identity,el('span','stat-rank-games',String(m.games)),el('span','stat-rank-kda',m.kills+' / '+m.deaths+' / '+m.assists),metric,el('span','stat-rank-chevron','›'));list.append(head);
    });parent.append(list);
  }
  function profile(m,selectedGames=games){
@@ -699,7 +702,18 @@ function render(root,data,u,{analysisOnly=false}={}){
          tile.append(icon('taken',m.species),copy);if(!m.unrecorded)tile.append(el('strong','analytics-directory-kda',m.kills+' / '+m.deaths+' / '+m.assists));directory.append(tile);
        }
        if(!filtered.length)childrenEmpty(directory,'No matching Pokémon','');result.append(directory);reveal(result,'Full sortable statistics',b=>table(b,headers,filtered.map(values)));
-     }else{const valid=filtered.filter(m=>metricKnown(m,sortKey)),partial=incompletePerformance(filtered,sortKey);result.append(el('p','stat-rank-hint','Select any Pokémon to open its analysis. Bars compare positive scores with the leader.'));rankRows(result,valid,sortKey,selection,m=>sortKey==='diff'?((m.diff>0?'+':'')+m.diff):mode==='damage'?dmg(m,sortKey)+'%':m.assists);if(partial.length){result.append(el('h3','','Incomplete records (not ranked)'),el('p','stat-status-note','These Pokémon remain visible. Recorded subtotals are not complete season totals and are not ranked against complete records. N/A means no comparable total is available.'));table(result,['Pokémon','Franchise','Games','Recorded subtotal','Coverage'],partial.map(m=>[name(m),m.teams.join(', '),m.games,metricRecorded(m,sortKey)?format(m[sortKey],1)+'%':'N/A','Partial or unavailable']));}reveal(result,'Full sortable statistics',b=>table(b,headers,filtered.map(values)));}
+     }else{const valid=filtered.filter(m=>metricKnown(m,sortKey)),partial=incompletePerformance(filtered,sortKey);result.append(el('p','stat-rank-hint','Select any Pokémon to open its analysis. Bars compare positive scores with the leader.'));const identity=m=>JSON.stringify([m.teams[0],m.formId]);
+     let movement=null;
+     if(!sourceIncomplete&&selection.length>1&&selection.every(g=>g.winner&&Number.isFinite(g.uploadtime)&&g.uploadtime>0)){
+       const latest=Math.max(...selection.map(g=>g.uploadtime));
+       if(selection.filter(g=>g.uploadtime===latest).length===1){
+         const previous=rankedPerformance(selection.filter(g=>g.uploadtime<latest),sortKey).filter(m=>(!q||[m.species,...m.teams].join(' ').toLowerCase().includes(q))&&(type==='all'||window.SBL?.laminaFaFilters?.matches({name:m.species},{type,move:'',ability:'',stat:''},dex)===true));
+         const ranks=new Map(previous.map((m,i)=>[identity(m),i+1]));
+         movement=new Map(valid.map((m,i)=>[identity(m),ranks.has(identity(m))?ranks.get(identity(m))-i-1:null]));
+         result.append(el('p','small muted','Rank movement since the latest recorded battle in this selection.'));
+       }
+     }
+     rankRows(result,valid,sortKey,selection,m=>sortKey==='diff'?((m.diff>0?'+':'')+m.diff):mode==='damage'?dmg(m,sortKey)+'%':m.assists,movement);if(partial.length){result.append(el('h3','','Incomplete records (not ranked)'),el('p','stat-status-note','These Pokémon remain visible. Recorded subtotals are not complete season totals and are not ranked against complete records. N/A means no comparable total is available.'));table(result,['Pokémon','Franchise','Games','Recorded subtotal','Coverage'],partial.map(m=>[name(m),m.teams.join(', '),m.games,metricRecorded(m,sortKey)?format(m[sortKey],1)+'%':'N/A','Partial or unavailable']));}reveal(result,'Full sortable statistics',b=>table(b,headers,filtered.map(values)));}
      if(type!=='all'&&dex&&!dex.dex)result.append(el('p','muted small','Type reference data is unavailable.'));else if(type!=='all'&&rows.some(m=>window.SBL.laminaFaFilters.matches({name:m.species},{type,move:'',ability:'',stat:''},dex)===null))result.append(el('p','muted small','Some Pokémon lack type reference data and are excluded.'));
    });
  }
