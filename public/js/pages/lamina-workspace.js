@@ -2061,13 +2061,50 @@ function renderParserTestingHub(root,data){
  resultsStep.append(el('h3','','3. Review and export'),el('p','muted small','Expand a replay to inspect its numeric changes and attribution evidence.'),download,privateExport,el('p','small muted','Private review bundle includes checksum-verified original battle logs, not replay access tokens. Keep it private.'),nonLuckAudit,luckAudit,report);
  p.panel.append(imports,runStep,resultsStep);refresh();void loadSeasons();
 }
+function renderAchievementTesting(root){
+ if(!canSiteAdmin())return;
+ const p=card('Achievement Testing Hub','Read-only previews. Provisional matches are not awards.');
+ root.append(p.panel);
+ const scope=el('select'),input=el('input'),status=el('p','small muted'),results=el('div','admin-test-results');
+ for(const [value,name] of [['single','Single replay'],['historical','Historical archive'],['current','Current seasons']])scope.append(new Option(name,value));
+ input.placeholder='Showdown replay link or ID';input.setAttribute('aria-label','Replay link');scope.setAttribute('aria-label','Replay source');status.setAttribute('role','status');
+ let stopped=false;
+ const visible=()=>canSiteAdmin()&&p.panel.isConnected&&s.view==='site-admin'&&s.subview==='achievement-testing';
+ const stop=btn('Stop',()=>{stopped=true;stop.disabled=true;});stop.disabled=true;
+ const run=btn('Calculate previews',async()=>{
+  stopped=false;run.disabled=true;stop.disabled=false;results.replaceChildren();
+  let done=0,failed=0;const counts={matched:0,'not-matched':0,unresolved:0};
+  async function request(query='',payload){
+   const res=await fetch('/api/pilot/admin/parser-testing'+query,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(30000),...(payload?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}:{})});
+   if(!res.ok)throw Error('Request failed');return res.json();
+  }
+  try{
+   const ids=scope.value==='single'?[input.value.trim()]:(await request('?scope='+scope.value)).ids;
+   if(!ids?.length||!ids[0])throw Error('No replays selected');
+   for(const replay of ids){
+    if(stopped||!visible())break;
+    status.textContent='Checking '+(done+failed+1)+' / '+ids.length;
+    try{
+     const r=await request('',{action:'achievement-preview',replay});if(!visible())break;
+     const d=el('details');d.append(el('summary','',r.replayId+' | '+r.counts.matched+' matched'));
+     for(const rule of r.results){const item=el('details');item.append(el('summary','',rule.id+' | '+rule.status+(rule.provisional?' (provisional)':'')),el('pre','',JSON.stringify({side:rule.side,turn:rule.turn,reason:rule.reason,evidence:rule.evidence},null,2)));d.append(item);}
+     results.append(d);for(const k of Object.keys(counts))counts[k]+=r.counts[k];done++;
+    }catch{failed++;}
+   }
+   if(visible())status.textContent=done+' checked, '+failed+' unavailable, '+(ids.length-done-failed)+' not checked. '+counts.matched+' matched, '+counts['not-matched']+' unmatched, '+counts.unresolved+' unresolved.';
+  }catch{if(visible())status.textContent='Unable to load selected replays.';}
+  finally{run.disabled=false;stop.disabled=true;}
+ },'primary-action');
+ p.panel.append(append(el('div','toolbar'),scope,input,run,stop),status,results);
+}
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['achievement-testing','Achievement Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
+   else if(tab==='achievement-testing')renderAchievementTesting(body);
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
@@ -2252,6 +2289,7 @@ function renderSiteAdminOverview(root,data){
  const quick=el('div','admin-tool-grid');
  for(const [key,title,description,status] of [
    ['parser-testing','Parser Testing Hub','Test current-season, historical and custom replays without changing live data.','Isolated testing'],
+   ['achievement-testing','Achievement Testing Hub','Preview achievement evidence without granting awards.','Read only'],
    ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
    ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
    ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
