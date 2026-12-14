@@ -1,5 +1,6 @@
 // Site-admin-only, read-only parser tests. Never call the season import,
 // activation, reconciliation or persistence paths.
+import {calculateAchievementPreview} from './lamina-achievement-testing.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {parsers,reviewedParsers} from './generated-parsers/index.mjs';
@@ -21,6 +22,12 @@ export async function acquireTestLog(payload,{fetcher=fetch}={}){
  let raw;try{raw=testLog(await fetchReplay(full,fetcher));}catch(e){const retryable=e?.retryable===true;return {status:retryable?503:422,body:{error:e?.code?e.message:'Showdown replay unavailable',code:e?.code||'FETCH_ERROR',retryable}};}
  if(!raw)return {status:422,body:{error:'Completed replay log required',code:'INCOMPLETE_LOG',retryable:false}};
  return {status:200,body:{testOnly:true,readOnly:true,replayId:redactId(full),raw,logSha:await sha(raw.log)}};
+}
+export async function achievementTest(payload,{fetcher=fetch}={}){
+ const acquired=await acquireTestLog(payload,{fetcher});
+ if(acquired.status!==200)return acquired;
+ const {raw,replayId,logSha}=acquired.body;
+ return {status:200,body:{testOnly:true,replayId,logSha,...calculateAchievementPreview(raw.log)}};
 }
 export async function compareTest(payload,{fetcher=fetch,versions=reviewedParsers,implementations=parsers}={}){
  const a=versions.find(x=>x.version===payload?.baselineVersion&&x.sha===payload?.baselineSha),b=versions.find(x=>x.version===payload?.candidateVersion&&x.sha===payload?.candidateSha);
@@ -100,6 +107,6 @@ export async function handleParserTesting(req,env,ctx,getSession){
    return response(400,{error:'Invalid test corpus selection'});
   }
   let p;try{p=await body(req);}catch{return response(400,{error:'Invalid or oversized JSON request'});}
-  const r=p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
+  const r=p?.action==='achievement-preview'?await achievementTest(p):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
  }catch{return response(503,{error:'Parser Testing Hub unavailable'});}
 }
