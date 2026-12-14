@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import '../public/js/services/lamina-rank-movement.js';
+const {movement}=globalThis.LaminaRankMovement;
+const rows=xs=>xs.map(([id,score])=>({id,score}));
+const compare=(a,b)=>movement(rows(a),rows(b),x=>x.id,x=>x.score);
+const result=compare([['b',10],['a',8],['c',8],['d',1]],[['a',9],['b',7],['c',4]]);
+assert.deepEqual(result.get('b'),{rank:1,delta:1});
+assert.deepEqual(result.get('a'),{rank:2,delta:-1});
+assert.deepEqual(result.get('c'),{rank:2,delta:1});
+assert.deepEqual(result.get('d'),{rank:4,delta:null});
+assert.deepEqual(compare([['a',1]],[['a',1]]).get('a'),{rank:1,delta:0});
+assert.throws(()=>compare([['a',2],['a',1]],[]),/Duplicate/);
+console.log('Leaderboard movement tests passed');
