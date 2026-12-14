@@ -20,6 +20,7 @@ export default {
       const headers=new Headers(asset.headers);headers.set('cache-control','no-store');headers.set('referrer-policy','no-referrer');
       return new Response(asset.body,{status:asset.status,headers});
     }
+    if (url.pathname === '/api/pilot/analysis-replay') {const {handleAnalysisReplay}=await import('./lamina-analysis-replay.mjs');return handleAnalysisReplay(request,env,ctx);}
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
         status: 'ok', release: 'CP4.200', workspaceRelease: WORKSPACE_RELEASE, migrationStage: 'auth-pilot-not-cutover', recoveryRelease:'CP4.251',
