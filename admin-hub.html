@@ -126,7 +126,11 @@
       </div>
       <div id="changeLogTable" class="change-log-list"></div>
     </section>
-  </main>
+  <section class="site-admin-section" id="achievementTestingSection">
+<h2>Achievement Testing Hub</h2><p class="site-admin-muted">Read-only preview. Provisional matches are not awards. Unresolved means evidence is insufficient.</p>
+<div class="test-account-form"><div><label for="achievementScope">Replay source</label><select id="achievementScope"><option value="single">Single replay</option><option value="historical">Historical archive</option><option value="current">Current seasons</option></select></div><div><label for="achievementReplay">Single replay link</label><input id="achievementReplay" type="text" autocomplete="off"></div><div><button id="achievementRun" class="site-admin-button primary" type="button">Calculate previews</button> <button id="achievementStop" class="site-admin-button" type="button" disabled>Stop</button></div></div>
+<p id="achievementStatus" role="status"></p><div id="achievementResults"></div></section>
+</main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
 <script src="js/sbl-supabase.js" defer></script>
@@ -142,5 +146,6 @@
 <script src="js/services/active-parser.js?v=cp4164" defer></script>
 <script src="js/pages/parser-registry.js?v=cp4174" defer></script>
 <script src="js/pages/site-replay-oversight.js?v=cp4145" defer></script>
+<script src="js/pages/achievement-testing.js?v=1" defer></script>
 </body>
 </html>
