@@ -382,3 +382,10 @@
 .health-overview-breakdown>p{margin:0}
 .health-overview-unassigned{white-space:normal;text-align:left;margin-top:8px}
 .health-overview-leaders .stat-reveal{margin:8px 0}.health-overview-leaders .stat-reveal-content{padding:0}
+
+/* Compact rank movement, with direction conveyed by text as well as colour. */
+.stat-rank-index .stat-rank-movement{display:block;font-size:.65rem;line-height:1.15;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stat-rank-movement[data-direction="up"]{color:#258653}
+.stat-rank-movement[data-direction="down"]{color:#d45b5b}
+.stat-rank-movement[data-direction="new"]{color:inherit;font-size:.55rem}
+.stat-rank-movement[data-direction="same"]{display:none}
