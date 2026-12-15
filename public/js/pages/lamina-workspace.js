@@ -1379,7 +1379,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
  function syncPresenceControl(){
  const control=$('presenceSharing');if(!control)return;
  const enabled=sharingPresence(),notice=$('presenceNotice'),description=$('presenceDescription');
- if(notice)notice.hidden=!s.profile?.accountId;
+ if(notice)notice.hidden=!s.profile?.accountId||store.get(accountKey('presence-disclosed'),'no')==='yes';
  control.hidden=!s.profile?.accountId;control.textContent=enabled?'Turn off':'Turn on';control.setAttribute('aria-label',enabled?'Turn off online activity sharing':'Turn on online activity sharing');control.setAttribute('aria-pressed',String(enabled));
  if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins.':'Online activity sharing is off.';
  }
@@ -1409,6 +1409,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
  }
  function installPresence(){
  $('presenceSharing')?.addEventListener('click',()=>void togglePresence());
+ $('presenceDismiss')?.addEventListener('click',()=>{if(!s.profile?.accountId)return;store.set(accountKey('presence-disclosed'),'yes');syncPresenceControl();});
  if(presenceTimer===null)presenceTimer=setInterval(()=>void pulsePresence(),45000);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void pulsePresence(true);});
  window.addEventListener('storage',e=>{if(s.profile?.accountId&&e.key===accountKey('presence-sharing')){syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}});
@@ -1433,6 +1434,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
  paintMotion();motionRow.append(motionCopy,motionToggle);
  sprite.panel.append(choices,motionRow);shell.append(identity.panel,sprite.panel);root.append(shell);
  renderPaletteLibrary(root);
+ const presence=card('Online activity sharing','Your online status and current general section are visible to site admins when sharing is enabled.');const presenceButton=btn('',async()=>{await togglePresence();paintPresence();});function paintPresence(){const enabled=sharingPresence();presenceButton.textContent=enabled?'Turn off':'Turn on';presenceButton.setAttribute('aria-pressed',String(enabled));}paintPresence();presence.panel.append(presenceButton);root.append(presence.panel);
  const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());try{const prefix=notesKey()+'|';for(const k of Object.keys(localStorage))if(k.startsWith(prefix))store.remove(k);}catch{}void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
 }
 function renderPaletteLibrary(root){
