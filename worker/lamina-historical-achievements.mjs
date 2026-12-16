@@ -2,13 +2,23 @@ import {executeAwardProjection,awardProjectionSummary} from './lamina-achievemen
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
 import {deriveVerifiedDurationAwards,publicReplayId} from './lamina-battle-achievements.mjs';
 const response=(status,body)=>({status,body});
-const missing=e=>/no such table: (historical_battle_achievement_evaluations|sbl_legacy_replays|sbl_legacy_username_mappings)/i.test(String(e?.message));
+const missing=e=>/no such table: (historical_battle_achievement_evaluations|battle_achievement_evaluations|sbl_legacy_replays|sbl_legacy_username_mappings)/i.test(String(e?.message));
 const key=x=>String(x??'').trim().toLowerCase();
 const canonicalSql=column=>`(CASE WHEN substr(${column},-2)='pw' AND substr(${column},-34,1)='-' THEN substr(${column},1,length(${column})-34) ELSE ${column} END)`;
 const archiveId=canonicalSql('r.replay_id');
 const sourceMatches=`r.league_id=h.league_id AND r.legacy_season_id=h.legacy_season_id AND r.replay_id=h.source_id`;
 const mappingGate=(side)=>`(SELECT COUNT(*) FROM sbl_legacy_username_mappings m WHERE m.league_id=h.league_id AND m.legacy_season_id=h.legacy_season_id AND m.status='approved' AND lower(trim(m.showdown_username))=lower(trim(h.${side}_name)))=1 AND EXISTS(SELECT 1 FROM sbl_legacy_username_mappings m WHERE m.league_id=h.league_id AND m.legacy_season_id=h.legacy_season_id AND m.status='approved' AND lower(trim(m.showdown_username))=lower(trim(h.${side}_name)) AND m.account_user_id=h.${side}_user_id)`;
-const noDuplicate=`NOT EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=h.league_id AND ${archiveId}=h.replay_id) AND NOT EXISTS(SELECT 1 FROM replays r WHERE r.league_id=h.league_id AND ${archiveId}=h.replay_id)`;
+// A replay copied into a demonstrably closed season may still be awarded from
+// the authoritative legacy archive. Unknown season states, active replays,
+// contradictory stored players, and any existing current-ledger row block it.
+const closedCopy=table=>`NOT EXISTS(SELECT 1 FROM ${table} r LEFT JOIN league_seasons s ON s.id=r.season_id AND s.league_id=r.league_id WHERE r.league_id=h.league_id AND ${archiveId}=h.replay_id AND (
+ s.id IS NULL OR s.status NOT IN ('closed','completed','archived') OR s.status IS NULL
+ OR CASE WHEN json_valid(r.replay_data) THEN
+ COALESCE(lower(trim(json_extract(r.replay_data,'$.players.p1'))),'')<>lower(trim(h.p1_name))
+ OR COALESCE(lower(trim(json_extract(r.replay_data,'$.players.p2'))),'')<>lower(trim(h.p2_name))
+ ELSE 1 END
+ ))`;
+const noDuplicate=`${closedCopy('league_replays')} AND ${closedCopy('replays')} AND NOT EXISTS(SELECT 1 FROM battle_achievement_evaluations e WHERE e.league_id=h.league_id AND e.replay_id=h.replay_id)`;
 const provenance=`(SELECT COUNT(*) FROM sbl_legacy_replays r WHERE r.league_id=h.league_id AND ${archiveId}=h.replay_id)=1 AND EXISTS(SELECT 1 FROM sbl_legacy_replays r WHERE ${sourceMatches}) AND ${mappingGate('p1')} AND ${mappingGate('p2')} AND ${noDuplicate}`;
 
 export async function historicalAwardIds(db,leagueId){

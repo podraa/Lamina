@@ -8,7 +8,7 @@ const parsed={players:{p1:'A',p2:'B'},winner:'A',teamRoster:{p2:['Pikachu']},mon
 test('archive awards persist for approved former coaches and suppress changed mappings or current duplicates',async()=>{
  const sql=new DatabaseSync(':memory:');
  try{
- sql.exec("CREATE TABLE leagues(id TEXT PRIMARY KEY); INSERT INTO leagues VALUES('L'); CREATE TABLE sbl_legacy_replays(league_id TEXT,legacy_season_id TEXT,replay_id TEXT,replay_url TEXT); CREATE TABLE sbl_legacy_username_mappings(league_id TEXT,legacy_season_id TEXT,status TEXT,showdown_username TEXT,account_user_id TEXT); CREATE TABLE league_replays(league_id TEXT,replay_id TEXT); CREATE TABLE replays(league_id TEXT,replay_id TEXT);");
+ sql.exec("CREATE TABLE leagues(id TEXT PRIMARY KEY); INSERT INTO leagues VALUES('L'); CREATE TABLE sbl_legacy_replays(league_id TEXT,legacy_season_id TEXT,replay_id TEXT,replay_url TEXT); CREATE TABLE sbl_legacy_username_mappings(league_id TEXT,legacy_season_id TEXT,status TEXT,showdown_username TEXT,account_user_id TEXT); CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,status TEXT); CREATE TABLE league_replays(league_id TEXT,replay_id TEXT,season_id TEXT,replay_data TEXT); CREATE TABLE replays(league_id TEXT,replay_id TEXT,season_id TEXT,replay_data TEXT); CREATE TABLE battle_achievement_evaluations(league_id TEXT,replay_id TEXT);");
  sql.exec(readFileSync(new URL('../d1/011_historical_battle_achievements.sql',import.meta.url),'utf8'));
  sql.prepare('INSERT INTO sbl_legacy_replays VALUES(?,?,?,?)').run('L','old',id,null);
  sql.exec("INSERT INTO sbl_legacy_username_mappings VALUES('L','old','approved','A','former'),('L','old','approved','B','other');");
@@ -24,9 +24,23 @@ test('archive awards persist for approved former coaches and suppress changed ma
  sql.exec("UPDATE sbl_legacy_username_mappings SET status='pending' WHERE showdown_username='A'");
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,409);
- sql.exec("UPDATE sbl_legacy_username_mappings SET status='approved'; INSERT INTO league_replays VALUES('L','gen9-test-123');");
+ sql.exec("UPDATE sbl_legacy_username_mappings SET status='approved'; INSERT INTO league_replays(league_id,replay_id) VALUES('L','gen9-test-123');");
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,409);
+ assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
+ // A closed-season copy is safe only with exact matching participants.
+ sql.exec("INSERT INTO league_seasons VALUES('old-season','L','archived');");
+ sql.prepare('UPDATE league_replays SET season_id=?,replay_data=?').run('old-season',JSON.stringify(parsed));
+ assert.equal((await readHistoricalAwards(db,'L','former')).length,1);
+ assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,200);
+ sql.prepare('UPDATE league_replays SET replay_data=?').run(JSON.stringify({...parsed,players:{p1:'wrong',p2:'B'}}));
+ assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
+ assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
+ sql.prepare('UPDATE league_replays SET replay_data=?').run(JSON.stringify(parsed));
+ sql.exec("UPDATE league_seasons SET status='active'");
+ assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
+ sql.exec("UPDATE league_seasons SET status='archived'; INSERT INTO battle_achievement_evaluations VALUES('L','gen9-test-123');");
+ assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
  }finally{sql.close();}
 });

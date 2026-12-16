@@ -42,3 +42,7 @@ All 115 previously implemented conditions now have award paths (85 promoted). Th
 ## Production dry-run and release safety
 
 The full 115-rule implementation passed CI (49907382713). Added admin-only dry-run actions for current and historical official replays. They use the exact source and coach-mapping SELECT from the atomic ledger writer without inserting anything, return aggregate evidence status, and default on in the testing hub. Launch requires both award stores and at least one recorded award; this is a minimum guard, not a certification of complete backfill. Full private-corpus writer execution, production dry-run, actual backfill and public launch are still outstanding. The archive overlap with closed-season replay stores remains a known blocker to check before backfill.
+
+## Closed-season archive overlap
+
+A legacy archive replay is no longer rejected merely for having a matching copy in a demonstrably closed, completed or archived season. Approved season-specific mappings remain mandatory. Active/unknown season copies, conflicting stored players or an existing current-ledger evaluation still suppress the historical award, preventing duplicates. Unknown production season status values remain fail-closed. Added regression tests for all cases; awaiting CI and actual archive dry run.
