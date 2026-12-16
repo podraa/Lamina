@@ -511,14 +511,14 @@ function renderCoachAchievements(root,data){
  for(const rule of data?.definitions||[]){
   const awards=(data.awards||[]).filter(a=>a.achievementId===rule.id);
   const item=el('details');item.append(el('summary','',rule.name+' · '+(data.preview?'Preview':awards.length?'Unlocked ('+awards.length+')':data.complete?'Locked':'Not yet recorded')),el('p','muted',rule.description));
-  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+award.turn+' turns · '+award.replayId));
+  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+(award.evidenceKind==='same-turn-interaction'?'Turn '+award.turn:award.turn+' turns')+' · '+award.replayId));
   p.panel.append(item);
  }
  if(data?.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));
 }
 // Layout-only simulation; real account and server permissions are unchanged.
 function myTeamPreviewData(data,mode,teamId){
- const catalog=data.achievements?{...data.achievements,awards:[],complete:false,preview:true}:null;
+ const catalog=data.achievements?{...data.achievements,definitions:(data.achievements.definitions||[]).filter(r=>!r.secret),awards:[],complete:false,preview:true}:null;
  if(mode==='spectator')return {...data,activeFranchise:null,season:data.season?{...data.season,myParticipationStatus:'not_recorded'}:null,rosterStatus:'no_active_franchise',roster:[],rosterPoints:0,preferences:null,performance:null,mvp:null,achievements:catalog,layoutPreview:true};
  if(mode!=='coach')return data;
  const t=(data.previewRosters?.teams||[]).find(t=>t.franchise?.participation==='participating'&&t.franchise?.franchiseId===teamId);
@@ -550,7 +550,8 @@ function renderTeamPage(root,data){
   root.append(p.panel);
  }
  if(!shown){childrenEmpty(root,'No participating franchise available','Publish a participating roster to preview a coach layout.');return;}
- pageTabs(root,[['overview','Roster'],['achievements','Achievements'],['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
+ const achievementsVisible=shown.achievements?.published===true||canSiteAdmin();
+ pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
    if(tab==='overview')renderTeam(body,shown);
    else if(tab==='achievements')renderCoachAchievements(body,shown.achievements);
    else if(shown.layoutPreview)childrenEmpty(body,tab==='mvp'?'MVP voting preview':'Account preview','Private ballots and account settings are not available in layout preview. No changes can be submitted.');
@@ -2124,7 +2125,7 @@ function renderAchievementTesting(root){
  if(!canSiteAdmin())return;
  const p=card('Achievement Testing Hub','Read-only previews. Provisional matches are not awards.');
  root.append(p.panel);
- const awardPanel=card('Record verified battle awards','Site administrators can record the three duration achievements for an official current-season replay. Preview-only and historical records are not published.');
+ const awardPanel=card('Record verified battle awards','Site administrators can record verified battle achievements for an official current-season replay. Provisional rules and historical records are not recorded here.');
  root.append(awardPanel.panel);
  const leagueSelect=el('select'),awardInput=el('input'),awardStatus=el('p','small muted');awardInput.placeholder='Official replay link or ID';awardInput.setAttribute('aria-label','Official replay');leagueSelect.setAttribute('aria-label','League');awardStatus.setAttribute('role','status');
  const awardResults=el('div','admin-test-results');let awardStopped=false,awardBusy=false;
@@ -2137,7 +2138,7 @@ function renderAchievementTesting(root){
  }
  async function runAwards(bulk){
   const league=leagueSelect.value;
-  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||!confirm(bulk?'Record verified duration awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?'))return;
+  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||!confirm(bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?'))return;
   awardBusy=true;awardStopped=false;recordButton.disabled=bulkButton.disabled=leagueSelect.disabled=awardInput.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
   let checked=0,failed=0,total=0;
   try{
@@ -2236,7 +2237,7 @@ async function applyReleaseSpotlight(){
 }
 function renderReleaseSpotlightAdmin(root){
  if(!canSiteAdmin())return;
- const p=card('Release spotlight','Show the achievements launch to every signed-in member once per launch, across devices. This is separate from deploying the feature.');
+ const p=card('Release spotlight','Publish the achievement gallery to all members and show the launch announcement once per account. Stopping the spotlight does not hide the published gallery.');
  const status=el('p','small muted','Checking launch status…');status.setAttribute('role','status');let data=null,busy=false;
  const valid=()=>canSiteAdmin()&&p.panel.isConnected&&s.view==='site-admin';
  const preview=btn('Preview announcement',()=>{if(data?.spotlight)void showReleaseSpotlight(data,{preview:true});});
@@ -2250,7 +2251,7 @@ function renderReleaseSpotlightAdmin(root){
  async function load(){try{const x=await spotlightRequest(spotlightAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
  async function change(action){
   if(busy||!data?.ready||!valid())return;
-  if(!confirm(action==='publish'?'Show this spotlight to all users on their next workspace visit, including users who saw a previous launch?':'Stop showing this spotlight to users who have not seen it?'))return;
+  if(!confirm(action==='publish'?'Publish the achievement gallery and show this spotlight to all users on their next workspace visit, including users who saw a previous launch?':'Stop showing this spotlight to users who have not seen it?'))return;
   busy=true;paint();let error='';
   try{const x=await spotlightRequest(spotlightAdminPath,{action,generation:data.generation,confirm:true});if(!x.saved)throw Error('Launch not saved');}
   catch(e){error=safeMsg(e);}

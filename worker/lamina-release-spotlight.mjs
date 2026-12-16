@@ -6,6 +6,12 @@ const missing=e=>/no such table: (lamina_release_spotlight(?:_seen)?|battle_achi
 export const SPOTLIGHT=Object.freeze({feature:'achievements',title:'Achievements have arrived',description:'Your battles now contribute to a coach achievement history. Explore the first verified battle awards in My Team, including speedruns and marathon battles. More achievements and historical records will be added as they are verified.',actionLabel:'Explore achievements'});
 const generationOk=n=>Number.isSafeInteger(n)&&n>=0;
 
+// Once publicly launched, stopping the announcement does not hide the gallery.
+export async function achievementReleasePublished(db){
+ try{const r=await db.prepare('SELECT generation FROM lamina_release_spotlight WHERE singleton=1').bind().first();return Number(r?.generation)>0;}
+ catch(e){if(missing(e))return false;throw e;}
+}
+
 export async function spotlightState(db,userId,{admin=false}={}){
  try{
   const row=await db.prepare(`SELECT s.generation,s.active,s.published_at AS publishedAt,

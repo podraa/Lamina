@@ -17,4 +17,4 @@ test('coach preview uses published participating roster only',()=>{
 test('preview controls require super admin and signature actions are disabled',()=>{
  assert.match(js,/allowed=actualSiteAdmin\(\)/);assert.match(js,/if\(!actualSiteAdmin\(\)\)return;state.layoutPreview/);assert.match(js,/if\(data.layoutPreview\)\{[\s\S]*?change.disabled=clear.disabled=true/);
 });
-test('achievements tab is not gated on membership participation',()=>assert.match(js,/pageTabs\(root,\[\['overview','Roster'\],\['achievements','Achievements'\]/));
+test('achievement tab is visible after publication or in actual admin mode, independent of participation',()=>{assert.match(js,/const achievementsVisible=shown\.achievements\?\.published===true\|\|canSiteAdmin\(\)/);assert.match(js,/achievementsVisible\?\[\['achievements','Achievements'\]\]/);});

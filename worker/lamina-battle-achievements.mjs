@@ -1,10 +1,11 @@
-import {deriveBattleAwards} from './lamina-achievement-awards.mjs';
+import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
 import {fetchReplay,replayId} from './lamina-replay-import.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
+import {achievementReleasePublished} from './lamina-release-spotlight.mjs';
 
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const norm=x=>String(x??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -27,7 +28,8 @@ const missingTable=e=>/no such table: battle_achievement_evaluations/i.test(Stri
 export const BATTLE_ACHIEVEMENTS=Object.freeze([
  {id:'G04',name:'Speedrun Any%',description:'Win a battle in fewer than 10 turns.'},
  {id:'G05',name:'Overtime',description:'Win a battle after more than 50 turns.'},
- {id:'G06',name:'This Meeting Could Have Been an Email',description:'Win a battle after more than 100 turns.'}
+ {id:'G06',name:'This Meeting Could Have Been an Email',description:'Win a battle after more than 100 turns.'},
+ ...VERIFIED_INTERACTION_RULES
 ]);
 
 // Require independent, matching stored facts and explicit normal termination.
@@ -78,7 +80,7 @@ const sourceGate=`(EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.lea
 export async function readCoachAwards(db,leagueId,userId){
  try{
   const rows=(await db.prepare(`SELECT e.replay_id AS replayId,e.season_id AS seasonId,s.name AS seasonName,
-  json_extract(a.value,'$.achievementId') AS achievementId,json_extract(a.value,'$.evidence.turn') AS turn
+  json_extract(a.value,'$.achievementId') AS achievementId,json_extract(a.value,'$.evidence.turn') AS turn,json_extract(a.value,'$.evidence.kind') AS evidenceKind
   FROM battle_achievement_evaluations e JOIN league_seasons s ON s.id=e.season_id AND s.league_id=e.league_id
   JOIN json_each(e.awards) a WHERE e.league_id=? AND json_extract(a.value,'$.coachId')=? AND ${sourceGate}
   ORDER BY e.updated_at DESC,e.replay_id,achievementId LIMIT 1001`).bind(leagueId,'account:'+userId).all()).results||[];
@@ -156,7 +158,12 @@ export async function handleBattleAchievements(request,env,ctx,getSession){
  if(request.method==='GET'){
   const access=await loadPilotLeague(env.AUTH_DB,u.id,u.email,leagueId);
   if(access.status!==200)return reply(access.status,access.body);
-  return reply(200,{league:{leagueId},readOnly:true,...await readCoachAwards(env.AUTH_DB,leagueId,u.id)});
+  const published=await achievementReleasePublished(env.AUTH_DB);
+  const admin=published?false:(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin;
+  if(!published&&!admin)return reply(200,{league:{leagueId},readOnly:true,published:false,ready:false,complete:false,definitions:[],awards:[]});
+  const records=await readCoachAwards(env.AUTH_DB,leagueId,u.id);
+  const earned=new Set(records.awards.map(a=>a.achievementId));
+  return reply(200,{league:{leagueId},readOnly:true,published,...records,definitions:records.definitions.filter(r=>!r.secret||earned.has(r.id))});
  }
  if(!(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin)return reply(403,{error:'Site administrator required'});
  if(Number(request.headers.get('content-length'))>2048)return reply(400,{error:'Request too large'});
