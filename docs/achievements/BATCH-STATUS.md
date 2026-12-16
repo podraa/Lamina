@@ -26,3 +26,7 @@ The exact confirmation module (Git blob a46957a05d57dcec04b384567a740b4f450ee79b
 ## Second promotion batch
 
 15 more rules have independent confirmation paths and are wired to the award ledger (58 of the original 85 reviewed, 88 total award-enabled in code; 27 still preview-only). Double Trouble grants both coaches a same-turn miss; Karma grants only the coach who misses immediately after their opponent in that turn. The old 43-rule corpus result above is unchanged. The expanded confirmation requires a fresh corpus run and CI before launch. Exact 1 HP conditions, uncertain source attribution and incomplete negative evidence remain withheld. No production awards or release are implied.
+
+## Third promotion batch
+
+13 more rules have positive-event confirmation paths and are integrated through the same verified award writer. Total 101 award-enabled in code, 14 preview-only. The new event module's exact Git blob 9d507713adaba8d86e9b8fc821cede0dc14debc6 was run on 148 checksum-matched historical logs, using the original confirmation eligibility gate (109 eligible); seven of the 13 had historical positives. Eight local synthetic tests covering all 13 passed. This is not a full combined-engine or production attribution validation. Remaining rules include true-HP semantics, source attribution, move categories and complex identity changes. Public release remains disabled.

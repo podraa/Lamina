@@ -1,11 +1,13 @@
 import {CONFIRMED_BATCH_IDS,confirmBatch} from './lamina-achievement-confirmation.mjs';
+import {FINAL_EVENT_IDS,confirmFinalEvents} from './lamina-achievement-final-events.mjs';
 import {HP_SEQUENCE_RULES} from './lamina-achievement-hp-sequence.mjs';
 import {INTERACTION_SEQUENCE_RULES} from './lamina-achievement-interaction-sequence.mjs';
 import {EVIDENCE_EXTRA_RULES} from './lamina-achievement-extra-evidence.mjs';
 import {EXTENDED_EVENT_RULES} from './lamina-achievement-extended-events.mjs';
 import {PROTOCOL_RULES,AWARD_PROTOCOL_IDS} from './lamina-achievement-protocol.mjs';
 const provisional=[...HP_SEQUENCE_RULES,...INTERACTION_SEQUENCE_RULES,...EVIDENCE_EXTRA_RULES,...EXTENDED_EVENT_RULES,...PROTOCOL_RULES.filter(d=>!AWARD_PROTOCOL_IDS.includes(d.id)),{id:'S06',name:'Double Trouble',description:'Both coaches miss an attack in the same turn.',secret:true},{id:'S07',name:'Karma',description:'Miss an attack immediately after your opponent misses theirs in the same turn.',secret:true}];
-const confirmed=new Set(CONFIRMED_BATCH_IDS);
+const confirmed=new Set([...CONFIRMED_BATCH_IDS,...FINAL_EVENT_IDS]);
+export function confirmReviewedBatch(log){const r=confirmBatch(log);if(!r.eligible)return r;return {...r,matches:[...r.matches,...confirmFinalEvents(log)]};}
 export const PROMOTED_BATCH_RULES=Object.freeze(provisional.filter(r=>confirmed.has(r.id)).map(r=>r.id==='S03'?{...r,name:'Perfectly Calculated'}:r));
 const reasons={
  // Mutual misses now have distinct recipient semantics.
@@ -16,10 +18,10 @@ const reasons={
  S01:'Final residual damage and miss attribution',S13:'Transform identity continuity',S14:'Hazard placement/removal lifetime and final credit',S16:'Wish provenance and later KO',S17:'Complete five-down faint attribution',S30:'Substitute break versus removal provenance',S32:'Same source item removal, status and KO',S33:'Substitute recoil attribution',S34:'Clear Smog target and next-turn KO',S36:'Copied boosts and target identity',S38:'Illusion identity continuity',S42:'Final active roster identity',S44:'Final attempted move versus final action',S45:'Conclusive success after failure streak',S46:'Reflection actor and immunity target provenance'
 };
 export const BATCH_RULE_REVIEW=Object.freeze(provisional.map(r=>({id:r.id,state:confirmed.has(r.id)?'award-enabled':'preview-only',reason:confirmed.has(r.id)?'Explicit independent confirmation; official replay and coach gates still required':reasons[r.id]||'Independent confirmation pending'})));
-if(new Set(provisional.map(r=>r.id)).size!==85||PROMOTED_BATCH_RULES.length!==58||BATCH_RULE_REVIEW.some(r=>r.state==='preview-only'&&!reasons[r.id]))throw Error('Incomplete achievement promotion registry');
+if(new Set(provisional.map(r=>r.id)).size!==85||PROMOTED_BATCH_RULES.length!==71||BATCH_RULE_REVIEW.some(r=>r.state==='preview-only'&&!reasons[r.id]))throw Error('Incomplete achievement promotion registry');
 export function derivePromotedBatchAwards({leagueId,replayId,log,coaches}){
  if(typeof leagueId!=='string'||typeof replayId!=='string'||!coaches?.p1||!coaches?.p2||coaches.p1===coaches.p2)return {status:'unresolved',reason:'ambiguous-coaches',awards:[]};
- const result=confirmBatch(log);
+ const result=confirmReviewedBatch(log);
  if(!result.eligible)return {status:'unresolved',reason:result.reason,awards:[]};
  const awards=result.matches.filter(x=>confirmed.has(x.id)).map(x=>({leagueId,replayId,coachId:coaches[x.side],achievementId:x.id,key:JSON.stringify([leagueId,replayId,coaches[x.side],x.id]),evidence:{side:x.side,turn:x.turn,kind:'combat-evidence',value:x.value,source:x.source},ruleVersion:1}));
  return {status:'evaluated',awards};

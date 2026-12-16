@@ -2,8 +2,7 @@ import {INTERACTION_SEQUENCE_RULES,previewInteractionSequences} from './lamina-a
 import {EVIDENCE_EXTRA_RULES,previewExtraEvidence} from './lamina-achievement-extra-evidence.mjs';
 import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
 import {EXTENDED_EVENT_RULES,previewExtendedEvents} from './lamina-achievement-extended-events.mjs';
-import {BATCH_RULE_REVIEW} from './lamina-achievement-promotion.mjs';
-import {confirmBatch} from './lamina-achievement-confirmation.mjs';
+import {BATCH_RULE_REVIEW,confirmReviewedBatch} from './lamina-achievement-promotion.mjs';
 import {previewAchievements} from './lamina-achievement-preview.mjs';
 import {HP_SEQUENCE_RULES,previewHpSequence} from './lamina-achievement-hp-sequence.mjs';
 import {PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
@@ -48,7 +47,7 @@ export function calculateAchievementPreview(log,audit=null) {
    const evidence=extended.filter(a=>a.id===def.id);
    results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'extended-event-candidate':'no-conclusive-extended-event-evidence'});
   }
-  const confirmation=eligible?confirmBatch(log):{eligible:false,reason:'incomplete-log',matches:[]};
+  const confirmation=eligible?confirmReviewedBatch(log):{eligible:false,reason:'incomplete-log',matches:[]};
   const review=new Map(BATCH_RULE_REVIEW.map(r=>[r.id,r]));
   for(const rule of results){
    const status=review.get(rule.id);
