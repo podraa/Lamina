@@ -1,3 +1,4 @@
+import {achievementPlayers} from './lamina-achievement-players.mjs';
 import {executeAwardProjection,awardProjectionSummary} from './lamina-achievement-projection.mjs';
 import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
@@ -46,7 +47,7 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
  const unresolved=reason=>({status:'unresolved',reason,awards:[]});
  if(typeof log!=='string'||log.length>524288)return unresolved('invalid-log');
  const rows=log.split(/\r?\n/).filter(x=>x.startsWith('|')).map(x=>x.split('|').slice(1));
- const players=Object.fromEntries(rows.filter(r=>r[0]==='player'&&['p1','p2'].includes(r[1])).map(r=>[r[1],r[2]]));
+ const players=achievementPlayers(rows);if(!players)return unresolved('ambiguous-log-players');
  const wins=rows.filter(r=>r[0]==='win');
  if(!['p1','p2'].every(s=>norm(players[s])&&norm(players[s])===norm(parsed?.players?.[s]))||wins.length!==1||!norm(parsed?.winner)||norm(wins[0][1])!==norm(parsed.winner))return unresolved('stored-result-mismatch');
  const winner=['p1','p2'].filter(s=>norm(players[s])===norm(wins[0][1]));

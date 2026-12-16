@@ -1,3 +1,4 @@
+import {achievementPlayers} from './lamina-achievement-players.mjs';
 // Original recovered definitions. HP is the displayed public percentage, not exact HP.
 export const RECOVERED_IDS=Object.freeze(['A06','B01','B02','G03','F05','B10','G10']);
 export const RECOVERED_NAMES=Object.freeze({A06:'Nothing Left to Lose',B01:'Built Different',B02:'Plot Armour',G03:'By a Thread',F05:'Patient Zero',B10:'Infinite HP Glitch',G10:'Passive Income'});
@@ -9,7 +10,7 @@ const status=new Set(['par','psn','tox','brn','slp','frz']);
 export function confirmRecovered(log,audit=null){
  const rows=log.split(/\r?\n/).filter(l=>l.startsWith('|')).map(l=>l.split('|').slice(1));
  if(rows.some(r=>['replace','-transform','-revive','-sethp','detailschange','-formechange'].includes(r[0])||r[0]==='move'&&r[2]==='Revival Blessing'))return [];
- const players=Object.fromEntries(rows.filter(r=>r[0]==='player'&&sides.includes(r[1])).map(r=>[r[1],r[2]]));
+ const players=achievementPlayers(rows);if(!players)return [];
  const winner=sides.find(s=>players[s]===rows.find(r=>r[0]==='win')?.[1]);if(!winner)return [];
  const loser=opp(winner),sizes=Object.fromEntries(rows.filter(r=>r[0]==='teamsize').map(r=>[r[1],Number(r[2])]));
  const roster=Object.fromEntries(sides.map(s=>[s,new Set(rows.filter(r=>r[0]==='poke'&&r[1]===s).map(r=>sp(r[2])))]));

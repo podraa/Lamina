@@ -46,3 +46,7 @@ The full 115-rule implementation passed CI (49907382713). Added admin-only dry-r
 ## Closed-season archive overlap
 
 A legacy archive replay is no longer rejected merely for having a matching copy in a demonstrably closed, completed or archived season. Approved season-specific mappings remain mandatory. Active/unknown season copies, conflicting stored players or an existing current-ledger evaluation still suppress the historical award, preventing duplicates. Unknown production season status values remain fail-closed. Added regression tests for all cases; awaiting CI and actual archive dry run.
+
+## Live dry-run identity correction
+
+148 private corpus logs inspected locally: 41 repeat player announcements, 30 end with at least one blank player announcement, zero have conflicting non-empty names (case-insensitive comparison). The former last-announcement lookup could erase the reviewed parser's non-empty identity. Shared extraction now ignores blanks and rejects conflicting identities; duration, explicit interaction, final-event, recovered and preview checks use the same extraction. Historical admin failures identify the affected public replay ID and unmapped Showdown usernames. Actual archive coach mappings still require approval. Regression tests added; production validation pending.

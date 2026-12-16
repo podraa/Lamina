@@ -23,7 +23,7 @@ test('archive awards persist for approved former coaches and suppress changed ma
  assert.equal((await readHistoricalAwards(db,'other','former')).length,0);
  sql.exec("UPDATE sbl_legacy_username_mappings SET status='pending' WHERE showdown_username='A'");
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
- assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,409);
+ const missing=await recordHistoricalAwards(db,'L',id,opts);assert.equal(missing.status,409);assert.deepEqual(missing.body.missingMappings,['A']);assert.equal(missing.body.replayId,id);
  sql.exec("UPDATE sbl_legacy_username_mappings SET status='approved'; INSERT INTO league_replays(league_id,replay_id) VALUES('L','gen9-test-123');");
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,409);

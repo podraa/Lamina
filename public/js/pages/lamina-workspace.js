@@ -2134,7 +2134,7 @@ function renderAchievementTesting(root){
  async function recordOne(league,replay,historical=false,validate=false){
   const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:(validate?'validate-':'record-')+(historical?'historical':'current'),confirm:true,replayId:replay}),signal:AbortSignal.timeout(30000)});
   const x=await res.json();
-  if(!res.ok||(validate?x.dryRun!==true||x.evaluated!==true:!x.saved))throw Error((x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':''));
+  if(!res.ok||(validate?x.dryRun!==true||x.evaluated!==true:!x.saved))throw Error((x.replayId?x.replayId+' · ':'')+(x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':'')+(Array.isArray(x.missingMappings)&&x.missingMappings.length?' · Needs mapping: '+x.missingMappings.join(', '):'')+(x.mappingConflict?' · Both players map to the same account':''));
   return x;
  }
  async function runAwards(bulk,historical=false){

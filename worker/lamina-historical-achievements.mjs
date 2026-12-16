@@ -50,9 +50,9 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
   const p1=parsed?.players?.p1,p2=parsed?.players?.p2;
   if(!p1||!p2||key(p1)===key(p2))return response(422,{error:'Unresolved archive players'});
   const [a,b]=await Promise.all([mappedCoach(db,league,row.season,p1),mappedCoach(db,league,row.season,p2)]);
-  if(!a||!b||a===b)return response(409,{error:'Both archive coaches require distinct approved season mappings'});
+  if(!a||!b||a===b)return response(409,{error:'Both archive coaches require distinct approved season mappings',replayId:id,missingMappings:[...(!a?[p1]:[]),...(!b?[p2]:[])],mappingConflict:!!a&&a===b});
   const result=deriveVerifiedDurationAwards({leagueId:league,id,parsed,log:raw.log,coaches:{p1:'account:'+a,p2:'account:'+b},auditParsed:parsed});
-  if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason});
+  if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason,replayId:id});
   // Recheck exact archive source, both approved mappings and no current
   // replay duplicate in the same SQL statement as the write.
   const eligible=await executeAwardProjection(db,{insert:`INSERT INTO historical_battle_achievement_evaluations(league_id,replay_id,legacy_season_id,source_id,p1_name,p2_name,p1_user_id,p2_user_id,awards)`,select:`SELECT h.league_id,h.replay_id,h.legacy_season_id,h.source_id,h.p1_name,h.p2_name,h.p1_user_id,h.p2_user_id,h.awards FROM
