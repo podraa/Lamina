@@ -14,8 +14,8 @@ const side=x=>x==='p1'||x==='p2';
 const opposite=x=>x==='p1'?'p2':'p1';
 const validName=x=>typeof x==='string'&&!!x.trim();
 const hazard=x=>['Stealth Rock','Spikes'].includes(x);
-const poison=x=>['psn','tox','Poison','Toxic'].includes(x);
-const burn=x=>['brn','Burn'].includes(x);
+const poison=x=>['psn','tox','Poison','Toxic','residual psn','residual tox'].includes(x);
+const burn=x=>['brn','Burn','residual brn'].includes(x);
 const identity=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'');
 function rosterUnambiguous(parsed){
  return ['p1','p2'].every(s=>{
