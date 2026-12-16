@@ -1,3 +1,4 @@
+import {INTERACTION_SEQUENCE_RULES,previewInteractionSequences} from './lamina-achievement-interaction-sequence.mjs';
 import {previewAchievements} from './lamina-achievement-preview.mjs';
 import {HP_SEQUENCE_RULES,previewHpSequence} from './lamina-achievement-hp-sequence.mjs';
 import {PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
@@ -21,6 +22,11 @@ export function calculateAchievementPreview(log) {
   for(const def of HP_SEQUENCE_RULES){
    const evidence=hpCandidates.filter(a=>a.id===def.id);
    results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'public-hp-sequence-candidate':'no-conclusive-public-hp-sequence-evidence'});
+  }
+  const interactions=eligible?previewInteractionSequences(log,{players,winner:wins[0][1],teamRoster}):[];
+  for(const def of INTERACTION_SEQUENCE_RULES){
+   const evidence=interactions.filter(a=>a.id===def.id);
+   results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'interaction-sequence-candidate':'no-conclusive-interaction-evidence'});
   }
   const counts = {matched: 0, 'not-matched': 0, unresolved: 0};
   for (const rule of results) counts[rule.status]++;
