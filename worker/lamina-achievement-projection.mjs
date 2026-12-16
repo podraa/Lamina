@@ -11,3 +11,9 @@ export async function executeAwardProjection(db,{select,insert,conflict,args,dry
 export function awardProjectionSummary(result){
  return {awardCount:result.awards.length,ruleCount:new Set(result.awards.map(a=>a.achievementId)).size,batchStatus:result.batchStatus||'unavailable',batchReason:result.batchReason||null,combatStatus:result.combatStatus||'unavailable',combatReason:result.combatReason||null};
 }
+
+ // Admin dry-run diagnostics only. Never include coach IDs, ledger keys,
+ // replay credentials, raw logs, or raw parser records.
+export function awardDiagnostic(result){
+ return {status:result.status,reason:result.reason||null,...(result.status==='evaluated'?awardProjectionSummary(result):{}),awards:(result.awards||[]).map(a=>({id:a.achievementId,side:a.evidence?.side,turn:a.evidence?.turn??null,kind:a.evidence?.kind??null,value:typeof a.evidence?.value==='number'?a.evidence.value:null}))};
+}

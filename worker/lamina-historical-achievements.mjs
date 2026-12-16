@@ -1,4 +1,4 @@
-import {executeAwardProjection,awardProjectionSummary} from './lamina-achievement-projection.mjs';
+import {executeAwardProjection,awardProjectionSummary,awardDiagnostic} from './lamina-achievement-projection.mjs';
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
 import {deriveVerifiedDurationAwards,publicReplayId} from './lamina-battle-achievements.mjs';
 const response=(status,body)=>({status,body});
@@ -50,15 +50,19 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
   const p1=parsed?.players?.p1,p2=parsed?.players?.p2;
   if(!p1||!p2||key(p1)===key(p2))return response(422,{error:'Unresolved archive players'});
   const [a,b]=await Promise.all([mappedCoach(db,league,row.season,p1),mappedCoach(db,league,row.season,p2)]);
-  if(!a||!b||a===b)return response(409,{error:'Both archive coaches require distinct approved season mappings',replayId:id,missingMappings:[...(!a?[p1]:[]),...(!b?[p2]:[])],mappingConflict:!!a&&a===b});
-  const result=deriveVerifiedDurationAwards({leagueId:league,id,parsed,log:raw.log,coaches:{p1:'account:'+a,p2:'account:'+b},auditParsed:parsed});
-  if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason,replayId:id});
+  const mapped=!!a&&!!b&&a!==b;
+  // In dry-run mode, independently evaluate battle evidence even when account
+  // mappings are missing. Synthetic IDs are never persisted or returned.
+  const result=mapped||dryRun?deriveVerifiedDurationAwards({leagueId:league,id,parsed,log:raw.log,coaches:mapped?{p1:'account:'+a,p2:'account:'+b}:{p1:'diagnostic:p1',p2:'diagnostic:p2'},auditParsed:parsed}):null;
+  const diagnostics=dryRun?{legacySeasonId:row.season,players:{p1,p2},winner:parsed.winner,parserVersion:parser.version||null,parserSha:parser.sha||null,mapping:{p1:!!a,p2:!!b,distinct:mapped},battle:awardDiagnostic(result)}:undefined;
+  if(!mapped)return response(409,{error:'Both archive coaches require distinct approved season mappings',replayId:id,missingMappings:[...(!a?[p1]:[]),...(!b?[p2]:[])],mappingConflict:!!a&&a===b,diagnostics});
+  if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason,replayId:id,diagnostics});
   // Recheck exact archive source, both approved mappings and no current
   // replay duplicate in the same SQL statement as the write.
   const eligible=await executeAwardProjection(db,{insert:`INSERT INTO historical_battle_achievement_evaluations(league_id,replay_id,legacy_season_id,source_id,p1_name,p2_name,p1_user_id,p2_user_id,awards)`,select:`SELECT h.league_id,h.replay_id,h.legacy_season_id,h.source_id,h.p1_name,h.p2_name,h.p1_user_id,h.p2_user_id,h.awards FROM
   (SELECT ? AS league_id,? AS replay_id,? AS legacy_season_id,? AS source_id,? AS p1_name,? AS p2_name,? AS p1_user_id,? AS p2_user_id,? AS awards) h
   WHERE ${provenance}`,conflict:`ON CONFLICT(league_id,replay_id) DO UPDATE SET legacy_season_id=excluded.legacy_season_id,source_id=excluded.source_id,p1_name=excluded.p1_name,p2_name=excluded.p2_name,p1_user_id=excluded.p1_user_id,p2_user_id=excluded.p2_user_id,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`,args:[league,id,row.season,row.sourceId,p1,p2,a,b,JSON.stringify(result.awards)],dryRun});
-  return eligible?response(200,{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result)}):response(409,{error:'Archive mapping changed or replay already exists in the season stores'});
+  return eligible?response(200,{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result),diagnostics}):response(409,{error:'Archive mapping changed or replay already exists in the season stores',replayId:id,diagnostics});
  }catch(e){if(missing(e))return response(503,{error:'Historical award or archive storage unavailable'});throw e;}
 }
 export async function readHistoricalAwards(db,league,userId){
