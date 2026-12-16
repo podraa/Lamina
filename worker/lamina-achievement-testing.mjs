@@ -57,11 +57,11 @@ export function calculateAchievementPreview(log,audit=null) {
    rule.reviewReason=status.reason;
    if(status.state==='award-enabled'){
     const evidence=confirmation.matches.filter(x=>x.id===rule.id);
-    rule.screeningStatus=rule.status;
-    rule.status=evidence.length?'matched':'unresolved';
-    rule.evidence=evidence;
-    rule.provisional=false;
-    rule.reason=evidence.length?'independent-confirmation':confirmation.reason||'no-confirmed-positive';
+    // Preserve the screening result so disagreements are visible, rather than
+    // silently replacing one evaluator with the other in the testing hub.
+    rule.confirmationStatus=evidence.length?'matched':'unresolved';
+    rule.confirmationEvidence=evidence;
+    rule.confirmationReason=evidence.length?'independent-confirmation':confirmation.reason||'no-confirmed-positive';
    }
   }
   const counts = {matched: 0, 'not-matched': 0, unresolved: 0};
