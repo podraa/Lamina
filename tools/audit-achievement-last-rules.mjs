@@ -1,0 +1,6 @@
+// Local private corpus audit; only aggregate output. Do not commit the inputs.
+import fs from 'node:fs';import {createHash} from 'node:crypto';import {confirmLastRules,LAST_RULE_IDS} from '../worker/lamina-achievement-last-rules.mjs';
+const [p,a]=process.argv.slice(2),c=JSON.parse(fs.readFileSync(p)),aud=JSON.parse(fs.readFileSync(a)),idx=new Map(),seen=new Set(),counts=Object.fromEntries(LAST_RULE_IDS.map(id=>[id,0])),reasons={};let eligible=0;
+for(const r of aud){if(r.validated&&r.candidateVersion==='2.39'){const k=JSON.stringify([r.replayId,r.logSha]);if(idx.has(k))throw Error('duplicate audit');idx.set(k,r);}}
+for(const r of c.logs){const k=JSON.stringify([r.replayId,r.logSha]);if(seen.has(k)||!idx.has(k)||createHash('sha256').update(r.raw.log).digest('hex')!==r.logSha)throw Error('bad corpus');seen.add(k);const e=idx.get(k).comparison.evidence;const v=confirmLastRules(r.raw.log,{luckOpportunities:e.luckOpportunities});if(!v.eligible){reasons[v.reason]=(reasons[v.reason]||0)+1;continue;}eligible++;if(new Set(v.matches.map(x=>x.id+':'+x.side)).size!==v.matches.length)throw Error('duplicate matches');for(const id of new Set(v.matches.map(x=>x.id)))counts[id]++;}
+console.log(JSON.stringify({replays:seen.size,eligible,reasons,counts}));

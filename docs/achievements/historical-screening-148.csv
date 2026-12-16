@@ -1,0 +1,155 @@
+index,achievement_id,matching_battles,screened_battles,status
+0,A01,8.0,144.0,provisional checksum-matched parser evidence
+1,A02,41.0,144.0,provisional checksum-matched parser evidence
+2,A03,23.0,144.0,provisional checksum-matched parser evidence
+3,A04,98.0,139.0,provisional conservative singles event screening
+4,A05,1.0,139.0,provisional conservative singles event screening
+5,A06,20.0,139.0,provisional conservative singles event screening
+6,A07,50.0,139.0,provisional conservative singles event screening
+7,A08,51.0,144.0,provisional checksum-matched parser evidence
+8,A09,7.0,144.0,provisional checksum-matched parser evidence
+9,A10,0.0,144.0,provisional explicit protocol screening
+10,A11,,,not evaluated
+11,A12,0.0,139.0,provisional conservative singles event screening
+12,B01,41.0,121.0,provisional public HP token screening
+13,B02,18.0,121.0,provisional public HP token screening
+14,B03,2.0,121.0,provisional public HP token screening
+15,B04,3.0,121.0,provisional public HP token screening
+16,B05,1.0,144.0,provisional sequence screening
+17,B06,10.0,121.0,provisional public HP token screening
+18,B07,0.0,144.0,provisional sequence screening
+19,B08,17.0,121.0,provisional public HP token screening
+20,B09,10.0,144.0,provisional explicit interaction screening
+21,B10,0.0,36.0,provisional evidence screening
+22,C01,1.0,144.0,provisional extended screening
+23,C02,,,not evaluated
+24,C03,,,not evaluated
+25,C04,,,not evaluated
+26,C05,0.0,144.0,provisional extended screening
+27,C06,0.0,144.0,provisional extended screening
+28,C07,0.0,144.0,provisional sequence screening
+29,C08,0.0,144.0,provisional extended screening
+30,C09,0.0,144.0,provisional sequence screening
+31,C10,1.0,144.0,provisional sequence screening
+32,C11,,,not evaluated
+33,C12,19.0,144.0,provisional sequence screening
+34,D01,2.0,144.0,provisional screening
+35,D02,1.0,148.0,provisional extended screening
+36,D03,7.0,139.0,provisional conservative singles event screening
+37,D04,2.0,144.0,provisional explicit interaction screening
+38,D05,0.0,144.0,provisional explicit protocol screening
+39,D06,76.0,144.0,provisional screening
+40,D07,11.0,139.0,provisional conservative singles event screening
+41,D08,104.0,139.0,provisional conservative singles event screening
+42,D09,8.0,139.0,provisional conservative singles event screening
+43,D10,5.0,144.0,provisional explicit protocol screening
+44,E01,79.0,144.0,provisional screening
+45,E02,6.0,148.0,provisional screening
+46,E03,14.0,148.0,provisional screening
+47,E04,0.0,148.0,provisional screening
+48,E05,0.0,144.0,provisional sequence screening
+49,E06,,,not evaluated
+50,E07,1.0,144.0,provisional explicit interaction screening
+51,E08,20.0,144.0,provisional extended screening
+52,E09,1.0,144.0,provisional explicit interaction screening
+53,E10,7.0,148.0,provisional extended screening
+54,E11,0.0,144.0,provisional explicit protocol screening
+55,E12,1.0,144.0,provisional evidence screening
+56,E13,0.0,148.0,provisional explicit protocol screening
+57,E14,,,not evaluated
+58,E15,0.0,148.0,provisional explicit protocol screening
+59,E16,0.0,148.0,provisional screening
+60,E17,1.0,144.0,provisional sequence screening
+61,E18,16.0,148.0,provisional screening
+62,E19,0.0,144.0,provisional sequence screening
+63,E20,2.0,144.0,provisional explicit interaction screening
+64,F01,3.0,144.0,provisional checksum-matched parser evidence
+65,F02,0.0,144.0,provisional checksum-matched parser evidence
+66,F03,0.0,148.0,provisional extended screening
+67,F04,0.0,148.0,provisional extended screening
+68,F05,1.0,144.0,provisional extended screening
+69,F06,0.0,144.0,provisional checksum-matched parser evidence
+70,F07,7.0,144.0,provisional checksum-matched parser evidence
+71,F08,0.0,121.0,provisional conservative HP and move evidence screening
+72,F09,34.0,144.0,provisional sequence screening
+73,F10,2.0,144.0,provisional sequence screening
+74,F11,0.0,144.0,provisional sequence screening
+75,G01,7.0,139.0,provisional conservative singles event screening
+76,G02,0.0,139.0,provisional conservative singles event screening
+77,G03,1.0,121.0,provisional public HP token screening
+78,G04,0.0,148.0,provisional screening
+79,G05,6.0,148.0,provisional screening
+80,G06,0.0,148.0,provisional screening
+81,G07,78.0,148.0,provisional extended screening
+82,G08,,,not evaluated
+83,G09,66.0,147.0,provisional explicit protocol screening
+84,G10,0.0,132.0,provisional evidence screening
+85,G11,1.0,139.0,provisional conservative singles event screening
+86,G12,3.0,60.0,provisional conservative HP and move evidence screening
+87,H01,,,not evaluated
+88,H02,,,not evaluated
+89,H03,,,not evaluated
+90,H04,,,not evaluated
+91,H05,,,not evaluated
+92,H06,,,not evaluated
+93,H07,,,not evaluated
+94,H08,,,not evaluated
+95,H09,,,not evaluated
+96,H10,,,not evaluated
+97,H11,,,not evaluated
+98,H12,,,not evaluated
+99,H13,,,not evaluated
+100,H14,,,not evaluated
+101,H15,,,not evaluated
+102,S01,0.0,148.0,provisional explicit protocol screening
+103,S02,8.0,144.0,provisional explicit interaction screening
+104,S03,13.0,121.0,provisional conservative HP and move evidence screening
+105,S04,11.0,139.0,provisional conservative singles event screening
+106,S05,0.0,139.0,provisional conservative singles event screening
+107,S06,0.0,148.0,provisional screening
+108,S07,0.0,139.0,provisional conservative singles event screening
+109,S08,3.0,144.0,provisional sequence screening
+110,S09,0.0,144.0,provisional explicit interaction screening
+111,S10,,,not evaluated
+112,S11,1.0,144.0,provisional extended screening
+113,S12,,,not evaluated
+114,S13,0.0,144.0,provisional explicit interaction screening
+115,S14,0.0,144.0,provisional evidence screening
+116,S15,,,not evaluated
+117,S16,1.0,144.0,provisional sequence screening
+118,S17,4.0,144.0,provisional evidence screening
+119,S18,0.0,148.0,provisional screening
+120,S19,0.0,148.0,provisional screening
+121,S20,4.0,148.0,provisional screening
+122,S21,2.0,148.0,provisional screening
+123,S22,17.0,148.0,provisional screening
+124,S23,,,not evaluated
+125,S24,,,not evaluated
+126,S25,,,not evaluated
+127,S26,1.0,144.0,provisional extended screening
+128,S27,2.0,144.0,provisional explicit interaction screening
+129,S28,1.0,121.0,provisional public HP token screening
+130,S29,,,not evaluated
+131,S30,4.0,148.0,provisional extended screening
+132,S31,6.0,144.0,provisional extended screening
+133,S32,0.0,144.0,provisional explicit interaction screening
+134,S33,0.0,144.0,provisional sequence screening
+135,S34,0.0,144.0,provisional explicit interaction screening
+136,S35,,,not evaluated
+137,S36,0.0,144.0,provisional explicit interaction screening
+138,S37,,,not evaluated
+139,S38,0.0,148.0,provisional explicit protocol screening
+140,S39,0.0,148.0,provisional screening
+141,S40,0.0,148.0,provisional extended screening
+142,S41,1.0,148.0,provisional extended screening
+143,S42,6.0,139.0,provisional conservative singles event screening
+144,S43,0.0,148.0,provisional screening
+145,S44,0.0,139.0,provisional conservative singles event screening
+146,S45,0.0,144.0,provisional explicit interaction screening
+147,S46,0.0,148.0,provisional explicit protocol screening
+148,S47,,,not evaluated
+149,S48,0.0,144.0,provisional explicit interaction screening
+150,S49,,,not evaluated
+151,S50,,,not evaluated
+152,S51,,,not evaluated
+153,S52,,,not evaluated

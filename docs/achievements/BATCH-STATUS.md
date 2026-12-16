@@ -1,0 +1,48 @@
+# Achievement batch status
+
+The historical screening runner was rerun on 148 checksum-matched replays (candidate parser 2.39). The 154-condition tracker reproduced 117 provisionally screened and 37 not screened. No raw replay, private link, account identity or battle log is committed.
+
+- 30 rules have persistent award integration (subject to official source validation and CI). The latest 16 are explicit protocol rules.
+- 24 HP and sequence conditions have new preview-only logic; two previous protocol conditions (D01/G09) and two mutual-miss conditions remain preview-only. The 16 promoted protocol rules award the observed side for own events, both coaches for shared events, and the winner for victory events. Display names are working labels; no public release has been authorized.
+- 31 additional interaction and sequence rules now have positive-candidate preview logic. All remain preview-only until recipient semantics and full corpus results are reviewed. Exact original names remain unavailable for many rules.
+- All remaining screened conditions are tracked in historical-screening-148.csv. Prior battle-level screening is not recipient validation. Do not treat a zero match as an unimplemented rule or as proof that it is impossible.
+- The two duplicate mutual-miss rules remain preview-only.
+- Public launch remains disabled by default.
+
+## Additional evidence batch
+
+14 additional recovered conditions have preview-only implementations. The admin preview also runs the eight combat rules using the checksum-verified active parser when available. Total unique integrated logic: 103 IDs (30 award-enabled, 73 preview-only), all still subject to launch validation. 14 previously screened IDs remain without recoverable positive conditions; E13/E15 screening only established absence of revival, not positive attribution. The 37 historically unscreened IDs remain outside the award engine.
+
+## Extended event and corpus audit batch
+
+The recovered runner ZIP includes achievement_corrected_events.py, defining twelve additional conditions. All twelve now have preview-only implementations. The combined preview covers 115 unique IDs (30 award-enabled, 85 preview-only). E13/E15 remain unresolved: the old script screened only absence of revival and did not establish their positive conditions. Added tools/audit-achievement-corpus.mjs to run the exact combined preview against private checksum-matched logs and reviewed evidence, emitting aggregate counts and recipient coverage only. The runner is not a production award approval and requires a local checkout with the private inputs. No new award rules promoted in this pass.
+
+## Batch promotion review
+
+All 85 provisional IDs now have an explicit promotion disposition. 43 have an independent protocol confirmation path and are wired into the same verified award derivation as the original 30. The other 42 retain preview-only logic and a recorded blocker. No raw logs, identities or private links are committed.
+
+The exact confirmation module (Git blob a46957a05d57dcec04b384567a740b4f450ee79b) ran locally on all 148 checksum-matched historical logs: 109 eligible, 39 withheld (16 ambiguous protocol, 19 species identity, 1 forfeit, 3 incomplete normal completion). 31 rules had at least one historical positive; 12 zero-positive rules passed local synthetic positive tests. This confirms protocol-side evidence, not independent manual review of every match, production attribution or the full combined 115-rule engine. Public launch and persistent backfill are pending CI and database setup.
+
+## Second promotion batch
+
+15 more rules have independent confirmation paths and are wired to the award ledger (58 of the original 85 reviewed, 88 total award-enabled in code; 27 still preview-only). Double Trouble grants both coaches a same-turn miss; Karma grants only the coach who misses immediately after their opponent in that turn. The old 43-rule corpus result above is unchanged. The expanded confirmation requires a fresh corpus run and CI before launch. Exact 1 HP conditions, uncertain source attribution and incomplete negative evidence remain withheld. No production awards or release are implied.
+
+## Third promotion batch
+
+13 more rules have positive-event confirmation paths and are integrated through the same verified award writer. Total 101 award-enabled in code, 14 preview-only. The new event module's exact Git blob 9d507713adaba8d86e9b8fc821cede0dc14debc6 was run on 148 checksum-matched historical logs, using the original confirmation eligibility gate (109 eligible); seven of the 13 had historical positives. Eight local synthetic tests covering all 13 passed. This is not a full combined-engine or production attribution validation. Remaining rules include true-HP semantics, source attribution, move categories and complex identity changes. Public release remains disabled.
+
+## Recovered original definitions
+
+Seven additional original conditions now have confirmation paths, including four displayed-1%-HP rules, Patient Zero (inflictor, not recipient of status), Infinite HP Glitch and Passive Income. 108 award-enabled, seven still preview-only. The exact recovered module blob 27c0aca18fb3f22a655a9209cf8f7887205abd4d passed four local synthetic tests and a checksum-matched run over 148 logs using the baseline confirmation gate (109 eligible; A06 12, B01 29, B02 13, remaining four zero). B10/G10 require trusted reviewed parser evidence, not caller-supplied audit. The combined integration and updated eligibility gate await CI and end-to-end validation. No awards have been released.
+
+## Final screened-rule integration
+
+All 115 previously implemented conditions now have award paths (85 promoted). The final seven use a separate conservative evaluator for explicit identity, hazard ownership and reviewed move categories; complex battles do not unlock ordinary confirmation. The exact module blob 59fade06c13aee4fb1a3aa87b44fc09139423d1d passed seven local synthetic test cases and was run on 148 checksum-matched replays: 95 eligible; S14 one, S17 two, S27 one; F08/S13/S38/S46 zero. S17 currently requires direct KO proof (indirect credited KOs remain conservative false negatives), F08 requires positive category evidence for every move, and ambiguous forms/identity remain excluded. No complete historical backfill or public release has occurred. Added full parser/award-writer audit runner for the exact reviewed parser; its full-corpus execution and production D1 identity validation remain outstanding.
+
+## Production dry-run and release safety
+
+The full 115-rule implementation passed CI (49907382713). Added admin-only dry-run actions for current and historical official replays. They use the exact source and coach-mapping SELECT from the atomic ledger writer without inserting anything, return aggregate evidence status, and default on in the testing hub. Launch requires both award stores and at least one recorded award; this is a minimum guard, not a certification of complete backfill. Full private-corpus writer execution, production dry-run, actual backfill and public launch are still outstanding. The archive overlap with closed-season replay stores remains a known blocker to check before backfill.
+
+## Closed-season archive overlap
+
+A legacy archive replay is no longer rejected merely for having a matching copy in a demonstrably closed, completed or archived season. Approved season-specific mappings remain mandatory. Active/unknown season copies, conflicting stored players or an existing current-ledger evaluation still suppress the historical award, preventing duplicates. Unknown production season status values remain fail-closed. Added regression tests for all cases; awaiting CI and actual archive dry run.

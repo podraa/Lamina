@@ -111,6 +111,16 @@ export default {
       const { handlePilotLeague } = await import('./lamina-league.mjs');
       return handlePilotLeague(request, env, ctx, getPilotSession);
     }
+    if (url.pathname === '/api/pilot/release-spotlight' || url.pathname === '/api/pilot/admin/release-spotlight') {
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handleReleaseSpotlight}=await import('./lamina-release-spotlight.mjs');
+      return handleReleaseSpotlight(request,env,ctx,getPilotSession);
+    }
+    if (/^\/api\/pilot\/achievements\/[^/]+$/.test(url.pathname)) {
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handleBattleAchievements}=await import('./lamina-battle-achievements.mjs');
+      return handleBattleAchievements(request,env,ctx,getPilotSession);
+    }
     // First read-only My Team data endpoint, authenticated via Better Auth.
     if (url.pathname === '/api/pilot/my-team' || url.pathname.startsWith('/api/pilot/my-team/')) {
       const { getPilotSession } = await import('./lamina-auth.mjs');

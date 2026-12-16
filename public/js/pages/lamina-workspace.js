@@ -360,8 +360,8 @@ async function refreshView(force=false){
      const [ladder,rosters]=await Promise.all([request('/api/pilot/ladder/'+encodeURIComponent(league)),readSection('rosters',force).catch(()=>null)]);
      if(ladder.readOnly!==true||ladder.league?.leagueId!==league)throw Error('Ladder response scope check failed');data={...ladder,signatureTeams:rosters?.season?.id===ladder.season?.id?rosters.teams:[]};
    }else if(view==='my-team'){
-     const [team,performance,rules,mvp]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null)]);
-     data={...team,performance,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
+     const [team,performance,rules,mvp,achievements,previewRosters]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null),scopedRead('/api/pilot/achievements/').catch(()=>null),actualSiteAdmin()?readSection('rosters',force).catch(()=>null):null]);
+     data={...team,performance,achievements,previewRosters:previewRosters?.season?.id===team.season?.id?previewRosters:null,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
    }
    else if(view==='stats'){
      const [performance,rosters,ladder]=await Promise.all([detailedStats().catch(()=>null),readSection('rosters',force).catch(()=>null),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null)]);
@@ -503,11 +503,59 @@ function pageTabs(root,items,initial,paint){
  for(const [key,label] of items){const b=btn(label,()=>select(key),'section-tab');b.dataset.section=key;tabs.append(b);}
  root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
 }
+function renderCoachAchievements(root,data){
+ const p=card('Achievements','Battle achievements remain with your coach account, including when you sit out a season.');root.append(p.panel);
+ if(data?.preview)p.panel.append(el('p','muted','Layout preview. No private coach awards are loaded.'));
+ else if(!data?.ready)p.panel.append(el('p','muted','Award records are not available yet.'));
+ else if(!data.complete)p.panel.append(el('p','muted','Only verified, recorded battles are included. Historical backfill is not complete.'));
+ for(const rule of data?.definitions||[]){
+  const awards=(data.awards||[]).filter(a=>a.achievementId===rule.id);
+  const item=el('details');item.append(el('summary','',rule.name+' · '+(data.preview?'Preview':awards.length?'Unlocked ('+awards.length+')':data.complete?'Locked':'Not yet recorded')),el('p','muted',rule.description));
+  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+(award.evidenceKind==='combat-evidence'?[award.evidenceSource,award.evidenceValue==null?null:String(award.evidenceValue),award.turn?'Turn '+award.turn:null].filter(Boolean).join(' · '):award.evidenceKind==='same-turn-interaction'?'Turn '+award.turn:award.turn+' turns')+' · '+award.replayId));
+  p.panel.append(item);
+ }
+ if(data?.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));
+}
+// Layout-only simulation; real account and server permissions are unchanged.
+function myTeamPreviewData(data,mode,teamId){
+ const catalog=data.achievements?{...data.achievements,definitions:(data.achievements.definitions||[]).filter(r=>!r.secret),awards:[],complete:false,preview:true}:null;
+ if(mode==='spectator')return {...data,activeFranchise:null,season:data.season?{...data.season,myParticipationStatus:'not_recorded'}:null,rosterStatus:'no_active_franchise',roster:[],rosterPoints:0,preferences:null,performance:null,mvp:null,achievements:catalog,layoutPreview:true};
+ if(mode!=='coach')return data;
+ const t=(data.previewRosters?.teams||[]).find(t=>t.franchise?.participation==='participating'&&t.franchise?.franchiseId===teamId);
+ if(!t)return null;
+ return {...data,activeFranchise:{franchiseId:t.franchise.franchiseId,franchiseName:t.franchiseName},season:{...data.season,myParticipationStatus:'participating'},rosterStatus:t.pokemon?.length?'available':'empty',roster:t.pokemon||[],rosterPoints:t.knownPoints||0,preferences:{canEditSignature:true,signaturePokemon:t.signaturePokemon||null},mvp:null,achievements:catalog,layoutPreview:true};
+}
 function renderTeamPage(root,data){
- root.append(heading('My Team',data.activeFranchise?.franchiseName||seasonText()));
- pageTabs(root,[['overview','Roster'],['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
-   if(tab==='overview')renderTeam(body,data);
-   else if(tab==='mvp'){if(data.mvp)renderMvp(body,data.mvp,{review:!data.mvp.viewer?.participating&&data.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
+ const state=uiState('my-team'),allowed=actualSiteAdmin(),mode=allowed&&['spectator','coach'].includes(state.layoutPreview)?state.layoutPreview:'actual';
+ const teams=allowed?(data.previewRosters?.teams||[]).filter(t=>t.franchise?.participation==='participating'&&t.franchise?.franchiseId):[];
+ const teamId=teams.some(t=>t.franchise.franchiseId===state.layoutTeamId)?state.layoutTeamId:teams[0]?.franchise.franchiseId;
+ const shown=myTeamPreviewData(data,mode,teamId);
+ root.append(heading('My Team',shown?.activeFranchise?.franchiseName||seasonText()));
+ if(allowed){
+  const p=card('My Team preview','Super admin only. Inspect the layout without changing your real membership or franchise assignment.');
+  const controls=el('div','toolbar'),select=el('select');select.setAttribute('aria-label','My Team preview mode');
+  for(const [value,label] of [['actual','Actual account'],['spectator','Spectator view'],['coach','Participating coach view']])select.append(new Option(label,value));
+  select.value=mode;
+  const redraw=()=>{transitions.cancel();renderedViews.clear();root.replaceChildren();renderTeamPage(root,data);};
+  select.addEventListener('change',()=>{if(!actualSiteAdmin())return;state.layoutPreview=select.value;redraw();});controls.append(select);
+  if(mode==='coach'){
+   const pick=el('select');pick.setAttribute('aria-label','Preview participating franchise');
+   for(const t of teams)pick.append(new Option(t.franchiseName,t.franchise.franchiseId));
+   pick.value=teamId||'';pick.disabled=!teams.length;
+   pick.addEventListener('change',()=>{if(!actualSiteAdmin())return;state.layoutTeamId=pick.value;redraw();});controls.append(pick);
+  }
+  if(mode!=='actual')controls.append(btn('Return to actual account',()=>{state.layoutPreview='actual';redraw();}));
+  p.panel.append(controls);
+  if(mode!=='actual')p.panel.append(el('p','muted small','Layout preview only. Published roster and statistics may be shown. Private account data and actions are not simulated.'));
+  root.append(p.panel);
+ }
+ if(!shown){childrenEmpty(root,'No participating franchise available','Publish a participating roster to preview a coach layout.');return;}
+ const achievementsVisible=shown.achievements?.published===true||canSiteAdmin();
+ pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
+   if(tab==='overview')renderTeam(body,shown);
+   else if(tab==='achievements')renderCoachAchievements(body,shown.achievements);
+   else if(shown.layoutPreview)childrenEmpty(body,tab==='mvp'?'MVP voting preview':'Account preview','Private ballots and account settings are not available in layout preview. No changes can be submitted.');
+   else if(tab==='mvp'){if(shown.mvp)renderMvp(body,shown.mvp,{review:!shown.mvp.viewer?.participating&&shown.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
    else renderSettings(body);
  });
 }
@@ -581,6 +629,13 @@ function renderPickem(root,data){
 }
 function renderSignaturePick(root,data){
  const prefs=data.preferences;if(!prefs?.canEditSignature||!data.roster?.length||!data.season?.id)return;
+ if(data.layoutPreview){
+  const p=card('Signature Pokémon','Choose a Pokémon from your current roster to represent your franchise. This preference is saved separately for each league.');
+  const current=prefs.signaturePokemon||null,preview=el('div','signature-preview'),change=btn(current?'Change signature':'Choose Pokémon',()=>{},'primary-action'),clear=btn('Use automatic pick',()=>{});
+  change.disabled=clear.disabled=true;clear.hidden=!current;preview.append(selectedSprite(current,'Automatic roster pick'));
+  p.panel.append(append(el('div','signature-choice'),preview,append(el('div','signature-actions'),change,clear)));root.append(p.panel);return;
+ }
+
  const p=card('Signature Pokémon','Choose a Pokémon from your current roster to represent your franchise. This preference is saved separately for each league.');
  const scope=currentScope(),league=data.league.leagueId,seasonId=data.season.id;
  let current=prefs.signaturePokemon||null;
@@ -598,6 +653,11 @@ function renderTeam(root,data){
    root.append(el('div','alert','Your franchise assignment is preserved, but you are sitting out this season. The private roster is intentionally hidden.'));
    root.append(btn('View other participating franchises  →',()=>setView('rosters'),'primary-action'));
    return;
+ }
+ if(!a){
+   const p=card('Following the league','You are not assigned to a participating franchise in this league.');
+   p.panel.append(el('p','muted','You can still explore published rosters, fixtures, standings and battle statistics.'),append(el('div','toolbar'),btn('View rosters',()=>setView('rosters'),'primary-action'),btn('View season',()=>setView('season')),btn('View statistics',()=>setView('stats'))));
+   root.append(p.panel);return;
  }
  if(data.rosterStatus!=='available'&&data.rosterStatus!=='empty'){
    root.append(el('div','alert','Current roster not available: '+(data.rosterStatus||'unknown')+'.'));
@@ -2065,6 +2125,48 @@ function renderAchievementTesting(root){
  if(!canSiteAdmin())return;
  const p=card('Achievement Testing Hub','Read-only previews. Provisional matches are not awards.');
  root.append(p.panel);
+ const awardPanel=card('Record verified battle awards','Dry run official current and archived replays against the real award engine and coach mappings before recording. Uncheck dry run only when ready to write the ledger.');
+ root.append(awardPanel.panel);
+ const leagueSelect=el('select'),awardInput=el('input'),awardStatus=el('p','small muted');awardInput.placeholder='Official replay link or ID';awardInput.setAttribute('aria-label','Official replay');leagueSelect.setAttribute('aria-label','League');awardStatus.setAttribute('role','status');
+ const dryRun=el('input');dryRun.type='checkbox';dryRun.checked=true;const dryRunLabel=append(el('label','small'),dryRun,document.createTextNode(' Dry run (no awards saved)'));
+ const awardResults=el('div','admin-test-results');let awardStopped=false,awardBusy=false;
+ const awardVisible=()=>canSiteAdmin()&&awardPanel.panel.isConnected&&s.view==='site-admin'&&s.subview==='achievement-testing';
+ async function recordOne(league,replay,historical=false,validate=false){
+  const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:(validate?'validate-':'record-')+(historical?'historical':'current'),confirm:true,replayId:replay}),signal:AbortSignal.timeout(30000)});
+  const x=await res.json();
+  if(!res.ok||(validate?x.dryRun!==true||x.evaluated!==true:!x.saved))throw Error((x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':''));
+  return x;
+ }
+ async function runAwards(bulk,historical=false){
+  const league=leagueSelect.value,validate=dryRun.checked;
+  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||(!validate&&!confirm(historical?'Record verified historical awards for the selected league using approved archive mappings?':bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?')))return;
+  awardBusy=true;awardStopped=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
+  let checked=0,failed=0,total=0;
+  try{
+   let ids=[awardInput.value.trim()];
+   if(historical){
+    const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(league)+'?scope=historical-recording',{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error('Historical replay list unavailable');const x=await res.json();if(x.limited||x.unavailable)throw Error('Archive unavailable or exceeds safe batch limit');ids=x.ids||[];
+   }else if(bulk){
+    const res=await fetch('/api/pilot/admin/parser-testing?scope=current&league='+encodeURIComponent(league),{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error('Current replay list unavailable');const x=await res.json();if(x.limited)throw Error('Replay list exceeds safe batch limit');ids=x.ids||[];
+   }
+   if(!ids.length)throw Error('No official replays found');
+   for(const replay of ids){
+    if(awardStopped||!awardVisible())break;
+    awardStatus.textContent='Verifying '+(checked+failed+1)+' / '+ids.length;
+    try{const x=await recordOne(league,replay,historical,validate);checked++;total+=x.awardCount;if(awardVisible())awardResults.append(el('p','small muted',x.replayId+' · '+x.awardCount+(validate?' potential awards':' awards recorded')+' · '+x.batchStatus+' batch · '+x.combatStatus+' combat'));}
+    catch(e){failed++;if(awardVisible())awardResults.append(el('p','small muted','Replay '+(checked+failed)+' · '+safeMsg(e)));}
+   }
+   if(awardVisible())awardStatus.textContent=checked+' evaluated · '+total+(validate?' potential awards · ':' awards saved · ')+failed+' unresolved or unavailable · '+(ids.length-checked-failed)+' not checked.';
+  }catch(e){if(awardVisible())awardStatus.textContent=safeMsg(e);}
+  finally{awardBusy=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=false;stopAwards.disabled=true;}
+ }
+ const recordButton=btn('Record verified awards',()=>runAwards(false),'primary-action');
+ const bulkButton=btn('Record all current replays',()=>runAwards(true));
+ const historicalButton=btn('Record historical archive',()=>runAwards(true,true));
+ const stopAwards=btn('Stop',()=>{awardStopped=true;stopAwards.disabled=true;});
+ recordButton.disabled=bulkButton.disabled=historicalButton.disabled=stopAwards.disabled=true;
+ void fetch('/api/pilot/admin/parser-testing?scope=seasons',{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(x=>{for(const item of x.seasons||[])leagueSelect.append(new Option(item.leagueName+' · '+item.seasonName,item.leagueId));if([...leagueSelect.options].some(o=>o.value===s.leagueId))leagueSelect.value=s.leagueId;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=!leagueSelect.value;}).catch(()=>{awardStatus.textContent='Current leagues unavailable.';});
+ awardPanel.panel.append(append(el('div','toolbar'),leagueSelect,awardInput,recordButton,bulkButton,historicalButton,stopAwards),dryRunLabel,awardStatus,awardResults);
  const scope=el('select'),input=el('input'),status=el('p','small muted'),results=el('div','admin-test-results');
  for(const [value,name] of [['single','Single replay'],['historical','Historical archive'],['current','Current seasons']])scope.append(new Option(name,value));
  input.placeholder='Showdown replay link or ID';input.setAttribute('aria-label','Replay link');scope.setAttribute('aria-label','Replay source');status.setAttribute('role','status');
@@ -2087,7 +2189,7 @@ function renderAchievementTesting(root){
     try{
      const r=await request('',{action:'achievement-preview',replay});if(!visible())break;
      const d=el('details');d.append(el('summary','',r.replayId+' | '+r.counts.matched+' matched'));
-     for(const rule of r.results){const item=el('details');item.append(el('summary','',rule.id+' | '+rule.status+(rule.provisional?' (provisional)':'')),el('pre','',JSON.stringify({side:rule.side,turn:rule.turn,reason:rule.reason,evidence:rule.evidence},null,2)));d.append(item);}
+     for(const rule of r.results){const item=el('details');item.append(el('summary','',rule.id+' | '+rule.status+(rule.provisional?' (provisional)':'')),el('pre','',JSON.stringify({side:rule.side,turn:rule.turn,reason:rule.reason,evidence:rule.evidence,awardState:rule.awardState,confirmationStatus:rule.confirmationStatus,confirmationEvidence:rule.confirmationEvidence,confirmationReason:rule.confirmationReason},null,2)));d.append(item);}
      results.append(d);for(const k of Object.keys(counts))counts[k]+=r.counts[k];done++;
     }catch{failed++;}
    }
@@ -2097,14 +2199,80 @@ function renderAchievementTesting(root){
  },'primary-action');
  p.panel.append(append(el('div','toolbar'),scope,input,run,stop),status,results);
 }
+const spotlightPath='/api/pilot/release-spotlight',spotlightAdminPath='/api/pilot/admin/release-spotlight';
+async function spotlightRequest(path,payload){
+ const response=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000),headers:{accept:'application/json',...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||'Spotlight unavailable');
+ return result;
+}
+// The modal appears before the first workspace render. A successful action
+// persists the account acknowledgement and selects My Team / Achievements.
+function showReleaseSpotlight(data,{preview=false}={}){
+ return new Promise(resolve=>{
+  const d=el('dialog','release-spotlight-dialog'),h=el('h2','',data.spotlight.title),status=el('p','small muted');
+  h.id='releaseSpotlightTitle';d.setAttribute('aria-labelledby',h.id);status.setAttribute('role','status');
+  const finish=choice=>{d.close();d.remove();resolve(choice);};
+  const action=btn(preview?'Close preview':data.spotlight.actionLabel,async()=>{
+   if(preview){finish(false);return;}
+   action.disabled=true;status.textContent='Opening your achievement history…';
+   try{const result=await spotlightRequest(spotlightPath,{action:'acknowledge',generation:data.generation});if(!result.saved)throw Error('Acknowledgement unavailable');finish(true);}
+   catch{status.textContent='Could not save your acknowledgement. Retry, or explore achievements now and see this announcement again next visit.';action.disabled=false;retryLater.hidden=false;}
+  },'primary-action');
+  const retryLater=btn('Explore without saving',()=>finish(true));retryLater.hidden=true;
+  d.addEventListener('cancel',e=>{e.preventDefault();if(preview)finish(false);});
+  const emblem=el('div','release-spotlight-emblem','★');emblem.setAttribute('aria-hidden','true');
+  const examples=el('div','release-spotlight-examples');
+  for(const [name,detail] of [['Speedrun Any%','Win in fewer than 10 turns'],['Overtime','Win after more than 50 turns'],['This Meeting Could Have Been an Email','Win after more than 100 turns']]){
+   const tile=el('div','release-spotlight-example');tile.append(el('strong','',name),el('small','muted',detail));examples.append(tile);
+  }
+  d.append(emblem,el('p','release-spotlight-kicker',preview?'Admin preview · New feature':'New feature'),h,el('p','release-spotlight-copy',data.spotlight.description),examples,append(el('div','release-spotlight-actions'),action,retryLater),status);
+  document.body.append(d);try{d.showModal();action.focus();}catch{d.remove();resolve(false);}
+ });
+}
+async function applyReleaseSpotlight(){
+ try{
+  const data=await spotlightRequest(spotlightPath);
+  if(!data.pending||!data.spotlight)return;
+  if(await showReleaseSpotlight(data)){
+   uiState('my-team').layoutPreview='actual';uiState('my-team').tab='achievements';s.view='my-team';s.subview='achievements';updateLocation();
+  }
+ }catch{/* A temporary service outage must not prevent access to Lamina. */}
+}
+function renderReleaseSpotlightAdmin(root){
+ if(!canSiteAdmin())return;
+ const p=card('Release spotlight','Publish the achievement gallery to all members and show the launch announcement once per account. Stopping the spotlight does not hide the published gallery.');
+ const status=el('p','small muted','Checking launch status…');status.setAttribute('role','status');let data=null,busy=false;
+ const valid=()=>canSiteAdmin()&&p.panel.isConnected&&s.view==='site-admin';
+ const preview=btn('Preview announcement',()=>{if(data?.spotlight)void showReleaseSpotlight(data,{preview:true});});
+ const publish=btn('Launch for everyone',()=>void change('publish'),'primary-action'),stop=btn('Stop spotlight',()=>void change('stop'));
+ function paint(){
+  preview.disabled=busy||!data?.spotlight;publish.disabled=busy||!data?.ready||!data?.launchReadiness?.canLaunch;stop.disabled=busy||!data?.active;
+  publish.textContent=data?.active?'Relaunch for everyone':'Launch for everyone';
+  if(!data?.ready){status.textContent='Spotlight migration is not installed yet.';return;}
+  status.textContent=(data.active?'Active':'Inactive')+' · Launch '+data.generation+' · '+data.acknowledged+' accounts acknowledged'+(data.launchReadiness?.storageReady?' · '+data.launchReadiness.evaluated+' recorded replays · '+data.launchReadiness.awards+' recorded awards':' · Award migrations missing')+(data.launchReadiness?.canLaunch?'':' · Launch blocked');
+ }
+ async function load(){try{const x=await spotlightRequest(spotlightAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
+ async function change(action){
+  if(busy||!data?.ready||!valid()||(action==='publish'&&!data.launchReadiness?.canLaunch))return;
+  if(!confirm(action==='publish'?'Publish the achievement gallery and show this spotlight to all users on their next workspace visit, including users who saw a previous launch?':'Stop showing this spotlight to users who have not seen it?'))return;
+  busy=true;paint();let error='';
+  try{const x=await spotlightRequest(spotlightAdminPath,{action,generation:data.generation,confirm:true});if(!x.saved)throw Error('Launch not saved');}
+  catch(e){error=safeMsg(e);}
+  finally{busy=false;if(valid()){await load();if(error)status.textContent=error;}}
+ }
+ preview.disabled=publish.disabled=stop.disabled=true;
+ p.panel.append(append(el('div','toolbar'),preview,publish,stop),status);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
+}
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['achievement-testing','Achievement Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['achievement-testing','Achievement Testing Hub'],['release-spotlight','Release spotlight'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
+   else if(tab==='release-spotlight')renderReleaseSpotlightAdmin(body);
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
@@ -2290,6 +2458,7 @@ function renderSiteAdminOverview(root,data){
  for(const [key,title,description,status] of [
    ['parser-testing','Parser Testing Hub','Test current-season, historical and custom replays without changing live data.','Isolated testing'],
    ['achievement-testing','Achievement Testing Hub','Preview achievement evidence without granting awards.','Read only'],
+   ['release-spotlight','Release spotlight','Launch a once-per-account feature announcement for all users.','Launch controls'],
    ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
    ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
    ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
@@ -2406,6 +2575,7 @@ async function initialise(){
    const overviewData=await overview().catch(()=>null);
    const current=overviewData?.seasons?.find(x=>x.seasonStatus==='active');
    s.seasonName=current?.seasonName||'No active season';
+   await applyReleaseSpotlight();
    renderShell();refreshView();
  }catch(e){
    if(!s.profile){location.replace('/auth-pilot.html');return;}

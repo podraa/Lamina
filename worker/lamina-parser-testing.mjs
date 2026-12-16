@@ -5,7 +5,7 @@ import {siteAdminFor} from './lamina-admin.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {parsers,reviewedParsers} from './generated-parsers/index.mjs';
 import {compareParsed} from './lamina-parser-audit.mjs';
-import {replayId,fetchReplay} from './lamina-replay-import.mjs';
+import {replayId,fetchReplay,activeParser} from './lamina-replay-import.mjs';
 const MAX_BYTES=512*1024, MAX_ARCHIVE=1500;
 const response=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});
 const bytes=x=>new TextEncoder().encode(x);
@@ -23,11 +23,13 @@ export async function acquireTestLog(payload,{fetcher=fetch}={}){
  if(!raw)return {status:422,body:{error:'Completed replay log required',code:'INCOMPLETE_LOG',retryable:false}};
  return {status:200,body:{testOnly:true,readOnly:true,replayId:redactId(full),raw,logSha:await sha(raw.log)}};
 }
-export async function achievementTest(payload,{fetcher=fetch}={}){
+export async function achievementTest(payload,{fetcher=fetch,db=null,loadParser=activeParser}={}){
  const acquired=await acquireTestLog(payload,{fetcher});
  if(acquired.status!==200)return acquired;
  const {raw,replayId,logSha}=acquired.body;
- return {status:200,body:{testOnly:true,replayId,logSha,...calculateAchievementPreview(raw.log)}};
+ let audit=null,parserVersion=null;
+ if(db)try{const selected=await loadParser(db);if(selected.status==='ready'){audit=selected.parse(raw,replayId,{auditEvidence:true});parserVersion=selected.version;}}catch{/* retain protocol-only preview */}
+ return {status:200,body:{testOnly:true,replayId,logSha,parserVersion,...calculateAchievementPreview(raw.log,audit)}};
 }
 export async function compareTest(payload,{fetcher=fetch,versions=reviewedParsers,implementations=parsers}={}){
  const a=versions.find(x=>x.version===payload?.baselineVersion&&x.sha===payload?.baselineSha),b=versions.find(x=>x.version===payload?.candidateVersion&&x.sha===payload?.candidateSha);
@@ -107,6 +109,6 @@ export async function handleParserTesting(req,env,ctx,getSession){
    return response(400,{error:'Invalid test corpus selection'});
   }
   let p;try{p=await body(req);}catch{return response(400,{error:'Invalid or oversized JSON request'});}
-  const r=p?.action==='achievement-preview'?await achievementTest(p):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
+  const r=p?.action==='achievement-preview'?await achievementTest(p,{db:env.AUTH_DB}):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
  }catch{return response(503,{error:'Parser Testing Hub unavailable'});}
 }
