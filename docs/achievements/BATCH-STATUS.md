@@ -54,3 +54,7 @@ A legacy archive replay is no longer rejected merely for having a matching copy 
 ## Live historical diagnostic follow-up
 
 121 checked; 50 storage failures lost diagnostics, 64 mapping failures, 7 top-level evidence failures. In 71 returned battle diagnostics: 52 evaluated, 325 potential awards across 50 IDs, zero duplicate (ID, side) pairs; 14 ambiguous-fainted-slot failures correspond to hidden preview forms (Urshifu/Greninja/Silvally); four normal-completion failures show loser final faint followed by winning Pokémon's recoil/Life Orb faint. Updated writer gates with explicit family matching and same-final-turn loser exhaustion. Retain calculated diagnostics on missing storage and identify the missing table. No historical mappings, production tables or public launch changed. Combined rerun pending.
+
+## Historical Elo identity reuse
+
+Historical achievement recording can fall back to an explicitly imported coach-Elo record for the exact same league/replay, both matching player names and winner side, only if the corresponding archive mapping has no approved account and no duplicate approved entries. Approved season-specific accounts remain authoritative. Explicit guest identities permit recording awards for the registered opponent, but guest awards are never persisted as user awards. Atomic projection and reads recheck the exact Elo identity; no mapping rows are created or modified. Diagnostics include source and guest flags. Actual production mapping coverage remains to be tested.

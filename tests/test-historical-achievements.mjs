@@ -28,7 +28,19 @@ test('archive awards persist for approved former coaches and suppress changed ma
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  const missing=await recordHistoricalAwards(db,'L',id,opts);assert.equal(missing.status,409);assert.deepEqual(missing.body.missingMappings,['A']);assert.equal(missing.body.replayId,id);
  const unmappedDry=await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true});assert.equal(unmappedDry.status,409);assert.equal(unmappedDry.body.diagnostics.battle.status,'evaluated');assert.equal(unmappedDry.body.diagnostics.battle.awards[0].side,'p1');assert.equal(unmappedDry.body.diagnostics.mapping.p1,false);assert.ok(!JSON.stringify(unmappedDry.body).includes('account:'));
- sql.exec("UPDATE sbl_legacy_username_mappings SET status='approved'; INSERT INTO league_replays(league_id,replay_id) VALUES('L','gen9-test-123');");
+ // Existing exact Elo record supplies an otherwise absent approved account.
+ sql.exec("CREATE TABLE historical_coach_elo(league_id TEXT,replay_id TEXT,p1_name TEXT,p2_name TEXT,p1_coach TEXT,p2_coach TEXT,winner_side TEXT,PRIMARY KEY(league_id,replay_id));");
+ sql.prepare("INSERT INTO historical_coach_elo VALUES(?,?,?,?,?,?,?)").run('L',id,'A','B','account:former','account:other','p1');
+ const fallback=await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true});assert.equal(fallback.status,200);assert.equal(fallback.body.diagnostics.mapping.p1Source,'historical-elo-replay');
+ assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);assert.equal((await readHistoricalAwards(db,'L','former')).length,1);
+ sql.exec("UPDATE historical_coach_elo SET p1_name='Wrong'");assert.equal((await readHistoricalAwards(db,'L','former')).length,0);assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
+ sql.exec("UPDATE historical_coach_elo SET p1_name='A',p1_coach='guest:a'");const guest=await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true});assert.equal(guest.status,200);assert.equal(guest.body.awardCount,0);assert.equal(guest.body.diagnostics.battle.awardCount,1);assert.equal(guest.body.diagnostics.mapping.p1Guest,true);
+ assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);assert.equal((await readHistoricalAwards(db,'L','former')).length,0);assert.equal((await readHistoricalAwards(db,'L','guest:a')).length,0);
+ sql.exec("UPDATE historical_coach_elo SET p1_coach='account:former',winner_side='p2'");assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
+ sql.exec("DROP TABLE historical_coach_elo");
+ sql.exec("UPDATE sbl_legacy_username_mappings SET status='approved'");
+ assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);
+ sql.exec("INSERT INTO league_replays(league_id,replay_id) VALUES('L','gen9-test-123');");
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,409);
  assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
