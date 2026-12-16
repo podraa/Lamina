@@ -8,3 +8,7 @@ The historical screening runner was rerun on 148 checksum-matched replays (candi
 - All remaining screened conditions are tracked in historical-screening-148.csv. Prior battle-level screening is not recipient validation. Do not treat a zero match as an unimplemented rule or as proof that it is impossible.
 - The two duplicate mutual-miss rules remain preview-only.
 - Public launch remains disabled by default.
+
+## Additional evidence batch
+
+14 additional recovered conditions have preview-only implementations. The admin preview also runs the eight combat rules using the checksum-verified active parser when available. Total unique integrated logic: 103 IDs (30 award-enabled, 73 preview-only), all still subject to launch validation. 14 previously screened IDs remain without recoverable positive conditions; E13/E15 screening only established absence of revival, not positive attribution. The 37 historically unscreened IDs remain outside the award engine.

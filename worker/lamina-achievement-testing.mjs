@@ -1,11 +1,13 @@
 import {INTERACTION_SEQUENCE_RULES,previewInteractionSequences} from './lamina-achievement-interaction-sequence.mjs';
+import {EVIDENCE_EXTRA_RULES,previewExtraEvidence} from './lamina-achievement-extra-evidence.mjs';
+import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
 import {previewAchievements} from './lamina-achievement-preview.mjs';
 import {HP_SEQUENCE_RULES,previewHpSequence} from './lamina-achievement-hp-sequence.mjs';
 import {PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
 import {previewExplicitMoveOutcomes} from './lamina-achievement-explicit-moves.mjs';
 
 // Internal preview only. No persistence, award grants or identity inference.
-export function calculateAchievementPreview(log) {
+export function calculateAchievementPreview(log,audit=null) {
   const results = [...previewAchievements(log), ...previewExplicitMoveOutcomes(log).map(rule => ({...rule, provisional: true}))];
   // Preview only: derive a synthetic side mapping, never a real account ID.
   const rows=log.split(/\r?\n/).filter(l=>l.startsWith('|')).map(l=>l.split('|').slice(1));
@@ -27,6 +29,16 @@ export function calculateAchievementPreview(log) {
   for(const def of INTERACTION_SEQUENCE_RULES){
    const evidence=interactions.filter(a=>a.id===def.id);
    results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'interaction-sequence-candidate':'no-conclusive-interaction-evidence'});
+  }
+  const extra=eligible?previewExtraEvidence(log,{players,winner:wins[0][1],teamRoster},audit):[];
+  for(const def of EVIDENCE_EXTRA_RULES){
+   const evidence=extra.filter(a=>a.id===def.id);
+   results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'additional-evidence-candidate':'no-conclusive-additional-evidence'});
+  }
+  const combat=eligible&&audit?deriveCombatAwards({leagueId:'preview',replayId:'preview',coaches:{p1:'p1',p2:'p2'},log,parsed:audit}):null;
+  for(const def of COMBAT_RULES){
+   const evidence=(combat?.awards||[]).filter(a=>a.achievementId===def.id).map(a=>a.evidence);
+   results.push({id:def.id,status:evidence.length?'matched':combat?.status==='evaluated'?'not-matched':'unresolved',evidence,provisional:true,reason:combat?.reason||'reviewed-parser-evidence'});
   }
   const counts = {matched: 0, 'not-matched': 0, unresolved: 0};
   for (const rule of results) counts[rule.status]++;
