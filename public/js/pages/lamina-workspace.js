@@ -360,8 +360,8 @@ async function refreshView(force=false){
      const [ladder,rosters]=await Promise.all([request('/api/pilot/ladder/'+encodeURIComponent(league)),readSection('rosters',force).catch(()=>null)]);
      if(ladder.readOnly!==true||ladder.league?.leagueId!==league)throw Error('Ladder response scope check failed');data={...ladder,signatureTeams:rosters?.season?.id===ladder.season?.id?rosters.teams:[]};
    }else if(view==='my-team'){
-     const [team,performance,rules,mvp]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null)]);
-     data={...team,performance,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
+     const [team,performance,rules,mvp,achievements]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null),scopedRead('/api/pilot/achievements/').catch(()=>null)]);
+     data={...team,performance,achievements,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
    }
    else if(view==='stats'){
      const [performance,rosters,ladder]=await Promise.all([detailedStats().catch(()=>null),readSection('rosters',force).catch(()=>null),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null)]);
@@ -503,11 +503,24 @@ function pageTabs(root,items,initial,paint){
  for(const [key,label] of items){const b=btn(label,()=>select(key),'section-tab');b.dataset.section=key;tabs.append(b);}
  root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
 }
+function renderCoachAchievements(root,data){
+ const p=card('Achievements','Your recorded battle awards across seasons, including when you are sitting out.');root.append(p.panel);
+ if(!data?.ready){p.panel.append(el('p','muted','Achievement records are not available yet.'));return;}
+ if(!data.complete)p.panel.append(el('p','muted','Only verified, recorded battles are included. Historical backfill is not complete.'));
+ for(const rule of data.definitions||[]){
+  const awards=(data.awards||[]).filter(a=>a.achievementId===rule.id);
+  const item=el('details');item.append(el('summary','',rule.name+' · '+awards.length),el('p','muted',rule.description));
+  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+award.turn+' turns · '+award.replayId));
+  p.panel.append(item);
+ }
+ if(data.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));
+}
 function renderTeamPage(root,data){
  root.append(heading('My Team',data.activeFranchise?.franchiseName||seasonText()));
- pageTabs(root,[['overview','Roster'],['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','Roster'],['achievements','Achievements'],['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
    if(tab==='overview')renderTeam(body,data);
    else if(tab==='mvp'){if(data.mvp)renderMvp(body,data.mvp,{review:!data.mvp.viewer?.participating&&data.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
+   else if(tab==='achievements')renderCoachAchievements(body,data.achievements);
    else renderSettings(body);
  });
 }
@@ -2065,6 +2078,17 @@ function renderAchievementTesting(root){
  if(!canSiteAdmin())return;
  const p=card('Achievement Testing Hub','Read-only previews. Provisional matches are not awards.');
  root.append(p.panel);
+ const awardPanel=card('Record verified battle awards','Site administrators can record the three duration achievements for an official current-season replay. Preview-only and historical records are not published.');
+ root.append(awardPanel.panel);
+ const leagueSelect=el('select'),awardInput=el('input'),awardStatus=el('p','small muted');awardInput.placeholder='Official replay link or ID';awardInput.setAttribute('aria-label','Official replay');leagueSelect.setAttribute('aria-label','League');awardStatus.setAttribute('role','status');
+ const recordButton=btn('Record verified awards',async()=>{
+  if(!leagueSelect.value||!awardInput.value.trim()||!confirm('Record verified awards for this official current-season replay?'))return;
+  recordButton.disabled=true;awardStatus.textContent='Verifying official replay and coach evidence…';
+  try{const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(leagueSelect.value),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'record-current',confirm:true,replayId:awardInput.value.trim()})});const x=await res.json();awardStatus.textContent=res.ok&&x.saved?x.awardCount+' awards recorded for '+x.replayId:(x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':'');}catch{awardStatus.textContent='Award recording unavailable.';}finally{recordButton.disabled=false;}
+ },'primary-action');
+ recordButton.disabled=true;
+ void fetch('/api/pilot/admin/parser-testing?scope=seasons',{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(x=>{for(const item of x.seasons||[])leagueSelect.append(new Option(item.leagueName+' · '+item.seasonName,item.leagueId));if([...leagueSelect.options].some(o=>o.value===s.leagueId))leagueSelect.value=s.leagueId;recordButton.disabled=!leagueSelect.value;}).catch(()=>{awardStatus.textContent='Current leagues unavailable.';});
+ awardPanel.panel.append(append(el('div','toolbar'),leagueSelect,awardInput,recordButton),awardStatus);
  const scope=el('select'),input=el('input'),status=el('p','small muted'),results=el('div','admin-test-results');
  for(const [value,name] of [['single','Single replay'],['historical','Historical archive'],['current','Current seasons']])scope.append(new Option(name,value));
  input.placeholder='Showdown replay link or ID';input.setAttribute('aria-label','Replay link');scope.setAttribute('aria-label','Replay source');status.setAttribute('role','status');
