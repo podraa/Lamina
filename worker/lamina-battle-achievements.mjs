@@ -1,4 +1,5 @@
-import {executeAwardProjection,awardProjectionSummary} from './lamina-achievement-projection.mjs';
+import {achievementPlayers} from './lamina-achievement-players.mjs';
+import {executeAwardProjection,awardProjectionSummary,awardDiagnostic} from './lamina-achievement-projection.mjs';
 import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
@@ -46,7 +47,7 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
  const unresolved=reason=>({status:'unresolved',reason,awards:[]});
  if(typeof log!=='string'||log.length>524288)return unresolved('invalid-log');
  const rows=log.split(/\r?\n/).filter(x=>x.startsWith('|')).map(x=>x.split('|').slice(1));
- const players=Object.fromEntries(rows.filter(r=>r[0]==='player'&&['p1','p2'].includes(r[1])).map(r=>[r[1],r[2]]));
+ const players=achievementPlayers(rows);if(!players)return unresolved('ambiguous-log-players');
  const wins=rows.filter(r=>r[0]==='win');
  if(!['p1','p2'].every(s=>norm(players[s])&&norm(players[s])===norm(parsed?.players?.[s]))||wins.length!==1||!norm(parsed?.winner)||norm(wins[0][1])!==norm(parsed.winner))return unresolved('stored-result-mismatch');
  const winner=['p1','p2'].filter(s=>norm(players[s])===norm(wins[0][1]));
@@ -143,16 +144,17 @@ export async function recordCurrentBattleAwards(db,leagueId,requestedId,{fetcher
  let raw;try{raw=await fetchReplay(row.replayId,fetcher);}catch{return {status:422,body:{error:'Official replay log unavailable'}};}
  // Combat rules use the same reviewed parser checksum as the saved facts.
  // Missing or differing versions must not silently change attribution.
- let auditParsed=null;
+ let auditParsed=null,parserVersion=null,parserSha=null,parserStatus=null;
  try{
-  const parser=await activeParser(db);
+  const parser=await activeParser(db);parserVersion=parser.version||null;parserSha=parser.sha||null;parserStatus=parser.status;
   if(parser.status==='ready'&&parser.sha===parsed.parserSourceSha256){
    const candidate=parser.parse(raw,row.replayId,{auditEvidence:true});
    if(same(candidate.players,parsed.players)&&candidate.winner===parsed.winner&&same(candidate.teamRoster,parsed.teamRoster))auditParsed=candidate;
   }
  }catch{/* Duration and explicit interaction evidence remain independently valid. */}
  const result=deriveVerifiedDurationAwards({leagueId,id,parsed,log:raw.log,coaches,auditParsed});
- if(result.status!=='evaluated')return {status:422,body:{error:'Replay evidence unresolved',reason:result.reason||'incomplete-result'}};
+ const diagnostics=dryRun?{seasonId:season.seasonId,players:parsed.players,winner:parsed.winner,parserVersion,parserSha,parserStatus,storedParserSha:parsed.parserSourceSha256||null,auditAvailable:!!auditParsed,battle:awardDiagnostic(result)}:undefined;
+ if(result.status!=='evaluated')return {status:422,body:{error:'Replay evidence unresolved',reason:result.reason||'incomplete-result',replayId:id,diagnostics}};
  const current=await officialInput(db,leagueId,id);
  if(!current||current.season.seasonData!==season.seasonData||current.season.seasonId!==season.seasonId||current.row.replayData!==row.replayData||current.row.replayId!==row.replayId||!same(current.directory,input.directory)||!same(current.coaches,coaches))return {status:409,body:{error:'Replay or fixture evidence changed; retry'}};
  // One atomic row replaces every award for this replay, including zero matches.
@@ -167,8 +169,8 @@ export async function recordCurrentBattleAwards(db,leagueId,requestedId,{fetcher
  AND EXISTS(SELECT 1 FROM showdown_account_aliases a WHERE a.league_id=s.league_id AND a.user_id=? AND lower(a.showdown_username)=lower(?))
  AND (EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=s.league_id AND r.season_id=s.id AND r.replay_id=? AND r.replay_data=?)
  OR EXISTS(SELECT 1 FROM replays r WHERE r.league_id=s.league_id AND r.season_id=s.id AND r.replay_id=? AND r.replay_data=?))`,conflict:`ON CONFLICT(league_id,replay_id) DO UPDATE SET season_id=excluded.season_id,source_id=excluded.source_id,source_data=excluded.source_data,fixture_week=excluded.fixture_week,fixture_home=excluded.fixture_home,fixture_away=excluded.fixture_away,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`,args:[id,row.replayId,row.replayData,fixture.week,fixture.home,fixture.away,payload,season.seasonId,leagueId,season.seasonData,input.directory.length,JSON.stringify(input.directory.map(a=>[a.username,a.userId])),coaches.p1.slice(8),parsed.players.p1,coaches.p2.slice(8),parsed.players.p2,row.replayId,row.replayData,row.replayId,row.replayData],dryRun});
- if(!eligible)return {status:409,body:{error:'Source changed or exact account aliases unavailable; no award recorded'}};
- return {status:200,body:{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result)}};
+ if(!eligible)return {status:409,body:{error:'Source changed or exact account aliases unavailable; no award recorded',replayId:id,diagnostics}};
+ return {status:200,body:{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result),diagnostics}};
  }catch(e){if(missingTable(e))return {status:503,body:{error:'Achievement storage migration has not been applied'}};throw e;}
 }
 export async function handleBattleAchievements(request,env,ctx,getSession){

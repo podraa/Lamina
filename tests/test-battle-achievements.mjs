@@ -54,3 +54,10 @@ test('ledger reads are coach and league scoped; corrections and fixture deletion
   assert.equal(await count('league','old'),0);
  }finally{sqlite.close();}
 });
+
+test('Showdown empty and repeated player announcements do not erase official identities',()=>{
+ const amended=log.replace('|turn|1','|player|p1|A\n|player|p2|\n|player|p2|B\n|turn|1')+'\n|player|p1|\n|player|p2|';
+ const r=deriveVerifiedDurationAwards({...input,log:amended});
+ assert.equal(r.status,'evaluated');assert.equal(r.awards[0].coachId,'account:old');
+ assert.equal(deriveVerifiedDurationAwards({...input,log:amended+'\n|player|p1|Other'}).status,'unresolved');
+});

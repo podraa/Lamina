@@ -37,3 +37,9 @@ test('invalid replays produce unresolved result, not evidence',()=>{
   }
 });
 test('bounded input',()=>assert.throws(()=>previewExplicitMoveOutcomes('x'.repeat(524289))));
+
+test('repeat and blank player announcements preserve evidence, conflicting announcements block it',()=>{
+ const l=prefix+'|move|p1a: A|Protect|p1a: A\n|-singleturn|p1a: A|move: Protect\n|move|p2a: B|Protect|p2a: B\n|-singleturn|p2a: B|move: Protect\n|win|A\n|player|p1|\n|player|p2|B\n|player|p2|';
+ assert.equal(previewExplicitMoveOutcomes(l).find(x=>x.id==='S39').status,'matched');
+ assert.equal(previewExplicitMoveOutcomes(l+'\n|player|p1|Other').find(x=>x.id==='S39').status,'unresolved');
+});

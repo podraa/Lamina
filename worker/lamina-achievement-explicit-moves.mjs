@@ -1,16 +1,17 @@
+import {achievementPlayers} from './lamina-achievement-players.mjs';
 // Read-only, provisional achievement candidate evidence derived from explicit
 // Showdown move outcomes. This module never grants or persists achievements.
 export const EXPLICIT_MOVE_RULES = Object.freeze(['S06', 'S07', 'S39', 'S40', 'S22']);
 
 function replayEligible(rows) {
   const gameTypes = rows.filter((r) => r[0] === 'gametype');
-  const entries = rows.filter((r) => r[0] === 'player' && /^p[12]$/.test(r[1] || ''));
-  const playerMap = new Map(entries.map((r) => [r[1], r[2]]));
+  const identity=achievementPlayers(rows);
+  const playerMap=new Map(Object.entries(identity||{}));
   const wins = rows.map((r, i) => ({r, i})).filter(({r}) => r[0] === 'win');
   const turnEntries = rows.map((r, i) => ({r, i})).filter(({r}) => r[0] === 'turn');
   const turns = turnEntries.map(({r}) => Number(r[1]));
   return gameTypes.length === 1 && gameTypes[0][1] === 'singles' &&
-    entries.length === 2 && playerMap.size === 2 && playerMap.has('p1') && playerMap.has('p2') &&
+    identity!==null && playerMap.size === 2 && playerMap.has('p1') && playerMap.has('p2') &&
     [...playerMap.values()].every((name) => typeof name === 'string' && name.trim()) &&
     new Set(playerMap.values()).size === 2 &&
     wins.length === 1 && [...playerMap.values()].includes(wins[0].r[1]) &&

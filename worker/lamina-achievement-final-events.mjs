@@ -1,3 +1,4 @@
+import {achievementPlayers} from './lamina-achievement-players.mjs';
 // Conservative confirmation of the remaining explicit-event conditions.
 // Caller must first establish complete normal termination and distinct identities.
 export const FINAL_EVENT_IDS=Object.freeze(['B04','D03','D04','D05','D10','E05','E17','G09','G12','S16','S30','S33','S42']);
@@ -10,7 +11,7 @@ const get=(m,k,f)=>{if(!m.has(k))m.set(k,f());return m.get(k);};
 export function confirmFinalEvents(log){
  const rows=log.split(/\r?\n/).filter(l=>l.startsWith('|')).map(l=>l.split('|').slice(1));
  if(rows.some(r=>['replace','-transform','-revive','-sethp','detailschange','-formechange'].includes(r[0])||r[0]==='move'&&r[2]==='Revival Blessing'))return [];
- const players=Object.fromEntries(rows.filter(r=>r[0]==='player'&&sides.includes(r[1])).map(r=>[r[1],r[2]]));
+ const players=achievementPlayers(rows);if(!players)return [];
  const winner=sides.find(s=>players[s]===rows.find(r=>r[0]==='win')?.[1]);if(!winner)return [];
  const loser=opp(winner),sizes=Object.fromEntries(rows.filter(r=>r[0]==='teamsize').map(r=>[r[1],Number(r[2])]));
  const roster=Object.fromEntries(sides.map(s=>[s,new Set(rows.filter(r=>r[0]==='poke'&&r[1]===s).map(r=>sp(r[2])))]));

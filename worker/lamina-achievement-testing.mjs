@@ -1,3 +1,4 @@
+import {achievementPlayers} from './lamina-achievement-players.mjs';
 import {INTERACTION_SEQUENCE_RULES,previewInteractionSequences} from './lamina-achievement-interaction-sequence.mjs';
 import {EVIDENCE_EXTRA_RULES,previewExtraEvidence} from './lamina-achievement-extra-evidence.mjs';
 import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
@@ -13,7 +14,7 @@ export function calculateAchievementPreview(log,audit=null) {
   const results = [...previewAchievements(log), ...previewExplicitMoveOutcomes(log).map(rule => ({...rule, provisional: true}))];
   // Preview only: derive a synthetic side mapping, never a real account ID.
   const rows=log.split(/\r?\n/).filter(l=>l.startsWith('|')).map(l=>l.split('|').slice(1));
-  const players=Object.fromEntries(rows.filter(r=>r[0]==='player'&&['p1','p2'].includes(r[1])).map(r=>[r[1],r[2]]));
+  const players=achievementPlayers(rows)||{};
   const wins=rows.filter(r=>r[0]==='win'),teamRoster={p1:[],p2:[]};
   for(const r of rows)if(r[0]==='poke'&&Object.hasOwn(teamRoster,r[1]))teamRoster[r[1]].push(r[2]?.split(',')[0]);
   const eligible=results.slice(0,3).every(r=>r.status!=='unresolved')&&wins.length===1&&['p1','p2'].every(s=>rows.some(r=>r[0]==='switch'&&r[1]?.startsWith(s+'a: ')))&&rows.some(r=>r[0]==='faint')&&!rows.some(r=>['message','-message','raw','html'].includes(r[0])&&/forfeit|inactivity|timed out|disconnected/i.test(r.slice(1).join(' ')));

@@ -2129,18 +2129,20 @@ function renderAchievementTesting(root){
  root.append(awardPanel.panel);
  const leagueSelect=el('select'),awardInput=el('input'),awardStatus=el('p','small muted');awardInput.placeholder='Official replay link or ID';awardInput.setAttribute('aria-label','Official replay');leagueSelect.setAttribute('aria-label','League');awardStatus.setAttribute('role','status');
  const dryRun=el('input');dryRun.type='checkbox';dryRun.checked=true;const dryRunLabel=append(el('label','small'),dryRun,document.createTextNode(' Dry run (no awards saved)'));
- const awardResults=el('div','admin-test-results');let awardStopped=false,awardBusy=false;
+ const awardResults=el('div','admin-test-results');let awardStopped=false,awardBusy=false,diagnosticRun=null;
  const awardVisible=()=>canSiteAdmin()&&awardPanel.panel.isConnected&&s.view==='site-admin'&&s.subview==='achievement-testing';
  async function recordOne(league,replay,historical=false,validate=false){
   const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:(validate?'validate-':'record-')+(historical?'historical':'current'),confirm:true,replayId:replay}),signal:AbortSignal.timeout(30000)});
   const x=await res.json();
-  if(!res.ok||(validate?x.dryRun!==true||x.evaluated!==true:!x.saved))throw Error((x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':''));
+  const {achievementDiagnosticRow}=await import('/js/services/lamina-achievement-export.mjs');
+  diagnosticRun.rows.push(achievementDiagnosticRow(replay,res.status,x));exportAwards.disabled=false;
+  if(!res.ok||(validate?x.dryRun!==true||x.evaluated!==true:!x.saved))throw Error((x.replayId?x.replayId+' · ':'')+(x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':'')+(Array.isArray(x.missingMappings)&&x.missingMappings.length?' · Needs mapping: '+x.missingMappings.join(', '):'')+(x.mappingConflict?' · Both players map to the same account':''));
   return x;
  }
  async function runAwards(bulk,historical=false){
   const league=leagueSelect.value,validate=dryRun.checked;
   if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||(!validate&&!confirm(historical?'Record verified historical awards for the selected league using approved archive mappings?':bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?')))return;
-  awardBusy=true;awardStopped=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
+  awardBusy=true;awardStopped=false;diagnosticRun={startedAt:new Date().toISOString(),scope:historical?'historical':bulk?'current':'single',dryRun:validate,leagueId:league,requested:0,rows:[],finished:false,stopped:false};exportAwards.disabled=true;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
   let checked=0,failed=0,total=0;
   try{
    let ids=[awardInput.value.trim()];
@@ -2149,24 +2151,26 @@ function renderAchievementTesting(root){
    }else if(bulk){
     const res=await fetch('/api/pilot/admin/parser-testing?scope=current&league='+encodeURIComponent(league),{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error('Current replay list unavailable');const x=await res.json();if(x.limited)throw Error('Replay list exceeds safe batch limit');ids=x.ids||[];
    }
-   if(!ids.length)throw Error('No official replays found');
+   diagnosticRun.requested=ids.length;if(!ids.length)throw Error('No official replays found');
    for(const replay of ids){
     if(awardStopped||!awardVisible())break;
     awardStatus.textContent='Verifying '+(checked+failed+1)+' / '+ids.length;
+    const before=diagnosticRun.rows.length;
     try{const x=await recordOne(league,replay,historical,validate);checked++;total+=x.awardCount;if(awardVisible())awardResults.append(el('p','small muted',x.replayId+' · '+x.awardCount+(validate?' potential awards':' awards recorded')+' · '+x.batchStatus+' batch · '+x.combatStatus+' combat'));}
-    catch(e){failed++;if(awardVisible())awardResults.append(el('p','small muted','Replay '+(checked+failed)+' · '+safeMsg(e)));}
+    catch(e){failed++;if(diagnosticRun.rows.length===before){const {achievementDiagnosticRow}=await import('/js/services/lamina-achievement-export.mjs');diagnosticRun.rows.push(achievementDiagnosticRow(replay,null,{error:'Request unavailable'}));exportAwards.disabled=false;}if(awardVisible())awardResults.append(el('p','small muted','Replay '+(checked+failed)+' · '+safeMsg(e)));}
    }
    if(awardVisible())awardStatus.textContent=checked+' evaluated · '+total+(validate?' potential awards · ':' awards saved · ')+failed+' unresolved or unavailable · '+(ids.length-checked-failed)+' not checked.';
-  }catch(e){if(awardVisible())awardStatus.textContent=safeMsg(e);}
-  finally{awardBusy=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=false;stopAwards.disabled=true;}
+  }catch(e){diagnosticRun.error=safeMsg(e);if(awardVisible())awardStatus.textContent=safeMsg(e);}
+  finally{diagnosticRun.stopped=awardStopped;diagnosticRun.finished=true;exportAwards.disabled=false;awardBusy=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=false;stopAwards.disabled=true;}
  }
  const recordButton=btn('Record verified awards',()=>runAwards(false),'primary-action');
  const bulkButton=btn('Record all current replays',()=>runAwards(true));
  const historicalButton=btn('Record historical archive',()=>runAwards(true,true));
+ const exportAwards=btn('Export diagnostic JSON',async()=>{if(!diagnosticRun||!canSiteAdmin())return;const {buildAchievementExport}=await import('/js/services/lamina-achievement-export.mjs');const data=buildAchievementExport(diagnosticRun),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'})),a=el('a');a.href=url;a.download='lamina-achievement-diagnostics-'+diagnosticRun.scope+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});exportAwards.disabled=true;
  const stopAwards=btn('Stop',()=>{awardStopped=true;stopAwards.disabled=true;});
  recordButton.disabled=bulkButton.disabled=historicalButton.disabled=stopAwards.disabled=true;
  void fetch('/api/pilot/admin/parser-testing?scope=seasons',{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(x=>{for(const item of x.seasons||[])leagueSelect.append(new Option(item.leagueName+' · '+item.seasonName,item.leagueId));if([...leagueSelect.options].some(o=>o.value===s.leagueId))leagueSelect.value=s.leagueId;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=!leagueSelect.value;}).catch(()=>{awardStatus.textContent='Current leagues unavailable.';});
- awardPanel.panel.append(append(el('div','toolbar'),leagueSelect,awardInput,recordButton,bulkButton,historicalButton,stopAwards),dryRunLabel,awardStatus,awardResults);
+ awardPanel.panel.append(append(el('div','toolbar'),leagueSelect,awardInput,recordButton,bulkButton,historicalButton,stopAwards,exportAwards),dryRunLabel,el('p','small muted','Diagnostic exports include Showdown usernames and rule evidence, not private replay links. Share only with authorized reviewers.'),awardStatus,awardResults);
  const scope=el('select'),input=el('input'),status=el('p','small muted'),results=el('div','admin-test-results');
  for(const [value,name] of [['single','Single replay'],['historical','Historical archive'],['current','Current seasons']])scope.append(new Option(name,value));
  input.placeholder='Showdown replay link or ID';input.setAttribute('aria-label','Replay link');scope.setAttribute('aria-label','Replay source');status.setAttribute('role','status');
