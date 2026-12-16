@@ -511,7 +511,7 @@ function renderCoachAchievements(root,data){
  for(const rule of data?.definitions||[]){
   const awards=(data.awards||[]).filter(a=>a.achievementId===rule.id);
   const item=el('details');item.append(el('summary','',rule.name+' · '+(data.preview?'Preview':awards.length?'Unlocked ('+awards.length+')':data.complete?'Locked':'Not yet recorded')),el('p','muted',rule.description));
-  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+(award.evidenceKind==='same-turn-interaction'?'Turn '+award.turn:award.turn+' turns')+' · '+award.replayId));
+  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+(award.evidenceKind==='combat-evidence'?[award.evidenceSource,award.evidenceValue==null?null:String(award.evidenceValue),award.turn?'Turn '+award.turn:null].filter(Boolean).join(' · '):award.evidenceKind==='same-turn-interaction'?'Turn '+award.turn:award.turn+' turns')+' · '+award.replayId));
   p.panel.append(item);
  }
  if(data?.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));

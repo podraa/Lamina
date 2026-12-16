@@ -1,7 +1,8 @@
 import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
-import {fetchReplay,replayId} from './lamina-replay-import.mjs';
+import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
+import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
@@ -29,13 +30,14 @@ export const BATTLE_ACHIEVEMENTS=Object.freeze([
  {id:'G04',name:'Speedrun Any%',description:'Win a battle in fewer than 10 turns.'},
  {id:'G05',name:'Overtime',description:'Win a battle after more than 50 turns.'},
  {id:'G06',name:'This Meeting Could Have Been an Email',description:'Win a battle after more than 100 turns.'},
- ...VERIFIED_INTERACTION_RULES
+ ...VERIFIED_INTERACTION_RULES,
+ ...COMBAT_RULES
 ]);
 
 // Require independent, matching stored facts and explicit normal termination.
  // A forfeit, incomplete log or ambiguous form never produces a duration award.
 const baseForm=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');
-export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches}){
+export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,auditParsed=null}){
  const unresolved=reason=>({status:'unresolved',reason,awards:[]});
  if(typeof log!=='string'||log.length>524288)return unresolved('invalid-log');
  const rows=log.split(/\r?\n/).filter(x=>x.startsWith('|')).map(x=>x.split('|').slice(1));
@@ -62,7 +64,10 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches}){
   fainted.add(candidates[0]);
  }
  if(fainted.size!==ids.length)return unresolved('losing-roster-not-exhausted');
- return deriveBattleAwards({leagueId,replayId:publicReplayId(id),log,coaches});
+ const result=deriveBattleAwards({leagueId,replayId:publicReplayId(id),log,coaches});
+ if(result.status!=='evaluated'||!auditParsed)return result;
+ const combat=deriveCombatAwards({leagueId,replayId:publicReplayId(id),coaches,log,parsed:auditParsed});
+ return {...result,awards:[...result.awards,...combat.awards],combatStatus:combat.status,combatReason:combat.reason};
 }
 
 // The read path only exposes an award while its official stored replay
@@ -80,7 +85,7 @@ const sourceGate=`(EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.lea
 export async function readCoachAwards(db,leagueId,userId){
  try{
   const rows=(await db.prepare(`SELECT e.replay_id AS replayId,e.season_id AS seasonId,s.name AS seasonName,
-  json_extract(a.value,'$.achievementId') AS achievementId,json_extract(a.value,'$.evidence.turn') AS turn,json_extract(a.value,'$.evidence.kind') AS evidenceKind
+  json_extract(a.value,'$.achievementId') AS achievementId,json_extract(a.value,'$.evidence.turn') AS turn,json_extract(a.value,'$.evidence.kind') AS evidenceKind,json_extract(a.value,'$.evidence.value') AS evidenceValue,json_extract(a.value,'$.evidence.source') AS evidenceSource
   FROM battle_achievement_evaluations e JOIN league_seasons s ON s.id=e.season_id AND s.league_id=e.league_id
   JOIN json_each(e.awards) a WHERE e.league_id=? AND json_extract(a.value,'$.coachId')=? AND ${sourceGate}
   ORDER BY e.updated_at DESC,e.replay_id,achievementId LIMIT 1001`).bind(leagueId,'account:'+userId).all()).results||[];
@@ -122,7 +127,17 @@ export async function recordCurrentBattleAwards(db,leagueId,requestedId,{fetcher
  if(!input)return {status:409,body:{error:'Replay is not uniquely verified against a current published fixture and coach mapping'}};
  const {season,row,parsed,coaches,fixture}=input;
  let raw;try{raw=await fetchReplay(row.replayId,fetcher);}catch{return {status:422,body:{error:'Official replay log unavailable'}};}
- const result=deriveVerifiedDurationAwards({leagueId,id,parsed,log:raw.log,coaches});
+ // Combat rules use the same reviewed parser checksum as the saved facts.
+ // Missing or differing versions must not silently change attribution.
+ let auditParsed=null;
+ try{
+  const parser=await activeParser(db);
+  if(parser.status==='ready'&&parser.sha===parsed.parserSourceSha256){
+   const candidate=parser.parse(raw,row.replayId,{auditEvidence:true});
+   if(same(candidate.players,parsed.players)&&candidate.winner===parsed.winner&&same(candidate.teamRoster,parsed.teamRoster))auditParsed=candidate;
+  }
+ }catch{/* Duration and explicit interaction evidence remain independently valid. */}
+ const result=deriveVerifiedDurationAwards({leagueId,id,parsed,log:raw.log,coaches,auditParsed});
  if(result.status!=='evaluated')return {status:422,body:{error:'Replay evidence unresolved',reason:result.reason||'incomplete-result'}};
  const current=await officialInput(db,leagueId,id);
  if(!current||current.season.seasonData!==season.seasonData||current.season.seasonId!==season.seasonId||current.row.replayData!==row.replayData||current.row.replayId!==row.replayId||!same(current.directory,input.directory)||!same(current.coaches,coaches))return {status:409,body:{error:'Replay or fixture evidence changed; retry'}};

@@ -35,12 +35,12 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
   const full=urlId&&publicReplayId(urlId)===id?urlId:storedId;
   if(!full||publicReplayId(full)!==id)return response(409,{error:'Archive replay identity mismatch'});
   const parser=await loadParser(db);if(parser.status!=='ready')return response(423,{error:'Reviewed active parser unavailable'});
-  let raw,parsed;try{raw=await fetchReplay(full,fetcher);parsed=parser.parse(raw,full);}catch{return response(422,{error:'Archive replay cannot be retrieved or parsed'});}
+  let raw,parsed;try{raw=await fetchReplay(full,fetcher);parsed=parser.parse(raw,full,{auditEvidence:true});}catch{return response(422,{error:'Archive replay cannot be retrieved or parsed'});}
   const p1=parsed?.players?.p1,p2=parsed?.players?.p2;
   if(!p1||!p2||key(p1)===key(p2))return response(422,{error:'Unresolved archive players'});
   const [a,b]=await Promise.all([mappedCoach(db,league,row.season,p1),mappedCoach(db,league,row.season,p2)]);
   if(!a||!b||a===b)return response(409,{error:'Both archive coaches require distinct approved season mappings'});
-  const result=deriveVerifiedDurationAwards({leagueId:league,id,parsed,log:raw.log,coaches:{p1:'account:'+a,p2:'account:'+b}});
+  const result=deriveVerifiedDurationAwards({leagueId:league,id,parsed,log:raw.log,coaches:{p1:'account:'+a,p2:'account:'+b},auditParsed:parsed});
   if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason});
   // Recheck exact archive source, both approved mappings and no current
   // replay duplicate in the same SQL statement as the write.
@@ -55,7 +55,7 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
 export async function readHistoricalAwards(db,league,userId){
  try{
   const rows=(await db.prepare(`SELECT h.replay_id AS replayId,h.legacy_season_id AS seasonId,'Historical season' AS seasonName,
-  json_extract(a.value,'$.achievementId') AS achievementId,json_extract(a.value,'$.evidence.turn') AS turn,json_extract(a.value,'$.evidence.kind') AS evidenceKind
+  json_extract(a.value,'$.achievementId') AS achievementId,json_extract(a.value,'$.evidence.turn') AS turn,json_extract(a.value,'$.evidence.kind') AS evidenceKind,json_extract(a.value,'$.evidence.value') AS evidenceValue,json_extract(a.value,'$.evidence.source') AS evidenceSource
   FROM historical_battle_achievement_evaluations h JOIN json_each(h.awards) a WHERE h.league_id=? AND json_extract(a.value,'$.coachId')=? AND ${provenance}
   ORDER BY h.updated_at DESC,h.replay_id,achievementId LIMIT 1001`).bind(league,'account:'+userId).all()).results||[];
   return rows;
