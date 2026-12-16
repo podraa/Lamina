@@ -1,6 +1,7 @@
 import {INTERACTION_SEQUENCE_RULES,previewInteractionSequences} from './lamina-achievement-interaction-sequence.mjs';
 import {EVIDENCE_EXTRA_RULES,previewExtraEvidence} from './lamina-achievement-extra-evidence.mjs';
 import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
+import {EXTENDED_EVENT_RULES,previewExtendedEvents} from './lamina-achievement-extended-events.mjs';
 import {previewAchievements} from './lamina-achievement-preview.mjs';
 import {HP_SEQUENCE_RULES,previewHpSequence} from './lamina-achievement-hp-sequence.mjs';
 import {PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
@@ -39,6 +40,11 @@ export function calculateAchievementPreview(log,audit=null) {
   for(const def of COMBAT_RULES){
    const evidence=(combat?.awards||[]).filter(a=>a.achievementId===def.id).map(a=>a.evidence);
    results.push({id:def.id,status:evidence.length?'matched':combat?.status==='evaluated'?'not-matched':'unresolved',evidence,provisional:true,reason:combat?.reason||'reviewed-parser-evidence'});
+  }
+  const extended=eligible?previewExtendedEvents(log,{players,winner:wins[0][1],teamRoster}):[];
+  for(const def of EXTENDED_EVENT_RULES){
+   const evidence=extended.filter(a=>a.id===def.id);
+   results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'extended-event-candidate':'no-conclusive-extended-event-evidence'});
   }
   const counts = {matched: 0, 'not-matched': 0, unresolved: 0};
   for (const rule of results) counts[rule.status]++;

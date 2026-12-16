@@ -19,8 +19,8 @@ test('explicit weather owner and residual ending are scoped to actual side',()=>
 test('parser-dependent rules do not infer awards from missing or incomplete evidence',()=>{
  const log=start+'|move|p1a: Pika|Tackle|p2a: Rai\n|-damage|p2a: Rai|0 fnt'+finish;
  const r=calculateAchievementPreview(log);
- assert.equal(r.results.length,103);
- assert.equal(new Set(r.results.map(x=>x.id)).size,103);
+ assert.equal(r.results.length,115);
+ assert.equal(new Set(r.results.map(x=>x.id)).size,115);
  for(const id of ['A08','B10','F08','G10','S14','S17','A01'])assert.equal(r.results.find(x=>x.id===id)?.status,'unresolved',id);
  assert.equal(EVIDENCE_EXTRA_RULES.length,14);
 });

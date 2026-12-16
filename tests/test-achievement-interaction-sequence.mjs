@@ -31,7 +31,7 @@ test('batch is preview only and ambiguous identity is withheld',()=>{
  assert.ok(INTERACTION_SEQUENCE_RULES.every(x=>!BATTLE_ACHIEVEMENTS.some(a=>a.id===x.id)));
  assert.equal(run('|-transform|p1a: A|p2a: B').length,0);
  const r=calculateAchievementPreview(start+'|move|p1a: A|Recover|p1a: A'+end);
- assert.equal(r.results.length,103);
+ assert.equal(r.results.length,115);
  const candidate=r.results.find(x=>x.id==='E09');
  assert.equal(candidate.provisional,true);assert.equal(candidate.status,'matched');
  assert.equal(new Set(r.results.map(x=>x.id)).size,r.results.length);
