@@ -10,7 +10,7 @@ export function calculateAchievementPreview(log) {
   const players=Object.fromEntries(rows.filter(r=>r[0]==='player'&&['p1','p2'].includes(r[1])).map(r=>[r[1],r[2]]));
   const wins=rows.filter(r=>r[0]==='win'),teamRoster={p1:[],p2:[]};
   for(const r of rows)if(r[0]==='poke'&&Object.hasOwn(teamRoster,r[1]))teamRoster[r[1]].push(r[2]?.split(',')[0]);
-  const eligible=results.slice(0,3).every(r=>r.status!=='unresolved')&&wins.length===1;
+  const eligible=results.slice(0,3).every(r=>r.status!=='unresolved')&&wins.length===1&&['p1','p2'].every(s=>rows.some(r=>r[0]==='switch'&&r[1]?.startsWith(s+'a: ')))&&rows.some(r=>r[0]==='faint')&&!rows.some(r=>['message','-message','raw','html'].includes(r[0])&&/forfeit|inactivity|timed out|disconnected/i.test(r.slice(1).join(' ')));
   const candidates=eligible?deriveProtocolAwards({leagueId:'preview',replayId:'preview',coaches:{p1:'p1',p2:'p2'},log,parsed:{players,winner:wins[0][1],teamRoster}}):[];
   for(const def of PROTOCOL_RULES){
    const evidence=candidates.filter(a=>a.achievementId===def.id).map(a=>a.evidence);
