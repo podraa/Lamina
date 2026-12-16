@@ -360,8 +360,8 @@ async function refreshView(force=false){
      const [ladder,rosters]=await Promise.all([request('/api/pilot/ladder/'+encodeURIComponent(league)),readSection('rosters',force).catch(()=>null)]);
      if(ladder.readOnly!==true||ladder.league?.leagueId!==league)throw Error('Ladder response scope check failed');data={...ladder,signatureTeams:rosters?.season?.id===ladder.season?.id?rosters.teams:[]};
    }else if(view==='my-team'){
-     const [team,performance,rules,mvp,achievements]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null),scopedRead('/api/pilot/achievements/').catch(()=>null)]);
-     data={...team,performance,achievements,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
+     const [team,performance,rules,mvp,achievements,previewRosters]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null),scopedRead('/api/pilot/achievements/').catch(()=>null),actualSiteAdmin()?readSection('rosters',force).catch(()=>null):null]);
+     data={...team,performance,achievements,previewRosters:previewRosters?.season?.id===team.season?.id?previewRosters:null,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
    }
    else if(view==='stats'){
      const [performance,rosters,ladder]=await Promise.all([detailedStats().catch(()=>null),readSection('rosters',force).catch(()=>null),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null)]);
@@ -504,23 +504,57 @@ function pageTabs(root,items,initial,paint){
  root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
 }
 function renderCoachAchievements(root,data){
- const p=card('Achievements','Your recorded battle awards across seasons, including when you are sitting out.');root.append(p.panel);
- if(!data?.ready){p.panel.append(el('p','muted','Achievement records are not available yet.'));return;}
- if(!data.complete)p.panel.append(el('p','muted','Only verified, recorded battles are included. Historical backfill is not complete.'));
- for(const rule of data.definitions||[]){
+ const p=card('Achievements','Battle achievements remain with your coach account, including when you sit out a season.');root.append(p.panel);
+ if(data?.preview)p.panel.append(el('p','muted','Layout preview. No private coach awards are loaded.'));
+ else if(!data?.ready)p.panel.append(el('p','muted','Award records are not available yet.'));
+ else if(!data.complete)p.panel.append(el('p','muted','Only verified, recorded battles are included. Historical backfill is not complete.'));
+ for(const rule of data?.definitions||[]){
   const awards=(data.awards||[]).filter(a=>a.achievementId===rule.id);
-  const item=el('details');item.append(el('summary','',rule.name+' · '+awards.length),el('p','muted',rule.description));
+  const item=el('details');item.append(el('summary','',rule.name+' · '+(data.preview?'Preview':awards.length?'Unlocked ('+awards.length+')':data.complete?'Locked':'Not yet recorded')),el('p','muted',rule.description));
   for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+award.turn+' turns · '+award.replayId));
   p.panel.append(item);
  }
- if(data.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));
+ if(data?.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));
+}
+// Layout-only simulation; real account and server permissions are unchanged.
+function myTeamPreviewData(data,mode,teamId){
+ const catalog=data.achievements?{...data.achievements,awards:[],complete:false,preview:true}:null;
+ if(mode==='spectator')return {...data,activeFranchise:null,season:data.season?{...data.season,myParticipationStatus:'not_recorded'}:null,rosterStatus:'no_active_franchise',roster:[],rosterPoints:0,preferences:null,performance:null,mvp:null,achievements:catalog,layoutPreview:true};
+ if(mode!=='coach')return data;
+ const t=(data.previewRosters?.teams||[]).find(t=>t.franchise?.participation==='participating'&&t.franchise?.franchiseId===teamId);
+ if(!t)return null;
+ return {...data,activeFranchise:{franchiseId:t.franchise.franchiseId,franchiseName:t.franchiseName},season:{...data.season,myParticipationStatus:'participating'},rosterStatus:t.pokemon?.length?'available':'empty',roster:t.pokemon||[],rosterPoints:t.knownPoints||0,preferences:{canEditSignature:true,signaturePokemon:t.signaturePokemon||null},mvp:null,achievements:catalog,layoutPreview:true};
 }
 function renderTeamPage(root,data){
- root.append(heading('My Team',data.activeFranchise?.franchiseName||seasonText()));
+ const state=uiState('my-team'),allowed=actualSiteAdmin(),mode=allowed&&['spectator','coach'].includes(state.layoutPreview)?state.layoutPreview:'actual';
+ const teams=allowed?(data.previewRosters?.teams||[]).filter(t=>t.franchise?.participation==='participating'&&t.franchise?.franchiseId):[];
+ const teamId=teams.some(t=>t.franchise.franchiseId===state.layoutTeamId)?state.layoutTeamId:teams[0]?.franchise.franchiseId;
+ const shown=myTeamPreviewData(data,mode,teamId);
+ root.append(heading('My Team',shown?.activeFranchise?.franchiseName||seasonText()));
+ if(allowed){
+  const p=card('My Team preview','Super admin only. Inspect the layout without changing your real membership or franchise assignment.');
+  const controls=el('div','toolbar'),select=el('select');select.setAttribute('aria-label','My Team preview mode');
+  for(const [value,label] of [['actual','Actual account'],['spectator','Spectator view'],['coach','Participating coach view']])select.append(new Option(label,value));
+  select.value=mode;
+  const redraw=()=>{transitions.cancel();renderedViews.clear();root.replaceChildren();renderTeamPage(root,data);};
+  select.addEventListener('change',()=>{if(!actualSiteAdmin())return;state.layoutPreview=select.value;redraw();});controls.append(select);
+  if(mode==='coach'){
+   const pick=el('select');pick.setAttribute('aria-label','Preview participating franchise');
+   for(const t of teams)pick.append(new Option(t.franchiseName,t.franchise.franchiseId));
+   pick.value=teamId||'';pick.disabled=!teams.length;
+   pick.addEventListener('change',()=>{if(!actualSiteAdmin())return;state.layoutTeamId=pick.value;redraw();});controls.append(pick);
+  }
+  if(mode!=='actual')controls.append(btn('Return to actual account',()=>{state.layoutPreview='actual';redraw();}));
+  p.panel.append(controls);
+  if(mode!=='actual')p.panel.append(el('p','muted small','Layout preview only. Published roster and statistics may be shown. Private account data and actions are not simulated.'));
+  root.append(p.panel);
+ }
+ if(!shown){childrenEmpty(root,'No participating franchise available','Publish a participating roster to preview a coach layout.');return;}
  pageTabs(root,[['overview','Roster'],['achievements','Achievements'],['mvp','MVP voting'],['account','Account & preferences']],s.subview,(body,tab)=>{
-   if(tab==='overview')renderTeam(body,data);
-   else if(tab==='mvp'){if(data.mvp)renderMvp(body,data.mvp,{review:!data.mvp.viewer?.participating&&data.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
-   else if(tab==='achievements')renderCoachAchievements(body,data.achievements);
+   if(tab==='overview')renderTeam(body,shown);
+   else if(tab==='achievements')renderCoachAchievements(body,shown.achievements);
+   else if(shown.layoutPreview)childrenEmpty(body,tab==='mvp'?'MVP voting preview':'Account preview','Private ballots and account settings are not available in layout preview. No changes can be submitted.');
+   else if(tab==='mvp'){if(shown.mvp)renderMvp(body,shown.mvp,{review:!shown.mvp.viewer?.participating&&shown.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
    else renderSettings(body);
  });
 }
@@ -594,6 +628,13 @@ function renderPickem(root,data){
 }
 function renderSignaturePick(root,data){
  const prefs=data.preferences;if(!prefs?.canEditSignature||!data.roster?.length||!data.season?.id)return;
+ if(data.layoutPreview){
+  const p=card('Signature Pokémon','Choose a Pokémon from your current roster to represent your franchise. This preference is saved separately for each league.');
+  const current=prefs.signaturePokemon||null,preview=el('div','signature-preview'),change=btn(current?'Change signature':'Choose Pokémon',()=>{},'primary-action'),clear=btn('Use automatic pick',()=>{});
+  change.disabled=clear.disabled=true;clear.hidden=!current;preview.append(selectedSprite(current,'Automatic roster pick'));
+  p.panel.append(append(el('div','signature-choice'),preview,append(el('div','signature-actions'),change,clear)));root.append(p.panel);return;
+ }
+
  const p=card('Signature Pokémon','Choose a Pokémon from your current roster to represent your franchise. This preference is saved separately for each league.');
  const scope=currentScope(),league=data.league.leagueId,seasonId=data.season.id;
  let current=prefs.signaturePokemon||null;
@@ -611,6 +652,11 @@ function renderTeam(root,data){
    root.append(el('div','alert','Your franchise assignment is preserved, but you are sitting out this season. The private roster is intentionally hidden.'));
    root.append(btn('View other participating franchises  →',()=>setView('rosters'),'primary-action'));
    return;
+ }
+ if(!a){
+   const p=card('Following the league','You are not assigned to a participating franchise in this league.');
+   p.panel.append(el('p','muted','You can still explore published rosters, fixtures, standings and battle statistics.'),append(el('div','toolbar'),btn('View rosters',()=>setView('rosters'),'primary-action'),btn('View season',()=>setView('season')),btn('View statistics',()=>setView('stats'))));
+   root.append(p.panel);return;
  }
  if(data.rosterStatus!=='available'&&data.rosterStatus!=='empty'){
    root.append(el('div','alert','Current roster not available: '+(data.rosterStatus||'unknown')+'.'));
