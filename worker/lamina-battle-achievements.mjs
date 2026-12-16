@@ -43,6 +43,14 @@ export const BATTLE_ACHIEVEMENTS=Object.freeze([
 // Require independent, matching stored facts and explicit normal termination.
  // A forfeit, incomplete log or ambiguous form never produces a duration award.
 const baseForm=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');
+// Showdown intentionally hides these form families in team preview. Restrict
+// fallback to known wildcard families, never arbitrary species prefixes.
+const previewFamilies={
+ 'greninja-*':new Set(['greninja','greninja-ash','greninja-bond']),
+ 'urshifu-*':new Set(['urshifu','urshifu-single-strike','urshifu-rapid-strike']),
+ 'silvally-*':new Set(['silvally',...['bug','dark','dragon','electric','fairy','fighting','fire','flying','ghost','grass','ground','ice','poison','psychic','rock','steel','water'].map(t=>'silvally-'+t)])
+};
+const compatiblePreview=(preview,observed)=>baseForm(preview)===baseForm(observed)||previewFamilies[preview]?.has(baseForm(observed));
 export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,auditParsed=null}){
  const unresolved=reason=>({status:'unresolved',reason,awards:[]});
  if(typeof log!=='string'||log.length>524288)return unresolved('invalid-log');
@@ -54,10 +62,10 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
  if(winner.length!==1)return unresolved('ambiguous-winner');
  const loser=winner[0]==='p1'?'p2':'p1';
  if(rows.some(r=>['message','-message','raw','html'].includes(r[0])&&/forfeit|inactivity|timed out|disconnected/i.test(r.slice(1).join(' '))))return unresolved('forfeit-or-timeout');
- const lastFaint=rows.findLastIndex(r=>r[0]==='faint');
+ const lastFaint=rows.findLastIndex(r=>r[0]==='faint'&&new RegExp('^'+loser+'[a-z]?: ').test(r[1]||''));
  const lastTurn=rows.findLastIndex(r=>r[0]==='turn');
  const winIndex=rows.findIndex(r=>r[0]==='win');
- if(lastFaint<=lastTurn||lastFaint>=winIndex||!new RegExp('^'+loser+'[a-z]?: ').test(rows[lastFaint]?.[1]||''))return unresolved('normal-completion-not-proven');
+ if(lastFaint<=lastTurn||lastFaint>=winIndex||rows.slice(lastFaint+1,winIndex).some(r=>['move','switch','drag','replace','turn','-revive'].includes(r[0])))return unresolved('normal-completion-not-proven');
  const roster=parsed?.teamRoster?.[loser];
  if(!Array.isArray(roster)||!roster.length||roster.length>6)return unresolved('missing-losing-roster');
  const ids=roster.map(m=>formId(typeof m==='string'?m:m?.species||m?.name));
@@ -65,8 +73,8 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
  const fainted=new Set();
  for(const m of Object.values(parsed.mons||{})){
   if(m?.side!==loser||!(Number(m.deaths)>0))continue;
-  const observed=formId(m.species),candidates=ids.includes(observed)?[observed]:ids.filter(x=>baseForm(x)===baseForm(observed));
-  if(candidates.length!==1)return unresolved('ambiguous-fainted-slot');
+  const observed=formId(m.species),candidates=ids.includes(observed)?[observed]:ids.filter(x=>compatiblePreview(x,observed));
+  if(candidates.length!==1||fainted.has(candidates[0]))return unresolved('ambiguous-fainted-slot');
   fainted.add(candidates[0]);
  }
  if(fainted.size!==ids.length)return unresolved('losing-roster-not-exhausted');

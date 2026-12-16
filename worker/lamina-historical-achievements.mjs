@@ -2,7 +2,8 @@ import {executeAwardProjection,awardProjectionSummary,awardDiagnostic} from './l
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
 import {deriveVerifiedDurationAwards,publicReplayId} from './lamina-battle-achievements.mjs';
 const response=(status,body)=>({status,body});
-const missing=e=>/no such table: (historical_battle_achievement_evaluations|battle_achievement_evaluations|sbl_legacy_replays|sbl_legacy_username_mappings)/i.test(String(e?.message));
+const missingTable=e=>String(e?.message||'').match(/no such table: (historical_battle_achievement_evaluations|battle_achievement_evaluations|sbl_legacy_replays|sbl_legacy_username_mappings|league_seasons|league_replays|replays)\b/i)?.[1]||null;
+const missing=e=>!!missingTable(e);
 const key=x=>String(x??'').trim().toLowerCase();
 const canonicalSql=column=>`(CASE WHEN substr(${column},-2)='pw' AND substr(${column},-34,1)='-' THEN substr(${column},1,length(${column})-34) ELSE ${column} END)`;
 const archiveId=canonicalSql('r.replay_id');
@@ -39,6 +40,7 @@ async function mappedCoach(db,league,season,name){
 export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,loadParser=activeParser,dryRun=false}={}){
  const id=publicReplayId(replayId(requested));
  if(!id)return response(400,{error:'Valid archived replay ID required'});
+ let diagnostics;
  try{
   const row=await source(db,league,id);
   if(!row)return response(409,{error:'Replay is not uniquely present in this league archive'});
@@ -54,7 +56,7 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
   // In dry-run mode, independently evaluate battle evidence even when account
   // mappings are missing. Synthetic IDs are never persisted or returned.
   const result=mapped||dryRun?deriveVerifiedDurationAwards({leagueId:league,id,parsed,log:raw.log,coaches:mapped?{p1:'account:'+a,p2:'account:'+b}:{p1:'diagnostic:p1',p2:'diagnostic:p2'},auditParsed:parsed}):null;
-  const diagnostics=dryRun?{legacySeasonId:row.season,players:{p1,p2},winner:parsed.winner,parserVersion:parser.version||null,parserSha:parser.sha||null,mapping:{p1:!!a,p2:!!b,distinct:mapped},battle:awardDiagnostic(result)}:undefined;
+  diagnostics=dryRun?{legacySeasonId:row.season,players:{p1,p2},winner:parsed.winner,parserVersion:parser.version||null,parserSha:parser.sha||null,mapping:{p1:!!a,p2:!!b,distinct:mapped},battle:awardDiagnostic(result)}:undefined;
   if(!mapped)return response(409,{error:'Both archive coaches require distinct approved season mappings',replayId:id,missingMappings:[...(!a?[p1]:[]),...(!b?[p2]:[])],mappingConflict:!!a&&a===b,diagnostics});
   if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason,replayId:id,diagnostics});
   // Recheck exact archive source, both approved mappings and no current
@@ -63,7 +65,7 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
   (SELECT ? AS league_id,? AS replay_id,? AS legacy_season_id,? AS source_id,? AS p1_name,? AS p2_name,? AS p1_user_id,? AS p2_user_id,? AS awards) h
   WHERE ${provenance}`,conflict:`ON CONFLICT(league_id,replay_id) DO UPDATE SET legacy_season_id=excluded.legacy_season_id,source_id=excluded.source_id,p1_name=excluded.p1_name,p2_name=excluded.p2_name,p1_user_id=excluded.p1_user_id,p2_user_id=excluded.p2_user_id,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`,args:[league,id,row.season,row.sourceId,p1,p2,a,b,JSON.stringify(result.awards)],dryRun});
   return eligible?response(200,{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result),diagnostics}):response(409,{error:'Archive mapping changed or replay already exists in the season stores',replayId:id,diagnostics});
- }catch(e){if(missing(e))return response(503,{error:'Historical award or archive storage unavailable'});throw e;}
+ }catch(e){const table=missingTable(e);if(table)return response(503,{error:'Historical award or archive storage unavailable',reason:'missing-storage-table',storageTable:table,replayId:id,dryRun,diagnostics});throw e;}
 }
 export async function readHistoricalAwards(db,league,userId){
  try{
