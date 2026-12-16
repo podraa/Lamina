@@ -47,7 +47,7 @@ export function calculateAchievementPreview(log,audit=null) {
    const evidence=extended.filter(a=>a.id===def.id);
    results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'extended-event-candidate':'no-conclusive-extended-event-evidence'});
   }
-  const confirmation=eligible?confirmReviewedBatch(log,audit):{eligible:false,reason:'incomplete-log',matches:[]};
+  const confirmation=confirmReviewedBatch(log,audit);
   const review=new Map(BATCH_RULE_REVIEW.map(r=>[r.id,r]));
   for(const rule of results){
    const status=review.get(rule.id);
