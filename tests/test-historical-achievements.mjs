@@ -15,6 +15,9 @@ test('archive awards persist for approved former coaches and suppress changed ma
  const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)}),first:async()=>sql.prepare(q).get(...args),run:async()=>({meta:{changes:Number(sql.prepare(q).run(...args).changes)}})})})};
  const opts={fetcher:async()=>new Response(JSON.stringify({id,log})),loadParser:async()=>({status:'ready',parse:()=>parsed})};
  assert.deepEqual((await historicalAwardIds(db,'L')).ids,[id]);
+ sql.exec('DROP TABLE battle_achievement_evaluations');
+ const noStorage=await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true});assert.equal(noStorage.status,503);assert.equal(noStorage.body.storageTable,'battle_achievement_evaluations');assert.equal(noStorage.body.diagnostics.battle.status,'evaluated');assert.equal(noStorage.body.diagnostics.battle.awardCount,1);assert.equal(noStorage.body.dryRun,true);
+ sql.exec('CREATE TABLE battle_achievement_evaluations(league_id TEXT,replay_id TEXT)');
  const dry=await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true});assert.equal(dry.status,200);assert.equal(dry.body.saved,false);assert.equal(dry.body.dryRun,true);assert.equal(dry.body.awardCount,1);assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);

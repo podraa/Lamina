@@ -50,3 +50,7 @@ A legacy archive replay is no longer rejected merely for having a matching copy 
 ## Live dry-run identity correction
 
 148 private corpus logs inspected locally: 41 repeat player announcements, 30 end with at least one blank player announcement, zero have conflicting non-empty names (case-insensitive comparison). The former last-announcement lookup could erase the reviewed parser's non-empty identity. Shared extraction now ignores blanks and rejects conflicting identities; duration, explicit interaction, final-event, recovered and preview checks use the same extraction. Historical admin failures identify the affected public replay ID and unmapped Showdown usernames. Actual archive coach mappings still require approval. Regression tests added; production validation pending.
+
+## Live historical diagnostic follow-up
+
+121 checked; 50 storage failures lost diagnostics, 64 mapping failures, 7 top-level evidence failures. In 71 returned battle diagnostics: 52 evaluated, 325 potential awards across 50 IDs, zero duplicate (ID, side) pairs; 14 ambiguous-fainted-slot failures correspond to hidden preview forms (Urshifu/Greninja/Silvally); four normal-completion failures show loser final faint followed by winning Pokémon's recoil/Life Orb faint. Updated writer gates with explicit family matching and same-final-turn loser exhaustion. Retain calculated diagnostics on missing storage and identify the missing table. No historical mappings, production tables or public launch changed. Combined rerun pending.

@@ -61,3 +61,17 @@ test('Showdown empty and repeated player announcements do not erase official ide
  assert.equal(r.status,'evaluated');assert.equal(r.awards[0].coachId,'account:old');
  assert.equal(deriveVerifiedDurationAwards({...input,log:amended+'\n|player|p1|Other'}).status,'unresolved');
 });
+
+test('hidden team preview forms match only their explicitly allowed species family',()=>{
+ for(const [preview,species] of [['Urshifu-*','Urshifu-Rapid-Strike'],['Greninja-*','Greninja'],['Silvally-*','Silvally-Fire']]){
+ const p={...parsed,teamRoster:{p2:[preview]},mons:{x:{side:'p2',species,deaths:1}}};
+ assert.equal(deriveVerifiedDurationAwards({...input,parsed:p}).status,'evaluated');
+ assert.equal(deriveVerifiedDurationAwards({...input,parsed:{...p,mons:{x:{side:'p2',species:'Pikachu',deaths:1}}}}).status,'unresolved');
+ }
+});
+test('losing roster exhausted before winner recoil on final turn is a normal win',()=>{
+ const final=log.replace('|win|A','|-damage|p1a: A|0 fnt|[from] Recoil\n|faint|p1a: A\n|win|A');
+ assert.equal(deriveVerifiedDurationAwards({...input,log:final}).status,'evaluated');
+ assert.equal(deriveVerifiedDurationAwards({...input,log:final.replace('|win|A','|move|p1a: A|Tackle|p2a: Pikachu\n|win|A')}).status,'unresolved');
+ assert.equal(deriveVerifiedDurationAwards({...input,log:final,parsed:{...parsed,teamRoster:{p2:['Pikachu','Raichu']}}}).status,'unresolved');
+});
