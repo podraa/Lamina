@@ -156,12 +156,23 @@ export async function handleBattleAchievements(request,env,ctx,getSession){
  if(!session?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Outside pilot'});
  if(request.method==='GET'){
+  if(new URL(request.url).searchParams.get('scope')==='historical-recording'){
+   if(!(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin)return reply(403,{error:'Site administrator required'});
+   const {historicalAwardIds}=await import('./lamina-historical-achievements.mjs');
+   return reply(200,await historicalAwardIds(env.AUTH_DB,leagueId));
+  }
   const access=await loadPilotLeague(env.AUTH_DB,u.id,u.email,leagueId);
   if(access.status!==200)return reply(access.status,access.body);
   const published=await achievementReleasePublished(env.AUTH_DB);
   const admin=published?false:(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin;
   if(!published&&!admin)return reply(200,{league:{leagueId},readOnly:true,published:false,ready:false,complete:false,definitions:[],awards:[]});
   const records=await readCoachAwards(env.AUTH_DB,leagueId,u.id);
+  if(records.ready){
+   const {readHistoricalAwards}=await import('./lamina-historical-achievements.mjs');
+   const historical=await readHistoricalAwards(env.AUTH_DB,leagueId,u.id);
+   const combined=[...records.awards,...historical];
+   records.limited=records.limited||combined.length>1000;records.awards=combined.slice(0,1000);
+  }
   const earned=new Set(records.awards.map(a=>a.achievementId));
   return reply(200,{league:{leagueId},readOnly:true,published,...records,definitions:records.definitions.filter(r=>!r.secret||earned.has(r.id))});
  }
@@ -171,7 +182,11 @@ export async function handleBattleAchievements(request,env,ctx,getSession){
  let body='',size=0;const decoder=new TextDecoder();
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();return reply(400,{error:'Request too large'});}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}finally{reader.releaseLock();}
  let p;try{p=JSON.parse(body);}catch{return reply(400,{error:'Invalid request'});}
- if(p?.action!=='record-current'||p.confirm!==true)return reply(400,{error:'Explicit recording confirmation required'});
+ if(!['record-current','record-historical'].includes(p?.action)||p.confirm!==true)return reply(400,{error:'Explicit recording confirmation required'});
+ if(p.action==='record-historical'){
+  const {recordHistoricalAwards}=await import('./lamina-historical-achievements.mjs');
+  const r=await recordHistoricalAwards(env.AUTH_DB,leagueId,p.replayId);return reply(r.status,r.body);
+ }
  const r=await recordCurrentBattleAwards(env.AUTH_DB,leagueId,p.replayId);return reply(r.status,r.body);
  }catch(e){console.warn('[Lamina battle achievements]',e?.message||'unknown');return reply(503,{error:'Achievement service unavailable'});}
 }

@@ -67,7 +67,7 @@ export async function fetchReplay(id,fetcher=fetch){
  const {password,...safe}=raw;
  return safe;
 }
-async function activeParser(db){
+export async function activeParser(db){
  const row=await db.prepare("SELECT v.id,v.version_label AS version,v.sha256 AS sha,v.source_text AS source FROM replay_parser_active a JOIN replay_parser_versions v ON v.id=a.parser_id WHERE a.singleton=1 AND v.status='deployed'").bind().first();
  if(!row)return {status:'no_active_parser'};
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.source)))).map(x=>x.toString(16).padStart(2,'0')).join('');
