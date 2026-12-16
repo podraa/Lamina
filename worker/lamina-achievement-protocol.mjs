@@ -72,7 +72,7 @@ export function deriveProtocolAwards({leagueId,replayId,coaches,log,parsed}){
    if(arg==='par')serial(actor,'C05',3);
    if(arg==='frz')serial(actor,'C07',5);
    if(arg==='flinch')serial(actor,'C08',3);
-   if(r.slice(2).some(x=>/^(?:nopp|no pp)$/i.test(x)))grant('E11',s,1,actor.slice(5),turn);
+   if(r.slice(2).some(x=>/nopp|no pp/i.test(x)))grant('E11',s,1,actor.slice(5),turn);
   }
   if(op==='-damage'&&slot(actor)&&active.get(s)===actor){
    const tokens=r.slice(3),zero=/^0(?:\/\d+)?(?:\s|$)/.test(arg||'');
@@ -101,3 +101,6 @@ export function deriveProtocolAwards({leagueId,replayId,coaches,log,parsed}){
  for(const [n,id] of [[69,'S18'],[66,'S19'],[42,'S20']])if(maxTurn===n)for(const s of ['p1','p2'])grant(id,s,n,null,n);
  return [...awards.values()];
 }
+
+export const AWARD_PROTOCOL_IDS=Object.freeze(["C05","C06","C07","C08","E02","E03","E04","E11","E16","E18","G01","G07","S18","S19","S20","S43"]);
+export const AWARD_PROTOCOL_RULES=Object.freeze(PROTOCOL_RULES.filter(r=>AWARD_PROTOCOL_IDS.includes(r.id)));

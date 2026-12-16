@@ -3,6 +3,7 @@ import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
 import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
+import {AWARD_PROTOCOL_IDS,AWARD_PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
@@ -31,7 +32,8 @@ export const BATTLE_ACHIEVEMENTS=Object.freeze([
  {id:'G05',name:'Overtime',description:'Win a battle after more than 50 turns.'},
  {id:'G06',name:'This Meeting Could Have Been an Email',description:'Win a battle after more than 100 turns.'},
  ...VERIFIED_INTERACTION_RULES,
- ...COMBAT_RULES
+ ...COMBAT_RULES,
+ ...AWARD_PROTOCOL_RULES
 ]);
 
 // Require independent, matching stored facts and explicit normal termination.
@@ -65,7 +67,13 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
  }
  if(fainted.size!==ids.length)return unresolved('losing-roster-not-exhausted');
  const result=deriveBattleAwards({leagueId,replayId:publicReplayId(id),log,coaches});
- if(result.status!=='evaluated'||!auditParsed)return result;
+ if(result.status!=='evaluated')return result;
+ // Require explicit initial active identities before evaluating protocol rules.
+ if(['p1','p2'].every(s=>rows.some(r=>r[0]==='switch'&&r[1]?.startsWith(s+'a: ')))){
+  const protocol=deriveProtocolAwards({leagueId,replayId:publicReplayId(id),log,coaches,parsed});
+  result.awards.push(...protocol.filter(a=>AWARD_PROTOCOL_IDS.includes(a.achievementId)));
+ }
+ if(!auditParsed)return result;
  const combat=deriveCombatAwards({leagueId,replayId:publicReplayId(id),coaches,log,parsed:auditParsed});
  return {...result,awards:[...result.awards,...combat.awards],combatStatus:combat.status,combatReason:combat.reason};
 }
