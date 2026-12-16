@@ -75,7 +75,7 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
   const protocol=deriveProtocolAwards({leagueId,replayId:publicReplayId(id),log,coaches,parsed});
   result.awards.push(...protocol.filter(a=>AWARD_PROTOCOL_IDS.includes(a.achievementId)));
  }
- const batch=derivePromotedBatchAwards({leagueId,replayId:publicReplayId(id),log,coaches});
+ const batch=derivePromotedBatchAwards({leagueId,replayId:publicReplayId(id),log,coaches,auditParsed});
  result.awards.push(...batch.awards);
  result.batchStatus=batch.status;result.batchReason=batch.reason||null;
  if(!auditParsed)return result;

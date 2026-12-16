@@ -30,3 +30,7 @@ The exact confirmation module (Git blob a46957a05d57dcec04b384567a740b4f450ee79b
 ## Third promotion batch
 
 13 more rules have positive-event confirmation paths and are integrated through the same verified award writer. Total 101 award-enabled in code, 14 preview-only. The new event module's exact Git blob 9d507713adaba8d86e9b8fc821cede0dc14debc6 was run on 148 checksum-matched historical logs, using the original confirmation eligibility gate (109 eligible); seven of the 13 had historical positives. Eight local synthetic tests covering all 13 passed. This is not a full combined-engine or production attribution validation. Remaining rules include true-HP semantics, source attribution, move categories and complex identity changes. Public release remains disabled.
+
+## Recovered original definitions
+
+Seven additional original conditions now have confirmation paths, including four displayed-1%-HP rules, Patient Zero (inflictor, not recipient of status), Infinite HP Glitch and Passive Income. 108 award-enabled, seven still preview-only. The exact recovered module blob 27c0aca18fb3f22a655a9209cf8f7887205abd4d passed four local synthetic tests and a checksum-matched run over 148 logs using the baseline confirmation gate (109 eligible; A06 12, B01 29, B02 13, remaining four zero). B10/G10 require trusted reviewed parser evidence, not caller-supplied audit. The combined integration and updated eligibility gate await CI and end-to-end validation. No awards have been released.
