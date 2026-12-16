@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deriveVerifiedDurationAwards,publicReplayId} from '../worker/lamina-battle-achievements.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {deriveVerifiedDurationAwards,publicReplayId,readCoachAwards} from '../worker/lamina-battle-achievements.mjs';
 const parsed={players:{p1:'A',p2:'B'},winner:'A',teamRoster:{p2:['Pikachu']},mons:{x:{side:'p2',species:'Pikachu',deaths:1}}};
 const log='|gametype|singles\n|player|p1|A\n|player|p2|B\n|turn|1\n|faint|p2a: Pikachu\n|win|A';
 const input={leagueId:'league',id:'gen9-test-123',parsed,log,coaches:{p1:'account:old',p2:'account:new'}};
@@ -23,4 +25,32 @@ test('private replay token is never part of an award identity',()=>{
  const privateId=input.id+'-'+'a'.repeat(31)+'pw';
  assert.equal(publicReplayId(privateId),input.id);
  assert.equal(deriveVerifiedDurationAwards({...input,id:privateId}).awards[0].replayId,input.id);
+});
+
+test('ledger reads are coach and league scoped; corrections and fixture deletion suppress stale awards',async()=>{
+ const sqlite=new DatabaseSync(':memory:');
+ try{
+  sqlite.exec("CREATE TABLE leagues(id TEXT PRIMARY KEY); CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,name TEXT,data TEXT); CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT); CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);");
+  sqlite.exec(readFileSync(new URL('../d1/009_battle_achievements.sql',import.meta.url),'utf8'));
+  const snapshot=JSON.stringify({settings:{fixture:{rounds:[{week:1,matches:[{home:'A',away:'B'}]}]}}});
+  sqlite.prepare('INSERT INTO leagues VALUES(?)').run('league');
+  sqlite.prepare('INSERT INTO league_seasons VALUES(?,?,?,?)').run('season','league','Season 1',snapshot);
+  sqlite.prepare('INSERT INTO league_replays VALUES(?,?,?,?)').run('league','season',input.id,'original');
+  const awards=JSON.stringify(deriveVerifiedDurationAwards(input).awards);
+  sqlite.prepare('INSERT INTO battle_achievement_evaluations(league_id,replay_id,season_id,source_id,source_data,fixture_week,fixture_home,fixture_away,awards) VALUES(?,?,?,?,?,?,?,?,?)').run('league',input.id,'season',input.id,'original','1','A','B',awards);
+  const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sqlite.prepare(q).all(...args)})})})};
+  const count=async(l,u)=>(await readCoachAwards(db,l,u)).awards.length;
+  assert.equal(await count('league','old'),1);
+  assert.equal(await count('league','new'),0);
+  assert.equal(await count('other','old'),0);
+  sqlite.exec("UPDATE league_replays SET replay_data='changed'");
+  assert.equal(await count('league','old'),0);
+  sqlite.exec("UPDATE league_replays SET replay_data='original'");
+  assert.equal(await count('league','old'),1);
+  sqlite.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify({settings:{fixture:{rounds:[]}}}));
+  assert.equal(await count('league','old'),0);
+  sqlite.prepare('UPDATE league_seasons SET data=?').run(snapshot);
+  sqlite.exec('DELETE FROM league_replays');
+  assert.equal(await count('league','old'),0);
+ }finally{sqlite.close();}
 });
