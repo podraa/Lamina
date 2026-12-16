@@ -16,3 +16,9 @@ The historical screening runner was rerun on 148 checksum-matched replays (candi
 ## Extended event and corpus audit batch
 
 The recovered runner ZIP includes achievement_corrected_events.py, defining twelve additional conditions. All twelve now have preview-only implementations. The combined preview covers 115 unique IDs (30 award-enabled, 85 preview-only). E13/E15 remain unresolved: the old script screened only absence of revival and did not establish their positive conditions. Added tools/audit-achievement-corpus.mjs to run the exact combined preview against private checksum-matched logs and reviewed evidence, emitting aggregate counts and recipient coverage only. The runner is not a production award approval and requires a local checkout with the private inputs. No new award rules promoted in this pass.
+
+## Batch promotion review
+
+All 85 provisional IDs now have an explicit promotion disposition. 43 have an independent protocol confirmation path and are wired into the same verified award derivation as the original 30. The other 42 retain preview-only logic and a recorded blocker. No raw logs, identities or private links are committed.
+
+The exact confirmation module (Git blob a46957a05d57dcec04b384567a740b4f450ee79b) ran locally on all 148 checksum-matched historical logs: 109 eligible, 39 withheld (16 ambiguous protocol, 19 species identity, 1 forfeit, 3 incomplete normal completion). 31 rules had at least one historical positive; 12 zero-positive rules passed local synthetic positive tests. This confirms protocol-side evidence, not independent manual review of every match, production attribution or the full combined 115-rule engine. Public launch and persistent backfill are pending CI and database setup.

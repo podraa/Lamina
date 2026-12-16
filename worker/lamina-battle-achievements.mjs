@@ -3,6 +3,7 @@ import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
 import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
+import {PROMOTED_BATCH_RULES,derivePromotedBatchAwards} from './lamina-achievement-promotion.mjs';
 import {AWARD_PROTOCOL_IDS,AWARD_PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
@@ -33,7 +34,8 @@ export const BATTLE_ACHIEVEMENTS=Object.freeze([
  {id:'G06',name:'This Meeting Could Have Been an Email',description:'Win a battle after more than 100 turns.'},
  ...VERIFIED_INTERACTION_RULES,
  ...COMBAT_RULES,
- ...AWARD_PROTOCOL_RULES
+ ...AWARD_PROTOCOL_RULES,
+ ...PROMOTED_BATCH_RULES
 ]);
 
 // Require independent, matching stored facts and explicit normal termination.
@@ -73,6 +75,9 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
   const protocol=deriveProtocolAwards({leagueId,replayId:publicReplayId(id),log,coaches,parsed});
   result.awards.push(...protocol.filter(a=>AWARD_PROTOCOL_IDS.includes(a.achievementId)));
  }
+ const batch=derivePromotedBatchAwards({leagueId,replayId:publicReplayId(id),log,coaches});
+ result.awards.push(...batch.awards);
+ result.batchStatus=batch.status;result.batchReason=batch.reason||null;
  if(!auditParsed)return result;
  const combat=deriveCombatAwards({leagueId,replayId:publicReplayId(id),coaches,log,parsed:auditParsed});
  return {...result,awards:[...result.awards,...combat.awards],combatStatus:combat.status,combatReason:combat.reason};

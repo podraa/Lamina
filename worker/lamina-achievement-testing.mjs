@@ -2,6 +2,8 @@ import {INTERACTION_SEQUENCE_RULES,previewInteractionSequences} from './lamina-a
 import {EVIDENCE_EXTRA_RULES,previewExtraEvidence} from './lamina-achievement-extra-evidence.mjs';
 import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
 import {EXTENDED_EVENT_RULES,previewExtendedEvents} from './lamina-achievement-extended-events.mjs';
+import {BATCH_RULE_REVIEW} from './lamina-achievement-promotion.mjs';
+import {confirmBatch} from './lamina-achievement-confirmation.mjs';
 import {previewAchievements} from './lamina-achievement-preview.mjs';
 import {HP_SEQUENCE_RULES,previewHpSequence} from './lamina-achievement-hp-sequence.mjs';
 import {PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
@@ -45,6 +47,22 @@ export function calculateAchievementPreview(log,audit=null) {
   for(const def of EXTENDED_EVENT_RULES){
    const evidence=extended.filter(a=>a.id===def.id);
    results.push({id:def.id,status:evidence.length?'matched':'unresolved',evidence,provisional:true,reason:evidence.length?'extended-event-candidate':'no-conclusive-extended-event-evidence'});
+  }
+  const confirmation=eligible?confirmBatch(log):{eligible:false,reason:'incomplete-log',matches:[]};
+  const review=new Map(BATCH_RULE_REVIEW.map(r=>[r.id,r]));
+  for(const rule of results){
+   const status=review.get(rule.id);
+   if(!status)continue;
+   rule.awardState=status.state;
+   rule.reviewReason=status.reason;
+   if(status.state==='award-enabled'){
+    const evidence=confirmation.matches.filter(x=>x.id===rule.id);
+    rule.screeningStatus=rule.status;
+    rule.status=evidence.length?'matched':'unresolved';
+    rule.evidence=evidence;
+    rule.provisional=false;
+    rule.reason=evidence.length?'independent-confirmation':confirmation.reason||'no-confirmed-positive';
+   }
   }
   const counts = {matched: 0, 'not-matched': 0, unresolved: 0};
   for (const rule of results) counts[rule.status]++;
