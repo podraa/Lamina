@@ -369,6 +369,9 @@ export async function handleReplayImport(request,env,ctx,getSession){
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
    let body;try{const text=await boundedText(request,6000);body=JSON.parse(text);if(body?.action!=='reprocess-batch'&&new TextEncoder().encode(text).length>2000)throw Error('Request too large');}catch{return reply(400,{error:'Invalid or oversized request'});}
    result=body?.action==='reprocess-batch'?await reprocessReplayBatch(env.AUTH_DB,user.id,user.email,leagueId,body):body?.action==='set-season-start'?await saveSeasonStart(env.AUTH_DB,user.id,user.email,leagueId,body):['set-replay-week','delete-replay','reprocess-replay','validate-replay'].includes(body?.action)?await manageReplay(env.AUTH_DB,user.id,user.email,leagueId,body):await importReplay(env.AUTH_DB,user.id,user.email,leagueId,body,fetch,env.LAMINA_SHOWDOWN_MAPPING_ENABLED==='true');
+   // Award evaluation follows committed official replay changes only.
+   const {afterReplayMutation}=await import('./lamina-achievement-lifecycle.mjs');
+   result=await afterReplayMutation(env.AUTH_DB,leagueId,body,result,ctx);
   }
   return reply(result.status,result.body);
  }catch(e){console.warn('[Lamina replay import]',e?.message||'unknown');return reply(503,{error:'Replay import unavailable'});}
