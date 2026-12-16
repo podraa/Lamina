@@ -2125,21 +2125,22 @@ function renderAchievementTesting(root){
  if(!canSiteAdmin())return;
  const p=card('Achievement Testing Hub','Read-only previews. Provisional matches are not awards.');
  root.append(p.panel);
- const awardPanel=card('Record verified battle awards','Site administrators can record verified battle achievements for an official current-season replay. Historical replays require approved archive coach mappings; provisional rules are not awarded.');
+ const awardPanel=card('Record verified battle awards','Dry run official current and archived replays against the real award engine and coach mappings before recording. Uncheck dry run only when ready to write the ledger.');
  root.append(awardPanel.panel);
  const leagueSelect=el('select'),awardInput=el('input'),awardStatus=el('p','small muted');awardInput.placeholder='Official replay link or ID';awardInput.setAttribute('aria-label','Official replay');leagueSelect.setAttribute('aria-label','League');awardStatus.setAttribute('role','status');
+ const dryRun=el('input');dryRun.type='checkbox';dryRun.checked=true;const dryRunLabel=append(el('label','small'),dryRun,document.createTextNode(' Dry run (no awards saved)'));
  const awardResults=el('div','admin-test-results');let awardStopped=false,awardBusy=false;
  const awardVisible=()=>canSiteAdmin()&&awardPanel.panel.isConnected&&s.view==='site-admin'&&s.subview==='achievement-testing';
- async function recordOne(league,replay,historical=false){
-  const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:historical?'record-historical':'record-current',confirm:true,replayId:replay}),signal:AbortSignal.timeout(30000)});
+ async function recordOne(league,replay,historical=false,validate=false){
+  const res=await fetch('/api/pilot/achievements/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:(validate?'validate-':'record-')+(historical?'historical':'current'),confirm:true,replayId:replay}),signal:AbortSignal.timeout(30000)});
   const x=await res.json();
-  if(!res.ok||!x.saved)throw Error((x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':''));
+  if(!res.ok||(validate?x.dryRun!==true||x.evaluated!==true:!x.saved))throw Error((x.error||'Award recording failed')+(x.reason?' ('+x.reason+')':''));
   return x;
  }
  async function runAwards(bulk,historical=false){
-  const league=leagueSelect.value;
-  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||!confirm(historical?'Record verified historical awards for the selected league using approved archive mappings?':bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?'))return;
-  awardBusy=true;awardStopped=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
+  const league=leagueSelect.value,validate=dryRun.checked;
+  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||(!validate&&!confirm(historical?'Record verified historical awards for the selected league using approved archive mappings?':bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?')))return;
+  awardBusy=true;awardStopped=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
   let checked=0,failed=0,total=0;
   try{
    let ids=[awardInput.value.trim()];
@@ -2152,12 +2153,12 @@ function renderAchievementTesting(root){
    for(const replay of ids){
     if(awardStopped||!awardVisible())break;
     awardStatus.textContent='Verifying '+(checked+failed+1)+' / '+ids.length;
-    try{const x=await recordOne(league,replay,historical);checked++;total+=x.awardCount;if(awardVisible())awardResults.append(el('p','small muted',x.replayId+' · '+x.awardCount+' awards recorded'));}
+    try{const x=await recordOne(league,replay,historical,validate);checked++;total+=x.awardCount;if(awardVisible())awardResults.append(el('p','small muted',x.replayId+' · '+x.awardCount+(validate?' potential awards':' awards recorded')+' · '+x.batchStatus+' batch · '+x.combatStatus+' combat'));}
     catch(e){failed++;if(awardVisible())awardResults.append(el('p','small muted','Replay '+(checked+failed)+' · '+safeMsg(e)));}
    }
-   if(awardVisible())awardStatus.textContent=checked+' evaluated · '+total+' awards · '+failed+' unresolved or unavailable · '+(ids.length-checked-failed)+' not checked.';
+   if(awardVisible())awardStatus.textContent=checked+' evaluated · '+total+(validate?' potential awards · ':' awards saved · ')+failed+' unresolved or unavailable · '+(ids.length-checked-failed)+' not checked.';
   }catch(e){if(awardVisible())awardStatus.textContent=safeMsg(e);}
-  finally{awardBusy=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=false;stopAwards.disabled=true;}
+  finally{awardBusy=false;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=false;stopAwards.disabled=true;}
  }
  const recordButton=btn('Record verified awards',()=>runAwards(false),'primary-action');
  const bulkButton=btn('Record all current replays',()=>runAwards(true));
@@ -2165,7 +2166,7 @@ function renderAchievementTesting(root){
  const stopAwards=btn('Stop',()=>{awardStopped=true;stopAwards.disabled=true;});
  recordButton.disabled=bulkButton.disabled=historicalButton.disabled=stopAwards.disabled=true;
  void fetch('/api/pilot/admin/parser-testing?scope=seasons',{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(x=>{for(const item of x.seasons||[])leagueSelect.append(new Option(item.leagueName+' · '+item.seasonName,item.leagueId));if([...leagueSelect.options].some(o=>o.value===s.leagueId))leagueSelect.value=s.leagueId;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=!leagueSelect.value;}).catch(()=>{awardStatus.textContent='Current leagues unavailable.';});
- awardPanel.panel.append(append(el('div','toolbar'),leagueSelect,awardInput,recordButton,bulkButton,historicalButton,stopAwards),awardStatus,awardResults);
+ awardPanel.panel.append(append(el('div','toolbar'),leagueSelect,awardInput,recordButton,bulkButton,historicalButton,stopAwards),dryRunLabel,awardStatus,awardResults);
  const scope=el('select'),input=el('input'),status=el('p','small muted'),results=el('div','admin-test-results');
  for(const [value,name] of [['single','Single replay'],['historical','Historical archive'],['current','Current seasons']])scope.append(new Option(name,value));
  input.placeholder='Showdown replay link or ID';input.setAttribute('aria-label','Replay link');scope.setAttribute('aria-label','Replay source');status.setAttribute('role','status');
@@ -2188,7 +2189,7 @@ function renderAchievementTesting(root){
     try{
      const r=await request('',{action:'achievement-preview',replay});if(!visible())break;
      const d=el('details');d.append(el('summary','',r.replayId+' | '+r.counts.matched+' matched'));
-     for(const rule of r.results){const item=el('details');item.append(el('summary','',rule.id+' | '+rule.status+(rule.provisional?' (provisional)':'')),el('pre','',JSON.stringify({side:rule.side,turn:rule.turn,reason:rule.reason,evidence:rule.evidence},null,2)));d.append(item);}
+     for(const rule of r.results){const item=el('details');item.append(el('summary','',rule.id+' | '+rule.status+(rule.provisional?' (provisional)':'')),el('pre','',JSON.stringify({side:rule.side,turn:rule.turn,reason:rule.reason,evidence:rule.evidence,awardState:rule.awardState,confirmationStatus:rule.confirmationStatus,confirmationEvidence:rule.confirmationEvidence,confirmationReason:rule.confirmationReason},null,2)));d.append(item);}
      results.append(d);for(const k of Object.keys(counts))counts[k]+=r.counts[k];done++;
     }catch{failed++;}
    }
@@ -2246,14 +2247,14 @@ function renderReleaseSpotlightAdmin(root){
  const preview=btn('Preview announcement',()=>{if(data?.spotlight)void showReleaseSpotlight(data,{preview:true});});
  const publish=btn('Launch for everyone',()=>void change('publish'),'primary-action'),stop=btn('Stop spotlight',()=>void change('stop'));
  function paint(){
-  preview.disabled=busy||!data?.spotlight;publish.disabled=busy||!data?.ready;stop.disabled=busy||!data?.active;
+  preview.disabled=busy||!data?.spotlight;publish.disabled=busy||!data?.ready||!data?.launchReadiness?.canLaunch;stop.disabled=busy||!data?.active;
   publish.textContent=data?.active?'Relaunch for everyone':'Launch for everyone';
   if(!data?.ready){status.textContent='Spotlight migration is not installed yet.';return;}
-  status.textContent=(data.active?'Active':'Inactive')+' · Launch '+data.generation+' · '+data.acknowledged+' accounts acknowledged';
+  status.textContent=(data.active?'Active':'Inactive')+' · Launch '+data.generation+' · '+data.acknowledged+' accounts acknowledged'+(data.launchReadiness?.storageReady?' · '+data.launchReadiness.evaluated+' recorded replays · '+data.launchReadiness.awards+' recorded awards':' · Award migrations missing')+(data.launchReadiness?.canLaunch?'':' · Launch blocked');
  }
  async function load(){try{const x=await spotlightRequest(spotlightAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
  async function change(action){
-  if(busy||!data?.ready||!valid())return;
+  if(busy||!data?.ready||!valid()||(action==='publish'&&!data.launchReadiness?.canLaunch))return;
   if(!confirm(action==='publish'?'Publish the achievement gallery and show this spotlight to all users on their next workspace visit, including users who saw a previous launch?':'Stop showing this spotlight to users who have not seen it?'))return;
   busy=true;paint();let error='';
   try{const x=await spotlightRequest(spotlightAdminPath,{action,generation:data.generation,confirm:true});if(!x.saved)throw Error('Launch not saved');}

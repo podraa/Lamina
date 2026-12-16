@@ -12,9 +12,10 @@ test('archive awards persist for approved former coaches and suppress changed ma
  sql.exec(readFileSync(new URL('../d1/011_historical_battle_achievements.sql',import.meta.url),'utf8'));
  sql.prepare('INSERT INTO sbl_legacy_replays VALUES(?,?,?,?)').run('L','old',id,null);
  sql.exec("INSERT INTO sbl_legacy_username_mappings VALUES('L','old','approved','A','former'),('L','old','approved','B','other');");
- const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)}),run:async()=>({meta:{changes:Number(sql.prepare(q).run(...args).changes)}})})})};
+ const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)}),first:async()=>sql.prepare(q).get(...args),run:async()=>({meta:{changes:Number(sql.prepare(q).run(...args).changes)}})})})};
  const opts={fetcher:async()=>new Response(JSON.stringify({id,log})),loadParser:async()=>({status:'ready',parse:()=>parsed})};
  assert.deepEqual((await historicalAwardIds(db,'L')).ids,[id]);
+ const dry=await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true});assert.equal(dry.status,200);assert.equal(dry.body.saved,false);assert.equal(dry.body.dryRun,true);assert.equal(dry.body.awardCount,1);assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,200);
  assert.equal((await readHistoricalAwards(db,'L','former')).length,1);
@@ -26,5 +27,6 @@ test('archive awards persist for approved former coaches and suppress changed ma
  sql.exec("UPDATE sbl_legacy_username_mappings SET status='approved'; INSERT INTO league_replays VALUES('L','gen9-test-123');");
  assert.equal((await readHistoricalAwards(db,'L','former')).length,0);
  assert.equal((await recordHistoricalAwards(db,'L',id,opts)).status,409);
+ assert.equal((await recordHistoricalAwards(db,'L',id,{...opts,dryRun:true})).status,409);
  }finally{sql.close();}
 });

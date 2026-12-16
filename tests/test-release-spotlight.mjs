@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {spotlightState,changeSpotlight,acknowledgeSpotlight,handleReleaseSpotlight,achievementReleasePublished} from '../worker/lamina-release-spotlight.mjs';
 function fixture(){
  const sqlite=new DatabaseSync(':memory:');
- sqlite.exec("CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY); INSERT INTO legacy_auth_users VALUES('a'),('b'); CREATE TABLE battle_achievement_evaluations(id TEXT);");
+ sqlite.exec("CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY); INSERT INTO legacy_auth_users VALUES('a'),('b'); CREATE TABLE battle_achievement_evaluations(awards TEXT); CREATE TABLE historical_battle_achievement_evaluations(awards TEXT); INSERT INTO battle_achievement_evaluations VALUES('[{}]');");
  sqlite.exec(readFileSync(new URL('../d1/010_release_spotlight.sql',import.meta.url),'utf8'));
  const db={prepare:q=>({bind:(...args)=>({first:async()=>sqlite.prepare(q).get(...args),run:async()=>({meta:{changes:Number(sqlite.prepare(q).run(...args).changes)}})})})};
  return {db,sqlite};
@@ -51,3 +51,5 @@ test('workspace waits for spotlight before first view and links to achievements'
  assert.match(ui,/d\.addEventListener\('cancel',e=>\{e\.preventDefault\(\)/);
  assert.match(ui,/if\(!canSiteAdmin\(\)\)return;\s*const p=card\('Release spotlight'/);
 });
+
+test('empty award ledgers prevent first launch even when migrations exist',async()=>{const {db,sqlite}=fixture();try{sqlite.exec('DELETE FROM battle_achievement_evaluations');assert.equal((await changeSpotlight(db,'publish',0)).status,409);assert.equal((await spotlightState(db,'a',{admin:true})).launchReadiness.canLaunch,false);assert.equal(await achievementReleasePublished(db),false);sqlite.exec("INSERT INTO historical_battle_achievement_evaluations VALUES('[{}]')");assert.equal((await changeSpotlight(db,'publish',0)).status,200);}finally{sqlite.close();}});

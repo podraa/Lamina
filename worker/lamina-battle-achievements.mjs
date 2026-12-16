@@ -1,3 +1,4 @@
+import {executeAwardProjection,awardProjectionSummary} from './lamina-achievement-projection.mjs';
 import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
@@ -133,7 +134,7 @@ async function officialInput(db,leagueId,id){
  if(!coaches||!fixture)return null;
  return {season,row,parsed,coaches,directory,fixture};
 }
-export async function recordCurrentBattleAwards(db,leagueId,requestedId,{fetcher=fetch}={}){
+export async function recordCurrentBattleAwards(db,leagueId,requestedId,{fetcher=fetch,dryRun=false}={}){
  const full=replayId(requestedId),id=publicReplayId(full);
  if(!full)return {status:400,body:{error:'Valid replay ID required'}};
  const input=await officialInput(db,leagueId,id);
@@ -158,19 +159,16 @@ export async function recordCurrentBattleAwards(db,leagueId,requestedId,{fetcher
  // Bind the exact authoritative source and active season into the write.
  const payload=JSON.stringify(result.awards);
  try{
- const out=await db.prepare(`INSERT INTO battle_achievement_evaluations(league_id,replay_id,season_id,source_id,source_data,fixture_week,fixture_home,fixture_away,awards)
- SELECT s.league_id,?,s.id,?,?,?,?,?,? FROM league_seasons s
+ const eligible=await executeAwardProjection(db,{insert:`INSERT INTO battle_achievement_evaluations(league_id,replay_id,season_id,source_id,source_data,fixture_week,fixture_home,fixture_away,awards)`,select:`SELECT s.league_id,?,s.id,?,?,?,?,?,? FROM league_seasons s
  WHERE s.id=? AND s.league_id=? AND s.status='active' AND s.data=?
  AND (SELECT COUNT(*) FROM showdown_account_aliases a WHERE a.league_id=s.league_id)=?
  AND NOT EXISTS(SELECT json_array(a.showdown_username,a.user_id) FROM showdown_account_aliases a WHERE a.league_id=s.league_id EXCEPT SELECT value FROM json_each(?))
  AND EXISTS(SELECT 1 FROM showdown_account_aliases a WHERE a.league_id=s.league_id AND a.user_id=? AND lower(a.showdown_username)=lower(?))
  AND EXISTS(SELECT 1 FROM showdown_account_aliases a WHERE a.league_id=s.league_id AND a.user_id=? AND lower(a.showdown_username)=lower(?))
  AND (EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=s.league_id AND r.season_id=s.id AND r.replay_id=? AND r.replay_data=?)
- OR EXISTS(SELECT 1 FROM replays r WHERE r.league_id=s.league_id AND r.season_id=s.id AND r.replay_id=? AND r.replay_data=?))
- ON CONFLICT(league_id,replay_id) DO UPDATE SET season_id=excluded.season_id,source_id=excluded.source_id,source_data=excluded.source_data,fixture_week=excluded.fixture_week,fixture_home=excluded.fixture_home,fixture_away=excluded.fixture_away,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`)
- .bind(id,row.replayId,row.replayData,fixture.week,fixture.home,fixture.away,payload,season.seasonId,leagueId,season.seasonData,input.directory.length,JSON.stringify(input.directory.map(a=>[a.username,a.userId])),coaches.p1.slice(8),parsed.players.p1,coaches.p2.slice(8),parsed.players.p2,row.replayId,row.replayData,row.replayId,row.replayData).run();
- if(Number(out?.meta?.changes??0)!==1)return {status:409,body:{error:'Source changed or exact account aliases unavailable; no award recorded'}};
- return {status:200,body:{saved:true,replayId:id,awardCount:result.awards.length}};
+ OR EXISTS(SELECT 1 FROM replays r WHERE r.league_id=s.league_id AND r.season_id=s.id AND r.replay_id=? AND r.replay_data=?))`,conflict:`ON CONFLICT(league_id,replay_id) DO UPDATE SET season_id=excluded.season_id,source_id=excluded.source_id,source_data=excluded.source_data,fixture_week=excluded.fixture_week,fixture_home=excluded.fixture_home,fixture_away=excluded.fixture_away,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`,args:[id,row.replayId,row.replayData,fixture.week,fixture.home,fixture.away,payload,season.seasonId,leagueId,season.seasonData,input.directory.length,JSON.stringify(input.directory.map(a=>[a.username,a.userId])),coaches.p1.slice(8),parsed.players.p1,coaches.p2.slice(8),parsed.players.p2,row.replayId,row.replayData,row.replayId,row.replayData],dryRun});
+ if(!eligible)return {status:409,body:{error:'Source changed or exact account aliases unavailable; no award recorded'}};
+ return {status:200,body:{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result)}};
  }catch(e){if(missingTable(e))return {status:503,body:{error:'Achievement storage migration has not been applied'}};throw e;}
 }
 export async function handleBattleAchievements(request,env,ctx,getSession){
@@ -210,11 +208,12 @@ export async function handleBattleAchievements(request,env,ctx,getSession){
  let body='',size=0;const decoder=new TextDecoder();
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();return reply(400,{error:'Request too large'});}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}finally{reader.releaseLock();}
  let p;try{p=JSON.parse(body);}catch{return reply(400,{error:'Invalid request'});}
- if(!['record-current','record-historical'].includes(p?.action)||p.confirm!==true)return reply(400,{error:'Explicit recording confirmation required'});
- if(p.action==='record-historical'){
+ if(!['record-current','record-historical','validate-current','validate-historical'].includes(p?.action)||p.confirm!==true)return reply(400,{error:'Explicit recording confirmation required'});
+ const dryRun=p.action.startsWith('validate-');
+ if(p.action==='record-historical'||p.action==='validate-historical'){
   const {recordHistoricalAwards}=await import('./lamina-historical-achievements.mjs');
-  const r=await recordHistoricalAwards(env.AUTH_DB,leagueId,p.replayId);return reply(r.status,r.body);
+  const r=await recordHistoricalAwards(env.AUTH_DB,leagueId,p.replayId,{dryRun});return reply(r.status,r.body);
  }
- const r=await recordCurrentBattleAwards(env.AUTH_DB,leagueId,p.replayId);return reply(r.status,r.body);
+ const r=await recordCurrentBattleAwards(env.AUTH_DB,leagueId,p.replayId,{dryRun});return reply(r.status,r.body);
  }catch(e){console.warn('[Lamina battle achievements]',e?.message||'unknown');return reply(503,{error:'Achievement service unavailable'});}
 }

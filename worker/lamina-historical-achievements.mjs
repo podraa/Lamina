@@ -1,3 +1,4 @@
+import {executeAwardProjection,awardProjectionSummary} from './lamina-achievement-projection.mjs';
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
 import {deriveVerifiedDurationAwards,publicReplayId} from './lamina-battle-achievements.mjs';
 const response=(status,body)=>({status,body});
@@ -25,7 +26,7 @@ async function mappedCoach(db,league,season,name){
  const rows=(await db.prepare("SELECT account_user_id AS userId FROM sbl_legacy_username_mappings WHERE league_id=? AND legacy_season_id=? AND status='approved' AND lower(trim(showdown_username))=? LIMIT 2").bind(league,season,key(name)).all()).results||[];
  return rows.length===1&&rows[0].userId?String(rows[0].userId):null;
 }
-export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,loadParser=activeParser}={}){
+export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,loadParser=activeParser,dryRun=false}={}){
  const id=publicReplayId(replayId(requested));
  if(!id)return response(400,{error:'Valid archived replay ID required'});
  try{
@@ -44,12 +45,10 @@ export async function recordHistoricalAwards(db,league,requested,{fetcher=fetch,
   if(result.status!=='evaluated')return response(422,{error:'Historical battle evidence unresolved',reason:result.reason});
   // Recheck exact archive source, both approved mappings and no current
   // replay duplicate in the same SQL statement as the write.
-  const out=await db.prepare(`INSERT INTO historical_battle_achievement_evaluations(league_id,replay_id,legacy_season_id,source_id,p1_name,p2_name,p1_user_id,p2_user_id,awards)
-  SELECT h.league_id,h.replay_id,h.legacy_season_id,h.source_id,h.p1_name,h.p2_name,h.p1_user_id,h.p2_user_id,h.awards FROM
+  const eligible=await executeAwardProjection(db,{insert:`INSERT INTO historical_battle_achievement_evaluations(league_id,replay_id,legacy_season_id,source_id,p1_name,p2_name,p1_user_id,p2_user_id,awards)`,select:`SELECT h.league_id,h.replay_id,h.legacy_season_id,h.source_id,h.p1_name,h.p2_name,h.p1_user_id,h.p2_user_id,h.awards FROM
   (SELECT ? AS league_id,? AS replay_id,? AS legacy_season_id,? AS source_id,? AS p1_name,? AS p2_name,? AS p1_user_id,? AS p2_user_id,? AS awards) h
-  WHERE ${provenance}
-  ON CONFLICT(league_id,replay_id) DO UPDATE SET legacy_season_id=excluded.legacy_season_id,source_id=excluded.source_id,p1_name=excluded.p1_name,p2_name=excluded.p2_name,p1_user_id=excluded.p1_user_id,p2_user_id=excluded.p2_user_id,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`).bind(league,id,row.season,row.sourceId,p1,p2,a,b,JSON.stringify(result.awards)).run();
-  return Number(out?.meta?.changes)===1?response(200,{saved:true,replayId:id,awardCount:result.awards.length}):response(409,{error:'Archive mapping changed or replay already exists in the season stores'});
+  WHERE ${provenance}`,conflict:`ON CONFLICT(league_id,replay_id) DO UPDATE SET legacy_season_id=excluded.legacy_season_id,source_id=excluded.source_id,p1_name=excluded.p1_name,p2_name=excluded.p2_name,p1_user_id=excluded.p1_user_id,p2_user_id=excluded.p2_user_id,awards=excluded.awards,updated_at=CURRENT_TIMESTAMP`,args:[league,id,row.season,row.sourceId,p1,p2,a,b,JSON.stringify(result.awards)],dryRun});
+  return eligible?response(200,{saved:!dryRun,dryRun,evaluated:true,replayId:id,...awardProjectionSummary(result)}):response(409,{error:'Archive mapping changed or replay already exists in the season stores'});
  }catch(e){if(missing(e))return response(503,{error:'Historical award or archive storage unavailable'});throw e;}
 }
 export async function readHistoricalAwards(db,league,userId){
