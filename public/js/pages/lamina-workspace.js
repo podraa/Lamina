@@ -2194,14 +2194,80 @@ function renderAchievementTesting(root){
  },'primary-action');
  p.panel.append(append(el('div','toolbar'),scope,input,run,stop),status,results);
 }
+const spotlightPath='/api/pilot/release-spotlight',spotlightAdminPath='/api/pilot/admin/release-spotlight';
+async function spotlightRequest(path,payload){
+ const response=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000),headers:{accept:'application/json',...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||'Spotlight unavailable');
+ return result;
+}
+// The modal appears before the first workspace render. A successful action
+// persists the account acknowledgement and selects My Team / Achievements.
+function showReleaseSpotlight(data,{preview=false}={}){
+ return new Promise(resolve=>{
+  const d=el('dialog','release-spotlight-dialog'),h=el('h2','',data.spotlight.title),status=el('p','small muted');
+  h.id='releaseSpotlightTitle';d.setAttribute('aria-labelledby',h.id);status.setAttribute('role','status');
+  const finish=choice=>{d.close();d.remove();resolve(choice);};
+  const action=btn(preview?'Close preview':data.spotlight.actionLabel,async()=>{
+   if(preview){finish(false);return;}
+   action.disabled=true;status.textContent='Opening your achievement history…';
+   try{const result=await spotlightRequest(spotlightPath,{action:'acknowledge',generation:data.generation});if(!result.saved)throw Error('Acknowledgement unavailable');finish(true);}
+   catch{status.textContent='Could not save your acknowledgement. Retry, or explore achievements now and see this announcement again next visit.';action.disabled=false;retryLater.hidden=false;}
+  },'primary-action');
+  const retryLater=btn('Explore without saving',()=>finish(true));retryLater.hidden=true;
+  d.addEventListener('cancel',e=>{e.preventDefault();if(preview)finish(false);});
+  const emblem=el('div','release-spotlight-emblem','★');emblem.setAttribute('aria-hidden','true');
+  const examples=el('div','release-spotlight-examples');
+  for(const [name,detail] of [['Speedrun Any%','Win in fewer than 10 turns'],['Overtime','Win after more than 50 turns'],['This Meeting Could Have Been an Email','Win after more than 100 turns']]){
+   const tile=el('div','release-spotlight-example');tile.append(el('strong','',name),el('small','muted',detail));examples.append(tile);
+  }
+  d.append(emblem,el('p','release-spotlight-kicker',preview?'Admin preview · New feature':'New feature'),h,el('p','release-spotlight-copy',data.spotlight.description),examples,append(el('div','release-spotlight-actions'),action,retryLater),status);
+  document.body.append(d);try{d.showModal();action.focus();}catch{d.remove();resolve(false);}
+ });
+}
+async function applyReleaseSpotlight(){
+ try{
+  const data=await spotlightRequest(spotlightPath);
+  if(!data.pending||!data.spotlight)return;
+  if(await showReleaseSpotlight(data)){
+   uiState('my-team').layoutPreview='actual';uiState('my-team').tab='achievements';s.view='my-team';s.subview='achievements';updateLocation();
+  }
+ }catch{/* A temporary service outage must not prevent access to Lamina. */}
+}
+function renderReleaseSpotlightAdmin(root){
+ if(!canSiteAdmin())return;
+ const p=card('Release spotlight','Show the achievements launch to every signed-in member once per launch, across devices. This is separate from deploying the feature.');
+ const status=el('p','small muted','Checking launch status…');status.setAttribute('role','status');let data=null,busy=false;
+ const valid=()=>canSiteAdmin()&&p.panel.isConnected&&s.view==='site-admin';
+ const preview=btn('Preview announcement',()=>{if(data?.spotlight)void showReleaseSpotlight(data,{preview:true});});
+ const publish=btn('Launch for everyone',()=>void change('publish'),'primary-action'),stop=btn('Stop spotlight',()=>void change('stop'));
+ function paint(){
+  preview.disabled=busy||!data?.spotlight;publish.disabled=busy||!data?.ready;stop.disabled=busy||!data?.active;
+  publish.textContent=data?.active?'Relaunch for everyone':'Launch for everyone';
+  if(!data?.ready){status.textContent='Spotlight migration is not installed yet.';return;}
+  status.textContent=(data.active?'Active':'Inactive')+' · Launch '+data.generation+' · '+data.acknowledged+' accounts acknowledged';
+ }
+ async function load(){try{const x=await spotlightRequest(spotlightAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
+ async function change(action){
+  if(busy||!data?.ready||!valid())return;
+  if(!confirm(action==='publish'?'Show this spotlight to all users on their next workspace visit, including users who saw a previous launch?':'Stop showing this spotlight to users who have not seen it?'))return;
+  busy=true;paint();let error='';
+  try{const x=await spotlightRequest(spotlightAdminPath,{action,generation:data.generation,confirm:true});if(!x.saved)throw Error('Launch not saved');}
+  catch(e){error=safeMsg(e);}
+  finally{busy=false;if(valid()){await load();if(error)status.textContent=error;}}
+ }
+ preview.disabled=publish.disabled=stop.disabled=true;
+ p.panel.append(append(el('div','toolbar'),preview,publish,stop),status);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
+}
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
  root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['achievement-testing','Achievement Testing Hub'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
+ const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['achievement-testing','Achievement Testing Hub'],['release-spotlight','Release spotlight'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
+   else if(tab==='release-spotlight')renderReleaseSpotlightAdmin(body);
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
@@ -2387,6 +2453,7 @@ function renderSiteAdminOverview(root,data){
  for(const [key,title,description,status] of [
    ['parser-testing','Parser Testing Hub','Test current-season, historical and custom replays without changing live data.','Isolated testing'],
    ['achievement-testing','Achievement Testing Hub','Preview achievement evidence without granting awards.','Read only'],
+   ['release-spotlight','Release spotlight','Launch a once-per-account feature announcement for all users.','Launch controls'],
    ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
    ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
    ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
@@ -2503,6 +2570,7 @@ async function initialise(){
    const overviewData=await overview().catch(()=>null);
    const current=overviewData?.seasons?.find(x=>x.seasonStatus==='active');
    s.seasonName=current?.seasonName||'No active season';
+   await applyReleaseSpotlight();
    renderShell();refreshView();
  }catch(e){
    if(!s.profile){location.replace('/auth-pilot.html');return;}
