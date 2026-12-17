@@ -55,9 +55,12 @@ function misc(r,teams,identity){
 }
 // Opaque response-local comparison groups preserve parser-release privacy.
 export function publicStatsDetail(detail,diagnostics=false){
- const releases=[...new Set(detail.games.filter(g=>g.luckTeams?.length&&g.parserRelease).map(g=>g.parserRelease))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+ // Legacy points use historical assumptions, so do not compare formats even
+ // when the parser release is identical. Missing format remains unranked.
+ const modelKey=g=>g.luckTeams?.length&&g.parserRelease&&typeof g.format==='string'&&g.format.trim()?JSON.stringify([g.parserRelease,g.format.trim().toLowerCase()]):null;
+ const releases=[...new Set(detail.games.map(modelKey).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
  const groups=new Map(releases.map((r,i)=>[r,'method-'+(i+1)]));
- const games=detail.games.map(g=>({...g,luckModel:g.parserRelease&&g.luckTeams?.length?groups.get(g.parserRelease)||null:null}));
+ const games=detail.games.map(g=>({...g,luckModel:groups.get(modelKey(g))||null}));
  if(diagnostics===true)return {...detail,games};
  const sanitize=({parserRelease,parserVersion,rosterDiagnostics,events,battleView,...game})=>({...game,events:events.map(({sourceLog,damageField,damageMeaning,...event})=>event),...(battleView?{battleView:sanitize({...battleView,luckModel:game.luckModel})}:{})});
  return {...detail,games:games.map(sanitize)};
