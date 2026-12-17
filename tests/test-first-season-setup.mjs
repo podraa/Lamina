@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {createLeague} from '../worker/lamina-onboarding.mjs';
+import {loadSetup,mutateSetup,handleLeagueSetup} from '../worker/lamina-league-setup.mjs';
+import {loadPilotLeagueRules} from '../worker/lamina-rules.mjs';
+const id=()=>crypto.randomUUID();
+async function fixture(){
+ const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON');
+ for(const p of ['001_staging_schema.sql','002_auth_pilot_schema.sql','004_account_access.sql','008_league_permissions.sql'])d.exec(readFileSync(new URL('../d1/'+p,import.meta.url),'utf8'));
+ const owner=id(),other=id(),league=id(),foreign=id(),email='owner@example.test';
+ for(const [u,e] of [[owner,email],[other,'other@example.test']])d.prepare('INSERT INTO legacy_auth_users(id,email) VALUES (?,?)').run(u,e);
+ const db={prepare(sql){return{bind(...args){return{sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}}}}},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>({meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
+ assert.equal((await createLeague(db,owner,{requestId:league,name:'First league'})).status,201);
+ assert.equal((await createLeague(db,other,{requestId:foreign,name:'Other league'})).status,201);
+ return {d,db,owner,other,league,foreign,email};
+}
+const draft=()=>({action:'save-draft',seasonId:id(),revision:null,name:'Season 1',salaryCap:120,minRosterSize:8,maxRosterSize:12,teamTradeLimit:2,freeAgencyTradeLimit:4});
+test('owner can add franchises, retain invitation and edit a draft without activating a season',async()=>{
+ const f=await fixture();try{
+ const {db,d,league,owner,other,foreign,email}=f;
+ assert.equal((await loadSetup(db,league,other)).status,404);
+ assert.equal((await loadSetup(db,foreign,owner)).status,404);
+ const franchise={action:'add-franchise',requestId:id(),name:'Team A',conference:'North'};
+ assert.equal((await mutateSetup(db,league,other,franchise)).status,404);
+ assert.equal((await mutateSetup(db,league,owner,franchise)).status,201);
+ assert.equal((await mutateSetup(db,league,owner,franchise)).status,200);
+ assert.equal((await mutateSetup(db,league,owner,{...franchise,requestId:id(),name:'team a'})).status,409);
+ const p=draft(),saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+ assert.equal((await mutateSetup(db,league,owner,draft())).status,409);
+ assert.equal((await mutateSetup(db,league,owner,{...p,salaryCap:150})).status,409);
+ const update=await mutateSetup(db,league,owner,{...p,revision:saved.body.revision,salaryCap:130});assert.equal(update.status,200);
+ const setup=(await loadSetup(db,league,owner)).body;
+ assert.equal(setup.franchises.length,1);assert.equal(setup.draft.rules.salaryCap,130);assert.match(setup.joinCode,/^[a-f0-9]{32}$/);
+ assert.equal(d.prepare("SELECT count(*) n FROM league_seasons WHERE status='active'").get().n,0);
+ assert.equal((await loadPilotLeagueRules(db,owner,email,league)).body.status,'no_active_season');
+ assert.equal(d.prepare('SELECT count(*) n FROM franchise_assignments').get().n,0);
+ assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
+test('validation rejects invalid rules and prevents first-season writes to started leagues',async()=>{
+ const f=await fixture();try{
+ const {db,d,league,owner}=f,p=draft();
+ assert.equal((await mutateSetup(db,league,owner,{...p,minRosterSize:13})).status,400);
+ assert.equal((await mutateSetup(db,league,owner,{...p,salaryCap:'120'})).status,400);
+ assert.equal((await mutateSetup(db,league,owner,p)).status,200);
+ d.prepare("UPDATE league_seasons SET status='active' WHERE league_id=?").run(league);
+ assert.equal((await loadSetup(db,league,owner)).body.editable,false);
+ assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId:id(),name:'Blocked team'})).status,409);
+ assert.equal((await mutateSetup(db,league,owner,draft())).status,409);
+ const req=new Request('https://example.test/api/pilot/admin/setup/'+league,{method:'GET'});
+ assert.equal((await handleLeagueSetup(req,{AUTH_PILOT_ENABLED:'true',AUTH_DB:db},{},async()=>null)).status,401);
+ }finally{f.d.close();}
+});
