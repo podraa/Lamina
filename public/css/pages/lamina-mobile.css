@@ -22,7 +22,7 @@
  .mobile-workspace-menu::backdrop{background:#11182788}
  .mobile-menu-head{display:flex;align-items:center;justify-content:space-between;padding:18px 16px 12px;border-bottom:1px solid var(--line);gap:10px;flex:none}
  .mobile-menu-head small{font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.12em}.mobile-menu-head h2{font-size:20px;margin:4px 0 0}
- .mobile-menu-body{padding:12px 16px 20px;overflow:auto;overscroll-behavior:contain}.mobile-menu-section h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:12px 0 8px}
+ .mobile-menu-body{flex:1 1 auto;min-height:0;padding:12px 16px 20px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}.mobile-menu-section h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:12px 0 8px}
  .mobile-menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mobile-menu-item{position:relative;min-height:76px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:3px;text-align:left;border:1px solid var(--line);border-radius:11px;padding:10px 22px 10px 10px;background:var(--surface-2);color:var(--ink);font:inherit;cursor:pointer}
  .mobile-menu-item strong{font-size:13px}.mobile-menu-item small{font-size:11px;line-height:1.3}.mobile-menu-chevron{position:absolute;right:8px;top:50%;transform:translateY(-50%);color:var(--muted)}.mobile-menu-item[aria-current=page]{border-color:var(--accent)}
  .section-tabs{margin-bottom:14px;min-height:48px;padding:4px;scrollbar-width:none;scroll-margin-top:65px}.section-tab{min-height:42px;flex:none;padding:8px 12px;font-size:13px}.section-tabs::-webkit-scrollbar{display:none}
@@ -46,6 +46,11 @@
 @media(max-width:780px){.fixture-team .franchise-crest{width:66px;height:60px}.fixture-detail-trigger .fixture-view-hint{font-size:12px}.roster-profile-trigger strong{font-size:13px}.ladder-readable{padding:12px}.ladder-phone-top{gap:6px}}
 
 /* Five primary destinations. Menu remains available at all viewport widths. */
-.workspace-menu-trigger{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:8px 10px;font:inherit;cursor:pointer}.workspace-menu-trigger:focus-visible{outline:2px solid var(--focus)}.top-actions #leagueAdminNav,.top-actions #siteAdminNav{display:none!important}.mobile-workspace-menu[open]{display:block}.mobile-dock button[hidden]{display:none!important}
+.workspace-menu-trigger{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:8px 10px;font:inherit;cursor:pointer}.workspace-menu-trigger:focus-visible{outline:2px solid var(--focus)}.top-actions #leagueAdminNav,.top-actions #siteAdminNav{display:none!important}.mobile-workspace-menu[open]{display:flex;flex-direction:column;overflow:hidden}.mobile-dock button[hidden]{display:none!important}
 @media(max-width:780px){.mobile-dock.four-sections{grid-template-columns:repeat(4,minmax(0,1fr))}.workspace-menu-trigger{margin-left:auto;min-height:36px;font-size:12px}}
 @media(min-width:781px){.workspace-menu-trigger{order:5}.mobile-workspace-menu[open]{width:min(540px,calc(100vw - 32px));max-height:80vh;margin:auto;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}.mobile-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.mobile-menu-item{padding:10px;text-align:left;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:8px}.mobile-menu-item small{display:block}.mobile-menu-head{display:flex;align-items:center;justify-content:space-between}}
+
+/* Keep the close button visible and constrain the actual scroll region. */
+.mobile-workspace-menu[open]>.mobile-menu-head{flex:0 0 auto}
+.mobile-workspace-menu[open]>.mobile-menu-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+@media(max-width:780px){.mobile-workspace-menu[open]{max-height:min(85dvh,calc(100dvh - env(safe-area-inset-top,0px) - 12px));overflow:hidden}}

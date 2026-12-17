@@ -43,6 +43,7 @@ test('account switch and layout keep motion opt-in and independent of Broadcast'
  assert.ok(ui.includes('const animated=p.animatedSprites!==false'));
  assert.ok(ui.includes("sprite.panel.append(choices,motionRow)"));
  assert.ok(ui.includes("paintWorkspaceSprite(n,n.dataset.spriteName)"));
- assert.ok(ui.includes("style||window.SBL.pokemon.getSpriteStyle()"));
+ assert.ok(ui.includes("staticSpriteUrlCandidates?.(name,style)"));
+ assert.doesNotMatch(ui,/LaminaBroadcastDesk\.render\(/);
  assert.ok(css.includes('max-width:100%;max-height:100%;min-width:0;min-height:0;object-fit:contain'));
 });
