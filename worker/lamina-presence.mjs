@@ -1,6 +1,7 @@
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
+import {recordUsageSample,shouldRecordUsage} from './lamina-user-analytics.mjs';
 export const PRESENCE_TTL=120000;
 export const PRESENCE_SCHEMA="CREATE TABLE IF NOT EXISTS lamina_live_presence(user_id TEXT PRIMARY KEY,league_id TEXT NOT NULL,section TEXT NOT NULL,seen_at INTEGER NOT NULL,FOREIGN KEY(user_id) REFERENCES legacy_auth_users(id) ON DELETE CASCADE,FOREIGN KEY(league_id) REFERENCES leagues(id) ON DELETE CASCADE)";
 export const PRESENCE_SECTIONS=Object.freeze({home:'League home','my-team':'My Team',rosters:'Rosters',draft:'Draft','free-agency':'Free Agency',season:'Season',stats:'Statistics',trades:'Trades',prep:'Match Prep',admin:'Admin tools','site-admin':'Admin tools',private:'Private section'});
@@ -44,6 +45,7 @@ export async function handlePresence(request,env,ctx,getSession){
  await expirePresence(db,now);
  const result=await db.prepare(PRESENCE_UPSERT).bind(user.id,league,p.section,now,user.id,league).run();
  if(Number(result.meta?.changes??result.changes??0)!==1)return reply(409,{error:'Membership changed'});
+ if(shouldRecordUsage(p)){try{await recordUsageSample(db,league,user.id,p,now);}catch{/* Optional analytics never break live presence. */}}
  return reply(200,{saved:true});
  }catch{return reply(503,{error:'Presence unavailable'});}
 }
