@@ -253,3 +253,59 @@ html[data-sbl-animated-sprites=true] .fa-tile:hover .workspace-sprite{transform:
 .account-sprite-switch{min-width:70px;flex:none;min-height:44px}
 .account-sprite-switch[aria-checked=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 @media(max-width:480px){.account-sprite-motion{gap:12px}.sprite-choice :is(.mon-glyph,.workspace-sprite){width:44px;height:44px}}
+
+
+/* Shared component contract, loaded after specialised views.
+   Do not change the geometry of battle canvases, artwork, sprites or rarity icons.
+   Semantic controls use the same palette and spacing regardless of their page. */
+.workspace-menu-sources{display:none!important}
+.workspace-menu-trigger{min-height:var(--ui-control-height);border-radius:var(--ui-control-radius);font-size:var(--ui-label);font-weight:650}
+.mobile-workspace-menu .mobile-menu-item{min-height:var(--ui-control-height);border-radius:var(--ui-control-radius);font-size:var(--ui-label)}
+.mobile-workspace-menu .mobile-menu-item small{font-size:var(--ui-caption);line-height:1.4}
+.mobile-workspace-menu .mobile-menu-item:hover{border-color:var(--accent)}
+#viewRoot :is(.panel,.lag-summary,.lag-card,.lag-tier,.ua-panel,.ua-metric,.sah-tool-group,.sah-sidebar,.pickem-row,.pickem-round-summary,.movement-card,.stat-profile-section){border-radius:var(--ui-card-radius);min-width:0}
+#viewRoot :is(.lag-collection,.lag-summary,.lag-grid,.ua-dashboard,.ua-metrics,.sah-directory,.pickem-list){gap:var(--ui-gap)}
+#viewRoot :is(.lag-summary,.ua-panel,.ua-metric,.sah-tool-group,.pickem-row,.pickem-round-summary){padding:var(--ui-panel-padding)}
+#viewRoot :is(.lag-heading h2,.ua-heading h3){font-size:var(--ui-section-title);line-height:1.3;letter-spacing:-.02em}
+#viewRoot :is(.lag-showcase h3,.ua-panel h3,.sah-tool-group h3){font-size:var(--ui-card-title);line-height:1.35;font-weight:650}
+#viewRoot :is(.metric .number,.ua-metric strong,.lag-stat strong,.lag-progress-copy strong){font-size:var(--ui-metric-size);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#viewRoot :is(.metric .label,.ua-metric span,.lag-stat small,.lag-note,.lag-result,.ua-note,.sah-tool-copy small,.lag-description){font-size:var(--ui-caption);line-height:1.45}
+#viewRoot :is(.section-tabs,.lag-tabs,.stat-analysis-tabs,.mvp-private-tabs){gap:var(--ui-space-xs);max-width:100%;min-width:0}
+#viewRoot :is(.section-tab,.lag-tabs button,.stat-analysis-tab,.mvp-private-tabs button),
+dialog.stat-dialog :is(.section-tab,.stat-analysis-tab){
+ border:1px solid transparent;border-radius:var(--ui-control-radius);color:var(--muted);background:transparent;font-family:inherit;font-size:var(--ui-label);font-weight:650;line-height:1.35;min-height:var(--ui-control-height);padding:8px 12px;
+}
+#viewRoot :is(.section-tab,.lag-tabs button,.stat-analysis-tab,.mvp-private-tabs button):is([aria-pressed=true],[aria-current=page]),
+dialog.stat-dialog :is(.section-tab,.stat-analysis-tab):is([aria-pressed=true],[aria-current=page]){
+ background:color-mix(in srgb,var(--surface) 86%,var(--accent));color:var(--ink);border-color:var(--accent)!important;
+}
+#viewRoot :is(.small-button,.link-action,.table-action,.primary-action):not(.stat-text-action,.stat-hub-link),
+dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker,.theme-picker-dialog,.mobile-workspace-menu) :is(.small-button,.link-action,.table-action,.primary-action){
+ box-sizing:border-box;min-height:var(--ui-control-height);border-radius:var(--ui-control-radius);font-family:inherit;font-size:var(--ui-label);font-weight:650;line-height:1.35;padding:8px 12px;max-width:100%;white-space:normal;
+}
+#viewRoot :is(.small-button,.link-action,.table-action):not(.stat-text-action,.stat-hub-link),
+dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker,.theme-picker-dialog,.mobile-workspace-menu) :is(.small-button,.link-action,.table-action){
+ border:1px solid var(--line);background:var(--surface);color:var(--ink);
+}
+#viewRoot .primary-action,dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker,.theme-picker-dialog,.mobile-workspace-menu) .primary-action{border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink)}
+#viewRoot :is(.small-button,.link-action,.table-action):not(:disabled):hover{border-color:var(--accent)}
+#viewRoot :is(.small-button,.table-action,.primary-action):disabled,dialog :is(.small-button,.primary-action):disabled{opacity:.55;cursor:not-allowed}
+#viewRoot :is(.lag-filters,.ua-controls,.sah-mobile-nav,.mvp-form,.lamina-ballot-form,.fixture-admin-body,.roster-txn-form,.lp-fa-controls,.lp-fa-row,.toolbar,.elo-import-controls) :is(select,input:not([type=checkbox],[type=radio],[type=range],[type=hidden],[type=file]),textarea),
+dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker) :is(select,input:not([type=checkbox],[type=radio],[type=range],[type=hidden],[type=file]),textarea){
+ border:1px solid var(--line);border-radius:var(--ui-control-radius);background:var(--surface);color:var(--ink);font-family:inherit;font-size:var(--ui-body);line-height:1.4;min-height:var(--ui-control-height);padding:8px 12px;min-width:0;max-width:100%;box-sizing:border-box;
+}
+#viewRoot :is(.stats-table,.elo-table) th{font-size:var(--ui-caption);font-weight:650;color:var(--muted)}
+#viewRoot :is(.stats-table,.elo-table) :is(th,td){vertical-align:middle;font-variant-numeric:tabular-nums}
+#viewRoot :is(.stats-scroll,.table-scroll,.ladder-scroll,.elo-import-table){max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
+#viewRoot :is(button,a,input,select,textarea,summary):focus-visible,
+dialog :is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
+#viewRoot :is(.empty-state,.loading-placeholder){border-radius:var(--ui-card-radius)}
+dialog:is(.lag-dialog,.lamina-mon-picker,.theme-picker-dialog,.mobile-workspace-menu){border-color:var(--line)}
+dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker) :is(.stat-dialog-head,.lag-dialog-head,.mon-picker-header){gap:var(--ui-gap);align-items:center}
+dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker) :is(.stat-dialog-head,.lag-dialog-head,.mon-picker-header) h2{font-size:var(--ui-section-title);line-height:1.3;overflow-wrap:anywhere}
+@media(max-width:780px){
+ .workspace-menu-trigger{flex:none;min-height:44px;margin-left:0}
+ #viewRoot :is(.section-tab,.lag-tabs button,.stat-analysis-tab,.mvp-private-tabs button){font-size:var(--ui-caption);min-height:44px}
+ #viewRoot :is(.lag-filters,.ua-controls,.sah-mobile-nav,.mvp-form,.lamina-ballot-form,.fixture-admin-body,.roster-txn-form,.lp-fa-controls,.lp-fa-row,.toolbar,.elo-import-controls) :is(select,input:not([type=checkbox],[type=radio],[type=range],[type=hidden],[type=file]),textarea){font-size:1rem;min-height:44px}
+ #viewRoot .sah-sidebar .section-tab{display:none}
+}
