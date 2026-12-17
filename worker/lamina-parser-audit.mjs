@@ -43,7 +43,8 @@ export function reviewFaintAttribution(comparison){
   let classification='needs-review',reason='Missing or ambiguous faint trace';
   if(t){
    const cause=effectKey(t.lastDamageCause),deathCause=effectKey(r.cause),move=effectKey(t.lastMove),sameTurn=t.lastDamageTurn===r.turn;
-   if(t.lastDamageSource&&sameTurn&&t.lastDamageLethal===true){classification='possible-missed-credit';reason='Lethal source recorded but no opposing KO credited';}
+   if(t.lastDamageSource&&t.lastDamageSourceSide===t.targetSide&&sameTurn&&t.lastDamageLethal===true&&t.hp===0&&!t.hpUnknown&&cause===deathCause){classification='self-faint-supported';reason='Matching lethal same-side source; no opposing KO credit';}
+   else if(t.lastDamageSource&&sameTurn&&t.lastDamageLethal===true){classification='possible-missed-credit';reason='Lethal source recorded but no opposing KO credited';}
    else if(!t.lastDamageSource&&sameTurn&&t.lastDamageLethal===true&&selfFaintEffects.has(cause)&&cause===deathCause){classification='self-faint-supported';reason='Matching lethal self-damage or sacrifice evidence';}
    else if(!t.lastDamageSource&&sameTurn&&t.hp===0&&!t.hpUnknown&&['recoil','strugglerecoil','confusion'].includes(cause)&&cause===deathCause){classification='self-faint-supported';reason='Matching self-damage cause and observed zero HP';}
    else if(t.lastMoveTurn===r.turn&&t.lastMoveSource===t.target&&sacrificeMoves.has(move)){classification='possible-sacrifice';reason='Own sacrifice move observed; confirm completion and lethal event from raw log';}
