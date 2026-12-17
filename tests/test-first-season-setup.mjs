@@ -121,3 +121,42 @@ test('owner can claim one available franchise without bypassing another coach or
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
  }finally{f.d.close();}
 });
+
+test('manual draft import and activation publish a reconciled first season atomically',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other,email}=f;
+  const a=id(),b=id();
+  for(const [requestId,name] of [[a,'Team A'],[b,'Team B']])assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name})).status,201);
+  assert.equal((await mutateSetup(db,league,owner,{action:'claim-own-franchise',franchiseId:a,confirm:true})).status,200);
+  const invite=(await loadSetup(db,league,owner)).body.joinCode;
+  const {submitJoin}=await import('../worker/lamina-onboarding.mjs');
+  const {decideClaim}=await import('../worker/lamina-claims-write.mjs');
+  assert.equal((await submitJoin(db,other,invite,b)).status,200);
+  const claim=d.prepare("SELECT id FROM franchise_requests WHERE league_id=? AND user_id=?").get(league,other);
+  assert.equal((await decideClaim(db,owner,league,{requestId:claim.id,decision:'approve'},{onboarding:true})).status,200);
+  d.prepare("INSERT INTO pokemon_catalog_meta(singleton,active_version) VALUES (1,'test') ON CONFLICT(singleton) DO UPDATE SET active_version='test'").run();
+  for(const [key,name] of [['pikachu','Pikachu'],['eevee','Eevee'],['mew','Mew']])d.prepare("INSERT INTO pokemon_catalog(pokemon_id,source_version,name) VALUES (?,'test',?)").run(key,name);
+  const p={...draft(),minRosterSize:1,maxRosterSize:2,salaryCap:10};
+  const saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const g=await mutateSetup(db,league,owner,{action:'generate-fixtures',seasonId:p.seasonId,revision:saved.body.revision,cycles:1});assert.equal(g.status,200);
+  const send=(action,revision,extra={})=>mutateSetup(db,league,owner,{action,seasonId:p.seasonId,revision,...extra});
+  assert.equal((await send('activate',g.body.revision,{confirm:true,startDate:'2027-01-10'})).status,400);
+  assert.equal((await send('save-board',g.body.revision,{board:'Pikachu\t5\tTeam A\nPikachu\t5\tTeam B'})).status,400);
+  assert.equal((await send('save-board',g.body.revision,{board:'InventedMon\t5\tTeam A'})).status,400);
+  const incomplete=await send('save-board',g.body.revision,{board:'Pikachu\t5\tTeam A\nEevee\t6\t'});assert.equal(incomplete.status,200);
+  assert.equal((await loadSetup(db,league,owner)).body.readiness.activationAvailable,false);
+  assert.equal((await send('activate',incomplete.body.revision,{confirm:true,startDate:'2027-01-10'})).status,409);
+  const complete=await send('save-board',incomplete.body.revision,{board:'Pokemon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t6\tTeam B\nMew\t8\t'});
+  assert.equal(complete.status,200);assert.equal((await loadSetup(db,league,owner)).body.readiness.activationAvailable,true);
+  assert.equal((await send('activate',complete.body.revision,{confirm:true,startDate:'2027-02-30'})).status,400);
+  assert.equal((await mutateSetup(db,league,other,{action:'activate',seasonId:p.seasonId,revision:complete.body.revision,confirm:true,startDate:'2027-01-10'})).status,404);
+  const published=await send('activate',complete.body.revision,{confirm:true,startDate:'2027-01-10'});assert.equal(published.status,200,JSON.stringify(published.body));
+  const row=d.prepare("SELECT status,data FROM league_seasons WHERE id=?").get(p.seasonId),data=JSON.parse(row.data);
+  assert.equal(row.status,'active');assert.equal(data.settings.seasonStartDate,'2027-01-10');assert.equal(data.settings.fixture.rounds.length,1);
+  assert.equal(data.settings.rosters['Team A'][0].name,'Pikachu');assert.equal(data.settings.freeAgency.mons.length,3);
+  assert.equal(d.prepare("SELECT count(*) n FROM league_season_memberships WHERE league_id=? AND status='participating'").get(league).n,2);
+  assert.equal((await loadPilotLeagueRules(db,owner,email,league)).body.status,'configured');
+  assert.equal((await send('activate',complete.body.revision,{confirm:true,startDate:'2027-01-10'})).status,409);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
