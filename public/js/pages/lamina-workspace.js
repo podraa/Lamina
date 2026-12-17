@@ -1880,14 +1880,14 @@ function renderFirstSeasonSetup(root){
   if(valid())paint(data);
  }
  async function save(payload){
-  if(!valid()||busy)return;busy=true;for(const b of body.querySelectorAll('button'))b.disabled=true;
+  if(!valid()||busy)return;busy=true;const enabled=[...body.querySelectorAll('button')].filter(b=>!b.disabled);for(const b of enabled)b.disabled=true;
   status.textContent='Saving…';
   try{
    const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),result=await r.json();
    if(!r.ok||!result.saved)throw Error(result.error||'Save not confirmed');
    if(valid()){if(result.activated){location.replace('/lamina-workspace.html?league='+encodeURIComponent(league)+'&view=season');return;}await load();status.textContent='Saved.';}
   }catch(e){if(valid())status.textContent=safeMsg(e);}
-  finally{busy=false;if(valid())for(const b of body.querySelectorAll('button'))b.disabled=false;}
+  finally{busy=false;if(valid())for(const b of enabled)if(b.isConnected)b.disabled=false;}
  }
  function field(form,title,type,value,options={}){
   const wrap=el('label','filter-field'),input=el('input');input.type=type;input.value=value??'';
@@ -1950,7 +1950,7 @@ function renderFirstSeasonSetup(root){
   const board=card('Draftboard and initial rosters','Paste three spreadsheet columns: Pokémon, points, franchise. Leave the franchise cell blank for Free Agency. You can save an unfinished roster and resolve issues later.');
   if(!d?.rules)board.panel.append(el('p','muted small','Save your draft season first.'));
   else{
-   const form=el('form','setup-board-form'),label=el('label','filter-field'),area=el('textarea');area.rows=10;area.maxLength=300000;area.required=true;area.value=d.board?.text||'';area.placeholder='Pokémon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t3\t';
+   const form=el('form','setup-board-form'),label=el('label','filter-field'),area=el('textarea');area.rows=10;area.maxLength=300000;area.required=true;area.value=d.board?.text||'';area.placeholder="Pokémon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t3\t";
    area.setAttribute('aria-label','Draftboard and roster spreadsheet rows');label.append(el('span','','Board rows'),area);
    const saveBoard=btn('Validate and save board',()=>{},'primary-action');saveBoard.type='submit';form.append(label,saveBoard);
    form.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-board',seasonId:d.id,revision:d.revision,board:area.value});});
