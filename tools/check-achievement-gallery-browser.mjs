@@ -4,9 +4,10 @@ import {browserDOM} from './analytics-browser-runner.mjs';
 const paths={
  '/gallery.js':['public/js/services/lamina-achievement-gallery.js','text/javascript'],
  '/workspace.css':['public/css/pages/lamina-workspace.css','text/css'],
- '/gallery.css':['public/css/pages/lamina-achievement-gallery.css','text/css']
+ '/gallery.css':['public/css/pages/lamina-achievement-gallery.css','text/css'],
+ '/spotlight.css':['public/css/pages/lamina-release-spotlight.css','text/css']
 };
-const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),1100px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script>
+const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><link rel="stylesheet" href="/spotlight.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),1100px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script>
 (async()=>{try{
  const root=document.querySelector('#root');
  const definitions=Array.from({length:40},(_,i)=>({id:'A'+i,name:'Achievement '+String(i).padStart(2,'0'),description:'Win a verified battle under this condition.'})).concat({id:'S40',name:'Hidden mystery',description:'Do not expose',secret:true});
@@ -37,6 +38,16 @@ const html=`<!doctype html><html><head><meta name="viewport" content="width=devi
  const pin=document.querySelector('.lag-pin-dialog[open]');check(!!pin,'showcase editor');
  pin.querySelector('.lag-pin-choice[aria-pressed=true]').click();pin.querySelector('.primary-action').click();await new Promise(r=>setTimeout(r,0));
  check(saved?.length===1,'showcase saved');check(root.querySelector('.lag-feature-grid').children.length===1,'saved selection displayed');
+ const launch=document.createElement('dialog');launch.className='release-spotlight-dialog';launch.setAttribute('aria-labelledby','releaseSpotlightTitle');
+ launch.append(LaminaAchievementGallery.spotlightContent({title:'Achievements have arrived',description:'Unlock achievements in official battles, discover secrets and build your personal showcase in My Team.'},{preview:true}));
+ const actions=document.createElement('div');actions.className='release-spotlight-actions';const cta=document.createElement('button');cta.className='primary-action';cta.textContent='Close preview';actions.append(cta);launch.append(actions);document.body.append(launch);launch.showModal();
+ check(launch.querySelector('.release-spotlight-count strong').textContent==='77','standard challenge count');
+ check([...launch.querySelectorAll('.release-spotlight-example')].map(x=>x.dataset.tier).join(',')==='poke,great,ultra,master','examples match real rarity');
+ check(launch.querySelectorAll('.lag-ball').length===4,'real collectible icons');
+ check(launch.scrollWidth<=launch.clientWidth+1,'announcement horizontal overflow');
+ check(launch.scrollHeight<=launch.clientHeight+2,'announcement should fit phone viewport');
+ check(cta.getBoundingClientRect().bottom<=window.innerHeight,'announcement action below viewport');
+ launch.close();launch.remove();
  document.documentElement.dataset.gallerySmoke='passed';
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}})();
 </script></body></html>`;
