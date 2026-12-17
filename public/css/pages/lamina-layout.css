@@ -313,3 +313,6 @@ dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker) :is(.stat-dialog-head,.la
 /* Equal geometry despite older, more-specific Prep rules. Preserve switch meaning. */
 #viewRoot :is(.section-tab,.lp-pilot .lp-pages .section-tab){box-sizing:border-box;min-height:var(--ui-control-height)}
 #viewRoot .account-sprite-switch[aria-checked=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+
+/* First-season setup uses the existing shared cards, fields and action styles. */
+.setup-content,.setup-checklist,.setup-list{display:grid;gap:var(--ui-space-sm);min-width:0}.setup-content{gap:var(--ui-gap)}.setup-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ui-gap);align-items:end}.setup-form>.primary-action{justify-self:start}.setup-content .toolbar input{flex:1;min-width:0}.setup-content .panel{border:1px solid var(--line)}@media(max-width:600px){.setup-form{grid-template-columns:minmax(0,1fr)}.setup-content .toolbar input{flex-basis:100%}}
