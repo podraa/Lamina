@@ -563,12 +563,28 @@ function renderTeamPage(root,data){
    else renderSettings(body);
  });
 }
+function renderSeasonHistory(root){
+ const league=s.leagueId,scope=currentScope(),valid=()=>root.isConnected&&s.leagueId===league&&scope===currentScope()&&s.view==='season';
+ const p=card('Season history','Historical season records retained by Lamina.');root.append(p.panel);
+ const status=el('p','muted small','Loading history…');p.panel.append(status);
+ void request('/api/pilot/season-history/'+encodeURIComponent(league)).then(data=>{
+  if(!valid())return;if(data.league?.leagueId!==league||data.readOnly!==true)throw Error('History scope check failed');
+  status.textContent=data.note;
+  if(!data.seasons?.length&&!data.legacy?.length){p.panel.append(el('p','muted','No historical seasons recorded yet.'));return;}
+  for(const [title,items] of [['Past seasons',data.seasons],['Imported legacy seasons',data.legacy]]){
+   if(!items?.length)continue;const section=card(title);
+   for(const item of items)section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+   p.panel.append(section.panel);
+  }
+ }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
+}
 function renderSeasonPage(root,data){
  root.append(heading('Season',seasonText()));
- pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],...(data.finals?.visible===true?[['finals','Finals']]:[]),['pickem','Pick’em']],s.subview,(body,tab)=>{
+ pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],...(data.finals?.visible===true?[['finals','Finals']]:[]),['pickem','Pick’em'],['history','History']],s.subview,(body,tab)=>{
    if(tab==='fixtures')renderSeason(body,data);
    else if(tab==='finals')renderFinals(body,data.finals,false);
    else if(tab==='pickem')renderPickem(body,data);
+   else if(tab==='history')renderSeasonHistory(body);
    else if(data.ladder)renderLadder(body,{...data.ladder,signatureTeams:data.rosters?.teams||[]});
    else childrenEmpty(body,'Ladder unavailable','Current standings could not be verified.');
  });
