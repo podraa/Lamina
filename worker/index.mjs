@@ -50,6 +50,9 @@ export default {
     }
     // Read-only, session-scoped migration verification. Never accept a user_id
     // or a league_id from the browser to determine what this caller can see.
+    if(/^\/api\/pilot\/admin\/setup\/[^/]+$/.test(url.pathname)){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {handleLeagueSetup}=await import('./lamina-league-setup.mjs');return handleLeagueSetup(request,env,ctx,getPilotSession);
+    }
     if(url.pathname==='/api/pilot/onboarding'){
       const {getPilotSession}=await import('./lamina-auth.mjs');const {handleOnboarding}=await import('./lamina-onboarding.mjs');return handleOnboarding(request,env,ctx,getPilotSession);
     }

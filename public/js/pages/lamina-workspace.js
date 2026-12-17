@@ -1866,9 +1866,97 @@ function renderAdminDraft(root){
  }
  void load();
 }
+function renderFirstSeasonSetup(root){
+ const league=s.leagueId,generation=s.renderId,scope=currentScope();
+ const valid=()=>root.isConnected&&generation===s.renderId&&scope===currentScope()&&league===s.leagueId&&leagueAdminRole()==='owner';
+ const endpoint='/api/pilot/admin/setup/'+encodeURIComponent(league);
+ const panel=card('Set up your first season','Save your progress without starting a competition.');
+ const body=el('div','setup-content'),status=el('p','muted small');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ panel.panel.append(body,status);root.append(panel.panel);
+ let busy=false;
+ async function load(){
+  const response=await fetch(endpoint,{credentials:'same-origin',cache:'no-store'}),data=await response.json();
+  if(!response.ok||data.league?.leagueId!==league)throw Error(data.error||'League setup unavailable');
+  if(valid())paint(data);
+ }
+ async function save(payload){
+  if(!valid()||busy)return;busy=true;for(const b of body.querySelectorAll('button'))b.disabled=true;
+  status.textContent='Saving…';
+  try{
+   const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),result=await r.json();
+   if(!r.ok||!result.saved)throw Error(result.error||'Save not confirmed');
+   if(valid()){await load();status.textContent='Saved.';}
+  }catch(e){if(valid())status.textContent=safeMsg(e);}
+  finally{busy=false;if(valid())for(const b of body.querySelectorAll('button'))b.disabled=false;}
+ }
+ function field(form,title,type,value,options={}){
+  const wrap=el('label','filter-field'),input=el('input');input.type=type;input.value=value??'';
+  for(const [key,v] of Object.entries(options))input[key]=v;
+  wrap.append(el('span','',title),input);form.append(wrap);return input;
+ }
+ function paint(data){
+  body.replaceChildren();
+  if(!data.editable){body.append(el('p','muted','First-season setup is closed. Existing seasons are managed separately.'));return;}
+  const progress=el('div','setup-checklist');
+  for(const [done,text] of [[true,'League created'],[!!data.joinCode,'Invitation available'],[data.franchises.length>0,'Franchises added'],[!!data.draft?.rules,'Season rules saved'],[data.draft?.fixture?.status==='ready','Fixtures prepared'],[data.readiness?.franchises>=2&&data.readiness.assigned===data.readiness.franchises,'Coaches assigned']])progress.append(smallLine(text,done?'Complete':'To do'));
+  body.append(progress);
+  if(data.joinCode){
+   const invite=new URL('/auth-pilot.html',location.origin);invite.searchParams.set('mode','join');invite.searchParams.set('invite',data.joinCode);
+   const invitePanel=card('Invite coaches','Requests still require commissioner approval.');
+   const row=el('div','toolbar'),input=el('input');input.value=invite.href;input.readOnly=true;input.setAttribute('aria-label','Private league invitation link');
+   row.append(input,btn('Copy invitation',async()=>{try{await navigator.clipboard.writeText(invite.href);status.textContent='Invitation copied.';}catch{input.select();status.textContent='Select and copy the link.';}}),btn('Member requests',()=>setView('users')));invitePanel.panel.append(row);body.append(invitePanel.panel);
+  }
+  const franchises=card('Franchises',data.franchises.length+' created. Coaches can request an available franchise.');
+  const list=el('div','setup-list');for(const f of data.franchises){
+   const row=el('div','toolbar'),description=[f.conference||'No conference',f.yours?'Your franchise':f.assigned?'Coach assigned':f.claimState==='available'?'Available':'Assignment needs review'].join(' · ');
+   row.append(smallLine(f.name,description));
+   if(!data.readiness?.ownerAssigned&&f.claimState==='available'&&!f.assigned){const claim=btn('Claim for myself',()=>{if(window.confirm('Claim '+f.name+' as your own franchise?'))void save({action:'claim-own-franchise',franchiseId:f.id,confirm:true});});row.append(claim);}
+   list.append(row);
+  }franchises.panel.append(list);
+  if(data.readiness?.ownerAssigned)franchises.panel.append(el('p','muted small','You already have a franchise. Other coaches can claim available teams using your invitation.'));
+  else franchises.panel.append(el('p','muted small','Playing in your own league? Claim an available franchise here, or remain a non-playing commissioner.'));
+  const add=el('form','setup-form'),name=field(add,'Franchise name','text','',{required:true,minLength:2,maxLength:80}),conference=field(add,'Conference (optional)','text','',{maxLength:40});
+  const addButton=btn('Add franchise',()=>{},'primary-action');addButton.type='submit';add.append(addButton);
+  let requestId=null,lastName=null;add.addEventListener('submit',e=>{e.preventDefault();const key=JSON.stringify([name.value,conference.value]);if(key!==lastName){requestId=crypto.randomUUID();lastName=key;}void save({action:'add-franchise',requestId,name:name.value,conference:conference.value});});
+  franchises.panel.append(add);body.append(franchises.panel);
+  const rules=card('Season rules','Draft only. These rules will not affect existing competitions.');
+  const f=el('form','setup-form'),d=data.draft,r=d?.rules||{},seasonId=d?.id||crypto.randomUUID();
+  const seasonName=field(f,'Season name','text',d?.name||'Season 1',{required:true,minLength:2,maxLength:80});
+  const cap=field(f,'Salary cap / draft budget','number',r.salaryCap??120,{required:true,min:1,max:100000,step:'any'});
+  const min=field(f,'Minimum roster size','number',r.minRosterSize??8,{required:true,min:1,max:24});
+  const max=field(f,'Maximum roster size','number',r.maxRosterSize??12,{required:true,min:1,max:24});
+  const team=field(f,'Team trade limit','number',r.teamTradeLimit??0,{required:true,min:0,max:100000});
+  const free=field(f,'Free Agency trade limit','number',r.freeAgencyTradeLimit??0,{required:true,min:0,max:100000});
+  const submit=btn(d?'Save rules':'Save draft season',()=>{},'primary-action');submit.type='submit';f.append(submit);
+  f.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-draft',seasonId,revision:d?.revision??null,name:seasonName.value,salaryCap:Number(cap.value),minRosterSize:Number(min.value),maxRosterSize:Number(max.value),teamTradeLimit:Number(team.value),freeAgencyTradeLimit:Number(free.value)});});
+  rules.panel.append(f,el('p','muted small','Save the rules before preparing your fixtures.'));body.append(rules.panel);
+  const fixture=card('Draft fixtures','Round robin across all active franchises. Conference-specific schedules are not generated yet.');
+  if(!d?.rules)fixture.panel.append(el('p','muted small','Save your draft season first.'));
+  else{
+   const schedule=d.fixture||{},ready=schedule.status==='ready',controls=el('div','toolbar'),cycles=el('select');
+   cycles.setAttribute('aria-label','Round robin format');cycles.append(new Option('Single round robin','1'),new Option('Double round robin','2'));cycles.value=String(schedule.cycles||1);
+   const generate=btn(ready?'Regenerate fixtures':'Generate fixtures',()=>void save({action:'generate-fixtures',seasonId:d.id,revision:d.revision,cycles:Number(cycles.value)}),'primary-action');
+   generate.disabled=data.franchises.length<2;controls.append(cycles,generate);fixture.panel.append(controls);
+   if(data.franchises.length<2)fixture.panel.append(el('p','muted small','Add at least two franchises.'));
+   if(schedule.status==='stale')fixture.panel.append(el('p','alert','Franchises changed. Regenerate the schedule before activation.'));
+   if(ready){
+    fixture.panel.append(smallLine('Weeks',String(schedule.rounds.length)),smallLine('Matches',String(schedule.rounds.reduce((n,r)=>n+r.matches.length,0))));
+    const preview=el('details');preview.append(el('summary','','Preview schedule'));
+    for(const round of schedule.rounds){const week=el('section','setup-list');week.append(el('h4','','Week '+round.week));for(const match of round.matches)week.append(smallLine(match.home,match.away));preview.append(week);}
+    fixture.panel.append(preview);
+   }
+  }
+  fixture.panel.append(el('p','muted small','Fixtures remain private until the season is activated.'));body.append(fixture.panel);
+  const activation=card('Before starting the season','Complete the following checks before publishing your competition.');
+  activation.panel.append(smallLine('Assigned franchises',String(data.readiness?.assigned??0)+' / '+String(data.readiness?.franchises??0)),smallLine('Saved rules',data.readiness?.rulesReady?'Ready':'Required'),smallLine('Fixture draft',data.readiness?.fixturesReady?'Ready':'Required'),smallLine('Draft board and rosters','Not yet configured'),el('p','muted small','Season activation is disabled until roster preparation is supported. Your existing setup is saved.'));
+  body.append(activation.panel);
+ }
+ void load().catch(e=>{if(valid())status.textContent=safeMsg(e);});
+}
 function renderAdmin(root,data){
  const t=data.totals||{};
  root.append(heading('League management',data.role));
+ if(leagueAdminRole()==='owner'&&!data.season)renderFirstSeasonSetup(root);
  renderParticipationRepair(root,data.repair);
 
  const panels=el('div','card-grid');

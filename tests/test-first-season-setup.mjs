@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {createLeague} from '../worker/lamina-onboarding.mjs';
+import {loadSetup,mutateSetup,handleLeagueSetup,generateSetupFixtures} from '../worker/lamina-league-setup.mjs';
+import {loadPilotLeagueRules} from '../worker/lamina-rules.mjs';
+const id=()=>crypto.randomUUID();
+async function fixture(){
+ const d=new DatabaseSync(':memory:');d.exec('PRAGMA foreign_keys=ON');
+ for(const p of ['001_staging_schema.sql','002_auth_pilot_schema.sql','004_account_access.sql','008_league_permissions.sql'])d.exec(readFileSync(new URL('../d1/'+p,import.meta.url),'utf8'));
+ const owner=id(),other=id(),league=id(),foreign=id(),email='owner@example.test';
+ for(const [u,e] of [[owner,email],[other,'other@example.test']])d.prepare('INSERT INTO legacy_auth_users(id,email) VALUES (?,?)').run(u,e);
+ const db={prepare(sql){return{bind(...args){return{sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}}}}},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>({meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
+ assert.equal((await createLeague(db,owner,{requestId:league,name:'First league'})).status,201);
+ assert.equal((await createLeague(db,other,{requestId:foreign,name:'Other league'})).status,201);
+ return {d,db,owner,other,league,foreign,email};
+}
+const draft=()=>({action:'save-draft',seasonId:id(),revision:null,name:'Season 1',salaryCap:120,minRosterSize:8,maxRosterSize:12,teamTradeLimit:2,freeAgencyTradeLimit:4});
+test('owner can add franchises, retain invitation and edit a draft without activating a season',async()=>{
+ const f=await fixture();try{
+ const {db,d,league,owner,other,foreign,email}=f;
+ assert.equal((await loadSetup(db,league,other)).status,404);
+ assert.equal((await loadSetup(db,foreign,owner)).status,404);
+ const franchise={action:'add-franchise',requestId:id(),name:'Team A',conference:'North'};
+ assert.equal((await mutateSetup(db,league,other,franchise)).status,404);
+ assert.equal((await mutateSetup(db,league,owner,franchise)).status,201);
+ assert.equal((await mutateSetup(db,league,owner,franchise)).status,200);
+ assert.equal((await mutateSetup(db,league,owner,{...franchise,requestId:id(),name:'team a'})).status,409);
+ const p=draft(),saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+ assert.equal((await mutateSetup(db,league,owner,draft())).status,409);
+ assert.equal((await mutateSetup(db,league,owner,{...p,salaryCap:150})).status,409);
+ const update=await mutateSetup(db,league,owner,{...p,revision:saved.body.revision,salaryCap:130});assert.equal(update.status,200);
+ const setup=(await loadSetup(db,league,owner)).body;
+ assert.equal(setup.franchises.length,1);assert.equal(setup.draft.rules.salaryCap,130);assert.match(setup.joinCode,/^[a-f0-9]{32}$/);
+ assert.equal(d.prepare("SELECT count(*) n FROM league_seasons WHERE status='active'").get().n,0);
+ assert.equal((await loadPilotLeagueRules(db,owner,email,league)).body.status,'no_active_season');
+ assert.equal(d.prepare('SELECT count(*) n FROM franchise_assignments').get().n,0);
+ assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
+test('validation rejects invalid rules and prevents first-season writes to started leagues',async()=>{
+ const f=await fixture();try{
+ const {db,d,league,owner}=f,p=draft();
+ assert.equal((await mutateSetup(db,league,owner,{...p,minRosterSize:13})).status,400);
+ assert.equal((await mutateSetup(db,league,owner,{...p,salaryCap:'120'})).status,400);
+ assert.equal((await mutateSetup(db,league,owner,p)).status,200);
+ d.prepare("UPDATE league_seasons SET status='active' WHERE league_id=?").run(league);
+ assert.equal((await loadSetup(db,league,owner)).body.editable,false);
+ assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId:id(),name:'Blocked team'})).status,409);
+ assert.equal((await mutateSetup(db,league,owner,draft())).status,409);
+ const req=new Request('https://example.test/api/pilot/admin/setup/'+league,{method:'GET'});
+ assert.equal((await handleLeagueSetup(req,{AUTH_PILOT_ENABLED:'true',AUTH_DB:db},{},async()=>null)).status,401);
+ }finally{f.d.close();}
+});
+
+test('round robin covers every pair once per cycle, with no duplicate teams per week and balanced reverse fixtures',()=>{
+ for(const n of [2,3,4,5,12,13,32])for(const cycles of [1,2]){
+  const teams=Array.from({length:n},(_,i)=>({name:'Team '+(i+1)}));
+  const rounds=generateSetupFixtures(teams,cycles),seen=new Map();
+  assert.equal(rounds.length,(n%2?n:n-1)*cycles);
+  for(const round of rounds){
+   const names=round.matches.flatMap(m=>[m.home,m.away]);
+   assert.equal(new Set(names).size,names.length);
+   assert.equal(round.matches.length,Math.floor(n/2));
+   for(const {home,away} of round.matches){assert.notEqual(home,away);const key=[home,away].sort().join('|');seen.set(key,[...(seen.get(key)||[]),home]);}
+  }
+  assert.equal(seen.size,n*(n-1)/2);
+  for(const homes of seen.values()){assert.equal(homes.length,cycles);if(cycles===2)assert.notEqual(homes[0],homes[1]);}
+ }
+ assert.throws(()=>generateSetupFixtures([{name:'Team A'},{name:'team a'}]));
+ assert.throws(()=>generateSetupFixtures(Array.from({length:64},(_,i)=>({name:'Team '+i})),2));
+});
+test('fixture draft remains unpublished, checks revision and becomes stale when teams change',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other}=f,p=draft();
+  const saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const add=async name=>mutateSetup(db,league,owner,{action:'add-franchise',requestId:id(),name});
+  const gen={action:'generate-fixtures',seasonId:p.seasonId,revision:saved.body.revision,cycles:1};
+  assert.equal((await mutateSetup(db,league,owner,gen)).status,400);
+  await add('Team A');await add('Team B');await add('Team C');
+  assert.equal((await mutateSetup(db,league,other,gen)).status,404);
+  const g=await mutateSetup(db,league,owner,gen);assert.equal(g.status,200);
+  const ready=(await loadSetup(db,league,owner)).body.draft;
+  assert.equal(ready.fixture.status,'ready');assert.equal(ready.fixture.rounds.length,3);
+  assert.equal((await mutateSetup(db,league,owner,gen)).status,409);
+  assert.equal(d.prepare("SELECT count(*) n FROM league_seasons WHERE status='active'").get().n,0);
+  await add('Team D');
+  const stale=(await loadSetup(db,league,owner)).body.draft;
+  assert.equal(stale.fixture.status,'stale');assert.equal(stale.fixture.rounds.length,0);
+  assert.equal((await mutateSetup(db,league,owner,{...gen,revision:stale.revision,cycles:2})).status,200);
+  assert.equal((await loadSetup(db,league,owner)).body.draft.fixture.rounds.length,6);
+ }finally{f.d.close();}
+});
+
+test('owner can claim one available franchise without bypassing another coach or starting the season',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,foreign,owner,other}=f;
+  const a=id(),b=id(),c=id();
+  for(const [requestId,name] of [[a,'Team A'],[b,'Team B']])assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name})).status,201);
+  assert.equal((await mutateSetup(db,foreign,other,{action:'add-franchise',requestId:c,name:'Foreign team'})).status,201);
+  const claim=franchiseId=>({action:'claim-own-franchise',franchiseId,confirm:true});
+  assert.equal((await mutateSetup(db,league,other,claim(a))).status,404);
+  assert.equal((await mutateSetup(db,league,owner,claim(c))).status,409);
+  const invite=(await loadSetup(db,league,owner)).body.joinCode;
+  // A pending coach request is not an available owner self-claim.
+  const {submitJoin}=await import('../worker/lamina-onboarding.mjs');
+  assert.equal((await submitJoin(db,other,invite,a)).status,200);
+  assert.equal((await mutateSetup(db,league,owner,claim(a))).status,409);
+  assert.equal((await mutateSetup(db,league,owner,claim(b))).status,200);
+  assert.equal((await mutateSetup(db,league,owner,claim(b))).status,200);
+  assert.equal((await mutateSetup(db,league,owner,claim(a))).status,409);
+  const state=(await loadSetup(db,league,owner)).body;
+  assert.equal(state.readiness.assigned,1);assert.equal(state.readiness.ownerAssigned,true);
+  assert.equal(state.readiness.activationAvailable,false);
+  assert.equal(state.franchises.find(x=>x.id===b).yours,1);
+  const m=d.prepare("SELECT role,member_type,franchise_id FROM league_members WHERE league_id=? AND user_id=?").get(league,owner);
+  assert.equal(m.role,'owner');assert.equal(m.member_type,'player');assert.equal(m.franchise_id,b);
+  assert.equal(d.prepare("SELECT count(*) n FROM league_season_memberships").get().n,0);
+  assert.equal(d.prepare("SELECT count(*) n FROM admin_logs WHERE action_type='owner_franchise_claim'").get().n,1);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
