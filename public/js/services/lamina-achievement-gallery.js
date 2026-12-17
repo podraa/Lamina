@@ -112,6 +112,25 @@ function filter(items,{query='',category='',tier='',status='all'}={}){
 }
 const node=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=String(txt);return x;};
 function ball(tier){const b=node('span','lag-ball lag-ball-'+tier);b.setAttribute('aria-hidden','true');b.append(node('span','lag-ball-band'),node('span','lag-ball-centre'));if(tier==='master')b.append(node('span','lag-ball-mark','M'));return b;}
+// Launch examples are public standard rules only; rarity is shared with
+// the collection rather than duplicated in the announcement.
+function spotlightContent(spotlight,{preview=false}={}){
+ const content=node('div','release-spotlight-content');
+ const heading=node('header','release-spotlight-heading'),kicker=node('p','release-spotlight-kicker',preview?'Admin preview · New feature':'New collection');
+ const h=node('h2','',spotlight.title);h.id='releaseSpotlightTitle';
+ heading.append(kicker,h,node('p','release-spotlight-copy',spotlight.description));content.append(heading);
+ const summary=node('div','release-spotlight-summary'),count=node('div','release-spotlight-count');
+ count.append(node('strong','',assigned.size),node('span','','standard achievements'));
+ const discovery=node('div','release-spotlight-discovery');discovery.append(node('span','release-spotlight-mystery','?'),node('span','','Hidden challenges to discover'));summary.append(count,discovery);content.append(summary);
+ const examples=node('div','release-spotlight-examples');examples.setAttribute('aria-label','Example achievements');
+ for(const [id,name,detail] of [['A09','Turn-one KO','Score a KO on turn one'],['G04','Speedrun Any%','Win in under 10 turns'],['G01','Perfect victory','Win 6–0'],['A01','Six-KO sweep','One Pokémon earns six KOs']]){
+  const tier=rarity({id}),tile=node('div','release-spotlight-example');tile.dataset.tier=tier;
+  const top=node('div','release-spotlight-example-top');top.append(ball(tier),node('small','release-spotlight-tier',tiers[tier]));
+  tile.append(top,node('strong','',name),node('small','release-spotlight-rule',detail));examples.append(tile);
+ }
+ content.append(node('p','release-spotlight-section-label','A few challenges to collect'),examples,node('p','release-spotlight-footer','Starts with this season. Your collection carries forward.'));
+ return content;
+}
 function control(tag,label){const n=node(tag);n.setAttribute('aria-label',label);return n;}
 function option(select,label,value){const o=node('option','',label);o.value=value;select.append(o);}
 // Recent battle ordering uses the numeric Showdown replay identifier, not
@@ -233,7 +252,7 @@ function render(root,data,{loadShowcase,saveShowcase}={}){
  }
  for(const n of [search,cat,tier])n.addEventListener(n===search?'input':'change',()=>{page=0;paintCards();});scope.addEventListener('change',()=>{page=0;paint();});paint();if(loadShowcase&&!data?.preview)void hydratePins();
 }
-const api={tiers,rarity,category,collection,filter,collectionPage,recentBattles,showcaseSelection,render};
+const api={tiers,rarity,category,collection,filter,collectionPage,recentBattles,showcaseSelection,spotlightContent,render};
 global.LaminaAchievementGallery=api;
 if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

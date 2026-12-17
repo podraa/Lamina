@@ -2210,8 +2210,8 @@ async function spotlightRequest(path,payload){
 // persists the account acknowledgement and selects My Team / Achievements.
 function showReleaseSpotlight(data,{preview=false}={}){
  return new Promise(resolve=>{
-  const d=el('dialog','release-spotlight-dialog'),h=el('h2','',data.spotlight.title),status=el('p','small muted');
-  h.id='releaseSpotlightTitle';d.setAttribute('aria-labelledby',h.id);status.setAttribute('role','status');
+  const d=el('dialog','release-spotlight-dialog'),status=el('p','release-spotlight-status small muted');
+  d.setAttribute('aria-labelledby','releaseSpotlightTitle');status.setAttribute('role','status');
   const finish=choice=>{d.close();d.remove();resolve(choice);};
   const action=btn(preview?'Close preview':data.spotlight.actionLabel,async()=>{
    if(preview){finish(false);return;}
@@ -2221,12 +2221,8 @@ function showReleaseSpotlight(data,{preview=false}={}){
   },'primary-action');
   const retryLater=btn('Explore without saving',()=>finish(true));retryLater.hidden=true;
   d.addEventListener('cancel',e=>{e.preventDefault();if(preview)finish(false);});
-  const emblem=el('div','release-spotlight-emblem','★');emblem.setAttribute('aria-hidden','true');
-  const examples=el('div','release-spotlight-examples');
-  for(const [name,detail] of [['Speedrun Any%','Win in fewer than 10 turns'],['Overtime','Win after more than 50 turns'],['This Meeting Could Have Been an Email','Win after more than 100 turns']]){
-   const tile=el('div','release-spotlight-example');tile.append(el('strong','',name),el('small','muted',detail));examples.append(tile);
-  }
-  d.append(emblem,el('p','release-spotlight-kicker',preview?'Admin preview · New feature':'New feature'),h,el('p','release-spotlight-copy',data.spotlight.description),examples,append(el('div','release-spotlight-actions'),action,retryLater),status);
+  const content=window.LaminaAchievementGallery.spotlightContent(data.spotlight,{preview});
+  d.append(content,append(el('div','release-spotlight-actions'),action,retryLater),status);
   document.body.append(d);try{d.showModal();action.focus();}catch{d.remove();resolve(false);}
  });
 }

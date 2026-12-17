@@ -3,7 +3,7 @@ import {siteAdminFor} from './lamina-admin.mjs';
 
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});
 const missing=e=>/no such table: (lamina_release_spotlight(?:_seen)?|(?:historical_)?battle_achievement_evaluations)/i.test(String(e?.message));
-export const SPOTLIGHT=Object.freeze({feature:'achievements',title:'Achievements have arrived',description:'A new collection begins with this season. Earn achievements in official battles, discover secret challenges and choose your favourites in My Team. Your collection stays with your coach account across future seasons.',actionLabel:'Explore achievements'});
+export const SPOTLIGHT=Object.freeze({feature:'achievements',title:'Achievements have arrived',description:'Unlock achievements in official battles, discover secrets and build your personal showcase in My Team.',actionLabel:'Explore achievements'});
 const generationOk=n=>Number.isSafeInteger(n)&&n>=0;
 
 // Once publicly launched, stopping the announcement does not hide the gallery.
