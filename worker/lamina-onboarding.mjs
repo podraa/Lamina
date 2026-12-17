@@ -23,6 +23,32 @@ export async function submitJoin(db,userId,code,franchiseId){
  if(results.some(r=>Number(r.meta?.changes??r.changes)!==1))return {status:409,body:{error:'Request changed; refresh and try again'}};
  return {status:200,body:{saved:true,leagueName:league.name,status:'pending'}};
 }
+// New leagues begin with a verified owner, no active season, and no franchise assignment.
+// Client request ID is an idempotency key, never an authorization credential.
+export async function createLeague(db,userId,p){
+ const name=typeof p?.name==='string'?p.name.trim().replace(/\s+/g,' '):'';
+ const description=typeof p?.description==='string'?p.description.trim():'';
+ if(!uuid(p?.requestId)||name.length<2||name.length>80||description.length>300||/[\u0000-\u001f\u007f]/.test(name+description))return {status:400,body:{error:'Enter a league name of 2 to 80 characters and an optional description of up to 300 characters.'}};
+ const id=p.requestId.toLowerCase();
+ const existing=async()=>db.prepare("SELECT l.id AS leagueId,l.name AS leagueName,l.description,l.join_code AS joinCode FROM leagues l JOIN league_members m ON m.league_id=l.id AND m.user_id=l.created_by AND m.role='owner' AND m.status='active' WHERE l.id=? AND l.created_by=? AND l.status='active'").bind(id,userId).first();
+ const success=(row,status)=>({status,body:{saved:true,leagueId:row.leagueId,leagueName:row.leagueName,joinCode:row.joinCode}});
+ const prior=await existing();
+ if(prior)return prior.leagueName===name&&prior.description===description?success(prior,200):{status:409,body:{error:'This creation request has already been used.'}};
+ const owned=await db.prepare("SELECT count(*) AS n FROM leagues WHERE created_by=? AND status='active'").bind(userId).first();
+ if(Number(owned?.n)>=10)return {status:409,body:{error:'You have reached the active league limit of 10.'}};
+ const code=crypto.randomUUID().replaceAll('-','');
+ // D1 batch is atomic. The mandatory owner insert fails if the league insert
+ // was rejected by a concurrent limit check or any database constraint.
+ const league=db.prepare("INSERT INTO leagues(id,name,description,join_code,created_by,status) SELECT ?,?,?,?,?,'active' WHERE (SELECT count(*) FROM leagues WHERE created_by=? AND status='active')<10").bind(id,name,description,code,userId,userId);
+ const owner=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,approved_at) VALUES (?,?,?,'owner','active','spectator',CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),id,userId);
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) VALUES (?,'league_created','League created',?)").bind(userId,id);
+ try{await db.batch([league,owner,audit]);}catch(e){
+  const retry=await existing();if(retry&&retry.leagueName===name&&retry.description===description)return success(retry,200);
+  if(await db.prepare('SELECT id FROM leagues WHERE id=?').bind(id).first())return {status:409,body:{error:'Creation request already used. Start a new request.'}};
+  throw e;
+ }
+ return success({leagueId:id,leagueName:name,joinCode:code},201);
+}
 export async function handleOnboarding(req,env,ctx,getSession){
  if(!registrationEnabled(env)||env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Onboarding unavailable'});
  if(!['GET','POST'].includes(req.method))return reply(405,{error:'Method not allowed'});
@@ -38,6 +64,13 @@ export async function handleOnboarding(req,env,ctx,getSession){
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
  const raw=await req.text();if(raw.length>1024)return reply(413,{error:'Request too large'});
  let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
+ if(p?.action==='create'){
+  // Creation is limited separately from invitation guessing.
+  const now=Date.now(),key='lamina-create:'+user.id;
+  const rate=await db.prepare('INSERT INTO "rateLimit"(id,key,count,lastRequest) VALUES (?,?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN lastRequest<? THEN 1 ELSE count+1 END,lastRequest=CASE WHEN lastRequest<? THEN excluded.lastRequest ELSE lastRequest END RETURNING count').bind(crypto.randomUUID(),key,now,now-600000,now-600000).first();
+  if(!rate||rate.count>8)return reply(429,{error:'Too many creation attempts; try again later'});
+  const r=await createLeague(db,user.id,p);return reply(r.status,r.body);
+ }
  const code=typeof p?.code==='string'?p.code.trim():'';
  if(code.length<3||code.length>80)return reply(400,{error:'Enter your league join code'});
  // Bound guessing per signed-in user, using a separate namespace in existing rate-limit storage.
