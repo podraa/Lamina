@@ -2121,7 +2121,7 @@ function renderAchievementTesting(root){
  if(!canSiteAdmin())return;
  const p=card('Achievement Testing Hub','Read-only previews. Provisional matches are not awards.');
  root.append(p.panel);
- const awardPanel=card('Record verified battle awards','Dry run official current and archived replays against the real award engine and coach mappings before recording. Uncheck dry run only when ready to write the ledger.');
+ const awardPanel=card('Record verified battle awards','Record live-earned awards for official current-season replays. Test historical replays privately without granting coach achievements. Uncheck dry run only to record current-season awards.');
  root.append(awardPanel.panel);
  const leagueSelect=el('select'),awardInput=el('input'),awardStatus=el('p','small muted');awardInput.placeholder='Official replay link or ID';awardInput.setAttribute('aria-label','Official replay');leagueSelect.setAttribute('aria-label','League');awardStatus.setAttribute('role','status');
  const dryRun=el('input');dryRun.type='checkbox';dryRun.checked=true;const dryRunLabel=append(el('label','small'),dryRun,document.createTextNode(' Dry run (no awards saved)'));
@@ -2136,8 +2136,8 @@ function renderAchievementTesting(root){
   return x;
  }
  async function runAwards(bulk,historical=false){
-  const league=leagueSelect.value,validate=dryRun.checked;
-  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||(!validate&&!confirm(historical?'Record verified historical awards for the selected league using approved archive mappings?':bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?')))return;
+  const league=leagueSelect.value,validate=historical||dryRun.checked;
+  if(awardBusy||!league||(!bulk&&!awardInput.value.trim())||(!validate&&!confirm(bulk?'Record verified battle awards for all available official replays in this league’s current season?':'Record verified awards for this official current-season replay?')))return;
   awardBusy=true;awardStopped=false;diagnosticRun={startedAt:new Date().toISOString(),scope:historical?'historical':bulk?'current':'single',dryRun:validate,leagueId:league,requested:0,rows:[],finished:false,stopped:false};exportAwards.disabled=true;recordButton.disabled=bulkButton.disabled=historicalButton.disabled=leagueSelect.disabled=awardInput.disabled=dryRun.disabled=true;stopAwards.disabled=!bulk;awardResults.replaceChildren();
   let checked=0,failed=0,total=0;
   try{
@@ -2161,7 +2161,7 @@ function renderAchievementTesting(root){
  }
  const recordButton=btn('Record verified awards',()=>runAwards(false),'primary-action');
  const bulkButton=btn('Record all current replays',()=>runAwards(true));
- const historicalButton=btn('Record historical archive',()=>runAwards(true,true));
+ const historicalButton=btn('Test historical archive',()=>runAwards(true,true));
  const exportAwards=btn('Export diagnostic JSON',async()=>{if(!diagnosticRun||!canSiteAdmin())return;const {buildAchievementExport}=await import('/js/services/lamina-achievement-export.mjs');const data=buildAchievementExport(diagnosticRun),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'})),a=el('a');a.href=url;a.download='lamina-achievement-diagnostics-'+diagnosticRun.scope+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});exportAwards.disabled=true;
  const stopAwards=btn('Stop',()=>{awardStopped=true;stopAwards.disabled=true;});
  recordButton.disabled=bulkButton.disabled=historicalButton.disabled=stopAwards.disabled=true;
@@ -2241,7 +2241,7 @@ async function applyReleaseSpotlight(){
 }
 function renderReleaseSpotlightAdmin(root){
  if(!canSiteAdmin())return;
- const p=card('Release spotlight','Publish the achievement gallery to all members and show the launch announcement once per account. Stopping the spotlight does not hide the published gallery.');
+ const p=card('Release spotlight','Publish the fresh-start achievement gallery to all members and show the announcement once per account. Legacy archive results remain private tests. Stopping the spotlight does not hide the gallery.');
  const status=el('p','small muted','Checking launch status…');status.setAttribute('role','status');let data=null,busy=false;
  const valid=()=>canSiteAdmin()&&p.panel.isConnected&&s.view==='site-admin';
  const preview=btn('Preview announcement',()=>{if(data?.spotlight)void showReleaseSpotlight(data,{preview:true});});
@@ -2250,12 +2250,12 @@ function renderReleaseSpotlightAdmin(root){
   preview.disabled=busy||!data?.spotlight;publish.disabled=busy||!data?.ready||!data?.launchReadiness?.canLaunch;stop.disabled=busy||!data?.active;
   publish.textContent=data?.active?'Relaunch for everyone':'Launch for everyone';
   if(!data?.ready){status.textContent='Spotlight migration is not installed yet.';return;}
-  status.textContent=(data.active?'Active':'Inactive')+' · Launch '+data.generation+' · '+data.acknowledged+' accounts acknowledged'+(data.launchReadiness?.storageReady?' · '+data.launchReadiness.evaluated+' recorded replays · '+data.launchReadiness.awards+' recorded awards':' · Award migrations missing')+(data.launchReadiness?.canLaunch?'':' · Launch blocked');
+  status.textContent=(data.active?'Active':'Inactive')+' · Launch '+data.generation+' · '+data.acknowledged+' accounts acknowledged'+(data.launchReadiness?.storageReady?' · '+data.launchReadiness.evaluated+' live-earned replays · '+data.launchReadiness.awards+' live-earned awards'+(data.launchReadiness.historicalStorageReady?' · '+data.launchReadiness.historicalEvaluated+' archive test replays / '+data.launchReadiness.historicalAwards+' private test results (excluded)':''):' · Live award storage missing')+(data.launchReadiness?.canLaunch?'':' · Launch blocked');
  }
  async function load(){try{const x=await spotlightRequest(spotlightAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
  async function change(action){
   if(busy||!data?.ready||!valid()||(action==='publish'&&!data.launchReadiness?.canLaunch))return;
-  if(!confirm(action==='publish'?'Publish the achievement gallery and show this spotlight to all users on their next workspace visit, including users who saw a previous launch?':'Stop showing this spotlight to users who have not seen it?'))return;
+  if(!confirm(action==='publish'?'Publish the fresh-start achievement collection and show this spotlight to all users on their next workspace visit? Historical archive results will not be awarded.':'Stop showing this spotlight to users who have not seen it?'))return;
   busy=true;paint();let error='';
   try{const x=await spotlightRequest(spotlightAdminPath,{action,generation:data.generation,confirm:true});if(!x.saved)throw Error('Launch not saved');}
   catch(e){error=safeMsg(e);}
