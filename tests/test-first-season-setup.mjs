@@ -92,3 +92,32 @@ test('fixture draft remains unpublished, checks revision and becomes stale when 
   assert.equal((await loadSetup(db,league,owner)).body.draft.fixture.rounds.length,6);
  }finally{f.d.close();}
 });
+
+test('owner can claim one available franchise without bypassing another coach or starting the season',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,foreign,owner,other}=f;
+  const a=id(),b=id(),c=id();
+  for(const [requestId,name] of [[a,'Team A'],[b,'Team B']])assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name})).status,201);
+  assert.equal((await mutateSetup(db,foreign,other,{action:'add-franchise',requestId:c,name:'Foreign team'})).status,201);
+  const claim=franchiseId=>({action:'claim-own-franchise',franchiseId,confirm:true});
+  assert.equal((await mutateSetup(db,league,other,claim(a))).status,404);
+  assert.equal((await mutateSetup(db,league,owner,claim(c))).status,409);
+  const invite=(await loadSetup(db,league,owner)).body.joinCode;
+  // A pending coach request is not an available owner self-claim.
+  const {submitJoin}=await import('../worker/lamina-onboarding.mjs');
+  assert.equal((await submitJoin(db,other,invite,a)).status,200);
+  assert.equal((await mutateSetup(db,league,owner,claim(a))).status,409);
+  assert.equal((await mutateSetup(db,league,owner,claim(b))).status,200);
+  assert.equal((await mutateSetup(db,league,owner,claim(b))).status,200);
+  assert.equal((await mutateSetup(db,league,owner,claim(a))).status,409);
+  const state=(await loadSetup(db,league,owner)).body;
+  assert.equal(state.readiness.assigned,1);assert.equal(state.readiness.ownerAssigned,true);
+  assert.equal(state.readiness.activationAvailable,false);
+  assert.equal(state.franchises.find(x=>x.id===b).yours,1);
+  const m=d.prepare("SELECT role,member_type,franchise_id FROM league_members WHERE league_id=? AND user_id=?").get(league,owner);
+  assert.equal(m.role,'owner');assert.equal(m.member_type,'player');assert.equal(m.franchise_id,b);
+  assert.equal(d.prepare("SELECT count(*) n FROM league_season_memberships").get().n,0);
+  assert.equal(d.prepare("SELECT count(*) n FROM admin_logs WHERE action_type='owner_franchise_claim'").get().n,1);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
