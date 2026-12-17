@@ -504,17 +504,7 @@ function pageTabs(root,items,initial,paint){
  root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
 }
 function renderCoachAchievements(root,data){
- const p=card('Achievements','Battle achievements remain with your coach account, including when you sit out a season.');root.append(p.panel);
- if(data?.preview)p.panel.append(el('p','muted','Layout preview. No private coach awards are loaded.'));
- else if(!data?.ready)p.panel.append(el('p','muted','Award records are not available yet.'));
- else if(!data.complete)p.panel.append(el('p','muted','Only verified, recorded battles are included. Historical backfill is not complete.'));
- for(const rule of data?.definitions||[]){
-  const awards=(data.awards||[]).filter(a=>a.achievementId===rule.id);
-  const item=el('details');item.append(el('summary','',rule.name+' · '+(data.preview?'Preview':awards.length?'Unlocked ('+awards.length+')':data.complete?'Locked':'Not yet recorded')),el('p','muted',rule.description));
-  for(const award of awards)item.append(el('p','',String(award.seasonName||'Season')+' · '+(award.evidenceKind==='combat-evidence'?[award.evidenceSource,award.evidenceValue==null?null:String(award.evidenceValue),award.turn?'Turn '+award.turn:null].filter(Boolean).join(' · '):award.evidenceKind==='same-turn-interaction'?'Turn '+award.turn:award.turn+' turns')+' · '+award.replayId));
-  p.panel.append(item);
- }
- if(data?.limited)p.panel.append(el('p','muted','Only the most recent 1,000 awards are displayed.'));
+ window.LaminaAchievementGallery.render(root,data);
 }
 // Layout-only simulation; real account and server permissions are unchanged.
 function myTeamPreviewData(data,mode,teamId){
