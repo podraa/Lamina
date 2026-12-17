@@ -1930,13 +1930,14 @@ function renderFirstSeasonSetup(root){
   const submit=btn(d?'Save rules':'Save draft season',()=>{},'primary-action');submit.type='submit';f.append(submit);
   f.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-draft',seasonId,revision:d?.revision??null,name:seasonName.value,salaryCap:Number(cap.value),minRosterSize:Number(min.value),maxRosterSize:Number(max.value),teamTradeLimit:Number(team.value),freeAgencyTradeLimit:Number(free.value)});});
   rules.panel.append(f,el('p','muted small','Save the rules before preparing your fixtures.'));body.append(rules.panel);
-  const fixture=card('Draft fixtures','Round robin across all active franchises. Conference-specific schedules are not generated yet.');
+  const fixture=card('Draft fixtures','Choose a league-wide round robin, or conference play followed by inter-conference matches.');
   if(!d?.rules)fixture.panel.append(el('p','muted small','Save your draft season first.'));
   else{
-   const schedule=d.fixture||{},ready=schedule.status==='ready',controls=el('div','toolbar'),cycles=el('select');
+   const schedule=d.fixture||{},ready=schedule.status==='ready',controls=el('div','toolbar'),cycles=el('select'),format=el('select');
+   format.setAttribute('aria-label','Fixture format');format.append(new Option('League-wide','league'),new Option('Two conferences + inter-conference','conference'));format.value=schedule.format||'league';
    cycles.setAttribute('aria-label','Round robin format');cycles.append(new Option('Single round robin','1'),new Option('Double round robin','2'));cycles.value=String(schedule.cycles||1);
-   const generate=btn(ready?'Regenerate fixtures':'Generate fixtures',()=>void save({action:'generate-fixtures',seasonId:d.id,revision:d.revision,cycles:Number(cycles.value)}),'primary-action');
-   generate.disabled=data.franchises.length<2;controls.append(cycles,generate);fixture.panel.append(controls);
+   const generate=btn(ready?'Regenerate fixtures':'Generate fixtures',()=>void save({action:'generate-fixtures',seasonId:d.id,revision:d.revision,cycles:Number(cycles.value),format:format.value}),'primary-action');
+   generate.disabled=data.franchises.length<2;controls.append(format,cycles,generate);fixture.panel.append(controls,el('p','muted small','Conference mode requires two equal-sized conferences. Each cross-conference pair meets once.'));
    if(data.franchises.length<2)fixture.panel.append(el('p','muted small','Add at least two franchises.'));
    if(schedule.status==='stale')fixture.panel.append(el('p','alert','Franchises changed. Regenerate the schedule before activation.'));
    if(ready){
