@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {handlePreferences,cleanWorksheetLayout,worksheetSections} from '../worker/lamina-preferences.mjs';
+import {handlePreferences,cleanWorksheetLayout,worksheetSections,cleanAchievementShowcase,ownedShowcase} from '../worker/lamina-preferences.mjs';
 const source=readFileSync(new URL('../public/js/services/lamina-preferences.js',import.meta.url),'utf8');
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 const response=x=>({ok:true,json:async()=>x});
@@ -47,3 +47,4 @@ test('worksheet layout retains required sections, permits optional visibility an
 });
 
 test('older six-section layout migrates without losing order or visibility',()=>{const old=['overview','speed','typechart','utility','switch','notebook'].map(id=>({id,visible:id!=='utility'}));const x=cleanWorksheetLayout(old);assert.deepEqual(x.map(y=>y.id),['overview','scouting','speed','typechart','coverage','utility','switch','notebook']);assert.equal(x.find(y=>y.id==='utility').visible,false);});
+test('showcase preference allows only five distinct owned catalogue achievements in selected order',()=>{const defs=[{id:'A01'},{id:'S22'},{id:'G05'}],awards=[{achievementId:'A01'},{achievementId:'S22'}];assert.deepEqual(ownedShowcase(['S22','A01'],defs,awards),['S22','A01']);assert.deepEqual(ownedShowcase([],defs,awards),[]);for(const x of [['G05'],['S99'],['A01','A01'],['../A01'],null,['A01','A02','A03','A04','A05','A06']])assert.equal(ownedShowcase(x,defs,awards),null);assert.equal(cleanAchievementShowcase(undefined),null);});

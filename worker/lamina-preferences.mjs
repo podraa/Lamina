@@ -34,6 +34,15 @@ export function cleanPrepSheetView(raw){
 }
 const paletteIds=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&/^[a-z0-9-]{1,60}$/.test(x)&&x!=='custom');
 const safeList=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(x=>typeof x==='string'&&x.trim()&&x.length<=120);
+export function cleanAchievementShowcase(raw){
+ if(!Array.isArray(raw)||raw.length>5||raw.some(x=>typeof x!=='string'||!/^[A-Z][0-9]{2}$/.test(x))||new Set(raw).size!==raw.length)return null;
+ return [...raw];
+}
+export function ownedShowcase(raw,definitions,awards){
+ const ids=cleanAchievementShowcase(raw);if(!ids)return null;
+ const known=new Set(definitions.map(r=>r.id)),earned=new Set(awards.map(a=>a.achievementId));
+ return ids.every(id=>known.has(id)&&earned.has(id))?ids:null;
+}
 const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
 function signature(roster,name){const matches=roster.filter(m=>ownershipKey(m.name)===ownershipKey(name));return typeof name==='string'&&name.trim()&&matches.length===1?matches[0].name:null;}
 async function context(db,userId,email,leagueId){
@@ -58,7 +67,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -87,6 +96,18 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='themeRecent'&&paletteIds(v,12))patch={themeRecent:[...new Set(v)]};
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
  else if(field==='animatedSprites'&&typeof v==='boolean')patch={animatedSprites:v};
+ else if(field==='achievementShowcase'){
+   const ids=cleanAchievementShowcase(v);if(!ids)return res(400,{error:'Choose up to five distinct achievements'});
+   const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
+   if(!await achievementReleasePublished(db)){const {siteAdminFor}=await import('./lamina-admin.mjs');if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Achievements are not published'});}
+   if(ids.length){
+    const {readCoachAwards}=await import('./lamina-battle-achievements.mjs'),{readHistoricalAwards}=await import('./lamina-historical-achievements.mjs');
+    const current=await readCoachAwards(db,leagueId,userId);if(!current.ready)return res(503,{error:'Achievement storage unavailable'});
+    const historical=await readHistoricalAwards(db,leagueId,userId);
+    if(!ownedShowcase(ids,current.definitions,[...current.awards,...historical]))return res(400,{error:'Choose only your unlocked achievements'});
+   }
+   patch={leagues:{[leagueId]:{achievementShowcase:ids}}};
+ }
  else if(field==='watchlist'&&safeList(v,200))patch={leagues:{[leagueId]:{watchlist:[...new Set(v)]}}};
  else if(field==='widgets'&&Array.isArray(v)&&v.length<=widgets.length&&v.every(x=>widgets.includes(x)))patch={widgets:[...new Set(v)]};
  else if(field==='prepSheetView'&&cleanPrepSheetView(v))patch={leagues:{[leagueId]:{prepSheetView:cleanPrepSheetView(v)}}};

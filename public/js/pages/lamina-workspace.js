@@ -504,7 +504,13 @@ function pageTabs(root,items,initial,paint){
  root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
 }
 function renderCoachAchievements(root,data){
- window.LaminaAchievementGallery.render(root,data);
+ const league=s.leagueId,scope=currentScope();
+ const valid=()=>root.isConnected&&currentScope()===scope;
+ const options=data?.preview?{}:{
+  loadShowcase:async()=>{const p=await fetchPreferences(league);if(!valid()||!p)throw Error('Preference scope changed');return p.achievementShowcase??null;},
+  saveShowcase:async ids=>{if(!valid())throw Error('Preference scope changed');return persistPreference({achievementShowcase:ids},league);}
+ };
+ window.LaminaAchievementGallery.render(root,data,options);
 }
 // Layout-only simulation; real account and server permissions are unchanged.
 function myTeamPreviewData(data,mode,teamId){
