@@ -85,11 +85,9 @@ export default {
     }
     if(url.pathname.startsWith('/api/pilot/admin/user-analytics/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleUserAnalytics}=await import('./lamina-user-analytics.mjs');return handleUserAnalytics(request,env,ctx,getPilotSession);}
     if(url.pathname.startsWith('/api/pilot/presence/')||url.pathname.startsWith('/api/pilot/admin/presence/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handlePresence}=await import('./lamina-presence.mjs');return handlePresence(request,env,ctx,getPilotSession);}
+    // Retired owner-only presentation feature. Preserve saved data; no more reads/writes.
     if(url.pathname.startsWith('/api/pilot/admin/broadcast-desk/')){
-      const {getPilotSession}=await import('./lamina-auth.mjs');
-      if(url.pathname.endsWith('/state')){const {handleBroadcastState}=await import('./lamina-broadcast-state.mjs');return handleBroadcastState(request,env,ctx,getPilotSession);}
-      const {handleBroadcastDesk}=await import('./lamina-broadcast-desk.mjs');
-      return handleBroadcastDesk(request,env,ctx,getPilotSession);
+      return new Response(JSON.stringify({error:'Broadcast Desk has been retired'}),{status:410,headers:{'content-type':'application/json','cache-control':'no-store'}});
     }
     // Admin role recognition and read-only league/site overview, session-gated.
     // UI visibility is not authorization: all admin endpoints enforce D1 roles.
