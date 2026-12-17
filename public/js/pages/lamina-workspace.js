@@ -1885,7 +1885,7 @@ function renderFirstSeasonSetup(root){
   try{
    const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),result=await r.json();
    if(!r.ok||!result.saved)throw Error(result.error||'Save not confirmed');
-   if(valid()){await load();status.textContent='Saved.';}
+   if(valid()){if(result.activated){location.replace('/lamina-workspace.html?league='+encodeURIComponent(league)+'&view=season');return;}await load();status.textContent='Saved.';}
   }catch(e){if(valid())status.textContent=safeMsg(e);}
   finally{busy=false;if(valid())for(const b of body.querySelectorAll('button'))b.disabled=false;}
  }
@@ -1898,7 +1898,7 @@ function renderFirstSeasonSetup(root){
   body.replaceChildren();
   if(!data.editable){body.append(el('p','muted','First-season setup is closed. Existing seasons are managed separately.'));return;}
   const progress=el('div','setup-checklist');
-  for(const [done,text] of [[true,'League created'],[!!data.joinCode,'Invitation available'],[data.franchises.length>0,'Franchises added'],[!!data.draft?.rules,'Season rules saved'],[data.draft?.fixture?.status==='ready','Fixtures prepared'],[data.readiness?.franchises>=2&&data.readiness.assigned===data.readiness.franchises,'Coaches assigned']])progress.append(smallLine(text,done?'Complete':'To do'));
+  for(const [done,text] of [[true,'League created'],[!!data.joinCode,'Invitation available'],[data.franchises.length>0,'Franchises added'],[!!data.draft?.rules,'Season rules saved'],[data.draft?.fixture?.status==='ready','Fixtures prepared'],[data.draft?.board?.status==='saved'&&!data.draft.board.issues.length,'Rosters and board ready'],[data.readiness?.franchises>=2&&data.readiness.assigned===data.readiness.franchises,'Coaches assigned']])progress.append(smallLine(text,done?'Complete':'To do'));
   body.append(progress);
   if(data.joinCode){
    const invite=new URL('/auth-pilot.html',location.origin);invite.searchParams.set('mode','join');invite.searchParams.set('invite',data.joinCode);
@@ -1947,8 +1947,25 @@ function renderFirstSeasonSetup(root){
    }
   }
   fixture.panel.append(el('p','muted small','Fixtures remain private until the season is activated.'));body.append(fixture.panel);
-  const activation=card('Before starting the season','Complete the following checks before publishing your competition.');
-  activation.panel.append(smallLine('Assigned franchises',String(data.readiness?.assigned??0)+' / '+String(data.readiness?.franchises??0)),smallLine('Saved rules',data.readiness?.rulesReady?'Ready':'Required'),smallLine('Fixture draft',data.readiness?.fixturesReady?'Ready':'Required'),smallLine('Draft board and rosters','Not yet configured'),el('p','muted small','Season activation is disabled until roster preparation is supported. Your existing setup is saved.'));
+  const board=card('Draftboard and initial rosters','Paste three spreadsheet columns: Pokémon, points, franchise. Leave the franchise cell blank for Free Agency. You can save an unfinished roster and resolve issues later.');
+  if(!d?.rules)board.panel.append(el('p','muted small','Save your draft season first.'));
+  else{
+   const form=el('form','setup-board-form'),label=el('label','filter-field'),area=el('textarea');area.rows=10;area.maxLength=300000;area.required=true;area.value=d.board?.text||'';area.placeholder='Pokémon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t3\t';
+   area.setAttribute('aria-label','Draftboard and roster spreadsheet rows');label.append(el('span','','Board rows'),area);
+   const saveBoard=btn('Validate and save board',()=>{},'primary-action');saveBoard.type='submit';form.append(label,saveBoard);
+   form.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-board',seasonId:d.id,revision:d.revision,board:area.value});});
+   board.panel.append(form);
+   if(d.board?.status==='stale')board.panel.append(el('p','alert','Franchises or rules changed. Re-save the board.'));
+   if(d.board?.status==='saved'){board.panel.append(smallLine('Board Pokémon',String(d.board.count)));for(const issue of d.board.issues)board.panel.append(el('p','alert',issue));}
+  }
+  body.append(board.panel);
+  const activation=card('Start your season','Publish the reviewed fixtures, initial rosters and Free Agency board together.');
+  const ready=data.readiness?.activationAvailable===true;
+  activation.panel.append(smallLine('Assigned franchises',String(data.readiness?.assigned??0)+' / '+String(data.readiness?.franchises??0)),smallLine('Saved rules',data.readiness?.rulesReady?'Ready':'Required'),smallLine('Fixture draft',data.readiness?.fixturesReady?'Ready':'Required'),smallLine('Draft board and rosters',d?.board?.status==='saved'&&!d.board.issues.length?'Ready':'Required'));
+  const activateForm=el('form','setup-form'),date=field(activateForm,'Week 1 start date','date','',{required:true});
+  const start=btn('Activate season',()=>{},'primary-action');start.type='submit';start.disabled=!ready;activateForm.append(start);
+  activateForm.addEventListener('submit',e=>{e.preventDefault();if(!ready||!d)return;if(window.confirm('Publish this season, including its rosters and fixtures?'))void save({action:'activate',seasonId:d.id,revision:d.revision,startDate:date.value,confirm:true});});
+  activation.panel.append(activateForm,el('p','muted small',ready?'All setup checks are ready. The server will validate everything again.':'Complete the setup checks before activation.'));
   body.append(activation.panel);
  }
  void load().catch(e=>{if(valid())status.textContent=safeMsg(e);});
