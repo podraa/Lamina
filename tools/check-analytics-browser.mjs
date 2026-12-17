@@ -205,7 +205,7 @@ const server=createServer(async(req,res)=>{
      const root=document.querySelector('#viewRoot'),metrics=[...root.querySelectorAll('.analytics-overview-metric')],prep=root.querySelector('.prep-sheet-actions');
      if(metrics.length!==4&&!prep?.querySelector('button'))return;
      const tokens=getComputedStyle(document.documentElement),radius=parseFloat(tokens.getPropertyValue('--ui-card-radius'))*parseFloat(tokens.fontSize);
-     const buttons=[...root.querySelectorAll('.section-tab')].filter(b=>b.getBoundingClientRect().height>0);
+     const buttons=[...root.querySelectorAll('.section-tab,.prep-primary-tabs button')].filter(b=>b.getBoundingClientRect().height>0);
      const min=innerWidth<=780?44:38;
      if(!buttons.length||buttons.some(b=>b.getBoundingClientRect().height<min-1))throw Error('Inconsistent tab height');
      if(metrics.length===4){if(metrics.some(m=>Math.abs(parseFloat(getComputedStyle(m).borderTopLeftRadius)-radius)>1))throw Error('Metric corner radius not shared');const sizes=metrics.map(m=>getComputedStyle(m.querySelector('strong')).fontSize);if(new Set(sizes).size!==1)throw Error('Metric type sizes diverge');}
