@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createLeague} from '../worker/lamina-onboarding.mjs';
-import {loadSetup,mutateSetup,handleLeagueSetup,generateSetupFixtures} from '../worker/lamina-league-setup.mjs';
+import {loadSetup,mutateSetup,handleLeagueSetup,generateSetupFixtures,generateConferenceFixtures} from '../worker/lamina-league-setup.mjs';
 import {loadPilotLeagueRules} from '../worker/lamina-rules.mjs';
 const id=()=>crypto.randomUUID();
 async function fixture(){
@@ -11,7 +11,7 @@ async function fixture(){
  for(const p of ['001_staging_schema.sql','002_auth_pilot_schema.sql','004_account_access.sql','008_league_permissions.sql'])d.exec(readFileSync(new URL('../d1/'+p,import.meta.url),'utf8'));
  const owner=id(),other=id(),league=id(),foreign=id(),email='owner@example.test';
  for(const [u,e] of [[owner,email],[other,'other@example.test']])d.prepare('INSERT INTO legacy_auth_users(id,email) VALUES (?,?)').run(u,e);
- const db={prepare(sql){return{bind(...args){return{sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}}}}},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>({meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
+ const db={prepare(sql){const bind=(...args)=>({sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}});return{bind,...bind()};},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>({meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
  assert.equal((await createLeague(db,owner,{requestId:league,name:'First league'})).status,201);
  assert.equal((await createLeague(db,other,{requestId:foreign,name:'Other league'})).status,201);
  return {d,db,owner,other,league,foreign,email};
@@ -119,5 +119,87 @@ test('owner can claim one available franchise without bypassing another coach or
   assert.equal(d.prepare("SELECT count(*) n FROM league_season_memberships").get().n,0);
   assert.equal(d.prepare("SELECT count(*) n FROM admin_logs WHERE action_type='owner_franchise_claim'").get().n,1);
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
+
+test('manual draft import and activation publish a reconciled first season atomically',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other,email}=f;
+  const a=id(),b=id();
+  for(const [requestId,name] of [[a,'Team A'],[b,'Team B']])assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name})).status,201);
+  assert.equal((await mutateSetup(db,league,owner,{action:'claim-own-franchise',franchiseId:a,confirm:true})).status,200);
+  const invite=(await loadSetup(db,league,owner)).body.joinCode;
+  const {submitJoin}=await import('../worker/lamina-onboarding.mjs');
+  const {decideClaim}=await import('../worker/lamina-claims-write.mjs');
+  assert.equal((await submitJoin(db,other,invite,b)).status,200);
+  const claim=d.prepare("SELECT id FROM franchise_requests WHERE league_id=? AND user_id=?").get(league,other);
+  assert.equal((await decideClaim(db,owner,league,{requestId:claim.id,decision:'approve'},{onboarding:true})).status,200);
+  d.prepare("INSERT INTO pokemon_catalog_meta(singleton,active_version) VALUES (1,'test') ON CONFLICT(singleton) DO UPDATE SET active_version='test'").run();
+  for(const [key,name] of [['pikachu','Pikachu'],['eevee','Eevee'],['mew','Mew']])d.prepare("INSERT INTO pokemon_catalog(pokemon_id,source_version,name) VALUES (?,'test',?)").run(key,name);
+  const p={...draft(),minRosterSize:1,maxRosterSize:2,salaryCap:10};
+  const saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const g=await mutateSetup(db,league,owner,{action:'generate-fixtures',seasonId:p.seasonId,revision:saved.body.revision,cycles:1});assert.equal(g.status,200);
+  const send=(action,revision,extra={})=>mutateSetup(db,league,owner,{action,seasonId:p.seasonId,revision,...extra});
+  assert.equal((await send('activate',g.body.revision,{confirm:true,startDate:'2027-01-10'})).status,400);
+  assert.equal((await send('save-board',g.body.revision,{board:'Pikachu\t5\tTeam A\nPikachu\t5\tTeam B'})).status,400);
+  assert.equal((await send('save-board',g.body.revision,{board:'InventedMon\t5\tTeam A'})).status,400);
+  const incomplete=await send('save-board',g.body.revision,{board:'Pikachu\t5\tTeam A\nEevee\t6\t'});assert.equal(incomplete.status,200);
+  assert.equal((await loadSetup(db,league,owner)).body.readiness.activationAvailable,false);
+  assert.equal((await send('activate',incomplete.body.revision,{confirm:true,startDate:'2027-01-10'})).status,409);
+  const complete=await send('save-board',incomplete.body.revision,{board:'Pokemon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t6\tTeam B\nMew\t8\t'});
+  assert.equal(complete.status,200);assert.equal((await loadSetup(db,league,owner)).body.readiness.activationAvailable,true);
+  assert.equal((await send('activate',complete.body.revision,{confirm:true,startDate:'2027-02-30'})).status,400);
+  assert.equal((await mutateSetup(db,league,other,{action:'activate',seasonId:p.seasonId,revision:complete.body.revision,confirm:true,startDate:'2027-01-10'})).status,404);
+  const published=await send('activate',complete.body.revision,{confirm:true,startDate:'2027-01-10'});assert.equal(published.status,200,JSON.stringify(published.body));
+  const row=d.prepare("SELECT status,data FROM league_seasons WHERE id=?").get(p.seasonId),data=JSON.parse(row.data);
+  assert.equal(row.status,'active');assert.equal(data.settings.seasonStartDate,'2027-01-10');assert.equal(data.settings.fixture.rounds.length,1);
+  assert.equal(data.settings.rosters['Team A'][0].name,'Pikachu');assert.equal(data.settings.freeAgency.mons.length,3);
+  assert.equal(d.prepare("SELECT count(*) n FROM league_season_memberships WHERE league_id=? AND status='participating'").get(league).n,2);
+  assert.equal((await loadPilotLeagueRules(db,owner,email,league)).body.status,'configured');
+  assert.equal((await send('activate',complete.body.revision,{confirm:true,startDate:'2027-01-10'})).status,409);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
+
+test('conference scheduling covers intra- and inter-conference pairs with no double-booked teams',()=>{
+ for(const size of [2,3,4,6])for(const cycles of [1,2]){
+  const teams=Array.from({length:size*2},(_,i)=>({name:'Team '+i,conference:i<size?'North':'South'}));
+  const rounds=generateConferenceFixtures(teams,cycles),pairs=new Map(),group=new Map(teams.map(t=>[t.name,t.conference]));
+  assert.equal(rounds.length,(size%2?size:size-1)*cycles+size);
+  for(const round of rounds){
+   const seen=new Set();
+   for(const {home,away} of round.matches){assert.ok(!seen.has(home)&&!seen.has(away)&&home!==away);seen.add(home);seen.add(away);const key=[home,away].sort().join('|');pairs.set(key,(pairs.get(key)||0)+1);}
+  }
+  for(let i=0;i<teams.length;i++)for(let j=i+1;j<teams.length;j++){const a=teams[i].name,b=teams[j].name;assert.equal(pairs.get([a,b].sort().join('|')),group.get(a)===group.get(b)?cycles:1);}
+ }
+ assert.throws(()=>generateConferenceFixtures([{name:'A1',conference:'North'},{name:'A2',conference:'North'},{name:'A3',conference:'North'},{name:'B1',conference:'South'}]),/equal/);
+});
+test('conference draft becomes stale if a conference changes',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner}=f,p=draft();
+  const saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const ids=[];
+  for(let i=0;i<4;i++){const requestId=id();ids.push(requestId);assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name:'Team '+i,conference:i<2?'North':'South'})).status,201);}
+  const result=await mutateSetup(db,league,owner,{action:'generate-fixtures',seasonId:p.seasonId,revision:saved.body.revision,cycles:2,format:'conference'});
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  const ready=(await loadSetup(db,league,owner)).body.draft;assert.equal(ready.fixture.format,'conference');assert.equal(ready.fixture.rounds.length,4);
+  d.prepare('UPDATE franchises SET conference=? WHERE id=? AND league_id=?').run('South',ids[0],league);
+  assert.equal((await loadSetup(db,league,owner)).body.draft.fixture.status,'stale');
+ }finally{f.d.close();}
+});
+
+test('season history retains frozen and legacy metadata without private data or cross-league access',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other,email,foreign}=f;
+  const old=id(),draftId=id(),legacy=id(),foreignId=id();
+  for(const [sid,l,key,name,status] of [[old,league,'1','First season','archived'],[draftId,league,'2','Future season','draft'],[foreignId,foreign,'1','Private league history','archived']])d.prepare('INSERT INTO league_seasons(id,league_id,season_key,name,status,data) VALUES (?,?,?,?,?,?)').run(sid,l,key,name,status,JSON.stringify({secret:'private'}));
+  d.prepare('INSERT INTO sbl_season_frozen_snapshots(season_id,league_id,season_key,season_name,season_state) VALUES (?,?,?,?,?)').run(old,league,'1','First season',JSON.stringify({secret:'frozen private'}));
+  d.prepare('INSERT INTO sbl_legacy_seasons(id,league_id,name,season_label,franchise_snapshot) VALUES (?,?,?,?,?)').run(legacy,league,'Legacy season','0',JSON.stringify([{secret:'legacy private'}]));
+  const {loadSeasonHistory}=await import('../worker/lamina-season-history.mjs');
+  const history=await loadSeasonHistory(db,owner,email,league);
+  assert.equal(history.status,200);assert.equal(history.body.seasons.length,1);assert.equal(history.body.seasons[0].id,old);assert.equal(history.body.seasons[0].snapshotAvailable,true);
+  assert.equal(history.body.legacy.length,1);assert.equal(history.body.legacy[0].id,legacy);
+  assert.doesNotMatch(JSON.stringify(history.body),/private|Future season|Private league history/);
+  assert.equal((await loadSeasonHistory(db,other,'other@example.test',league)).status,404);
  }finally{f.d.close();}
 });

@@ -316,3 +316,5 @@ dialog:is(.stat-dialog,.lag-dialog,.lamina-mon-picker) :is(.stat-dialog-head,.la
 
 /* First-season setup uses the existing shared cards, fields and action styles. */
 .setup-content,.setup-checklist,.setup-list{display:grid;gap:var(--ui-space-sm);min-width:0}.setup-content{gap:var(--ui-gap)}.setup-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ui-gap);align-items:end}.setup-form>.primary-action{justify-self:start}.setup-content .toolbar input{flex:1;min-width:0}.setup-content .panel{border:1px solid var(--line)}@media(max-width:600px){.setup-form{grid-template-columns:minmax(0,1fr)}.setup-content .toolbar input{flex-basis:100%}}
+
+.setup-board-form{display:grid;gap:var(--ui-gap);min-width:0}.setup-board-form textarea{width:100%;min-width:0;min-height:180px;resize:vertical;border:1px solid var(--line);border-radius:var(--ui-control-radius);background:var(--surface);color:var(--ink);font:inherit;padding:12px;tab-size:4}.setup-board-form>.primary-action{justify-self:start}

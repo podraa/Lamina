@@ -53,6 +53,9 @@ export default {
     if(/^\/api\/pilot\/admin\/setup\/[^/]+$/.test(url.pathname)){
       const {getPilotSession}=await import('./lamina-auth.mjs');const {handleLeagueSetup}=await import('./lamina-league-setup.mjs');return handleLeagueSetup(request,env,ctx,getPilotSession);
     }
+    if(/^\/api\/pilot\/season-history\/[^/]+$/.test(url.pathname)){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {handleSeasonHistory}=await import('./lamina-season-history.mjs');return handleSeasonHistory(request,env,ctx,getPilotSession);
+    }
     if(url.pathname==='/api/pilot/onboarding'){
       const {getPilotSession}=await import('./lamina-auth.mjs');const {handleOnboarding}=await import('./lamina-onboarding.mjs');return handleOnboarding(request,env,ctx,getPilotSession);
     }

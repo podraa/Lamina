@@ -563,12 +563,28 @@ function renderTeamPage(root,data){
    else renderSettings(body);
  });
 }
+function renderSeasonHistory(root){
+ const league=s.leagueId,scope=currentScope(),valid=()=>root.isConnected&&s.leagueId===league&&scope===currentScope()&&s.view==='season';
+ const p=card('Season history','Historical season records retained by Lamina.');root.append(p.panel);
+ const status=el('p','muted small','Loading history…');p.panel.append(status);
+ void request('/api/pilot/season-history/'+encodeURIComponent(league)).then(data=>{
+  if(!valid())return;if(data.league?.leagueId!==league||data.readOnly!==true)throw Error('History scope check failed');
+  status.textContent=data.note;
+  if(!data.seasons?.length&&!data.legacy?.length){p.panel.append(el('p','muted','No historical seasons recorded yet.'));return;}
+  for(const [title,items] of [['Past seasons',data.seasons],['Imported legacy seasons',data.legacy]]){
+   if(!items?.length)continue;const section=card(title);
+   for(const item of items)section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+   p.panel.append(section.panel);
+  }
+ }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
+}
 function renderSeasonPage(root,data){
  root.append(heading('Season',seasonText()));
- pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],...(data.finals?.visible===true?[['finals','Finals']]:[]),['pickem','Pick’em']],s.subview,(body,tab)=>{
+ pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],...(data.finals?.visible===true?[['finals','Finals']]:[]),['pickem','Pick’em'],['history','History']],s.subview,(body,tab)=>{
    if(tab==='fixtures')renderSeason(body,data);
    else if(tab==='finals')renderFinals(body,data.finals,false);
    else if(tab==='pickem')renderPickem(body,data);
+   else if(tab==='history')renderSeasonHistory(body);
    else if(data.ladder)renderLadder(body,{...data.ladder,signatureTeams:data.rosters?.teams||[]});
    else childrenEmpty(body,'Ladder unavailable','Current standings could not be verified.');
  });
@@ -1880,14 +1896,14 @@ function renderFirstSeasonSetup(root){
   if(valid())paint(data);
  }
  async function save(payload){
-  if(!valid()||busy)return;busy=true;for(const b of body.querySelectorAll('button'))b.disabled=true;
+  if(!valid()||busy)return;busy=true;const enabled=[...body.querySelectorAll('button')].filter(b=>!b.disabled);for(const b of enabled)b.disabled=true;
   status.textContent='Saving…';
   try{
    const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),result=await r.json();
    if(!r.ok||!result.saved)throw Error(result.error||'Save not confirmed');
-   if(valid()){await load();status.textContent='Saved.';}
+   if(valid()){if(result.activated){location.replace('/lamina-workspace.html?league='+encodeURIComponent(league)+'&view=season');return;}await load();status.textContent='Saved.';}
   }catch(e){if(valid())status.textContent=safeMsg(e);}
-  finally{busy=false;if(valid())for(const b of body.querySelectorAll('button'))b.disabled=false;}
+  finally{busy=false;if(valid())for(const b of enabled)if(b.isConnected)b.disabled=false;}
  }
  function field(form,title,type,value,options={}){
   const wrap=el('label','filter-field'),input=el('input');input.type=type;input.value=value??'';
@@ -1898,7 +1914,7 @@ function renderFirstSeasonSetup(root){
   body.replaceChildren();
   if(!data.editable){body.append(el('p','muted','First-season setup is closed. Existing seasons are managed separately.'));return;}
   const progress=el('div','setup-checklist');
-  for(const [done,text] of [[true,'League created'],[!!data.joinCode,'Invitation available'],[data.franchises.length>0,'Franchises added'],[!!data.draft?.rules,'Season rules saved'],[data.draft?.fixture?.status==='ready','Fixtures prepared'],[data.readiness?.franchises>=2&&data.readiness.assigned===data.readiness.franchises,'Coaches assigned']])progress.append(smallLine(text,done?'Complete':'To do'));
+  for(const [done,text] of [[true,'League created'],[!!data.joinCode,'Invitation available'],[data.franchises.length>0,'Franchises added'],[!!data.draft?.rules,'Season rules saved'],[data.draft?.fixture?.status==='ready','Fixtures prepared'],[data.draft?.board?.status==='saved'&&!data.draft.board.issues.length,'Rosters and board ready'],[data.readiness?.franchises>=2&&data.readiness.assigned===data.readiness.franchises,'Coaches assigned']])progress.append(smallLine(text,done?'Complete':'To do'));
   body.append(progress);
   if(data.joinCode){
    const invite=new URL('/auth-pilot.html',location.origin);invite.searchParams.set('mode','join');invite.searchParams.set('invite',data.joinCode);
@@ -1930,13 +1946,14 @@ function renderFirstSeasonSetup(root){
   const submit=btn(d?'Save rules':'Save draft season',()=>{},'primary-action');submit.type='submit';f.append(submit);
   f.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-draft',seasonId,revision:d?.revision??null,name:seasonName.value,salaryCap:Number(cap.value),minRosterSize:Number(min.value),maxRosterSize:Number(max.value),teamTradeLimit:Number(team.value),freeAgencyTradeLimit:Number(free.value)});});
   rules.panel.append(f,el('p','muted small','Save the rules before preparing your fixtures.'));body.append(rules.panel);
-  const fixture=card('Draft fixtures','Round robin across all active franchises. Conference-specific schedules are not generated yet.');
+  const fixture=card('Draft fixtures','Choose a league-wide round robin, or conference play followed by inter-conference matches.');
   if(!d?.rules)fixture.panel.append(el('p','muted small','Save your draft season first.'));
   else{
-   const schedule=d.fixture||{},ready=schedule.status==='ready',controls=el('div','toolbar'),cycles=el('select');
+   const schedule=d.fixture||{},ready=schedule.status==='ready',controls=el('div','toolbar'),cycles=el('select'),format=el('select');
+   format.setAttribute('aria-label','Fixture format');format.append(new Option('League-wide','league'),new Option('Two conferences + inter-conference','conference'));format.value=schedule.format||'league';
    cycles.setAttribute('aria-label','Round robin format');cycles.append(new Option('Single round robin','1'),new Option('Double round robin','2'));cycles.value=String(schedule.cycles||1);
-   const generate=btn(ready?'Regenerate fixtures':'Generate fixtures',()=>void save({action:'generate-fixtures',seasonId:d.id,revision:d.revision,cycles:Number(cycles.value)}),'primary-action');
-   generate.disabled=data.franchises.length<2;controls.append(cycles,generate);fixture.panel.append(controls);
+   const generate=btn(ready?'Regenerate fixtures':'Generate fixtures',()=>void save({action:'generate-fixtures',seasonId:d.id,revision:d.revision,cycles:Number(cycles.value),format:format.value}),'primary-action');
+   generate.disabled=data.franchises.length<2;controls.append(format,cycles,generate);fixture.panel.append(controls,el('p','muted small','Conference mode requires two equal-sized conferences. Each cross-conference pair meets once.'));
    if(data.franchises.length<2)fixture.panel.append(el('p','muted small','Add at least two franchises.'));
    if(schedule.status==='stale')fixture.panel.append(el('p','alert','Franchises changed. Regenerate the schedule before activation.'));
    if(ready){
@@ -1947,8 +1964,25 @@ function renderFirstSeasonSetup(root){
    }
   }
   fixture.panel.append(el('p','muted small','Fixtures remain private until the season is activated.'));body.append(fixture.panel);
-  const activation=card('Before starting the season','Complete the following checks before publishing your competition.');
-  activation.panel.append(smallLine('Assigned franchises',String(data.readiness?.assigned??0)+' / '+String(data.readiness?.franchises??0)),smallLine('Saved rules',data.readiness?.rulesReady?'Ready':'Required'),smallLine('Fixture draft',data.readiness?.fixturesReady?'Ready':'Required'),smallLine('Draft board and rosters','Not yet configured'),el('p','muted small','Season activation is disabled until roster preparation is supported. Your existing setup is saved.'));
+  const board=card('Draftboard and initial rosters','Paste three spreadsheet columns: Pokémon, points, franchise. Leave the franchise cell blank for Free Agency. You can save an unfinished roster and resolve issues later.');
+  if(!d?.rules)board.panel.append(el('p','muted small','Save your draft season first.'));
+  else{
+   const form=el('form','setup-board-form'),label=el('label','filter-field'),area=el('textarea');area.rows=10;area.maxLength=300000;area.required=true;area.value=d.board?.text||'';area.placeholder="Pokémon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t3\t";
+   area.setAttribute('aria-label','Draftboard and roster spreadsheet rows');label.append(el('span','','Board rows'),area);
+   const saveBoard=btn('Validate and save board',()=>{},'primary-action');saveBoard.type='submit';form.append(label,saveBoard);
+   form.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-board',seasonId:d.id,revision:d.revision,board:area.value});});
+   board.panel.append(form);
+   if(d.board?.status==='stale')board.panel.append(el('p','alert','Franchises or rules changed. Re-save the board.'));
+   if(d.board?.status==='saved'){board.panel.append(smallLine('Board Pokémon',String(d.board.count)));for(const issue of d.board.issues)board.panel.append(el('p','alert',issue));}
+  }
+  body.append(board.panel);
+  const activation=card('Start your season','Publish the reviewed fixtures, initial rosters and Free Agency board together.');
+  const ready=data.readiness?.activationAvailable===true;
+  activation.panel.append(smallLine('Assigned franchises',String(data.readiness?.assigned??0)+' / '+String(data.readiness?.franchises??0)),smallLine('Saved rules',data.readiness?.rulesReady?'Ready':'Required'),smallLine('Fixture draft',data.readiness?.fixturesReady?'Ready':'Required'),smallLine('Draft board and rosters',d?.board?.status==='saved'&&!d.board.issues.length?'Ready':'Required'));
+  const activateForm=el('form','setup-form'),date=field(activateForm,'Week 1 start date','date','',{required:true});
+  const start=btn('Activate season',()=>{},'primary-action');start.type='submit';start.disabled=!ready;activateForm.append(start);
+  activateForm.addEventListener('submit',e=>{e.preventDefault();if(!ready||!d)return;if(window.confirm('Publish this season, including its rosters and fixtures?'))void save({action:'activate',seasonId:d.id,revision:d.revision,startDate:date.value,confirm:true});});
+  activation.panel.append(activateForm,el('p','muted small',ready?'All setup checks are ready. The server will validate everything again.':'Complete the setup checks before activation.'));
   body.append(activation.panel);
  }
  void load().catch(e=>{if(valid())status.textContent=safeMsg(e);});
