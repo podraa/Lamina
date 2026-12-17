@@ -32,6 +32,31 @@ export function generateSetupFixtures(franchises,cycles=1){
  return rounds;
 }
 const franchiseKey=rows=>JSON.stringify(rows.map(f=>[f.id,f.name]).sort((a,b)=>a[0].localeCompare(b[0])));
+
+// Conference schedules retain one match per team per week. The conference
+// phase is followed by one cross-conference meeting per pair.
+export function generateConferenceFixtures(franchises,cycles=1){
+ if(![1,2].includes(cycles))throw Error('Choose single or double conference round robin');
+ if(!Array.isArray(franchises)||franchises.length<4||franchises.length>64)throw Error('Add between 4 and 64 franchises');
+ const groups=new Map(),names=new Set();
+ for(const f of franchises){
+  const key=typeof f.conference==='string'?f.conference.trim().toLowerCase():'';
+  if(!key||!label(f.name,80)||names.has(f.name.toLowerCase()))throw Error('Every franchise needs a unique name and a conference');
+  names.add(f.name.toLowerCase());if(!groups.has(key))groups.set(key,[]);groups.get(key).push(f);
+ }
+ if(groups.size!==2)throw Error('Conference scheduling currently supports exactly two conferences');
+ const [a,b]=[...groups.entries()].sort((x,y)=>x[0].localeCompare(y[0])).map(x=>x[1].slice().sort((x,y)=>x.name.localeCompare(y.name)));
+ if(a.length!==b.length||a.length<2)throw Error('Conference scheduling requires two equally sized conferences');
+ const left=generateSetupFixtures(a,cycles),right=generateSetupFixtures(b,cycles);
+ const rounds=left.map((r,i)=>({week:String(i+1),matches:[...r.matches,...right[i].matches]}));
+ for(let i=0;i<a.length;i++){
+  const matches=a.map((f,j)=>{const g=b[(j+i)%b.length];return (i+j)%2===0?{home:f.name,away:g.name}:{home:g.name,away:f.name};});
+  rounds.push({week:String(rounds.length+1),matches});
+ }
+ projectPublishedFixtures({settings:{fixture:{rounds}}});return rounds;
+}
+const setupSchedule=(franchises,cycles,format='league')=>format==='league'?generateSetupFixtures(franchises,cycles):format==='conference'?generateConferenceFixtures(franchises,cycles):(()=>{throw Error('Unknown fixture format');})();
+const fixtureKey=(rows,format)=>format==='conference'?JSON.stringify(rows.map(f=>[f.id,f.name,f.conference??null]).sort((a,b)=>a[0].localeCompare(b[0]))):franchiseKey(rows);
 // Import a spreadsheet-style tab-separated list with Pokémon, points, and optional franchise.
 export function prepareInitialBoard(text,franchises,rules,catalogue){
  if(typeof text!=='string'||text.length>300000)throw Error('Paste a tab-separated board of up to 300,000 characters.');
@@ -72,7 +97,7 @@ export async function loadSetup(db,league,user){
  const ownerAssigned=!!await db.prepare("SELECT id FROM franchise_assignments WHERE league_id=? AND user_id=? AND status='active'").bind(league,user).first();
  const snapshot=draft?JSON.parse(draft.data||'{}'):{};
  const savedFixture=snapshot.setupFixture;
- const fixture=savedFixture&&savedFixture.franchiseKey===franchiseKey(franchises)?{status:'ready',cycles:savedFixture.cycles,rounds:savedFixture.rounds}: {status:savedFixture?'stale':'not_generated',rounds:[]};
+ const fixture=savedFixture&&savedFixture.franchiseKey===fixtureKey(franchises,savedFixture.format)?{status:'ready',cycles:savedFixture.cycles,format:savedFixture.format||'league',rounds:savedFixture.rounds}: {status:savedFixture?'stale':'not_generated',rounds:[]};
  const rule=draft?await db.prepare('SELECT * FROM league_trade_rules WHERE league_id=? AND season_id=?').bind(league,draft.id).first():null;
  const board=snapshot.setupBoard;
  const boardStatus=board&&!board.rulesChanged&&board.franchiseKey===franchiseKey(franchises)?{status:'saved',text:boardText(board),count:board.mons.length,issues:board.issues}:{status:board?'stale':'not_imported',text:board?boardText(board):'',count:0,issues:[]};
@@ -110,10 +135,10 @@ export async function mutateSetup(db,league,user,p){
   const existing=await db.prepare("SELECT id,data FROM league_seasons WHERE league_id=? AND id=? AND status='draft'").bind(league,p.seasonId).first();
   if(!existing)return fail(409,'Save your draft season first');
   const snapshot=JSON.parse(existing.data||'{}');if(snapshot.setupRevision!==p.revision)return fail(409,'Setup changed. Refresh and try again.');
-  const franchises=(await db.prepare("SELECT id,name FROM franchises WHERE league_id=? AND status='active' ORDER BY name COLLATE NOCASE,id LIMIT 65").bind(league).all()).results||[];
-  let rounds;try{rounds=generateSetupFixtures(franchises,p.cycles);}catch(e){return fail(400,e.message);}
-  const revision=crypto.randomUUID();snapshot.setupRevision=revision;snapshot.setupFixture={cycles:p.cycles,franchiseKey:franchiseKey(franchises),rounds};
-  const write=db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='draft' AND data=? AND "+ownerGuard+" AND "+noStartedSeason+" AND (SELECT count(*) FROM franchises WHERE league_id=? AND status='active')=? AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM franchises f WHERE f.league_id=? AND f.status='active' AND f.id=json_extract(x.value,'$[0]') AND f.name=json_extract(x.value,'$[1]')))").bind(JSON.stringify(snapshot),league,p.seasonId,existing.data,league,user,league,league,franchises.length,franchiseKey(franchises),league);
+  const franchises=(await db.prepare("SELECT id,name,conference FROM franchises WHERE league_id=? AND status='active' ORDER BY name COLLATE NOCASE,id LIMIT 65").bind(league).all()).results||[];
+  const format=p.format??'league';let rounds;try{rounds=setupSchedule(franchises,p.cycles,format);}catch(e){return fail(400,e.message);}
+  const revision=crypto.randomUUID();snapshot.setupRevision=revision;snapshot.setupFixture={cycles:p.cycles,format,franchiseKey:fixtureKey(franchises,format),rounds};
+  const write=db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='draft' AND data=? AND "+ownerGuard+" AND "+noStartedSeason+" AND (SELECT count(*) FROM franchises WHERE league_id=? AND status='active')=? AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM franchises f WHERE f.league_id=? AND f.status='active' AND f.id=json_extract(x.value,'$[0]') AND f.name=json_extract(x.value,'$[1]') AND (json_array_length(x.value)=2 OR f.conference IS json_extract(x.value,'$[2]'))))").bind(JSON.stringify(snapshot),league,p.seasonId,existing.data,league,user,league,league,franchises.length,fixtureKey(franchises,format),league);
   const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) SELECT ?,'draft_fixtures_generated','Draft fixtures generated',? WHERE changes()=1").bind(user,league);
   const result=await db.batch([write,audit]);return changes(result[0])===1?reply(200,{saved:true,revision}):fail(409,'Setup or franchises changed. Refresh and try again.');
  }
@@ -123,13 +148,13 @@ export async function mutateSetup(db,league,user,p){
   const snapshot=JSON.parse(existing.data||'{}');if(snapshot.setupRevision!==p.revision)return fail(409,'Setup changed. Refresh and try again.');
   const rule=await db.prepare('SELECT * FROM league_trade_rules WHERE league_id=? AND season_id=?').bind(league,p.seasonId).first(),rules=normalizeTradeRules(rule);
   if(!rules)return fail(409,'Save season rules first');
-  const franchises=(await db.prepare("SELECT id,name FROM franchises WHERE league_id=? AND status='active' ORDER BY name LIMIT 65").bind(league).all()).results||[];
+  const franchises=(await db.prepare("SELECT id,name,conference FROM franchises WHERE league_id=? AND status='active' ORDER BY name LIMIT 65").bind(league).all()).results||[];
   if(franchises.length<2)return fail(400,'Add at least two franchises');
   const catalogue=await setupCatalogue(db);
   let board;try{board=prepareInitialBoard(p.action==='save-board'?p.board:snapshot.setupBoard?boardText(snapshot.setupBoard):'',franchises,rules,catalogue.map);}catch(e){return fail(400,e.message);}
   const revision=crypto.randomUUID();
-  const franchiseGuard=" AND (SELECT count(*) FROM franchises WHERE league_id=? AND status='active')=? AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM franchises f WHERE f.league_id=? AND f.status='active' AND f.id=json_extract(x.value,'$[0]') AND f.name=json_extract(x.value,'$[1]')))";
-  const common=[league,p.seasonId,existing.data,league,user,league,league,franchises.length,franchiseKey(franchises),league];
+  const franchiseGuard=" AND (SELECT count(*) FROM franchises WHERE league_id=? AND status='active')=? AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM franchises f WHERE f.league_id=? AND f.status='active' AND f.id=json_extract(x.value,'$[0]') AND f.name=json_extract(x.value,'$[1]') AND (json_array_length(x.value)=2 OR f.conference IS json_extract(x.value,'$[2]'))))";
+  const common=[league,p.seasonId,existing.data,league,user,league,league,franchises.length,fixtureKey(franchises,'conference'),league];
   const catalogueGuard=" AND EXISTS(SELECT 1 FROM pokemon_catalog_meta WHERE singleton=1 AND active_version=?)";
   if(p.action==='save-board'){
    snapshot.setupRevision=revision;snapshot.setupBoard={...board,franchiseKey:franchiseKey(franchises),catalogueVersion:catalogue.version};
@@ -139,10 +164,10 @@ export async function mutateSetup(db,league,user,p){
   }
   if(p.confirm!==true||typeof p.startDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(p.startDate)||!Number.isFinite(Date.parse(p.startDate+'T00:00:00Z'))||new Date(p.startDate+'T00:00:00Z').toISOString().slice(0,10)!==p.startDate)return fail(400,'Confirm activation and enter a valid season start date');
   if(!snapshot.setupBoard||snapshot.setupBoard.rulesChanged||snapshot.setupBoard.franchiseKey!==franchiseKey(franchises)||board.issues.length)return fail(409,'Re-save the board and resolve all roster rule issues before activation');
-  if(snapshot.setupFixture?.franchiseKey!==franchiseKey(franchises))return fail(409,'Generate current fixtures first');
+  if(snapshot.setupFixture?.franchiseKey!==fixtureKey(franchises,snapshot.setupFixture?.format))return fail(409,'Generate current fixtures first');
   const assigned=(await db.prepare(assignmentSql).bind(league).all()).results||[];
   if(assigned.length!==franchises.length||new Set(assigned.map(a=>a.userId)).size!==assigned.length)return fail(409,'Assign one active coach to every franchise');
-  const rounds=generateSetupFixtures(franchises.slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.id.localeCompare(b.id)),snapshot.setupFixture.cycles);
+  const rounds=setupSchedule(franchises.slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.id.localeCompare(b.id)),snapshot.setupFixture.cycles,snapshot.setupFixture.format);
   // Use the exact reviewed saved schedule; validate pair coverage, not a regenerated order.
   const saved=snapshot.setupFixture.rounds,expected=rounds.flatMap(r=>r.matches.map(m=>[m.home,m.away].sort().join('\u0001'))).sort();
   const projected=projectPublishedFixtures({settings:{fixture:{rounds:saved}}});
