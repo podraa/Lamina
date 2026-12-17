@@ -1433,7 +1433,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
 // Default-on, disclosed coarse presence. Never collect private contents or inputs.
  let presenceBusy=false,presencePending=false,lastPresence='',lastPulse=0,presenceTimer=null;
  const sharingPresence=()=>!!s.profile?.accountId&&store.get(accountKey('presence-sharing'),'on')!=='off';
- const sharingUsage=()=>sharingPresence()&&store.get(accountKey('usage-sharing'),'off')==='on';
+ const sharingUsage=()=>sharingPresence();
  let lastUsageKey='',usageEpoch=0;
  const resetUsage=()=>{lastUsageKey='';usageEpoch++;};
  function syncPresenceControl(){
@@ -1441,8 +1441,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
  const enabled=sharingPresence(),notice=$('presenceNotice'),description=$('presenceDescription');
  if(notice)notice.hidden=!s.profile?.accountId;
  control.hidden=!s.profile?.accountId;control.textContent=enabled?'Turn off':'Turn on';control.setAttribute('aria-label',enabled?'Turn off online activity sharing':'Turn on online activity sharing');control.setAttribute('aria-pressed',String(enabled));
- if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins.':'Online activity sharing is off.';
- const usage=$('usageSharing'),usageDescription=$('usageDescription');if(usage){usage.disabled=!enabled;usage.textContent=sharingUsage()?'Turn off':'Opt in';usage.setAttribute('aria-pressed',String(sharingUsage()));}if(usageDescription)usageDescription.textContent=sharingUsage()?'Usage analytics on: general page activity and estimated time are retained for 90 days.':'Optional usage analytics: share general page activity and estimated time with site admins for 90 days.';
+ if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins. General page activity and estimated visible time are retained for 90 days.':'Activity sharing is off. No new usage samples are recorded from this browser.';
  }
  async function pulsePresence(force=false){
  if(!s.profile?.accountId||!s.leagueId||!sharingPresence()||document.visibilityState!=='visible')return;
@@ -1472,10 +1471,9 @@ function renderMvpOverview(root,data,{settings=false}={}){
  }
  function installPresence(){
  $('presenceSharing')?.addEventListener('click',()=>void togglePresence());
- $('usageSharing')?.addEventListener('click',()=>{if(!sharingPresence())return;store.set(accountKey('usage-sharing'),sharingUsage()?'off':'on');resetUsage();syncPresenceControl();void pulsePresence(true);});
  if(presenceTimer===null)presenceTimer=setInterval(()=>void pulsePresence(),45000);
  document.addEventListener('visibilitychange',()=>{resetUsage();if(document.visibilityState==='visible')void pulsePresence(true);});
- window.addEventListener('storage',e=>{if(!s.profile?.accountId)return;if(e.key===accountKey('presence-sharing')){resetUsage();syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}else if(e.key===accountKey('usage-sharing')){resetUsage();syncPresenceControl();void pulsePresence(true);}});
+ window.addEventListener('storage',e=>{if(!s.profile?.accountId)return;if(e.key===accountKey('presence-sharing')){resetUsage();syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}});
  }
  function renderSettings(root){
  root.replaceChildren();

@@ -1,4 +1,4 @@
--- Optional, opt-in usage analytics. Daily aggregates, not raw click logs.
+-- Optional, disclosed usage analytics. Daily aggregates, not raw click logs.
 CREATE TABLE IF NOT EXISTS lamina_usage_daily (
  league_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,section TEXT NOT NULL,
  samples INTEGER NOT NULL DEFAULT 0,entries INTEGER NOT NULL DEFAULT 0,seconds INTEGER NOT NULL DEFAULT 0,
