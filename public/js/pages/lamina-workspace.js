@@ -573,7 +573,16 @@ function renderSeasonHistory(root){
   if(!data.seasons?.length&&!data.legacy?.length){p.panel.append(el('p','muted','No historical seasons recorded yet.'));return;}
   for(const [title,items] of [['Past seasons',data.seasons],['Imported legacy seasons',data.legacy]]){
    if(!items?.length)continue;const section=card(title);
-   for(const item of items)section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+   for(const item of items){
+    section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+    if(item.summary){
+     const detail=el('details');detail.append(el('summary','','Final standings'));
+     if(item.summary.champion)detail.append(smallLine('Champion',item.summary.champion));
+     detail.append(smallLine('Verified regular-season matches',String(item.summary.matchCount)));
+     for(const group of item.summary.groups){detail.append(el('h4','',group.name));for(const team of group.teams)detail.append(smallLine(team.rank+'. '+team.team,team.wins+'–'+team.losses+' · Diff '+(team.differential>0?'+':'')+team.differential));}
+     section.panel.append(detail);
+    }
+   }
    p.panel.append(section.panel);
   }
  }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
