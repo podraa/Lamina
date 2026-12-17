@@ -8,14 +8,39 @@ const noStartedSeason="NOT EXISTS(SELECT 1 FROM league_seasons WHERE league_id=?
 const changes=r=>Number(r?.meta?.changes??r?.changes??0);
 const label=(x,max)=>typeof x==='string'&&x.trim().length>=2&&x.trim().length<=max&&!/[\u0000-\u001f\u007f]/.test(x)?x.trim().replace(/\s+/g,' '):null;
 async function owner(db,league,user){return db.prepare("SELECT l.id,l.name,l.join_code AS joinCode FROM leagues l JOIN league_members m ON m.league_id=l.id WHERE l.id=? AND m.user_id=? AND m.role='owner' AND m.status='active' AND l.status='active'").bind(league,user).first();}
+// Circle method: each pair meets once per cycle, with one bye per round for odd counts.
+export function generateSetupFixtures(franchises,cycles=1){
+ if(![1,2].includes(cycles))throw Error('Choose single or double round robin');
+ if(!Array.isArray(franchises)||franchises.length<2||franchises.length>64)throw Error('Add between 2 and 64 franchises');
+ const names=franchises.map(f=>f.name);
+ if(names.some(n=>!label(n,80))||new Set(names.map(n=>n.toLowerCase())).size!==names.length)throw Error('Franchise names must be unique');
+ const ring=[...names];if(ring.length%2)ring.push(null);
+ if((ring.length-1)*cycles>80||names.length*(names.length-1)/2*cycles>2000)throw Error('Schedule exceeds current fixture limits. Choose fewer teams or a single round robin.');
+ const rounds=[];
+ for(let i=0;i<ring.length-1;i++){
+  const matches=[];
+  for(let j=0;j<ring.length/2;j++){
+   const a=ring[j],b=ring[ring.length-1-j];if(a===null||b===null)continue;
+   const swap=j===0?i%2===1:j%2===1;
+   matches.push({home:swap?b:a,away:swap?a:b});
+  }
+  rounds.push({week:String(i+1),matches});ring.splice(1,0,ring.pop());
+ }
+ if(cycles===2){const first=[...rounds];for(const round of first)rounds.push({week:String(rounds.length+1),matches:round.matches.map(m=>({home:m.away,away:m.home}))});}
+ return rounds;
+}
+const franchiseKey=rows=>JSON.stringify(rows.map(f=>[f.id,f.name]).sort((a,b)=>a[0].localeCompare(b[0])));
 export async function loadSetup(db,league,user){
  const access=await owner(db,league,user);if(!access)return fail(404,'League setup not available');
  const seasons=(await db.prepare("SELECT id,name,status,data FROM league_seasons WHERE league_id=? ORDER BY created_at,id LIMIT 101").bind(league).all()).results||[];
  const draft=seasons.length===1&&seasons[0].status==='draft'?seasons[0]:null;
  const editable=seasons.length===0||!!draft;
  const franchises=(await db.prepare("SELECT id,name,conference FROM franchises WHERE league_id=? AND status='active' ORDER BY name LIMIT 65").bind(league).all()).results||[];
+ const snapshot=draft?JSON.parse(draft.data||'{}'):{};
+ const savedFixture=snapshot.setupFixture;
+ const fixture=savedFixture&&savedFixture.franchiseKey===franchiseKey(franchises)?{status:'ready',cycles:savedFixture.cycles,rounds:savedFixture.rounds}: {status:savedFixture?'stale':'not_generated',rounds:[]};
  const rule=draft?await db.prepare('SELECT * FROM league_trade_rules WHERE league_id=? AND season_id=?').bind(league,draft.id).first():null;
- return reply(200,{league:{leagueId:league,leagueName:access.name},joinCode:access.joinCode,editable,franchises,draft:draft?{id:draft.id,name:draft.name,revision:JSON.parse(draft.data||'{}').setupRevision??null,rules:normalizeTradeRules(rule)}:null});
+ return reply(200,{league:{leagueId:league,leagueName:access.name},joinCode:access.joinCode,editable,franchises,draft:draft?{id:draft.id,name:draft.name,revision:JSON.parse(draft.data||'{}').setupRevision??null,rules:normalizeTradeRules(rule),fixture}:null});
 }
 export async function mutateSetup(db,league,user,p){
  const access=await owner(db,league,user);if(!access)return fail(404,'League setup not available');
@@ -30,6 +55,17 @@ export async function mutateSetup(db,league,user,p){
   const insert=db.prepare("INSERT INTO franchises(id,league_id,name,conference,status,claim_state) SELECT ?,?,?,?,'active','available' WHERE "+ownerGuard+" AND "+noStartedSeason+" AND (SELECT count(*) FROM franchises WHERE league_id=?)<64 AND NOT EXISTS(SELECT 1 FROM franchises WHERE league_id=? AND lower(name)=lower(?))").bind(p.requestId,league,name,conference,league,user,league,league,league,name);
   const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) SELECT ?,'franchise_created','Franchise created',? WHERE changes()=1").bind(user,league);
   const out=await db.batch([insert,audit]);return changes(out[0])===1?reply(201,{saved:true,id:p.requestId}):fail(409,'Franchise name already used, league changed, or franchise limit reached');
+ }
+ if(p?.action==='generate-fixtures'){
+  const existing=await db.prepare("SELECT id,data FROM league_seasons WHERE league_id=? AND id=? AND status='draft'").bind(league,p.seasonId).first();
+  if(!existing)return fail(409,'Save your draft season first');
+  const snapshot=JSON.parse(existing.data||'{}');if(snapshot.setupRevision!==p.revision)return fail(409,'Setup changed. Refresh and try again.');
+  const franchises=(await db.prepare("SELECT id,name FROM franchises WHERE league_id=? AND status='active' ORDER BY name COLLATE NOCASE,id LIMIT 65").bind(league).all()).results||[];
+  let rounds;try{rounds=generateSetupFixtures(franchises,p.cycles);}catch(e){return fail(400,e.message);}
+  const revision=crypto.randomUUID();snapshot.setupRevision=revision;snapshot.setupFixture={cycles:p.cycles,franchiseKey:franchiseKey(franchises),rounds};
+  const write=db.prepare("UPDATE league_seasons SET data=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='draft' AND data=? AND "+ownerGuard+" AND "+noStartedSeason+" AND (SELECT count(*) FROM franchises WHERE league_id=? AND status='active')=? AND NOT EXISTS(SELECT 1 FROM json_each(?) x WHERE NOT EXISTS(SELECT 1 FROM franchises f WHERE f.league_id=? AND f.status='active' AND f.id=json_extract(x.value,'$[0]') AND f.name=json_extract(x.value,'$[1]')))").bind(JSON.stringify(snapshot),league,p.seasonId,existing.data,league,user,league,league,franchises.length,franchiseKey(franchises),league);
+  const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) SELECT ?,'draft_fixtures_generated','Draft fixtures generated',? WHERE changes()=1").bind(user,league);
+  const result=await db.batch([write,audit]);return changes(result[0])===1?reply(200,{saved:true,revision}):fail(409,'Setup or franchises changed. Refresh and try again.');
  }
  if(p?.action==='save-draft'){
   const name=label(p.name,80);
