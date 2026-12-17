@@ -163,6 +163,31 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='menu-scroll'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const root=document.querySelector('#viewRoot'),menu=document.getElementById('mobileWorkspaceMenu'),body=document.getElementById('mobileMenuBody');
+    if(stage===0&&root.dataset.view==='rosters'){document.getElementById('mobileMore').click();stage++;return;}
+    if(stage!==1||!menu.open)return;
+    const head=menu.querySelector('.mobile-menu-head'),last=body.querySelector('.mobile-menu-section:last-child .mobile-menu-item:last-child');
+    if(!last)throw Error('Menu has no final action');
+    if(getComputedStyle(menu).display!=='flex'||getComputedStyle(body).overflowY!=='auto')throw Error('Menu is not a constrained scroll container');
+    // Force an overflowing menu even on browser runners with a larger minimum viewport.
+    menu.style.maxHeight='240px';
+    const start=head.getBoundingClientRect().top;
+    if(body.scrollHeight<=body.clientHeight+5)throw Error('Regression fixture does not overflow');
+    body.scrollTop=body.scrollHeight;
+    if(body.scrollTop<=0)throw Error('Phone menu cannot scroll');
+    if(last.getBoundingClientRect().bottom>body.getBoundingClientRect().bottom+2)throw Error('Final menu action inaccessible');
+    if(Math.abs(head.getBoundingClientRect().top-start)>1)throw Error('Close button scrolls away');
+    document.getElementById('mobileMenuClose').click();
+    if(menu.open)throw Error('Menu cannot close after scrolling');
+    document.body.dataset.menuScrollSmoke='passed';clearInterval(timer);
+   }catch(e){document.body.dataset.menuScrollSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer)}},100)})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='shared-ui'){
    const html=await response.text();
    const script=`<script>
@@ -345,6 +370,7 @@ async function run(view,size,markers,smoke=''){
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const size of ['360,800','390,844'])await run('rosters',size,['data-menu-scroll-smoke="passed"'],'menu-scroll');
  for(const size of ['1440,900','390,844'])await run('rosters',size,['data-shared-ui-smoke="passed"'],'shared-ui');
  for(const view of ['rosters','free-agency','stats'])for(const mode of ['off','on'])await run(view,'1440,900',['data-sprite-bench-smoke="passed"'],'sprite-bench-'+mode);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-design-live-smoke="passed"'],'design-live');
