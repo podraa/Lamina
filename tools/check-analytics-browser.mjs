@@ -315,7 +315,7 @@ try{
  for(const size of ['1440,900','390,844'])await run('settings',size,['data-animated-sprite-smoke="passed"'],'animated-sprites');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');
  for(const size of ['1440,900','390,844'])for(const view of ['stats','prep'])await run(view,size,['data-ui-consistency-smoke="passed"'],'consistency');
- for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
+ for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Teams','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('prep',size,['data-prep-replacement-smoke="passed"'],'prep-coach');
  // Retired legacy tab-layout workflow replaced by coach worksheet smoke.
