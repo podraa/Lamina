@@ -5,8 +5,8 @@
 // the simulator rules and eligibility. Never use unknown items/abilities as neutral.
 const norm=x=>typeof x==='string'?x.toLowerCase().replace(/[^a-z0-9]/g,''):null;
 const stage=x=>Number.isInteger(x)&&x>=-6&&x<=6;
-const neutralAbilities=new Set(['pressure','overgrow','blaze','torrent','swarm','regenerator','intimidate','levitate','static','flamebody','roughskin','ironbarbs','naturalcure','synchronize','waterabsorb','flashfire','voltabsorb','sturdy','multiscale','sandstream','drizzle','drought','snowwarning','technician','adaptability','magicguard','guts','unaware','clearbody','whitesmoke','innerfocus','keeneye','owntempo','superluck','shellarmor','battlearmor','serenegrace','sheerforce','shielddust','compoundeyes','victorystar','sandveil','snowcloak','noguard','hustle']);
-const neutralItems=new Set(['none','leftovers','blacksludge','heavydutyboots','rockyhelmet','lifeorb','choicescarf','choiceband','choicespecs','assaultvest','focussash','airballoon','eviolite','scopelens','razorclaw','expertbelt','sitrusberry','lumberry','widelens','brightpowder','laxincense']);
+const neutralAbilities=new Set(['pressure','overgrow','blaze','torrent','swarm','regenerator','intimidate','levitate','static','flamebody','roughskin','ironbarbs','naturalcure','synchronize','waterabsorb','flashfire','voltabsorb','sturdy','multiscale','sandstream','drizzle','drought','snowwarning','technician','adaptability','magicguard','guts','unaware','clearbody','whitesmoke','innerfocus','keeneye','owntempo','superluck','shellarmor','battlearmor','serenegrace','sheerforce','shielddust','compoundeyes','victorystar','sandveil','snowcloak','noguard','hustle','merciless']);
+const neutralItems=new Set(['none','leftovers','blacksludge','heavydutyboots','rockyhelmet','lifeorb','choicescarf','choiceband','choicespecs','assaultvest','focussash','airballoon','eviolite','scopelens','razorclaw','expertbelt','sitrusberry','lumberry','widelens','brightpowder','laxincense','covertcloak','zoomlens','leek','luckypunch']);
 const moves={focusblast:[70,0],fireblast:[85,0],icebeam:[100,0],flamethrower:[100,0],thunderbolt:[100,0],shadowball:[100,0],psychic:[100,0],earthpower:[100,0],surf:[100,0],scald:[100,0],stoneedge:[80,1],rockslide:[90,0],airslash:[95,0],ironhead:[100,0],gunkshot:[80,0],powerwhip:[85,0],playrough:[90,0],hydropump:[80,0],dracometeor:[90,0],sludgebomb:[100,0],tackle:[100,0],crunch:[100,0],closecombat:[100,0],moonblast:[100,0],darkpulse:[100,0],bugbuzz:[100,0],energyball:[100,0],thunder:[70,0],hurricane:[70,0],blizzard:[70,0],flowertrick:[null,3]};
 const effects={icebeam:['status','frz',.1],flamethrower:['status','brn',.1],thunderbolt:['status','par',.1],scald:['status','brn',.3],sludgebomb:['status','psn',.3],gunkshot:['status','psn',.3],airslash:['flinch','flinch',.3],ironhead:['flinch','flinch',.3],rockslide:['flinch','flinch',.3],darkpulse:['flinch','flinch',.2],thunder:['status','par',.3],hurricane:['volatileStatus','confusion',.3],blizzard:['status','frz',.1]};
 const result=(probability,reason)=>({probability,reason});
@@ -42,7 +42,7 @@ export function resolveStandardProbability(row,{conditionalReference=false}={}){
  // interact with move or format-specific hooks. Defer rather than guess.
  if(row.kind==='accuracy'){
   if(!['hit','miss'].includes(row.outcome))return fail('no observed accuracy outcome');
-  if(!stage(c.accuracyStage)||!stage(c.evasionStage)||typeof c.gravity!=='boolean'||c.magicRoom!==false||a==='unaware'||b==='unaware'||a==='keeneye')return fail('unsupported accuracy context');
+  if(!stage(c.accuracyStage)||!stage(c.evasionStage)||typeof c.gravity!=='boolean'||c.magicRoom!==false)return fail('unsupported accuracy context');
   if(d[0]===null||a==='noguard'||b==='noguard')return result(1,'always-hit move or No Guard under reviewed standard rules');
   let base=d[0];const weather=norm(c.weather);
   const weatherDependent=['thunder','hurricane','blizzard'].includes(m)||b==='sandveil'||b==='snowcloak';
@@ -59,7 +59,9 @@ export function resolveStandardProbability(row,{conditionalReference=false}={}){
   if(b==='sandveil'&&weather==='sandstorm'||b==='snowcloak'&&['hail','snowscape','snow'].includes(weather))abilities.push(3277);
   if(i==='widelens')items.push(4505);
   if(['brightpowder','laxincense'].includes(j))items.push(3686);
-  const boost=Math.max(-6,Math.min(6,c.accuracyStage-c.evasionStage));
+  if(i==='zoomlens'){if(typeof c.targetWillMove!=='boolean')return fail('Zoom Lens requires independently established action queue');if(!c.targetWillMove)items.push(4915);}
+  const acc=b==='unaware'?0:c.accuracyStage,ev=a==='unaware'||a==='keeneye'?0:c.evasionStage;
+  const boost=Math.max(-6,Math.min(6,acc-ev));
   const probability=modifiedAccuracy(base,boost,[field,abilities,items]);
   return probability===null?fail('modifier order changes rounded result'):result(probability,'standard fixed-point accuracy with observed weather, abilities, items and stages');
  }
@@ -68,7 +70,11 @@ export function resolveStandardProbability(row,{conditionalReference=false}={}){
   if(c.referenceFixedDamage===true||c.referenceCategory==='Status')return fail('not an ordinary damage roll');
   if(![0,2].includes(c.focusEnergy)||typeof c.laserFocus!=='boolean'||c.magicRoom!==false)return fail('unsupported critical context');
   if(['shellarmor','battlearmor'].includes(b))return result(0,'critical-hit prevention');
-  const stages=d[1]+c.focusEnergy+(['scopelens','razorclaw'].includes(i)?1:0)+(a==='superluck'?1:0);
+  if(a==='merciless'&&typeof c.targetStatus!=='string')return fail('Merciless requires target status');
+  if(a==='merciless'&&['psn','tox'].includes(c.targetStatus))return result(1,'Merciless against poisoned target');
+  if(['leek','luckypunch'].includes(i)&&(!c.sourceSpecies||c.sourceAbilityState==='transformed'))return fail('species-specific critical item requires base species');
+  const extra=(i==='leek'&&['farfetchd','farfetchdgalar','sirfetchd'].includes(c.sourceSpecies)||i==='luckypunch'&&c.sourceSpecies==='chansey')?2:0;
+  const stages=d[1]+c.focusEnergy+(['scopelens','razorclaw'].includes(i)?1:0)+(a==='superluck'?1:0)+extra;
   return result(c.laserFocus||stages>=3?1:[1/24,1/8,1/2][stages],'standard critical stage probability');
  }
  if(row.kind==='secondary'){
@@ -76,7 +82,8 @@ export function resolveStandardProbability(row,{conditionalReference=false}={}){
   if(!e||c.secondaryKind!==e[0]||c.secondaryValue!==e[1]||c.hitCount!==1||!['proc-observed','no-proc-observed'].includes(row.outcome))return fail('secondary effect outside reviewed subset');
   // Eligibility (including survival, status/type immunity and action order)
   // is not resolved by a chance calculation. Never auto-promote a non-proc.
-  if(a==='sheerforce'||b==='shielddust'||b==='innerfocus'&&e[0]==='flinch')return fail('suppressed secondary effect');
+  if(c.magicRoom!==false)return fail('secondary item suppression unresolved');
+  if(a==='sheerforce'||b==='shielddust'||j==='covertcloak'||b==='innerfocus'&&e[0]==='flinch')return fail('suppressed secondary effect');
   return result(Math.min(1,e[2]*(a==='serenegrace'?2:1)),'standard secondary chance conditional on eligible effect');
  }
  return fail('unsupported category');
