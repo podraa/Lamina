@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createLeague} from '../worker/lamina-onboarding.mjs';
-import {loadSetup,mutateSetup,handleLeagueSetup} from '../worker/lamina-league-setup.mjs';
+import {loadSetup,mutateSetup,handleLeagueSetup,generateSetupFixtures} from '../worker/lamina-league-setup.mjs';
 import {loadPilotLeagueRules} from '../worker/lamina-rules.mjs';
 const id=()=>crypto.randomUUID();
 async function fixture(){
@@ -51,5 +51,44 @@ test('validation rejects invalid rules and prevents first-season writes to start
  assert.equal((await mutateSetup(db,league,owner,draft())).status,409);
  const req=new Request('https://example.test/api/pilot/admin/setup/'+league,{method:'GET'});
  assert.equal((await handleLeagueSetup(req,{AUTH_PILOT_ENABLED:'true',AUTH_DB:db},{},async()=>null)).status,401);
+ }finally{f.d.close();}
+});
+
+test('round robin covers every pair once per cycle, with no duplicate teams per week and balanced reverse fixtures',()=>{
+ for(const n of [2,3,4,5,12,13,32])for(const cycles of [1,2]){
+  const teams=Array.from({length:n},(_,i)=>({name:'Team '+(i+1)}));
+  const rounds=generateSetupFixtures(teams,cycles),seen=new Map();
+  assert.equal(rounds.length,(n%2?n:n-1)*cycles);
+  for(const round of rounds){
+   const names=round.matches.flatMap(m=>[m.home,m.away]);
+   assert.equal(new Set(names).size,names.length);
+   assert.equal(round.matches.length,Math.floor(n/2));
+   for(const {home,away} of round.matches){assert.notEqual(home,away);const key=[home,away].sort().join('|');seen.set(key,[...(seen.get(key)||[]),home]);}
+  }
+  assert.equal(seen.size,n*(n-1)/2);
+  for(const homes of seen.values()){assert.equal(homes.length,cycles);if(cycles===2)assert.notEqual(homes[0],homes[1]);}
+ }
+ assert.throws(()=>generateSetupFixtures([{name:'Team A'},{name:'team a'}]));
+ assert.throws(()=>generateSetupFixtures(Array.from({length:64},(_,i)=>({name:'Team '+i})),2));
+});
+test('fixture draft remains unpublished, checks revision and becomes stale when teams change',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other}=f,p=draft();
+  const saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const add=async name=>mutateSetup(db,league,owner,{action:'add-franchise',requestId:id(),name});
+  const gen={action:'generate-fixtures',seasonId:p.seasonId,revision:saved.body.revision,cycles:1};
+  assert.equal((await mutateSetup(db,league,owner,gen)).status,400);
+  await add('Team A');await add('Team B');await add('Team C');
+  assert.equal((await mutateSetup(db,league,other,gen)).status,404);
+  const g=await mutateSetup(db,league,owner,gen);assert.equal(g.status,200);
+  const ready=(await loadSetup(db,league,owner)).body.draft;
+  assert.equal(ready.fixture.status,'ready');assert.equal(ready.fixture.rounds.length,3);
+  assert.equal((await mutateSetup(db,league,owner,gen)).status,409);
+  assert.equal(d.prepare("SELECT count(*) n FROM league_seasons WHERE status='active'").get().n,0);
+  await add('Team D');
+  const stale=(await loadSetup(db,league,owner)).body.draft;
+  assert.equal(stale.fixture.status,'stale');assert.equal(stale.fixture.rounds.length,0);
+  assert.equal((await mutateSetup(db,league,owner,{...gen,revision:stale.revision,cycles:2})).status,200);
+  assert.equal((await loadSetup(db,league,owner)).body.draft.fixture.rounds.length,6);
  }finally{f.d.close();}
 });
