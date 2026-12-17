@@ -46,3 +46,16 @@ jobs:
           name: lamina-grid-review
           path: artifacts/broadcast-grid/
           if-no-files-found: ignore
+
+      - name: Upload source-only luck audit kit
+        if: github.event_name == 'pull_request' && github.head_ref == 'luck-v241-mega'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lamina-luck-v241-audit-kit
+          path: |
+            public/parser-v2.40.js
+            public/parser-v2.41.js
+            worker/lamina-luck-*.mjs
+            tools/audit-luck-private-corpus.mjs
+          if-no-files-found: error
+          retention-days: 7
