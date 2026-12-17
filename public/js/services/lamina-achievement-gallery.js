@@ -4,7 +4,15 @@
 const tiers={poke:'Poké Ball',great:'Great Ball',ultra:'Ultra Ball',master:'Master Ball',cherish:'Cherish Ball',unrated:'Rarity pending'};
 const known={A01:'master',A02:'ultra',A03:'ultra',G04:'ultra',G05:'great',G06:'ultra'};
 const categories={A:'Offence',B:'Survival',C:'Status',D:'Switching & tempo',E:'Battle interactions',F:'Field & utility',G:'Battle milestones',S:'Secret'};
-const rarity=r=>r.secret?'cherish':known[r.id]||'unrated';
+// First-release calibration: 147 evaluated replays, 894 potential awards.
+ // Six recovered assignments take precedence. Zero observations are not proof
+ // of extreme rarity: use provisional Ultra rather than Master.
+ const observed={A01:8,A02:40,A03:25,A04:88,A05:1,A06:12,A07:41,A08:37,A09:7,B01:33,B02:13,B03:2,B04:2,B05:2,B06:12,B08:12,B09:8,C01:1,C10:1,C12:17,D01:1,D03:3,D04:1,D06:51,D07:9,D08:103,D09:7,D10:3,E01:67,E02:5,E03:12,E07:1,E08:17,E10:3,E12:1,E18:18,E20:2,F01:3,F07:7,F09:25,F10:2,G01:6,G05:6,G07:62,G09:40,G11:1,G12:1};
+ const rarity=r=>{if(r.secret)return 'cherish';if(known[r.id])return known[r.id];const n=observed[r.id]||0;return n>=25?'poke':n>=8?'great':n>=2?'ultra':n===1?'master':'ultra';};
+ function showcaseSelection(items,ids){
+  const available=new Map(items.filter(r=>r.lifetime.length).map(r=>[r.id,r]));
+  return Array.isArray(ids)?[...new Set(ids)].filter(id=>available.has(id)).slice(0,5):null;
+ }
 const category=r=>r.secret?'Secret':categories[r.id?.[0]]||'Other';
 function collection(data,scope='all'){
  const all=Array.isArray(data?.awards)&&!data?.preview?data.awards:[];
@@ -34,7 +42,7 @@ function recentBattles(items){
 }
 const pageSize=16;
 function collectionPage(items,page=0){const pages=Math.max(1,Math.ceil(items.length/pageSize));const index=Math.max(0,Math.min(pages-1,Math.trunc(Number(page)||0)));return {page:index,pages,items:items.slice(index*pageSize,(index+1)*pageSize)};}
-function render(root,data){
+function render(root,data,{loadShowcase,saveShowcase}={}){
  const panel=node('section','panel lag-collection lag-game');root.append(panel);
  const head=node('div','lag-heading');const title=node('div','lag-title');title.append(node('span','lag-eyebrow','Coach collection'),node('h2','','Achievements'));head.append(title);
  if(data?.preview)panel.append(node('p','lag-note','Layout preview only. No private coach awards are loaded.'));
@@ -45,7 +53,7 @@ function render(root,data){
  const count=node('div','lag-metrics');stats.append(summaryText,bar,count);panel.append(stats);
  const nav=node('div','lag-screen-nav');nav.setAttribute('role','group');nav.setAttribute('aria-label','Achievement views');panel.append(nav);
  const collectionView=node('section','lag-screen'),recentView=node('section','lag-screen'),showcase=node('section','lag-screen');panel.append(collectionView,recentView,showcase);
- let view='collection',status='all',page=0;
+ let view='collection',status='all',page=0,pinned=null,pinsReady=false,loadingPins=false;
  const filters=node('div','lag-filters'),search=control('input','Search achievements');search.type='search';search.placeholder='Find an achievement';
  const filterDetails=node('details','lag-filter-details');filterDetails.append(node('summary','','Filters'));
  const cat=control('select','Achievement category');option(cat,'All categories','');for(const c of [...new Set(lifetime.map(r=>r.category))])option(cat,c,c);
@@ -56,7 +64,7 @@ function render(root,data){
  for(const [k,label] of [['all','All'],['earned','Unlocked'],['locked','Locked'],['secret','Secrets']]){if(k==='secret'&&!lifetime.some(r=>r.secret))continue;const b=node('button','',label);b.type='button';b.dataset.status=k;b.addEventListener('click',()=>{status=k;page=0;paintCards();});tabs.append(b);}collectionView.append(tabs);
  const tools=node('div','lag-list-tools'),result=node('p','lag-result');result.setAttribute('role','status');const pager=node('div','lag-pager');tools.append(result,pager);collectionView.append(tools);
  const grid=node('div','lag-grid');collectionView.append(grid);const bottomPager=node('div','lag-pager lag-pager-bottom');collectionView.append(bottomPager);
- const notice=node('details','lag-disclosure');notice.append(node('summary','','About this collection'),node('p','lag-note','Progress counts available standard achievements. Secret achievements are excluded from the denominator and appear only after discovery. Rarity assignments are still being reviewed.'));
+ const notice=node('details','lag-disclosure');notice.append(node('summary','','About this collection'),node('p','lag-note','Progress counts available standard achievements. Secret achievements are excluded from the denominator and appear only after discovery. Rarity tiers are calibrated for this initial release and may be refined as more battles are evaluated.'));
  if(!data?.preview&&!data?.complete)notice.append(node('p','lag-note','Only verified, recorded battles are included. Some achievement calculations may not yet be covered.'));
  if(data?.limited)notice.append(node('p','lag-note','Showing the most recent 1,000 recorded awards; totals may be incomplete.'));panel.append(notice);
  function openRule(r,trigger){
@@ -76,7 +84,7 @@ function render(root,data){
  }
  function makeCard(r){
   const b=node('button','lag-card'+(r.awards.length?' is-earned':' is-locked'));b.type='button';b.dataset.tier=r.tier;b.setAttribute('aria-label',r.name+', '+(r.awards.length?'unlocked '+r.awards.length+' times':'not yet unlocked'));
-  const copy=node('div','lag-card-copy');copy.append(node('strong','lag-name',r.name),node('span','lag-description',r.description));
+  const copy=node('div','lag-card-copy');copy.append(node('strong','lag-name',r.name),node('span','lag-description',r.description));b.title=tiers[r.tier];
   const state=node('div','lag-card-meta');state.append(node('span','lag-card-state',r.awards.length?'×'+r.awards.length:'Locked'),node('span','lag-chevron','›'));
   b.append(ball(r.tier),copy,state);b.addEventListener('click',()=>openRule(r,b));return b;
  }
@@ -100,11 +108,31 @@ function render(root,data){
   for(const g of groups){const section=node('section','lag-recent-group'),head=node('div','lag-recent-head');head.append(node('strong','',g.season),node('small','',g.replayId));section.append(head,...g.entries.map(makeCard));recentView.append(section);}
   if(!groups.length)recentView.append(node('p','lag-note','No verified awards in this collection.'));
  }
- function paintShowcase(items){
-  const featured=items.filter(r=>r.awards.length).sort((a,b)=>({cherish:5,master:4,ultra:3,great:2,poke:1,unrated:0}[b.tier]-{cherish:5,master:4,ultra:3,great:2,poke:1,unrated:0}[a.tier])||b.awards.length-a.awards.length||a.name.localeCompare(b.name)).slice(0,5);
-  showcase.replaceChildren(node('h3','','Collection highlights'),node('p','lag-note','Five automatic highlights from your collection.'));
-  const f=node('div','lag-feature-grid');for(const r of featured)f.append(makeCard(r));if(!featured.length)f.append(node('p','lag-note','Unlock achievements to fill your showcase.'));showcase.append(f);
+ function editShowcase(trigger){
+  if(!pinsReady||!saveShowcase||data?.preview)return;
+  const eligible=lifetime.filter(r=>r.lifetime.length).sort((a,b)=>a.name.localeCompare(b.name));
+  const draft=[...(pinned??automatic(lifetime).map(r=>r.id))];
+  const d=node('dialog','lag-dialog lag-pin-dialog');d.setAttribute('aria-label','Edit showcase');
+  const head=node('div','lag-dialog-head'),cancel=node('button','small-button','Cancel');cancel.type='button';cancel.addEventListener('click',()=>d.close());head.append(node('h2','','Choose your favourites'),cancel);
+  const counter=node('p','lag-note'),choices=node('div','lag-pin-choices'),message=node('p','lag-note');message.setAttribute('role','status');
+  const save=node('button','primary-action','Save showcase');save.type='button';
+  function draw(){counter.textContent=draft.length+' / 5 selected';choices.replaceChildren();for(const r of eligible){const x=node('button','lag-pin-choice');x.type='button';const index=draft.indexOf(r.id);x.setAttribute('aria-pressed',String(index>=0));x.disabled=index<0&&draft.length>=5;x.append(ball(r.tier),node('span','',r.name),node('strong','',index>=0?String(index+1):'+'));x.addEventListener('click',()=>{const n=draft.indexOf(r.id);if(n>=0)draft.splice(n,1);else if(draft.length<5)draft.push(r.id);draw();});choices.append(x);}}
+  let saving=false;
+  save.addEventListener('click',async()=>{if(saving)return;saving=true;save.disabled=cancel.disabled=true;choices.inert=true;message.textContent='Saving…';try{await saveShowcase([...draft]);pinned=[...draft];d.close();if(panel.isConnected)paintShowcase();}catch{message.textContent='Could not save. Your previous showcase is unchanged.';saving=false;save.disabled=cancel.disabled=false;choices.inert=false;}});
+  d.addEventListener('cancel',e=>{if(saving)e.preventDefault();});d.append(head,counter,choices,message,save);document.body.append(d);d.addEventListener('close',()=>{d.remove();if(trigger.isConnected)trigger.focus();},{once:true});draw();d.showModal();
  }
+ function automatic(items){return items.filter(r=>r.awards.length).sort((a,b)=>({cherish:5,master:4,ultra:3,great:2,poke:1,unrated:0}[b.tier]-{cherish:5,master:4,ultra:3,great:2,poke:1,unrated:0}[a.tier])||b.awards.length-a.awards.length||a.name.localeCompare(b.name)).slice(0,5);}
+ function paintShowcase(){
+  // Favourites are lifetime achievements, even while browsing a season.
+  const byId=new Map(lifetime.map(r=>[r.id,r]));
+  const featured=pinned===null?automatic(lifetime):pinned.map(id=>byId.get(id)).filter(r=>r?.lifetime.length);
+  const head=node('div','lag-showcase-head');head.append(node('h3','','Your showcase'));
+  if(saveShowcase&&!data?.preview){const edit=node('button','small-button',pinsReady?'Edit showcase':'Load preferences');edit.type='button';edit.disabled=loadingPins;edit.addEventListener('click',()=>pinsReady?editShowcase(edit):void hydratePins());head.append(edit);}
+  showcase.replaceChildren(head,node('p','lag-note',pinned===null?'Lifetime highlights. Choose up to five unlocked favourites.':'Your selected lifetime favourites.'));
+  if(loadingPins)showcase.append(node('p','lag-note','Loading saved showcase…'));
+  const f=node('div','lag-feature-grid');for(const r of featured)f.append(makeCard(r));if(!featured.length)f.append(node('p','lag-note',pinned!==null?'No favourites selected. Edit your showcase to add them.':'Unlock achievements to fill your showcase.'));showcase.append(f);
+ }
+ async function hydratePins(){if(!loadShowcase||loadingPins||data?.preview)return;loadingPins=true;paintShowcase();try{const ids=await loadShowcase();if(!panel.isConnected)return;pinned=showcaseSelection(lifetime,ids);pinsReady=true;}catch{pinsReady=false;}finally{loadingPins=false;if(panel.isConnected)paintShowcase();}}
  function setView(next){
   view=next;collectionView.hidden=view!=='collection';recentView.hidden=view!=='recent';showcase.hidden=view!=='showcase';
   for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.view===view));
@@ -115,11 +143,11 @@ function render(root,data){
   summaryText.replaceChildren(node('strong','',earned+' / '+standard.length+' unlocked'),node('span','',standard.length?Math.floor(100*earned/standard.length)+'%':'0%'));
   bar.max=Math.max(1,standard.length);bar.value=earned;
   count.replaceChildren(node('span','',items.reduce((n,r)=>n+r.awards.length,0)+' total awards'),node('span','',secrets+' secrets discovered'));
-  paintCards();paintRecent(items);paintShowcase(items);setView(view);
+  paintCards();paintRecent(items);paintShowcase();setView(view);
  }
- for(const n of [search,cat,tier])n.addEventListener(n===search?'input':'change',()=>{page=0;paintCards();});scope.addEventListener('change',()=>{page=0;paint();});paint();
+ for(const n of [search,cat,tier])n.addEventListener(n===search?'input':'change',()=>{page=0;paintCards();});scope.addEventListener('change',()=>{page=0;paint();});paint();if(loadShowcase&&!data?.preview)void hydratePins();
 }
-const api={tiers,rarity,category,collection,filter,collectionPage,recentBattles,render};
+const api={tiers,rarity,category,collection,filter,collectionPage,recentBattles,showcaseSelection,render};
 global.LaminaAchievementGallery=api;
 if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

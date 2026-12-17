@@ -87,3 +87,18 @@
 .lag-disclosure{font-size:.75rem;color:var(--muted);border-top:1px solid var(--line);padding-top:8px}.lag-disclosure summary{cursor:pointer}.lag-disclosure p{margin-top:6px}
 .lag-replay-link{color:var(--accent);font-size:.82rem;justify-self:start}
 @media(max-width:750px){.lag-game .lag-grid,.lag-game .lag-feature-grid{grid-template-columns:minmax(0,1fr)}.lag-game .lag-card{min-height:62px}.lag-game .lag-name{font-size:.86rem}.lag-game .lag-heading h2{font-size:1.35rem}}
+
+/* Subtle collectible polish without changing the compact list geometry. */
+.lag-game .lag-card.is-earned .lag-ball{box-shadow:0 0 0 2px color-mix(in srgb,var(--tier-colour) 25%,transparent),0 2px 4px #0003}
+.lag-game .lag-card.is-earned{background:color-mix(in srgb,var(--tier-colour) 6%,var(--surface-2))}
+.lag-game .lag-card.is-earned .lag-card-state{font-variant-numeric:tabular-nums}
+.lag-game .lag-showcase-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lag-showcase-head h3{margin:0;font-size:1.1rem}
+.lag-pin-dialog{max-height:85dvh;display:grid;gap:10px}.lag-pin-dialog:not([open]){display:none}
+.lag-pin-choices{display:grid;gap:5px;max-height:48dvh;overflow:auto;overscroll-behavior:contain}
+.lag-pin-choice{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:9px;padding:8px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);text-align:left}
+.lag-pin-choice[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface-2))}
+.lag-pin-choice .lag-ball{width:30px;height:30px}.lag-pin-choice .lag-ball-centre{border-width:2px}.lag-pin-choice .lag-ball-mark{font-size:8px;top:2px}
+.lag-pin-choice .lag-ball-ultra::before{inset:0 5px auto;border-width:3px}.lag-pin-choice .lag-ball-great::before,.lag-pin-choice .lag-ball-great::after{width:5px;height:11px}
+.lag-pin-choice strong{min-width:24px;text-align:center;color:var(--accent)}
+@media(min-width:1000px){.lag-game .lag-card{min-height:72px;grid-template-columns:44px minmax(0,1fr) auto;padding:10px 12px}.lag-game .lag-card .lag-ball{width:38px;height:38px}.lag-game .lag-summary{max-width:none}.lag-game .lag-filters{grid-template-columns:minmax(0,1fr) auto}}
