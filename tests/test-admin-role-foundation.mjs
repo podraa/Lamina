@@ -103,7 +103,7 @@ test('workspace has role-specific admin surfaces and single horizontal navigatio
   assert.match(html,/id="leagueAdminNav"/);
   assert.match(html,/id="siteAdminNav"/);
   assert.doesNotMatch(html,/class="quick-dock"|<aside/);
-  assert.match(html,/data-view="free-agency"/);
+  assert.match(js,/\['free-agency','Free Agency'\]/);
   assert.match(css,/\.page-navigation\{/);
   assert.match(css,/\.sidebar,.sidebar-backdrop,.quick-dock,.hero,.topbar\{display:none!important\}/);
   assert.match(js,/updateAdminNav\(\)/);
