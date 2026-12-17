@@ -35,17 +35,32 @@ export async function loadSetup(db,league,user){
  const seasons=(await db.prepare("SELECT id,name,status,data FROM league_seasons WHERE league_id=? ORDER BY created_at,id LIMIT 101").bind(league).all()).results||[];
  const draft=seasons.length===1&&seasons[0].status==='draft'?seasons[0]:null;
  const editable=seasons.length===0||!!draft;
- const franchises=(await db.prepare("SELECT id,name,conference FROM franchises WHERE league_id=? AND status='active' ORDER BY name LIMIT 65").bind(league).all()).results||[];
+ const franchises=(await db.prepare("SELECT f.id,f.name,f.conference,f.claim_state AS claimState,CASE WHEN a.id IS NOT NULL AND m.id IS NOT NULL AND m.franchise_id=f.id AND f.claim_state='claimed' THEN 1 ELSE 0 END AS assigned,CASE WHEN a.user_id=? THEN 1 ELSE 0 END AS yours FROM franchises f LEFT JOIN franchise_assignments a ON a.franchise_id=f.id AND a.league_id=f.league_id AND a.status='active' LEFT JOIN league_members m ON m.league_id=f.league_id AND m.user_id=a.user_id AND m.status='active' WHERE f.league_id=? AND f.status='active' ORDER BY f.name LIMIT 65").bind(user,league).all()).results||[];
+ const ownerAssigned=!!await db.prepare("SELECT id FROM franchise_assignments WHERE league_id=? AND user_id=? AND status='active'").bind(league,user).first();
  const snapshot=draft?JSON.parse(draft.data||'{}'):{};
  const savedFixture=snapshot.setupFixture;
  const fixture=savedFixture&&savedFixture.franchiseKey===franchiseKey(franchises)?{status:'ready',cycles:savedFixture.cycles,rounds:savedFixture.rounds}: {status:savedFixture?'stale':'not_generated',rounds:[]};
  const rule=draft?await db.prepare('SELECT * FROM league_trade_rules WHERE league_id=? AND season_id=?').bind(league,draft.id).first():null;
- return reply(200,{league:{leagueId:league,leagueName:access.name},joinCode:access.joinCode,editable,franchises,draft:draft?{id:draft.id,name:draft.name,revision:JSON.parse(draft.data||'{}').setupRevision??null,rules:normalizeTradeRules(rule),fixture}:null});
+ const readiness={franchises:franchises.length,assigned:franchises.filter(f=>f.assigned===1).length,ownerAssigned,fixturesReady:fixture.status==='ready',rulesReady:!!rule,activationAvailable:false};
+ return reply(200,{league:{leagueId:league,leagueName:access.name},joinCode:access.joinCode,editable,franchises,readiness,draft:draft?{id:draft.id,name:draft.name,revision:JSON.parse(draft.data||'{}').setupRevision??null,rules:normalizeTradeRules(rule),fixture}:null});
 }
 export async function mutateSetup(db,league,user,p){
  const access=await owner(db,league,user);if(!access)return fail(404,'League setup not available');
  const started=await db.prepare("SELECT id FROM league_seasons WHERE league_id=? AND status<>'draft' LIMIT 1").bind(league).first();
  if(started)return fail(409,'First-season setup is closed once a competition has started');
+ if(p?.action==='claim-own-franchise'){
+  if(!UUID.test(p.franchiseId||'')||p.confirm!==true)return fail(400,'Choose a franchise and confirm your assignment');
+  const already=await db.prepare("SELECT franchise_id AS franchiseId FROM franchise_assignments WHERE league_id=? AND user_id=? AND status='active'").bind(league,user).first();
+  if(already)return already.franchiseId===p.franchiseId?reply(200,{saved:true,franchiseId:p.franchiseId}):fail(409,'You already have a franchise in this league');
+  const assignmentId=crypto.randomUUID();
+  // Never override a pending coach claim or an existing assignment.
+  const insert=db.prepare("INSERT INTO franchise_assignments(id,league_id,franchise_id,user_id,status) SELECT ?,?,?,?,'active' WHERE "+ownerGuard+" AND "+noStartedSeason+" AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=? AND m.user_id=? AND m.franchise_id IS NULL AND m.requested_franchise_id IS NULL) AND EXISTS(SELECT 1 FROM franchises WHERE id=? AND league_id=? AND status='active' AND claim_state='available') AND NOT EXISTS(SELECT 1 FROM franchise_assignments WHERE league_id=? AND status='active' AND (franchise_id=? OR user_id=?)) AND NOT EXISTS(SELECT 1 FROM franchise_requests WHERE league_id=? AND franchise_id=? AND status IN ('pending','approving'))").bind(assignmentId,league,p.franchiseId,user,league,user,league,league,user,p.franchiseId,league,league,p.franchiseId,user,league,p.franchiseId);
+  const member=db.prepare("UPDATE league_members SET franchise_id=?,member_type='player',updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND user_id=? AND role='owner' AND status='active' AND EXISTS(SELECT 1 FROM franchise_assignments WHERE id=? AND league_id=? AND franchise_id=? AND user_id=? AND status='active')").bind(p.franchiseId,league,user,assignmentId,league,p.franchiseId,user);
+  const franchise=db.prepare("UPDATE franchises SET claim_state='claimed',updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND EXISTS(SELECT 1 FROM franchise_assignments WHERE id=? AND league_id=? AND franchise_id=? AND user_id=? AND status='active')").bind(league,p.franchiseId,assignmentId,league,p.franchiseId,user);
+  const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'owner_franchise_claim','Owner claimed available franchise',?,? WHERE EXISTS(SELECT 1 FROM franchise_assignments WHERE id=? AND league_id=? AND franchise_id=? AND user_id=? AND status='active')").bind(user,JSON.stringify({franchiseId:p.franchiseId}),league,assignmentId,league,p.franchiseId,user);
+  const result=await db.batch([insert,member,franchise,audit]);
+  return result.every(r=>changes(r)===1)?reply(200,{saved:true,franchiseId:p.franchiseId}):fail(409,'Franchise unavailable, pending claim exists, or setup changed');
+ }
  if(p?.action==='add-franchise'){
   const name=label(p.name,80),conference=p.conference==null||p.conference===''?null:label(p.conference,40);
   if(!name||(p.conference&&conference===null))return fail(400,'Enter a valid franchise name and optional conference');
