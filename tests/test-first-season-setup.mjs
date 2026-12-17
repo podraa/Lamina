@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {createLeague} from '../worker/lamina-onboarding.mjs';
-import {loadSetup,mutateSetup,handleLeagueSetup,generateSetupFixtures} from '../worker/lamina-league-setup.mjs';
+import {loadSetup,mutateSetup,handleLeagueSetup,generateSetupFixtures,generateConferenceFixtures} from '../worker/lamina-league-setup.mjs';
 import {loadPilotLeagueRules} from '../worker/lamina-rules.mjs';
 const id=()=>crypto.randomUUID();
 async function fixture(){
@@ -158,5 +158,32 @@ test('manual draft import and activation publish a reconciled first season atomi
   assert.equal((await loadPilotLeagueRules(db,owner,email,league)).body.status,'configured');
   assert.equal((await send('activate',complete.body.revision,{confirm:true,startDate:'2027-01-10'})).status,409);
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
+
+test('conference scheduling covers intra- and inter-conference pairs with no double-booked teams',()=>{
+ for(const size of [2,3,4,6])for(const cycles of [1,2]){
+  const teams=Array.from({length:size*2},(_,i)=>({name:'Team '+i,conference:i<size?'North':'South'}));
+  const rounds=generateConferenceFixtures(teams,cycles),pairs=new Map(),group=new Map(teams.map(t=>[t.name,t.conference]));
+  assert.equal(rounds.length,(size%2?size:size-1)*cycles+size);
+  for(const round of rounds){
+   const seen=new Set();
+   for(const {home,away} of round.matches){assert.ok(!seen.has(home)&&!seen.has(away)&&home!==away);seen.add(home);seen.add(away);const key=[home,away].sort().join('|');pairs.set(key,(pairs.get(key)||0)+1);}
+  }
+  for(let i=0;i<teams.length;i++)for(let j=i+1;j<teams.length;j++){const a=teams[i].name,b=teams[j].name;assert.equal(pairs.get([a,b].sort().join('|')),group.get(a)===group.get(b)?cycles:1);}
+ }
+ assert.throws(()=>generateConferenceFixtures([{name:'A1',conference:'North'},{name:'A2',conference:'North'},{name:'A3',conference:'North'},{name:'B1',conference:'South'}]),/equal/);
+});
+test('conference draft becomes stale if a conference changes',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner}=f,p=draft();
+  const saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const ids=[];
+  for(let i=0;i<4;i++){const requestId=id();ids.push(requestId);assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name:'Team '+i,conference:i<2?'North':'South'})).status,201);}
+  const result=await mutateSetup(db,league,owner,{action:'generate-fixtures',seasonId:p.seasonId,revision:saved.body.revision,cycles:2,format:'conference'});
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  const ready=(await loadSetup(db,league,owner)).body.draft;assert.equal(ready.fixture.format,'conference');assert.equal(ready.fixture.rounds.length,4);
+  d.prepare('UPDATE franchises SET conference=? WHERE id=? AND league_id=?').run('South',ids[0],league);
+  assert.equal((await loadSetup(db,league,owner)).body.draft.fixture.status,'stale');
  }finally{f.d.close();}
 });
