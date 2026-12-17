@@ -187,3 +187,19 @@ test('conference draft becomes stale if a conference changes',async()=>{
   assert.equal((await loadSetup(db,league,owner)).body.draft.fixture.status,'stale');
  }finally{f.d.close();}
 });
+
+test('season history retains frozen and legacy metadata without private data or cross-league access',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other,email,foreign}=f;
+  const old=id(),draftId=id(),legacy=id(),foreignId=id();
+  for(const [sid,l,key,name,status] of [[old,league,'1','First season','archived'],[draftId,league,'2','Future season','draft'],[foreignId,foreign,'1','Private league history','archived']])d.prepare('INSERT INTO league_seasons(id,league_id,season_key,name,status,data) VALUES (?,?,?,?,?,?)').run(sid,l,key,name,status,JSON.stringify({secret:'private'}));
+  d.prepare('INSERT INTO sbl_season_frozen_snapshots(season_id,league_id,season_key,season_name,season_state) VALUES (?,?,?,?,?)').run(old,league,'1','First season',JSON.stringify({secret:'frozen private'}));
+  d.prepare('INSERT INTO sbl_legacy_seasons(id,league_id,name,season_label,franchise_snapshot) VALUES (?,?,?,?,?)').run(legacy,league,'Legacy season','0',JSON.stringify([{secret:'legacy private'}]));
+  const {loadSeasonHistory}=await import('../worker/lamina-season-history.mjs');
+  const history=await loadSeasonHistory(db,owner,email,league);
+  assert.equal(history.status,200);assert.equal(history.body.seasons.length,1);assert.equal(history.body.seasons[0].id,old);assert.equal(history.body.seasons[0].snapshotAvailable,true);
+  assert.equal(history.body.legacy.length,1);assert.equal(history.body.legacy[0].id,legacy);
+  assert.doesNotMatch(JSON.stringify(history.body),/private|Future season|Private league history/);
+  assert.equal((await loadSeasonHistory(db,other,'other@example.test',league)).status,404);
+ }finally{f.d.close();}
+});
