@@ -1,0 +1,42 @@
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {browserDOM} from './analytics-browser-runner.mjs';
+const paths={
+ '/gallery.js':['public/js/services/lamina-achievement-gallery.js','text/javascript'],
+ '/workspace.css':['public/css/pages/lamina-workspace.css','text/css'],
+ '/gallery.css':['public/css/pages/lamina-achievement-gallery.css','text/css']
+};
+const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),350px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script>
+try{
+ const root=document.querySelector('#root');
+ const definitions=Array.from({length:40},(_,i)=>({id:'A'+i,name:'Achievement '+String(i).padStart(2,'0'),description:'Win a verified battle under this condition.'})).concat({id:'S40',name:'Hidden mystery',description:'Do not expose',secret:true});
+ const awards=[{achievementId:'A1',replayId:'gen9-20',seasonId:'new',seasonName:'Current',turn:5},{achievementId:'A2',replayId:'gen9-10',seasonId:'old',seasonName:'Historical',turn:12}];
+ LaminaAchievementGallery.render(root,{ready:true,definitions,awards});
+ const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+ const grid=root.querySelector('.lag-grid'),summary=root.querySelector('.lag-summary');
+ check(grid.children.length===16,'page limit');
+ check(grid.getBoundingClientRect().top<420,'collection starts too far down');
+ check(root.scrollWidth<=root.clientWidth+1,'horizontal overflow');
+ check(summary.getBoundingClientRect().height<150,'oversized collection summary');
+ check(!root.textContent.includes('Hidden mystery'),'secret leaked');
+ root.querySelector('.lag-pager button[aria-label="Next achievements page"]').click();
+ check(grid.children.length===16&&root.querySelector('.lag-pager span').textContent==='2 / 3','next page');
+ root.querySelector('.lag-tabs button[data-status="earned"]').click();
+ check(grid.children.length===2,'unlocked filter');
+ grid.querySelector('button').click();
+ check(document.querySelector('.lag-dialog[open]')?.textContent.includes('Battle history'),'detail dialog');
+ check(document.querySelector('.lag-dialog a')?.href==='https://replay.pokemonshowdown.com/gen9-20','canonical replay link');
+ document.querySelector('.lag-dialog button').click();
+ root.querySelector('.lag-screen-nav button[data-view="recent"]').click();
+ check(root.querySelector('.lag-grid').closest('.lag-screen').hidden,'collection hidden in recent');
+ check(root.querySelectorAll('.lag-recent-group').length===2,'recent groups');
+ root.querySelector('.lag-screen-nav button[data-view="showcase"]').click();
+ check(!root.querySelector('.lag-feature-grid').closest('.lag-screen').hidden,'showcase visible');
+ check(root.scrollWidth<=root.clientWidth+1,'showcase overflow');
+ document.documentElement.dataset.gallerySmoke='passed';
+}catch(e){document.documentElement.dataset.analyticsError=e.message;}
+</script></body></html>`;
+const server=createServer(async(req,res)=>{try{if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}const item=paths[req.url];if(!item){res.writeHead(404);res.end();return;}res.writeHead(200,{'content-type':item[1]});res.end(await readFile(item[0]));}catch{res.writeHead(500);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+try{await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size:'390,844',markers:['data-gallery-smoke="passed"']});console.log('Achievement gallery mobile browser smoke passed');}
+finally{await new Promise(r=>server.close(r));}
