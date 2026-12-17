@@ -59,3 +59,17 @@ jobs:
             tools/audit-luck-private-corpus.mjs
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload source-only rare mechanics audit kit
+        if: github.event_name == 'pull_request' && github.head_ref == 'parser-v242-rare-consolidation'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lamina-v242-audit-kit
+          path: |
+            public/parser-v2.41.js
+            public/parser-v2.42.js
+            worker/lamina-luck-*.mjs
+            tools/audit-luck-private-corpus.mjs
+            tools/audit-parser-v242.mjs
+          if-no-files-found: error
+          retention-days: 7

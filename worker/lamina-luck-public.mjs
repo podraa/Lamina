@@ -4,7 +4,7 @@ import {explicitCheck} from './lamina-luck-explicit.mjs';
 const fresh=()=>({checks:0,stopped:0,expectedStopped:0});
 const add=(b,p,success)=>{b.checks++;b.stopped+=Number(!success);b.expectedStopped+=1-p;};
 export function projectReferenceStatus(ledger,teams,identity,release){
- if(release!=='2.41'||ledger?.version!==4||ledger.enabled!==true||ledger.limited!==false||!Array.isArray(ledger.rows)||ledger.rows.length>20000||!['standard-gen9','champions-gen9'].includes(ledger.referenceProfile)||!teams?.p1||!teams?.p2||teams.p1===teams.p2)return null;
+ if(!['2.41','2.42'].includes(release)||ledger?.version!==4||ledger.enabled!==true||ledger.limited!==false||!Array.isArray(ledger.rows)||ledger.rows.length>20000||!['standard-gen9','champions-gen9'].includes(ledger.referenceProfile)||!teams?.p1||!teams?.p2||teams.p1===teams.p2)return null;
  const profile=ledger.referenceProfile,categories={};
  for(const kind of ['paralysis','confusion']){
   const rows=ledger.rows.filter(x=>x?.kind===kind);
