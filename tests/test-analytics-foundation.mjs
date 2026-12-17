@@ -5,10 +5,10 @@ import vm from 'node:vm';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const js=read('public/js/pages/lamina-workspace.js'),html=read('public/lamina-workspace.html');
 test('Analytics entry preserves distinct stats and prep routes, with Draft in admin',()=>{
- assert.match(html,/data-view="stats">Analytics<\/button>/);
- assert.doesNotMatch(html,/data-view="(?:draft|prep)"/);
- assert.match(js,/renderAnalyticsNav\(root,'stats'\)/);
- assert.match(js,/renderAnalyticsNav\(root,'prep'\)/);
+ assert.match(html,/data-view="stats">Stats<\/button>/);
+ assert.doesNotMatch(html,/data-view="draft"/);
+ assert.match(html,/data-view="prep" hidden>Prep/);
+ assert.match(js,/if\(which==='prep'&&!activeAssignment\(\)&&!canSiteAdmin\(\)\)/);
  const normalize=js.slice(js.indexOf('function normalizeView('),js.indexOf('function setView('));
  const context={sectionTitles:{stats:'Stats',prep:'Match Prep',admin:'Admin'}};
  vm.runInNewContext(normalize,context);

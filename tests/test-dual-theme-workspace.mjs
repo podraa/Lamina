@@ -19,9 +19,9 @@ test('every scripting id resolves in markup',()=>{
   }
 });
 test('player and spectator sections share the same navigation and data scope',()=>{
-  for(const name of ['home','my-team','rosters','free-agency','season','stats','trades','settings'])
+  for(const name of ['my-team','season','rosters','stats','prep','settings'])
     assert.ok(html.includes('data-view="'+name+'"'),'Missing section '+name);
-  assert.match(js,/renderAnalyticsNav\(root,'prep'\)/);
+  assert.match(js,/renderTeamsNavigation\(next,view\)/);
   assert.match(js,/\/api\/pilot\/me/);
   assert.match(js,/\/api\/pilot\/read\//);
   assert.match(js,/\/api\/pilot\/my-team\//);
@@ -83,7 +83,7 @@ test('accessible, responsive and motion-reduced UI safeguards',()=>{
 
 test('workspace uses a single horizontal navigation and grouped sections',()=>{assert.doesNotMatch(html,/<aside|class="quick-dock"|data-view="ladder"|data-view="mvp"/);assert.match(html,/class="page-navigation"/);assert.match(js,/function renderTeamPage/);assert.match(js,/function renderSeasonPage/);assert.match(js,/Advanced filters: moves, abilities and base stats/);});
 
-test('main navigation is centred and account lives in My Team',()=>{assert.match(css,/\.nav-inner\{[^}]*justify-content:center/);assert.match(js,/Account & preferences/);assert.match(js,/function renderTrades/);assert.match(js,/team-roster-card/);});
+test('main navigation is centred and account lives outside My Team',()=>{assert.match(css,/\.nav-inner\{[^}]*justify-content:center/);assert.doesNotMatch(js,/\['account','Account & preferences'\]/);assert.match(html,/data-view="settings"/);assert.match(js,/function renderTrades/);assert.match(js,/team-roster-card/);});
 
  test('site admin navigation separates testing, registry, accounts, infrastructure and MVP setup',()=>{const nav=readFileSync(new URL('../public/js/services/lamina-admin-hub.js',import.meta.url),'utf8');for(const tab of ['parser-testing','parser-registry','accounts','infrastructure','mvp-setup'])assert.ok(nav.includes("['"+tab+"',"));assert.match(js,/navigation:window\.LaminaAdminHub\.navigation/);assert.match(js,/Previous versions and rollback/);assert.match(css,/\.admin-test-selects/);assert.match(js,/loadingFiles\|\|loadingArchive/);});
 

@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
+const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+const order=['my-team','season','rosters','stats','prep'];
+test('desktop and mobile expose the same five sections in owner-specified order',()=>{
+ const desktop=html.match(/<div class="nav-inner">([\s\S]*?)<\/div>/)[1];
+ const mobile=html.match(/<nav class="mobile-dock"[^>]*>([\s\S]*?)<\/nav>/)[1];
+ assert.deepEqual([...desktop.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),order);
+ assert.deepEqual([...mobile.matchAll(/data-mobile-view="([^"]+)"/g)].map(x=>x[1]),order);
+ assert.match(js,/\['rosters','free-agency','trades'\].includes\(view\)/);
+ assert.match(js,/if\(s.view==='prep'&&!activeAssignment\(\)&&!canSiteAdmin\(\)\)s.view='stats'/);
+});
+test('account and privileged tools remain accessible outside primary navigation',()=>{
+ assert.match(html,/id="leagueAdminNav" data-view="admin" hidden/);
+ assert.match(html,/id="siteAdminNav" data-view="site-admin" hidden/);
+ assert.match(js,/if\(which==='admin'&&!canLeagueAdmin\(\)\)/);
+ assert.match(js,/if\(which==='site-admin'&&!canSiteAdmin\(\)\)/);
+ assert.doesNotMatch(js,/\['account','Account & preferences'\]/);
+ assert.match(js,/if\(view==='settings'\)\{root.replaceChildren\(\);renderSettings\(root\)/);
+});

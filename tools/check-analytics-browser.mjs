@@ -163,6 +163,41 @@ const server=createServer(async(req,res)=>{
    </script>`;
    res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
   }
+  if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='shared-ui'){
+   const html=await response.text();
+   const script=`<script>
+   (()=>{let stage=0;const timer=setInterval(()=>{try{
+    const root=document.querySelector('#viewRoot');
+    const desktop=[...document.querySelectorAll('.nav-inner [data-view]')],mobile=[...document.querySelectorAll('.mobile-dock [data-mobile-view]')];
+    const expect='my-team,season,rosters,stats,prep';
+    if(desktop.map(b=>b.dataset.view).join(',')!==expect||mobile.map(b=>b.dataset.mobileView).join(',')!==expect)throw Error('Primary navigation order changed');
+    const active=innerWidth<=780?mobile:desktop;
+    if(stage===0&&root.dataset.view==='rosters'&&root.querySelector('.teams-route-tabs')){
+     if(active.find(b=>b.hasAttribute('aria-current'))?.textContent.trim()!=='Teams')throw Error('Teams selection not reflected in primary nav');
+     const tabs=[...root.querySelectorAll('.teams-route-tabs button')];
+     if(tabs.map(b=>b.textContent).join(',')!=='Rosters,Free Agency,Transactions')throw Error('Incomplete Teams routes');
+     const h=tabs.map(b=>Math.round(b.getBoundingClientRect().height));if(new Set(h).size!==1||h[0]<43)throw Error('Inconsistent Teams tab geometry');
+     if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Roster page overflows viewport');
+     const menu=document.getElementById('mobileMore');if(!menu.getBoundingClientRect().height)throw Error('Workspace menu inaccessible');
+     menu.click();stage++;
+    }else if(stage===1&&document.getElementById('mobileWorkspaceMenu').open){
+     const menu=document.getElementById('mobileWorkspaceMenu'),text=menu.textContent;
+     if(!text.includes('Account')||!text.includes('League overview')||text.includes('Admin Hub')||text.includes('League Admin'))throw Error('Menu missing public actions or exposes privileged tools');
+     const account=[...menu.querySelectorAll('.mobile-menu-item')].find(b=>b.querySelector('strong')?.textContent==='Account');account.click();stage++;
+    }else if(stage===2&&root.dataset.view==='settings'&&root.querySelector('.account-sprite-switch')){
+     const buttons=[...root.querySelectorAll('.small-button')].filter(b=>b.getBoundingClientRect().height>0);
+     if(buttons.some(b=>b.getBoundingClientRect().height<43))throw Error('Account action too small');
+     if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Account overflows viewport');
+     active.find(b=>(b.dataset.view||b.dataset.mobileView)==='stats').click();stage++;
+    }else if(stage===3&&root.dataset.view==='stats'&&root.querySelector('.analytics-overview-metric')){
+     if(root.querySelector('.analytics-route-tabs'))throw Error('Retired nested analytics navigation remains');
+     if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Stats overflows viewport');
+     document.body.dataset.sharedUiSmoke='passed';clearInterval(timer);
+    }
+   }catch(e){document.body.dataset.sharedUiSmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer)}},100)})();
+   </script>`;
+   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(html.replace('</body>',script+'</body>'));return;
+  }
   if(url.pathname==='/lamina-workspace.html'&&url.searchParams.get('smoke')==='consistency'){
    const html=await response.text();
    const script=`<script>
@@ -170,7 +205,7 @@ const server=createServer(async(req,res)=>{
      const root=document.querySelector('#viewRoot'),metrics=[...root.querySelectorAll('.analytics-overview-metric')],prep=root.querySelector('.prep-sheet-actions');
      if(metrics.length!==4&&!prep?.querySelector('button'))return;
      const tokens=getComputedStyle(document.documentElement),radius=parseFloat(tokens.getPropertyValue('--ui-card-radius'))*parseFloat(tokens.fontSize);
-     const buttons=[...root.querySelectorAll('.section-tab')].filter(b=>b.getBoundingClientRect().height>0);
+     const buttons=[...root.querySelectorAll('.section-tab,.prep-primary-tabs button')].filter(b=>b.getBoundingClientRect().height>0);
      const min=innerWidth<=780?44:38;
      if(!buttons.length||buttons.some(b=>b.getBoundingClientRect().height<min-1))throw Error('Inconsistent tab height');
      if(metrics.length===4){if(metrics.some(m=>Math.abs(parseFloat(getComputedStyle(m).borderTopLeftRadius)-radius)>1))throw Error('Metric corner radius not shared');const sizes=metrics.map(m=>getComputedStyle(m.querySelector('strong')).fontSize);if(new Set(sizes).size!==1)throw Error('Metric type sizes diverge');}
@@ -310,12 +345,13 @@ async function run(view,size,markers,smoke=''){
  console.log('Analytics browser preview passed',view,size);
 }
 try{
+ for(const size of ['1440,900','390,844'])await run('rosters',size,['data-shared-ui-smoke="passed"'],'shared-ui');
  for(const view of ['rosters','free-agency','stats'])for(const mode of ['off','on'])await run(view,'1440,900',['data-sprite-bench-smoke="passed"'],'sprite-bench-'+mode);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-design-live-smoke="passed"'],'design-live');
  for(const size of ['1440,900','390,844'])await run('settings',size,['data-animated-sprite-smoke="passed"'],'animated-sprites');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');
  for(const size of ['1440,900','390,844'])for(const view of ['stats','prep'])await run(view,size,['data-ui-consistency-smoke="passed"'],'consistency');
- for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Analytics sections','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
+ for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Teams','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('prep',size,['data-prep-replacement-smoke="passed"'],'prep-coach');
  // Retired legacy tab-layout workflow replaced by coach worksheet smoke.
