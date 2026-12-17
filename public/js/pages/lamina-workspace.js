@@ -2280,7 +2280,6 @@ function renderSiteAdmin(root,data){
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
    else if(tab==='mvp-setup')renderSiteMvpSetup(body,data);
    else if(tab==='elo')renderSiteElo(body,data);
-   else if(tab==='broadcast-desk')renderBroadcastDesk(body);
    else if(tab==='live-activity')renderLiveActivity(body);
    else if(tab==='user-analytics')renderUserAnalytics(body);
    else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.SBL.laminaDesignPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'});}
