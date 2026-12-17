@@ -323,10 +323,10 @@ dialog.analytics-quick-scout{width:min(620px,calc(100vw - 24px));max-width:calc(
 .lp-pilot .prep-overview-reports .prep-speed-leaderboard{--speed-name-width:clamp(115px,40%,210px)}
 @media(max-width:600px){.lp-pilot .prep-sheet-table th,.lp-pilot .prep-sheet-table td,.lp-pilot .prep-utility-table td{padding:5px 3px}.lp-pilot .prep-utility-table{font-size:12px}.lp-pilot .prep-utility-table .mon-glyph{width:28px;height:28px;flex-basis:28px}}
 
-.lp-pilot .prep-primary-tabs,.prep-detail-tabs{display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:8px}
+.lp-pilot .prep-primary-tabs,.prep-detail-tabs{display:flex;gap:var(--ui-space-xs,.375rem);align-items:center;border-bottom:1px solid var(--line);margin-bottom:8px;flex-wrap:wrap;min-width:0}
 .lp-pilot .prep-primary-tabs{flex:1 0 100%}
-.lp-pilot .prep-primary-tabs button,.prep-detail-tabs button{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:12px 8px;border-bottom:2px solid transparent!important}
-.lp-pilot .prep-primary-tabs button[aria-pressed=true],.prep-detail-tabs button[aria-pressed=true]{border-bottom-color:var(--accent)!important;color:var(--accent)}
+.lp-pilot .prep-primary-tabs button,.prep-detail-tabs button{box-sizing:border-box;background:transparent!important;border:1px solid transparent!important;border-radius:var(--ui-control-radius,.5rem)!important;box-shadow:none!important;padding:8px 12px;min-height:var(--ui-control-height,44px)!important;font-size:var(--ui-label,.875rem);font-weight:650;color:var(--muted)}
+.lp-pilot .prep-primary-tabs button[aria-pressed=true],.prep-detail-tabs button[aria-pressed=true]{border-color:var(--accent)!important;background:color-mix(in srgb,var(--surface) 86%,var(--accent))!important;color:var(--ink)}
 .lp-pilot .prep-overview-tiles{grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:78px;min-height:162px}
 .lp-pilot .prep-overview-team h3{min-height:36px}
 .lp-pilot .prep-overview-tile{height:78px;overflow:hidden}
