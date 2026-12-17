@@ -277,11 +277,12 @@ function installMobileNavigation(){
  more.addEventListener('click',()=>{
    if(dialog.open)return;body.replaceChildren();
    section('League',[
+     ['League overview',nav('home'),'Current league summary'],
      ['Teams',nav('rosters'),'Rosters, Free Agency and transactions']
    ]);
    section('Account',[
      ['Appearance',$('themePickerButton'),'Change colour theme'],
-     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Preferences and voting'],
+     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Profile and preferences'],
      ['Refresh league',$('quickRefresh'),'Reload current data']
    ]);
    section('Administration',[
@@ -1003,15 +1004,6 @@ function renderLadder(root,data){
 function statsUtilities(){return {el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin};}
 // Two independent routes, one navigation destination. Do not reset the
 // existing stats or prep state on entry from the companion route.
-function renderAnalyticsNav(root,active){
- const bar=el('nav','section-tabs analytics-route-tabs');bar.setAttribute('aria-label','Analytics sections');
- for(const [view,label] of [['stats','Stats'],...((activeAssignment()||canSiteAdmin())?[['prep','Match Prep']]:[])]){
-   const button=btn(label,()=>setView(view),'section-tab');
-   if(view===active)button.setAttribute('aria-current','page');
-   button.setAttribute('aria-pressed',String(view===active));bar.append(button);
- }
- root.append(bar);
-}
 function renderStats(root,data){window.LaminaStatsUI.render(root,data,statsUtilities());}
 let analysisRequest=0;
 async function openWorkspaceAnalysis(data,open){
