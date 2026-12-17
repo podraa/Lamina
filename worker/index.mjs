@@ -5,6 +5,7 @@ export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
     try{const {expirePresence}=await import('./lamina-presence.mjs');await expirePresence(env.AUTH_DB,event.scheduledTime);}catch{/* Presence cleanup must not interrupt roster activation. */}
+    if(new Date(event.scheduledTime).getUTCMinutes()===5){try{const {expireUsage}=await import('./lamina-user-analytics.mjs');await expireUsage(env.AUTH_DB,event.scheduledTime);}catch{/* Optional analytics cleanup cannot interrupt roster activation. */}}
     const {activateDueMovements,rosterWritesEnabled}=await import('./lamina-roster-write.mjs');
     if(!rosterWritesEnabled(env))return;
     const result=await activateDueMovements(env.AUTH_DB,event.scheduledTime);
@@ -82,6 +83,7 @@ export default {
       const { handlePilotAdminPeople } = await import('./lamina-admin-people.mjs');
       return handlePilotAdminPeople(request, env, ctx, getPilotSession);
     }
+    if(url.pathname.startsWith('/api/pilot/admin/user-analytics/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleUserAnalytics}=await import('./lamina-user-analytics.mjs');return handleUserAnalytics(request,env,ctx,getPilotSession);}
     if(url.pathname.startsWith('/api/pilot/presence/')||url.pathname.startsWith('/api/pilot/admin/presence/')){const {getPilotSession}=await import('./lamina-auth.mjs');const {handlePresence}=await import('./lamina-presence.mjs');return handlePresence(request,env,ctx,getPilotSession);}
     if(url.pathname.startsWith('/api/pilot/admin/broadcast-desk/')){
       const {getPilotSession}=await import('./lamina-auth.mjs');

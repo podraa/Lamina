@@ -1433,27 +1433,32 @@ function renderMvpOverview(root,data,{settings=false}={}){
 // Default-on, disclosed coarse presence. Never collect private contents or inputs.
  let presenceBusy=false,presencePending=false,lastPresence='',lastPulse=0,presenceTimer=null;
  const sharingPresence=()=>!!s.profile?.accountId&&store.get(accountKey('presence-sharing'),'on')!=='off';
+ const sharingUsage=()=>sharingPresence();
+ let lastUsageKey='',usageEpoch=0;
+ const resetUsage=()=>{lastUsageKey='';usageEpoch++;};
  function syncPresenceControl(){
  const control=$('presenceSharing');if(!control)return;
  const enabled=sharingPresence(),notice=$('presenceNotice'),description=$('presenceDescription');
  if(notice)notice.hidden=!s.profile?.accountId;
  control.hidden=!s.profile?.accountId;control.textContent=enabled?'Turn off':'Turn on';control.setAttribute('aria-label',enabled?'Turn off online activity sharing':'Turn on online activity sharing');control.setAttribute('aria-pressed',String(enabled));
- if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins.':'Online activity sharing is off.';
+ if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins. General page activity and estimated visible time are retained for 90 days.':'Activity sharing is off. No new usage samples are recorded from this browser.';
  }
  async function pulsePresence(force=false){
  if(!s.profile?.accountId||!s.leagueId||!sharingPresence()||document.visibilityState!=='visible')return;
  if(presenceBusy){presencePending=true;return;}
  const league=s.leagueId,section=['home','my-team','rosters','draft','free-agency','season','stats','trades','prep','admin','site-admin'].includes(s.view)?s.view:'private';
  const key=league+'|'+section;if(!force&&key===lastPresence&&Date.now()-lastPulse<45000)return;
+ const usage=sharingUsage()&&!s.userPreview&&['home','my-team','rosters','draft','free-agency','season','stats','trades','prep'].includes(section),usageKey=s.profile.accountId+'|'+key,epoch=usageEpoch;
+ const continuous=usage&&lastUsageKey===usageKey;
  presenceBusy=true;try{
- const r=await fetch('/api/pilot/presence/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'heartbeat',share:true,section})});
- if(r.ok){lastPresence=key;lastPulse=Date.now();}
+ const r=await fetch('/api/pilot/presence/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'heartbeat',share:true,section,usage,continuous})});
+ if(r.ok){lastPresence=key;lastPulse=Date.now();if(epoch===usageEpoch)lastUsageKey=usage&&sharingUsage()&&document.visibilityState==='visible'?usageKey:'';}
  }catch{}finally{presenceBusy=false;if(presencePending){presencePending=false;void pulsePresence();}}
  }
  async function togglePresence(){
  if(!s.profile?.accountId||!s.leagueId)return;
  const on=sharingPresence();
- store.set(accountKey('presence-sharing'),on?'off':'on');syncPresenceControl();
+ store.set(accountKey('presence-sharing'),on?'off':'on');resetUsage();syncPresenceControl();
  if(!on){lastPresence='';lastPulse=0;void pulsePresence(true);return;}
  await stopPresence();
  }
@@ -1467,8 +1472,8 @@ function renderMvpOverview(root,data,{settings=false}={}){
  function installPresence(){
  $('presenceSharing')?.addEventListener('click',()=>void togglePresence());
  if(presenceTimer===null)presenceTimer=setInterval(()=>void pulsePresence(),45000);
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void pulsePresence(true);});
- window.addEventListener('storage',e=>{if(s.profile?.accountId&&e.key===accountKey('presence-sharing')){syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}});
+ document.addEventListener('visibilitychange',()=>{resetUsage();if(document.visibilityState==='visible')void pulsePresence(true);});
+ window.addEventListener('storage',e=>{if(!s.profile?.accountId)return;if(e.key===accountKey('presence-sharing')){resetUsage();syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}});
  }
  function renderSettings(root){
  root.replaceChildren();
@@ -2277,9 +2282,16 @@ function renderSiteAdmin(root,data){
    else if(tab==='elo')renderSiteElo(body,data);
    else if(tab==='broadcast-desk')renderBroadcastDesk(body);
    else if(tab==='live-activity')renderLiveActivity(body);
+   else if(tab==='user-analytics')renderUserAnalytics(body);
    else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.SBL.laminaDesignPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'});}
    else renderSiteAdminOverview(body,data);
  },{navigation:window.LaminaAdminHub.navigation});
+}
+function renderUserAnalytics(root){
+ if(!canSiteAdmin())return;
+ const scope=currentScope(),league=s.leagueId,id=s.renderId;
+ const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&s.subview==='user-analytics'&&root.isConnected;
+ window.LaminaUserAnalytics.render(root,{league,valid,load:days=>request('/api/pilot/admin/user-analytics/'+encodeURIComponent(league)+'?days='+days)});
 }
 function renderLiveActivity(root){
  if(!canSiteAdmin())return;

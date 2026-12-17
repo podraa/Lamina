@@ -51,8 +51,9 @@
 <link rel="stylesheet" href="/css/pages/lamina-visible-sprites.css?v=context-motion-1">
 <script src="/js/services/lamina-design-preview.js?v=motion-fallback-1" defer></script>
 <script src="/js/services/lamina-achievement-gallery.js?v=6" defer></script>
-<script src="/js/services/lamina-admin-hub.js?v=1" defer></script>
-<script src="/js/pages/lamina-workspace.js?v=admin-hub-1" defer></script>
+<script src="/js/services/lamina-admin-hub.js?v=2" defer></script>
+<script src="/js/services/lamina-user-analytics.js?v=1" defer></script>
+<script src="/js/pages/lamina-workspace.js?v=user-analytics-2" defer></script>
 <link rel="stylesheet" href="/css/pages/lamina-live-activity.css?v=CP4.346">
 
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
@@ -62,6 +63,7 @@
 <link rel="stylesheet" href="/css/pages/lamina-release-spotlight.css?v=2">
 <link rel="stylesheet" href="/css/pages/lamina-achievement-gallery.css?v=3">
 <link rel="stylesheet" href="/css/pages/lamina-admin-hub.css?v=1">
+<link rel="stylesheet" href="/css/pages/lamina-user-analytics.css?v=1">
 </head>
 <body data-theme="trainer">
 <div class="app-shell">
@@ -98,7 +100,7 @@
       <div id="notice" class="notice" role="status" aria-live="polite">Connecting to your Lamina league…</div>
       <div class="content-wrap">
         <div id="userPreviewBanner" class="user-preview-banner" hidden><span><strong>User preview</strong> · Your own account, admin controls hidden. Permissions are unchanged.</span><button type="button" id="exitUserPreview" class="small-button">Exit preview</button></div>
-        <div id="presenceNotice" class="presence-notice" hidden><span id="presenceDescription">Your online status and current general section are visible to site admins.</span><button type="button" id="presenceSharing" class="presence-toggle" aria-pressed="true">Turn off</button></div>
+        <div id="presenceNotice" class="presence-notice" hidden><span id="presenceDescription">Your online status and current general section are visible to site admins. General page activity and estimated visible time are retained for 90 days.</span><button type="button" id="presenceSharing" class="presence-toggle" aria-pressed="true">Turn off</button></div>
         <div id="viewRoot" class="view-root" aria-live="polite"></div>
         <footer class="site-footer">
           <span>lamina <span class="footer-muted">/ built for competitive draft leagues</span></span>
