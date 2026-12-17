@@ -37,12 +37,12 @@ export async function createLeague(db,userId,p){
  const owned=await db.prepare("SELECT count(*) AS n FROM leagues WHERE created_by=? AND status='active'").bind(userId).first();
  if(Number(owned?.n)>=10)return {status:409,body:{error:'You have reached the active league limit of 10.'}};
  const code=crypto.randomUUID().replaceAll('-','');
- // D1 batch is atomic. The mandatory owner insert fails if the league insert
- // was rejected by a concurrent limit check or any database constraint.
+ // D1 batch is atomic. Subsequent statements require a successful prior insert;
+ // a concurrent limit check cannot attach an owner to an existing league.
  const league=db.prepare("INSERT INTO leagues(id,name,description,join_code,created_by,status) SELECT ?,?,?,?,?,'active' WHERE (SELECT count(*) FROM leagues WHERE created_by=? AND status='active')<10").bind(id,name,description,code,userId,userId);
- const owner=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,approved_at) VALUES (?,?,?,'owner','active','spectator',CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),id,userId);
- const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) VALUES (?,'league_created','League created',?)").bind(userId,id);
- try{await db.batch([league,owner,audit]);}catch(e){
+ const owner=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,approved_at) SELECT ?,?,?,'owner','active','spectator',CURRENT_TIMESTAMP WHERE changes()=1 AND EXISTS(SELECT 1 FROM leagues WHERE id=? AND created_by=?)").bind(crypto.randomUUID(),id,userId,id,userId);
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) SELECT ?,'league_created','League created',? WHERE changes()=1").bind(userId,id);
+ try{const result=await db.batch([league,owner,audit]);if(result.some(r=>Number(r.meta?.changes??r.changes)!==1))return {status:409,body:{error:'League creation limit reached or request changed.'}};}catch(e){
   const retry=await existing();if(retry&&retry.leagueName===name&&retry.description===description)return success(retry,200);
   if(await db.prepare('SELECT id FROM leagues WHERE id=?').bind(id).first())return {status:409,body:{error:'Creation request already used. Start a new request.'}};
   throw e;
