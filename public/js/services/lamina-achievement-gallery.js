@@ -2,13 +2,99 @@
 (function(global){
 'use strict';
 const tiers={poke:'Poké Ball',great:'Great Ball',ultra:'Ultra Ball',master:'Master Ball',cherish:'Cherish Ball',unrated:'Rarity pending'};
-const known={A01:'master',A02:'ultra',A03:'ultra',G04:'ultra',G05:'great',G06:'ultra'};
 const categories={A:'Offence',B:'Survival',C:'Status',D:'Switching & tempo',E:'Battle interactions',F:'Field & utility',G:'Battle milestones',S:'Secret'};
-// First-release calibration: 147 evaluated replays, 894 potential awards.
- // Six recovered assignments take precedence. Zero observations are not proof
- // of extreme rarity: use provisional Ultra rather than Master.
- const observed={A01:8,A02:40,A03:25,A04:88,A05:1,A06:12,A07:41,A08:37,A09:7,B01:33,B02:13,B03:2,B04:2,B05:2,B06:12,B08:12,B09:8,C01:1,C10:1,C12:17,D01:1,D03:3,D04:1,D06:51,D07:9,D08:103,D09:7,D10:3,E01:67,E02:5,E03:12,E07:1,E08:17,E10:3,E12:1,E18:18,E20:2,F01:3,F07:7,F09:25,F10:2,G01:6,G05:6,G07:62,G09:40,G11:1,G12:1};
- const rarity=r=>{if(r.secret)return 'cherish';if(known[r.id])return known[r.id];const n=observed[r.id]||0;return n>=25?'poke':n>=8?'great':n>=2?'ultra':n===1?'master':'ultra';};
+// Curated release tiers: distinguish routine/accessible actions, meaningful
+// milestones, demanding combinations, and exceptional battle outcomes.
+// Observed frequency informs review but is not the sole measure of difficulty.
+const rarityGroups=Object.freeze({
+ "poke": [
+  "A04",
+  "A07",
+  "A09",
+  "B01",
+  "B10",
+  "C12",
+  "D06",
+  "D07",
+  "D08",
+  "E01",
+  "E02",
+  "E03",
+  "E05",
+  "E08",
+  "E09",
+  "E12",
+  "E16",
+  "E18",
+  "E10",
+  "F07",
+  "F09",
+  "F10",
+  "G07",
+  "G09"
+ ],
+ "great": [
+  "A02",
+  "A03",
+  "A06",
+  "A08",
+  "B02",
+  "B05",
+  "B06",
+  "B08",
+  "B09",
+  "C01",
+  "C05",
+  "C08",
+  "C10",
+  "D01",
+  "D02",
+  "D03",
+  "D09",
+  "D10",
+  "E04",
+  "E11",
+  "E17",
+  "E20",
+  "F01",
+  "G04",
+  "G05",
+  "G11"
+ ],
+ "ultra": [
+  "F02",
+  "F06",
+  "C06",
+  "C07",
+  "G01",
+  "B03",
+  "B04",
+  "B07",
+  "A05",
+  "A10",
+  "G12",
+  "C09",
+  "D04",
+  "D05",
+  "E07",
+  "E19",
+  "F11",
+  "F03",
+  "F04",
+  "F05"
+ ],
+ "master": [
+  "A01",
+  "A12",
+  "G02",
+  "G03",
+  "G06",
+  "F08",
+  "G10"
+ ]
+});
+const assigned=new Map(Object.entries(rarityGroups).flatMap(([tier,ids])=>ids.map(id=>[id,tier])));
+const rarity=r=>r.secret?'cherish':assigned.get(r.id)||'unrated';
  function showcaseSelection(items,ids){
   const available=new Map(items.filter(r=>r.lifetime.length).map(r=>[r.id,r]));
   return Array.isArray(ids)?[...new Set(ids)].filter(id=>available.has(id)).slice(0,5):null;
@@ -64,7 +150,7 @@ function render(root,data,{loadShowcase,saveShowcase}={}){
  for(const [k,label] of [['all','All'],['earned','Unlocked'],['locked','Locked'],['secret','Secrets']]){if(k==='secret'&&!lifetime.some(r=>r.secret))continue;const b=node('button','',label);b.type='button';b.dataset.status=k;b.addEventListener('click',()=>{status=k;page=0;paintCards();});tabs.append(b);}collectionView.append(tabs);
  const tools=node('div','lag-list-tools'),result=node('p','lag-result');result.setAttribute('role','status');const pager=node('div','lag-pager');tools.append(result,pager);collectionView.append(tools);
  const grid=node('div','lag-grid');collectionView.append(grid);const bottomPager=node('div','lag-pager lag-pager-bottom');collectionView.append(bottomPager);
- const notice=node('details','lag-disclosure');notice.append(node('summary','','About this collection'),node('p','lag-note','Progress counts available standard achievements. Secret achievements are excluded from the denominator and appear only after discovery. Rarity tiers are calibrated for this initial release and may be refined as more battles are evaluated.'));
+ const notice=node('details','lag-disclosure');notice.append(node('summary','','About this collection'),node('p','lag-note','Progress counts available standard achievements. Secret achievements are excluded from the denominator and appear only after discovery. Rarity tiers reflect the difficulty of the achievement, not just how often it has been recorded.'));
  if(!data?.preview&&!data?.complete)notice.append(node('p','lag-note','Only verified, recorded battles are included. Some achievement calculations may not yet be covered.'));
  if(data?.limited)notice.append(node('p','lag-note','Showing the most recent 1,000 recorded awards; totals may be incomplete.'));panel.append(notice);
  function openRule(r,trigger){
