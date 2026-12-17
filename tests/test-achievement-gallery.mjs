@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-const require=createRequire(import.meta.url);
-const {collection,filter,rarity}=require('../public/js/services/lamina-achievement-gallery.js');
+import '../public/js/services/lamina-achievement-gallery.js';
+const {collection,filter,rarity}=globalThis.LaminaAchievementGallery;
 const defs=[{id:'A01',name:'Sweep',description:'Six KOs'},{id:'G05',name:'Overtime',description:'50 turns'},{id:'S22',name:'Secret earned',description:'Secret',secret:true},{id:'S40',name:'Hidden secret',description:'Do not reveal',secret:true},{id:'B99',name:'Unclassified',description:'Other'}];
 const awards=[{achievementId:'A01',seasonId:'old'},{achievementId:'A01',seasonId:'now'},{achievementId:'S22',seasonId:'old'}];
 test('collection never reveals unearned secrets or private awards in layout preview',()=>{assert.deepEqual(collection({definitions:defs,awards}).map(r=>r.id),['A01','G05','S22','B99']);assert.deepEqual(collection({definitions:defs,awards,preview:true}).map(r=>r.id),['A01','G05','B99']);assert.ok(collection({definitions:defs,awards,preview:true}).every(r=>r.awards.length===0));});
