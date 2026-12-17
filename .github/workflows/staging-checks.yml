@@ -33,6 +33,8 @@ jobs:
         run: npx wrangler deploy --dry-run --config wrangler.analytics-preview.jsonc
       - name: Achievement collection browser smoke
         run: node tools/check-achievement-gallery-browser.mjs
+      - name: Site admin hub browser smoke
+        run: node tools/check-site-admin-hub-browser.mjs
       - name: Analytics preview browser smoke
         run: node tools/check-analytics-browser.mjs
       - name: Broadcast presentation browser smoke

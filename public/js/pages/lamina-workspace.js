@@ -484,8 +484,8 @@ function matchup(match,caption){
  const a=el('div');append(a,el('span','match-crest','◆'),el('strong','',match?.away||'TBA'));wrap.append(a);
  wrap.append(el('span','week',caption));return wrap;
 }
-function pageTabs(root,items,initial,paint){
- const tabs=el('div','section-tabs'),body=el('div','section-body'),panels=new Map();
+function pageTabs(root,items,initial,paint,{navigation=null}={}){
+ const tabs=el('div','section-tabs'),body=el('div','section-body'),panels=new Map();let custom=null;
  const select=key=>{
    if(!items.some(x=>x[0]===key))return;
    if(panels.has(key)&&!panels.get(key).hidden){transitions.cancel();rememberTab(key);updateLocation();return;}
@@ -494,14 +494,15 @@ function pageTabs(root,items,initial,paint){
      let panel=panels.get(key);
      if(!panel){panel=el('div','section-pane');paint(panel,key);panels.set(key,panel);body.append(panel);}
      rememberTab(key);updateLocation();
-     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===key));
+     if(custom)custom.sync(key);else for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===key));
      for(const [k,p] of panels)p.hidden=k!==key;
    };
    if(!root.isConnected||!panels.size){update();return;}
    void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));
  };
- for(const [key,label] of items){const b=btn(label,()=>select(key),'section-tab');b.dataset.section=key;tabs.append(b);}
- root.append(tabs,body);select(items.some(x=>x[0]===initial)?initial:items[0][0]);
+ if(navigation){custom=navigation(select);const shell=el('div','sah-shell');shell.append(custom.nav,body);root.append(shell);}
+ else{for(const [key,label] of items){const b=btn(label,()=>select(key),'section-tab');b.dataset.section=key;tabs.append(b);}root.append(tabs,body);}
+ select(items.some(x=>x[0]===initial)?initial:items[0][0]);
 }
 function renderCoachAchievements(root,data){
  const league=s.leagueId,scope=currentScope();
@@ -2262,8 +2263,8 @@ function renderReleaseSpotlightAdmin(root){
 }
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
- root.append(heading('Site Admin Hub','Platform-wide tools and diagnostics'));
- const tabs=[['overview','Overview'],['parser-testing','Parser Testing Hub'],['achievement-testing','Achievement Testing Hub'],['release-spotlight','Release spotlight'],['parser-registry','Parser Registry'],['accounts','Accounts'],['infrastructure','Infrastructure'],['mvp-setup','MVP Setup'],['elo','Elo ratings'],['broadcast-desk','Broadcast Desk'],['live-activity','Live activity'],['design-preview','Design preview']];
+ root.append(heading('Site Admin Hub','Platform administration · '+(s.leagueName||'Selected league')));
+ const tabs=window.LaminaAdminHub.items();
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
@@ -2278,7 +2279,7 @@ function renderSiteAdmin(root,data){
    else if(tab==='live-activity')renderLiveActivity(body);
    else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.SBL.laminaDesignPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'});}
    else renderSiteAdminOverview(body,data);
- });
+ },{navigation:window.LaminaAdminHub.navigation});
 }
 function renderLiveActivity(root){
  if(!canSiteAdmin())return;
@@ -2450,24 +2451,8 @@ function renderSiteAdminOverview(root,data){
    ['Active members',fmt(t.activeMemberships),'All leagues'],
    ['Active franchises',fmt(t.activeFranchises),'All leagues']
  ]));
- const quick=el('div','admin-tool-grid');
- for(const [key,title,description,status] of [
-   ['parser-testing','Parser Testing Hub','Test current-season, historical and custom replays without changing live data.','Isolated testing'],
-   ['achievement-testing','Achievement Testing Hub','Preview achievement evidence without granting awards.','Read only'],
-   ['release-spotlight','Release spotlight','Launch a once-per-account feature announcement for all users.','Launch controls'],
-   ['parser-registry','Parser Registry','Review and activate approved parser releases.',active?'Active v'+active:'No active parser'],
-   ['accounts','Accounts','Inspect account recovery and eligibility.',data.siteAdmin?.role||'Site admin'],
-   ['infrastructure','Infrastructure','Inspect database readiness and legacy reconciliation.',data.infrastructure?'Audit available':'Audit unavailable'],
-   ['mvp-setup','MVP Setup','Review voting schema and activation status.',data.mvpSetup?.ready?'Enabled':'Setup status'],
-   ['elo','Elo ratings','Private ratings for the selected league and season. Used for entertainment-only fixture odds.',data.elo?.elo?'Available':'No rating data'],
-   ['broadcast-desk','Broadcast Desk','Private pre-game team comparisons, recorded usage and your own lineup predictions.','Read only']
- ]){
-   const tile=card(title,description);
-   tile.panel.classList.add('admin-tool-card');
-   tile.panel.append(tag(status),btn('Open '+title,()=>{const nav=root.closest('.site-admin-workspace')?.querySelector('.section-tab[data-section="'+key+'"]');nav?.click();}));
-   quick.append(tile.panel);
- }
- root.append(quick);
+ const statuses={'parser-registry':active?'v'+active:'No active parser','infrastructure':data.infrastructure?'Audit available':'Audit unavailable','mvp-setup':data.mvpSetup?.ready?'Enabled':'Setup required'};
+ root.append(window.LaminaAdminHub.directory(key=>root.closest('.site-admin-workspace')?.querySelector('.section-tab[data-section="'+key+'"]')?.click(),statuses));
  if(latest&&active!==latest)root.append(el('p','small muted','Reviewed parser v'+latest+' is available. Testing and activation are separate actions.'));
 }
 function renderSiteParserRegistry(root,data){
