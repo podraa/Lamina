@@ -116,6 +116,16 @@ export async function readCoachAwards(db,leagueId,userId){
  }catch(e){if(missingTable(e))return {ready:false,complete:false,definitions:BATTLE_ACHIEVEMENTS,awards:[]};throw e;}
 }
 
+// Only the live-earned ledger contributes to player collections. Legacy
+// archive calculations remain private testing records, even for site admins.
+// Do not restrict this reader to the active season: earned awards survive
+// season rollover while their authoritative replay and fixture remain valid.
+export async function readPlayerAchievementCollection(db,leagueId,userId){
+ const records=await readCoachAwards(db,leagueId,userId);
+ const earned=new Set(records.awards.map(a=>a.achievementId));
+ return {...records,definitions:records.definitions.filter(r=>!r.secret||earned.has(r.id))};
+}
+
 // All identities are obtained from the official replay's league-scoped
 // account aliases, not caller-provided coach IDs or current franchise names.
 async function coachDirectory(db,leagueId){
@@ -202,15 +212,8 @@ export async function handleBattleAchievements(request,env,ctx,getSession){
   const published=await achievementReleasePublished(env.AUTH_DB);
   const admin=published?false:(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin;
   if(!published&&!admin)return reply(200,{league:{leagueId},readOnly:true,published:false,ready:false,complete:false,definitions:[],awards:[]});
-  const records=await readCoachAwards(env.AUTH_DB,leagueId,u.id);
-  if(records.ready){
-   const {readHistoricalAwards}=await import('./lamina-historical-achievements.mjs');
-   const historical=await readHistoricalAwards(env.AUTH_DB,leagueId,u.id);
-   const combined=[...records.awards,...historical];
-   records.limited=records.limited||combined.length>1000;records.awards=combined.slice(0,1000);
-  }
-  const earned=new Set(records.awards.map(a=>a.achievementId));
-  return reply(200,{league:{leagueId},readOnly:true,published,...records,definitions:records.definitions.filter(r=>!r.secret||earned.has(r.id))});
+  const records=await readPlayerAchievementCollection(env.AUTH_DB,leagueId,u.id);
+  return reply(200,{league:{leagueId},readOnly:true,published,...records});
  }
  if(!(await siteAdminFor(env.AUTH_DB,u.id)).isSiteAdmin)return reply(403,{error:'Site administrator required'});
  if(Number(request.headers.get('content-length'))>2048)return reply(400,{error:'Request too large'});

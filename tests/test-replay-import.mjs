@@ -262,3 +262,30 @@ test('bulk retrieval detects concurrent edits and stops subsequent writes',async
  assert.equal(JSON.parse(d.prepare("SELECT replay_data FROM league_replays WHERE replay_id='gen9-test-123'").get().replay_data).externalEdit,1);
  assert.equal(d.prepare("SELECT replay_data FROM league_replays WHERE replay_id='gen9-test-124'").get().replay_data,original);assert.equal(d.prepare('SELECT COUNT(*) n FROM admin_logs').get().n,0);
 });
+
+test('committed import and reprocess refresh real verified achievement ledger without duplicate awards',async()=>{
+ const {db,d}=fixture();
+ try{
+  d.exec('CREATE UNIQUE INDEX achievement_test_leagues ON leagues(id); CREATE UNIQUE INDEX achievement_test_seasons ON league_seasons(id);');
+  d.exec(readFileSync(new URL('../d1/009_battle_achievements.sql',import.meta.url),'utf8'));
+  // Mirror D1 change metadata for the verified ledger upsert.
+  const prepare=db.prepare.bind(db);
+  db.prepare=q=>{const statement=prepare(q);return {bind(...args){const bound=statement.bind(...args);return {...bound,run:async()=>{const r=await bound.run();return {...r,meta:{...r.meta,changes:Number(r.meta?.changes??r.changes??0)}};}};}};};
+  const get=async()=>new Response(JSON.stringify({id:'gen9-test-123',formatid:'gen9ou',log:'|gametype|singles\n'+log}));
+  const {recordCurrentBattleAwards,readPlayerAchievementCollection}=await import('../worker/lamina-battle-achievements.mjs');
+  const {afterReplayMutation,refreshReplayAchievements}=await import('../worker/lamina-achievement-lifecycle.mjs');
+  const refresh=(db,league,ids)=>refreshReplayAchievements(db,league,ids,{record:(db,league,id)=>recordCurrentBattleAwards(db,league,id,{fetcher:get})});
+  const imported=await importReplay(db,U,E,A,payload,get);assert.equal(imported.status,201,JSON.stringify(imported.body));
+  let job;const response=await afterReplayMutation(db,A,payload,imported,{waitUntil:p=>{job=p;}},{refresh});assert.equal(response.body.achievementRefresh.status,'scheduled');
+  const outcome=await job;assert.equal(outcome[0].status,'recorded',JSON.stringify(outcome));
+  const first=(await readPlayerAchievementCollection(db,A,U)).awards;assert.ok(first.some(a=>a.achievementId==='G04'));
+  assert.ok(!(await readPlayerAchievementCollection(db,A,V)).awards.some(a=>a.achievementId==='G04'));
+  const request={action:'reprocess-replay',seasonId:'s',replayId:'gen9-test-123',previousWeek:'1',previousOverride:true,confirm:true,parserSha:sha};
+  const result=await manageReplay(db,U,E,A,request,get);assert.equal(result.status,200,JSON.stringify(result.body));
+  const refreshed=await afterReplayMutation(db,A,request,result,null,{refresh});assert.equal(refreshed.body.achievementRefresh.status,'recorded',JSON.stringify(refreshed.body.achievementRefresh));
+  const second=(await readPlayerAchievementCollection(db,A,U)).awards;
+  assert.deepEqual(second.map(a=>a.achievementId).sort(),first.map(a=>a.achievementId).sort());
+  assert.equal(d.prepare('SELECT COUNT(*) n FROM battle_achievement_evaluations').get().n,1);
+  assert.equal(new Set(second.map(a=>a.achievementId)).size,second.length);
+ }finally{d.close();}
+});

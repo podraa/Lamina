@@ -101,10 +101,9 @@ export async function savePreferences(db,userId,email,leagueId,p){
    const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
    if(!await achievementReleasePublished(db)){const {siteAdminFor}=await import('./lamina-admin.mjs');if(!(await siteAdminFor(db,userId)).isSiteAdmin)return res(403,{error:'Achievements are not published'});}
    if(ids.length){
-    const {readCoachAwards}=await import('./lamina-battle-achievements.mjs'),{readHistoricalAwards}=await import('./lamina-historical-achievements.mjs');
-    const current=await readCoachAwards(db,leagueId,userId);if(!current.ready)return res(503,{error:'Achievement storage unavailable'});
-    const historical=await readHistoricalAwards(db,leagueId,userId);
-    if(!ownedShowcase(ids,current.definitions,[...current.awards,...historical]))return res(400,{error:'Choose only your unlocked achievements'});
+    const {readPlayerAchievementCollection}=await import('./lamina-battle-achievements.mjs');
+    const current=await readPlayerAchievementCollection(db,leagueId,userId);if(!current.ready)return res(503,{error:'Achievement storage unavailable'});
+    if(!ownedShowcase(ids,current.definitions,current.awards))return res(400,{error:'Choose only your unlocked achievements'});
    }
    patch={leagues:{[leagueId]:{achievementShowcase:ids}}};
  }
