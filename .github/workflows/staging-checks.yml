@@ -37,6 +37,8 @@ jobs:
         run: node tools/check-site-admin-hub-browser.mjs
       - name: Analytics preview browser smoke
         run: node tools/check-analytics-browser.mjs
+      - name: Public league demo browser smoke
+        run: node tools/check-public-demo-browser.mjs
       - name: Broadcast presentation browser smoke
         run: node tools/check-broadcast-browser.mjs
       - name: Upload Grid review frames
@@ -73,3 +75,4 @@ jobs:
             tools/audit-parser-v242.mjs
           if-no-files-found: error
           retention-days: 7
+

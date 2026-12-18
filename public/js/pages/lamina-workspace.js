@@ -2002,11 +2002,32 @@ function renderFirstSeasonSetup(root,activeSeason=null){
   body.append(close);
  }else void load().catch(e=>{if(valid())status.textContent=safeMsg(e);});
 }
+function renderPublicDemoControl(root,season){
+ const scope=currentScope(),league=s.leagueId,path='/api/pilot/admin/public-demo/'+encodeURIComponent(league);
+ const panel=card('Public league demo','Publish an anonymous, read-only snapshot of the active season. Only fixtures, verified results, standings and participating rosters are included. No coach accounts, replay links, ballots, notes or queues.');
+ const status=el('p','muted small','Loading publication status…'),actions=el('div','toolbar');status.setAttribute('role','status');panel.panel.append(status,actions);root.append(panel.panel);
+ const valid=()=>panel.panel.isConnected&&scope===currentScope()&&canSiteAdmin()&&leagueAdminRole()==='owner';
+ let busy=false;
+ const call=async payload=>{const response=await fetch(path,{credentials:'same-origin',cache:'no-store',...(payload?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}:{})});const value=await response.json();if(!response.ok)throw Error(value.error||'Publication unavailable');return value;};
+ const paint=value=>{
+  if(!valid())return;
+  const published=value.published;
+  status.textContent=published?(published.invalid?'Stored snapshot needs withdrawal.':'Published: '+published.season+' · '+new Date(published.publishedAt).toLocaleString()):value.otherPublished?'Another league is currently published. Withdraw it first.':'Not published.';
+  actions.replaceChildren();
+  if(published&&!published.invalid)actions.append(link('View public demo','/lamina-demo.html'));
+  const publish=btn(published?'Refresh public demo':'Publish public demo',()=>{if(season&&window.confirm('Make the active season fixtures, verified results, standings and participating rosters accessible to anyone?'))void update({action:'publish',seasonId:season.seasonId,confirm:true});},'primary-action');
+  publish.disabled=!season?.seasonId||value.otherPublished;actions.append(publish);
+  if(published)actions.append(btn('Withdraw demo',()=>{if(window.confirm('Remove this league from the public demo?'))void update({action:'unpublish',confirm:true});}));
+ };
+ const update=async payload=>{if(!valid()||busy)return;busy=true;for(const b of actions.querySelectorAll('button'))b.disabled=true;status.textContent='Saving publication…';try{paint(await call(payload));}catch(e){if(valid()){status.textContent=safeMsg(e);try{const value=await call();paint(value);status.textContent=safeMsg(e);}catch{}}}finally{busy=false;}};
+ void call().then(paint).catch(e=>{if(valid())status.textContent=safeMsg(e);});
+}
 function renderAdmin(root,data){
  const t=data.totals||{};
  root.append(heading('League management',data.role));
  if(leagueAdminRole()==='owner'&&!data.season)renderFirstSeasonSetup(root);
  if(leagueAdminRole()==='owner'&&data.season)renderFirstSeasonSetup(root,data.season);
+ if(leagueAdminRole()==='owner'&&canSiteAdmin())renderPublicDemoControl(root,data.season);
  renderParticipationRepair(root,data.repair);
 
  const panels=el('div','card-grid');

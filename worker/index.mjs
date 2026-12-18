@@ -21,6 +21,8 @@ export default {
       const headers=new Headers(asset.headers);headers.set('cache-control','no-store');headers.set('referrer-policy','no-referrer');
       return new Response(asset.body,{status:asset.status,headers});
     }
+    if(url.pathname==='/api/public/demo'){const {publicDemo}=await import('./lamina-public-demo.mjs');return publicDemo(request,env);}
+    if(/^\/api\/pilot\/admin\/public-demo\/[^/]+$/.test(url.pathname)){const {getPilotSession}=await import('./lamina-auth.mjs');const {managePublicDemo}=await import('./lamina-public-demo.mjs');return managePublicDemo(request,env,ctx,getPilotSession);}
     if (url.pathname === '/api/pilot/analysis-replay') {const {handleAnalysisReplay}=await import('./lamina-analysis-replay.mjs');return handleAnalysisReplay(request,env,ctx);}
     if (url.pathname === '/api/health') {
       return new Response(JSON.stringify({
@@ -268,3 +270,4 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
