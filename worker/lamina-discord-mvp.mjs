@@ -1,0 +1,198 @@
+// Discord MVP connection and read-only ballot evidence. Tokens never enter the browser.
+const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const SNOW=/^[1-9][0-9]{16,19}$/;
+const API='https://discord.com/api/v10';
+const key='discordMvpConnection';
+const kinds=new Set([0,5,15,16]);
+const publicThreads=new Set([10,11]);
+const result=(status,body)=>({status,body});
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff','x-robots-tag':'noindex, nofollow','referrer-policy':'no-referrer'}});
+const validId=x=>typeof x==='string'&&SNOW.test(x);
+const configOf=state=>{const x=JSON.parse(state||'{}')?.[key];return validId(x?.guildId)&&validId(x?.channelId)?{guildId:x.guildId,channelId:x.channelId,revision:typeof x.revision==='string'?x.revision:null}:null;};
+const noLinks=x=>String(x??'').replace(/https?:\/\/[^\s<>]+/gi,'[link]').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160);
+const tokenReady=env=>typeof env.DISCORD_BOT_TOKEN==='string'&&env.DISCORD_BOT_TOKEN.trim().length>0;
+const validConfig=x=>validId(x?.guildId)&&validId(x?.channelId);
+class DiscordError extends Error {
+ constructor(stage,reason){super(reason);this.stage=stage;}
+}
+async function discordGet(env,path,stage,fetcher=fetch){
+ if(!tokenReady(env))throw new DiscordError('token','Add the DISCORD_BOT_TOKEN secret to this Worker first.');
+ let r;
+ try{r=await fetcher(API+path,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN.trim(),Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});}catch{throw new DiscordError(stage,'Discord could not be reached. Try again.');}
+ if(!r.ok){
+  const reason=r.status===401?'Discord rejected the bot token. Check the Worker secret.':r.status===403?'Bot permission denied. Check View Channel and Read Message History.':r.status===404?'Discord resource not found or not visible to the bot.':r.status===429?'Discord rate limit reached. Wait and retry.':'Discord request failed (HTTP '+r.status+').';
+  throw new DiscordError(stage,reason);
+ }
+ try{return await r.json();}catch{throw new DiscordError(stage,'Discord returned an invalid response.');}
+}
+export function parseMvpVote(text){
+ if(typeof text!=='string'||text.length>400||/https?:\/\/|<@|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/i.test(text))return null;
+ const s=text.trim().replace(/\r\n/g,'\n');
+ // Strict 3/2/1 order. Preserve unrecognised names for human review.
+ const match=s.match(/^3(?:\s*[.:-]\s*|\s+)([\s\S]+?)(?:\s+[-,;]?\s*|\s*[-,;]\s*)2(?:\s*[.:-]\s*|\s+)([\s\S]+?)(?:\s+[-,;]?\s*|\s*[-,;]\s*)1(?:\s*[.:-]\s*|\s+)([\s\S]+)$/);
+ if(!match)return null;
+ const picks=match.slice(1).map(x=>x.trim().replace(/\s+/g,' '));
+ if(picks.some(x=>!x||x.length>100||!/[a-z]/i.test(x))||new Set(picks.map(x=>x.toLowerCase())).size!==3)return null;
+ return picks;
+}
+export function replayBase(value){
+ const s=String(value??'').toLowerCase();
+ return s.match(/^([a-z0-9]+(?:-[a-z0-9]+)*-\d+)(?:-[a-z0-9]{20,}pw)?$/)?.[1]??null;
+}
+function replayRefs(text){
+ const found=[];
+ for(const m of String(text??'').matchAll(/https:\/\/replay\.pokemonshowdown\.com\/([a-z0-9-]+)(?=$|[\s<>)\]},.?!#?])/gi)){
+  const id=replayBase(m[1]);if(id)found.push(id);
+ }
+ return found;
+}
+const agreement=x=>typeof x==='string'&&/^(?:\^+|agreed!?|agree!?|same!?|works for me[.!]?|i agree[.!]?)$/i.test(x.trim());
+const safeAuthor=m=>noLinks(m?.author?.global_name||m?.author?.username||'Unknown coach').slice(0,80);
+function threadAllowed(t,c){return validId(t?.id)&&t.parent_id===c.channelId&&(!t.guild_id||t.guild_id===c.guildId)&&publicThreads.has(t.type);}
+export function extractThreadEvidence(thread,messages){
+ const list=messages.filter(m=>validId(m?.id)&&validId(m?.author?.id)&&m.author.bot!==true).sort((a,b)=>a.id.length-b.id.length||a.id.localeCompare(b.id));
+ const references=new Set(replayRefs(thread.name));const votes=[];
+ const titleVote=parseMvpVote(thread.name);
+ if(titleVote&&validId(thread.owner_id)){
+  const owner=list.find(m=>m.author.id===thread.owner_id);
+  votes.push({source:'thread title',authorId:thread.owner_id,author:owner?safeAuthor(owner):'Thread starter',picks:titleVote,messageId:null,agreement:false});
+ }
+ for(const m of list){
+  for(const id of replayRefs(m.content))references.add(id);
+  const picks=parseMvpVote(m.content);
+  if(picks)votes.push({source:'message',authorId:m.author.id,author:safeAuthor(m),picks,messageId:m.id,agreement:false});
+  else if(agreement(m.content)){
+   const prior=votes.filter(v=>!v.agreement&&v.authorId!==m.author.id);
+   const distinct=new Set(prior.map(v=>JSON.stringify(v.picks.map(x=>x.toLowerCase()))));
+   const proposed=distinct.size===1?prior.at(-1).picks:null;
+   votes.push({source:'agreement',authorId:m.author.id,author:safeAuthor(m),picks:proposed,messageId:m.id,agreement:true});
+  }
+ }
+ return {replayIds:[...references],votes,visibleMessages:list.length,contentAvailable:list.some(m=>typeof m.content==='string'&&m.content.trim()),partial:messages.length>=100};
+}
+function threadSummary(t){return {id:t.id,title:noLinks(t.name)||'Untitled thread',archived:t.thread_metadata?.archived===true};}
+async function channelCheck(env,c,fetcher){
+ const bot=await discordGet(env,'/users/@me','token',fetcher);
+ if(bot?.bot!==true||!validId(bot.id))throw new DiscordError('token','The secret does not identify a Discord bot.');
+ const ch=await discordGet(env,'/channels/'+c.channelId,'channel',fetcher);
+ if(ch?.id!==c.channelId||ch.guild_id!==c.guildId||!kinds.has(ch.type))throw new DiscordError('channel','The configured results channel is not a supported channel in this server.');
+ return {bot:noLinks(bot.username),channel:noLinks(ch.name),channelType:ch.type};
+}
+export async function listThreads(env,c,{before=null,fetcher=fetch}={}){
+ if(!validConfig(c))throw new DiscordError('configuration','Invalid Discord connection.');
+ if(before!==null&&(typeof before!=='string'||before.length>40||!Number.isFinite(Date.parse(before))))throw new DiscordError('archive','Invalid archive cursor.');
+ const paths=['/channels/'+c.channelId+'/threads/archived/public?limit=25'+(before?'&before='+encodeURIComponent(before):'')];
+ if(!before)paths.unshift('/guilds/'+c.guildId+'/threads/active');
+ const data=await Promise.all(paths.map((p,i)=>discordGet(env,p,!before&&i===0?'active threads':'archived threads',fetcher)));
+ if(data.some(x=>!Array.isArray(x?.threads)))throw new DiscordError('threads','Discord returned an invalid thread list.');
+ const archived=data.at(-1),active=before?[]:data[0].threads.filter(t=>threadAllowed(t,c));
+ const rows=archived.threads.filter(t=>threadAllowed(t,c));
+ const cursor=archived.threads.at(-1)?.thread_metadata?.archive_timestamp;
+ const next=archived.has_more===true&&typeof cursor==='string'&&Number.isFinite(Date.parse(cursor))&&cursor!==before?cursor:null;
+ return {threads:[...new Map([...active.slice(0,50),...rows].map(t=>[t.id,threadSummary(t)])).values()],activeCount:active.length,archiveCount:rows.length,next,limited:active.length>50||archived.has_more===true&&!next};
+}
+export async function inspectThread(env,c,threadId,fetcher=fetch){
+ if(!validConfig(c)||!validId(threadId))throw new DiscordError('thread','Invalid results thread.');
+ const t=await discordGet(env,'/channels/'+threadId,'thread',fetcher);
+ if(t.id!==threadId||!threadAllowed(t,c))throw new DiscordError('thread','This thread is not a public thread in the configured results channel.');
+ const messages=await discordGet(env,'/channels/'+threadId+'/messages?limit=100','messages',fetcher);
+ if(!Array.isArray(messages))throw new DiscordError('messages','Discord returned an invalid message list.');
+ return {thread:threadSummary(t),...extractThreadEvidence(t,messages)};
+}
+export async function probeConnection(env,c,fetcher=fetch){
+ if(!validConfig(c))throw new DiscordError('configuration','Enter valid server and results channel IDs.');
+ const info=await channelCheck(env,c,fetcher);
+ const list=await listThreads(env,c,{fetcher});
+ let content='unverified';
+ if(list.threads.length){
+  const sample=await inspectThread(env,c,list.threads[0].id,fetcher);
+  content=sample.contentAvailable?'readable':sample.visibleMessages?'empty_or_intent_disabled':'no_messages';
+ }else if([0,5].includes(info.channelType)){
+  const messages=await discordGet(env,'/channels/'+c.channelId+'/messages?limit=5','messages',fetcher);
+  if(!Array.isArray(messages))throw new DiscordError('messages','Discord returned an invalid message list.');
+  content=messages.some(m=>m.author?.bot!==true&&typeof m.content==='string'&&m.content.trim())?'readable':messages.length?'empty_or_intent_disabled':'no_messages';
+ }
+ return {...info,activeThreads:list.activeCount,archivedThreads:list.archiveCount,content};
+}
+const scopeQuery="SELECT l.id,l.name,l.state FROM leagues l JOIN league_members m ON m.league_id=l.id WHERE l.id=? AND l.status='active' AND m.user_id=? AND m.status='active' LIMIT 1";
+async function authorize(db,user,leagueId,env){
+ const {authorizedPilotAccount}=await import('./lamina-account-access.mjs');
+ const {loadAdminAccess}=await import('./lamina-admin.mjs');
+ if(!await authorizedPilotAccount(env,user))return null;
+ const access=await loadAdminAccess(db,user.id,user.email);
+ if(access.status!==200||access.body.siteAdmin?.isSiteAdmin!==true)return null;
+ return db.prepare(scopeQuery).bind(leagueId,user.id).first();
+}
+const grant="EXISTS(SELECT 1 FROM site_admins a WHERE a.user_id=? AND a.status='active' AND lower(a.role) IN ('admin','super_admin','superadmin')) AND EXISTS(SELECT 1 FROM league_members m WHERE m.league_id=leagues.id AND m.user_id=? AND m.status='active')";
+export async function saveConnection(db,scope,userId,c){
+ const revision=crypto.randomUUID(),metadata=JSON.stringify({...c,revision});
+ // Compare the original state and retain every unrelated key; prevent reuse of a channel by another league.
+ const write=db.prepare("UPDATE leagues SET state=json_set(COALESCE(state,'{}'),'$.discordMvpConnection',json(?)),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='active' AND COALESCE(state,'{}')=? AND "+grant+" AND NOT EXISTS(SELECT 1 FROM leagues other WHERE other.id<>leagues.id AND other.status='active' AND json_extract(other.state,'$.discordMvpConnection.channelId')=?)").bind(metadata,scope.id,scope.state??'{}',userId,userId,c.channelId);
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'discord_mvp_connection','Connected Discord results channel',?,id FROM leagues WHERE id=? AND json_extract(state,'$.discordMvpConnection.revision')=?").bind(userId,metadata,scope.id,revision);
+ await db.batch([write,audit]);
+ const row=await db.prepare("SELECT l.state,EXISTS(SELECT 1 FROM admin_logs a WHERE a.league_id=l.id AND a.action_type='discord_mvp_connection' AND json_extract(a.metadata,'$.revision')=?) AS audited FROM leagues l WHERE l.id=?").bind(revision,scope.id).first();
+ return configOf(row?.state)?.revision===revision&&Number(row?.audited)===1?configOf(row.state):null;
+}
+async function storedReplays(db,leagueId,ids){
+ const out=[];
+ for(const id of ids.slice(0,20)){
+  const r=await db.prepare("SELECT replay_id FROM league_replays WHERE league_id=? AND season_id=(SELECT id FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1) AND (replay_id=? OR replay_id LIKE ?) LIMIT 4").bind(leagueId,leagueId,id,id+'-%').all();
+  const n=(r.results||[]).filter(x=>replayBase(x.replay_id)===id).length;
+  out.push({id,status:n===1?'recorded':n>1?'ambiguous':'not_recorded'});
+ }
+ return out;
+}
+export function findVerifiedFixture(ids,rows){
+ if(!Array.isArray(ids)||ids.length!==1||!Array.isArray(rows))return null;
+ const matches=rows.filter(x=>replayBase(x.replayId)===ids[0]&&typeof x.week==='string'&&typeof x.home==='string'&&typeof x.away==='string');
+ return matches.length===1?matches[0]:null;
+}
+async function verifiedFixture(env,u,leagueId,evidence){
+ if(evidence.partial||evidence.replayIds.length!==1)return {reason:evidence.partial?'Thread history is incomplete; use the manual viewer.':'A unique replay link is required.'};
+ if(env.LAMINA_MVP_SEASON_VOTING_ENABLED!=='true')return {reason:'Automatic fixture MVP voting is not enabled.'};
+ const [{loadLadder},{loadPrivateMvp,mvpWritesEnabled,auditReady},{policyReady}]=await Promise.all([import('./lamina-ladder.mjs'),import('./lamina-mvp.mjs'),import('./lamina-mvp-policy.mjs')]);
+ const ladder=await loadLadder(env.AUTH_DB,u.id,u.email,leagueId,{includeMvpCandidates:true,includeMvpReplayEvidence:true});
+ if(ladder.status!==200||ladder.body.partialReplayIndex||!ladder.body.season?.id)return {reason:'Verified season replay index unavailable.'};
+ const match=findVerifiedFixture(evidence.replayIds,ladder.body.mvpReplayEvidence);
+ if(!match)return {reason:'No unique verified fixture matches this replay in the active season.'};
+ const view=await loadPrivateMvp(env.AUTH_DB,u.id,u.email,leagueId,{automatic:true});
+ if(view.status!==200||view.body.season?.id!==ladder.body.season.id)return {reason:'League-admin access to the current MVP season is required.'};
+ const found=view.body.matches.find(x=>x.week===match.week&&x.home===match.home&&x.away===match.away);
+ if(!found||!found.completed||!found.votingOpen||found.releasedAt||!Array.isArray(found.candidates)||found.candidates.length<3)return {reason:'The verified fixture does not have an open MVP ballot with valid participants.'};
+ if(!mvpWritesEnabled(env)||!await auditReady(env.AUTH_DB)||!await policyReady(env.AUTH_DB))return {reason:'MVP writes or required audit schema are unavailable.'};
+ return {match:{seasonId:view.body.season.id,week:found.week,home:found.home,away:found.away,candidates:found.candidates,coachSlots:found.coachSlots.map(({franchise,label,eligible,ballotPresent})=>({franchise,label,eligible,ballotPresent}))}};
+}
+export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScope=authorize,fetcher=fetch}={}){
+ if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
+ const url=new URL(request.url),leagueId=url.pathname.match(/^\/api\/pilot\/admin\/discord-mvp\/([^/]+)$/)?.[1];
+ if(!UUID.test(leagueId||''))return reply(400,{error:'Invalid league'});
+ if(!['GET','POST'].includes(request.method))return reply(405,{error:'Method not allowed'});
+ if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||'')))return reply(403,{error:'Invalid origin or content type'});
+ try{
+  const s=await getSession(request,env,ctx),u=s?.user;
+  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
+  const scope=await authorizeScope(env.AUTH_DB,u,leagueId,env);
+  if(!scope||scope.id!==leagueId)return reply(403,{error:'Site administrator access and active league membership required'});
+  const c=configOf(scope.state);
+  if(request.method==='GET')return reply(200,{leagueId,tokenConfigured:tokenReady(env),connection:c,readOnly:true});
+  const raw=await request.text();if(raw.length>4000)return reply(413,{error:'Request too large'});
+  let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}
+  if(p?.action==='connect'){
+   if(p.confirm!==true||!validConfig(p))return reply(400,{error:'Confirm valid server and results channel IDs'});
+   const proposed={guildId:p.guildId,channelId:p.channelId};
+   const proof=await probeConnection(env,proposed,fetcher);
+   const saved=await saveConnection(env.AUTH_DB,scope,u.id,proposed);
+   if(!saved)return reply(409,{error:'Connection changed, or this results channel belongs to another league. Refresh.'});
+   return reply(200,{leagueId,connection:saved,proof,saved:true});
+  }
+  if(!c)return reply(409,{error:'Connect the results channel first'});
+  if(p?.action==='check')return reply(200,{leagueId,connection:c,proof:await probeConnection(env,c,fetcher)});
+  if(p?.action==='threads')return reply(200,{leagueId,...await listThreads(env,c,{before:p.before??null,fetcher})});
+  if(p?.action==='inspect'){
+   const evidence=await inspectThread(env,c,p.threadId,fetcher);
+   const [replays,fixture]=await Promise.all([storedReplays(env.AUTH_DB,leagueId,evidence.replayIds),verifiedFixture(env,u,leagueId,evidence).catch(()=>({reason:'Fixture verification unavailable; use the manual viewer.'}))]);
+   return reply(200,{leagueId,evidence,replays,fixture});
+  }
+  return reply(400,{error:'Unsupported Discord action'});
+ }catch(e){return e instanceof DiscordError?reply(503,{error:e.message,stage:e.stage}):reply(503,{error:'Discord MVP service unavailable'});}
+}
