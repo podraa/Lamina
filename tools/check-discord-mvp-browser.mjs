@@ -3,52 +3,74 @@ import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
-const start=workspace.indexOf('function renderDiscordMvp(root)'),end=workspace.indexOf('async function initialise()',start);
+const start=workspace.indexOf('function renderDiscordMvp(root,'),end=workspace.indexOf('async function initialise()',start);
 assert.ok(start>=0&&end>start,'Discord panel missing');
 const markup='<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/discord.css"><style>*{box-sizing:border-box}body{margin:12px;font:14px/1.5 sans-serif;--line:#d3d8dc;--ink:#1e2930;--surface-2:#eef0f2}main{max-width:740px;margin:auto;min-width:0}.panel{padding:16px;border:1px solid var(--line);border-radius:10px;min-width:0}button,input,select{font:inherit}button:disabled{opacity:.5}</style></head><body><main></main><script src="/panel.js"></script><script src="/fixture.js"></script></body></html>';
 const scripts=String.raw`
-const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',guild='600000000000000001',channel='600000000000000002',thread='600000000000000003';
+const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',guild='600000000000000001',channel='600000000000000002',thread='600000000000000003',duplicate='600000000000000004',agree='600000000000000005',extras=['600000000000000006','600000000000000007','600000000000000008','600000000000000009'];
 const s={leagueId:league,leagueName:'Test league',renderId:1,view:'site-admin',subview:'mvp-setup'};
-const currentScope=()=>league,canSiteAdmin=()=>true,mvpWeek=x=>x;
+const currentScope=()=>league,canSiteAdmin=()=>s.view==='site-admin',canLeagueAdmin=()=>true,mvpWeek=x=>x;
 const el=(t,c,txt)=>{const node=document.createElement(t);if(c)node.className=c;if(txt!==undefined)node.textContent=txt;return node};
 const btn=(txt,fn,c)=>{const node=el('button',c,txt);node.addEventListener('click',fn);return node};
 const card=(name,desc)=>{const panel=el('section','panel');panel.append(el('h2','',name),el('p','',desc));return {panel}};
 const smallLine=(a,b)=>el('div','',a+': '+b),readMvpJson=r=>r.json();
-const check=(v,m)=>{if(!v)throw Error(m)},wait=async(fn)=>{for(let i=0;i<160;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Discord UI timeout');};
-const b=t=>[...document.querySelectorAll('button')].find(x=>x.textContent===t),aria=t=>document.querySelector('[aria-label="'+t+'"]');
-let connected=false,saved=false,payloads=[];
+const check=(v,m)=>{if(!v)throw Error(m)},wait=async(fn)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Discord UI timeout');};
+const b=t=>[...document.querySelectorAll('button')].find(x=>x.textContent===t),aria=t=>document.querySelector('[aria-label="'+t+'"]'),allAria=t=>[...document.querySelectorAll('[aria-label="'+t+'"]')];
+let connected=false,payloads=[],batches=[],saved=new Set();
 window.confirm=()=>true;
+const slots=()=>[{label:'Coach A',franchise:'A',eligible:true,ballotPresent:saved.has('A')},{label:'Coach B',franchise:'B',eligible:true,ballotPresent:saved.has('B')}];
+const match=()=>({seasonId:'season',week:'Week 1',home:'A',away:'B',candidates:['Greninja','Corviknight','Zapdos'],coachSlots:slots()});
+const row=id=>{
+ const first=[thread,duplicate].includes(id),second=id===agree;
+ const v=first?{author:'Coach A',authorId:'600000000000000010',source:'message',messageId:'600000000000000011',picks:['Gren','Corv','Zapdos']}:second?{author:'Coach B',authorId:'600000000000000012',source:'agreement',agreement:true,messageId:'600000000000000013',picks:['Gren','Corv','Zapdos']}:null;
+ return {threadId:id,evidence:{thread:{id,title:first?'Match thread '+id:second?'Agreement thread':'Older result'},visibleMessages:2,contentAvailable:true,replayIds:v?['gen9natdex-123']:[],votes:v?[v]:[]},replays:v?[{id:'gen9natdex-123',status:'recorded'}]:[],fixture:v?{match:match()}:{reason:'A unique replay link is required.'}};
+};
 window.fetch=async(url,opts={})=>{
  const p=opts.body?JSON.parse(opts.body):null;
  if(url.includes('/admin/discord-mvp/')){
-  if(!p)return Response.json({leagueId:league,tokenConfigured:true,connection:null});
-  if(p.action==='connect'){check(p.guildId===guild&&p.channelId===channel&&p.confirm,'connection payload');connected=true;return Response.json({leagueId:league,connection:{guildId:guild,channelId:channel},proof:{bot:'Lamina',channel:'results',activeThreads:1,archivedThreads:0,content:'readable'},saved:true});}
-  if(p.action==='threads')return Response.json({leagueId:league,threads:[{id:thread,title:'Match thread',archived:false}]});
-  if(p.action==='inspect')return Response.json({leagueId:league,evidence:{thread:{id:thread,title:'Match thread'},visibleMessages:2,contentAvailable:true,votes:[{author:'Coach A',source:'message',messageId:'600000000000000004',picks:['Gren','Corv','Zapdos']}]},replays:[{id:'gen9natdex-123',status:'recorded'}],fixture:{match:{seasonId:'season',week:'Week 1',home:'A',away:'B',candidates:['Greninja','Corviknight','Zapdos'],coachSlots:[{label:'Coach A',franchise:'A',eligible:true,ballotPresent:saved},{label:'Coach B',franchise:'B',eligible:true,ballotPresent:false}]}}});
+  if(!p)return Response.json({leagueId:league,tokenConfigured:true,canConfigure:s.view==='site-admin',connection:connected?{guildId:guild,channelId:channel}:null});
+  if(p.action==='connect'){check(s.view==='site-admin'&&p.guildId===guild&&p.channelId===channel&&p.confirm,'connection payload');connected=true;return Response.json({leagueId:league,connection:{guildId:guild,channelId:channel},proof:{bot:'Lamina',channel:'results',activeThreads:6,archivedThreads:1,content:'readable'},saved:true});}
+  if(p.action==='threads')return Response.json({leagueId:league,threads:(p.before?[agree]:[thread,duplicate,...extras]).map(id=>({id,title:'Match thread '+id,archived:!!p.before})),next:p.before?null:'2026-12-18T00:00:00.000Z'});
+  if(p.action==='inspect-batch'){check(p.threadIds.length<=5,'batch size');batches.push(p.threadIds);return Response.json({leagueId:league,rows:p.threadIds.map(row),readOnly:true});}
+  if(p.action==='inspect')return Response.json({leagueId:league,...row(p.threadId)});
+  if(p.action==='coverage')return Response.json({leagueId:league,coverage:{seasonId:'season',unverifiedCompleted:0,rows:[{...match(),replayId:'gen9natdex-123',coaches:slots(),adminPresent:true,votingOpen:true},{seasonId:'season',week:'Week 2',home:'C',away:'D',replayId:'gen9natdex-999',coaches:[{label:'Coach C',franchise:'C',eligible:true,ballotPresent:false},{label:'Coach D',franchise:'D',eligible:true,ballotPresent:false}],adminPresent:false,votingOpen:true}]}});
  }
  if(url==='/api/pilot/mvp/'+league){
   payloads.push(p);
-  check(p.operation==='discord-coach-ballot'&&p.franchise==='A'&&p.picks.join('|')==='Greninja|Corviknight|Zapdos'&&p.confirm===true&&!('replace'in p)&&p.reference.endsWith('/600000000000000004'),'reviewed no-replace payload');
-  saved=true;return Response.json({saved:true});
+  check(p.operation==='discord-coach-ballot'&&['A','B'].includes(p.franchise)&&p.picks.join('|')==='Greninja|Corviknight|Zapdos'&&p.confirm===true&&!('replace'in p)&&!saved.has(p.franchise),'reviewed no-replace payload');
+  saved.add(p.franchise);return Response.json({saved:true});
  }
  throw Error('Unexpected request');
 };
 (async()=>{
- renderDiscordMvp(document.querySelector('main'));
+ const root=document.querySelector('main');renderDiscordMvp(root);
  await wait(()=>b('Connect')&&!b('Connect').disabled);
- const g=aria('Discord server ID'),ch=aria('Results channel ID');
- const gr=g.getBoundingClientRect(),cr=ch.getBoundingClientRect();
- check(cr.top>gr.bottom&&Math.abs(cr.left-gr.left)<1&&Math.abs(cr.width-gr.width)<1,'input labels are aligned in separate rows');
+ const g=aria('Discord server ID'),ch=aria('Results channel ID');const gr=g.getBoundingClientRect(),cr=ch.getBoundingClientRect();
+ check(cr.top>gr.bottom&&Math.abs(cr.left-gr.left)<1&&Math.abs(cr.width-gr.width)<1,'input labels in separate rows');
  check(document.documentElement.scrollWidth<=innerWidth+2,'connection has horizontal overflow');
- g.value=guild;ch.value=channel;b('Connect').click();await wait(()=>connected&&b('Scan match threads')&&!b('Scan match threads').disabled);
- b('Scan match threads').click();await wait(()=>[...document.querySelectorAll('button')].some(x=>x.textContent.includes('Match thread')));
- [...document.querySelectorAll('button')].find(x=>x.textContent.includes('Match thread')).click();await wait(()=>aria('Confirm coach for Coach A'));
- check(b('Record reviewed ballot').disabled,'record requires explicit coach selection');
- const slot=aria('Confirm coach for Coach A');slot.value='A';slot.dispatchEvent(new Event('change'));check(!b('Record reviewed ballot').disabled,'valid reviewed proposal enables record');
- b('Record reviewed ballot').click();await wait(()=>saved&&payloads.length===1);
- await wait(()=>aria('Confirm coach for Coach A')?.options[1]?.disabled);
- check(b('Record reviewed ballot').disabled,'saved vote cannot be recorded again');
- check(document.documentElement.scrollWidth<=innerWidth+2,'review has horizontal overflow');
+ g.value=guild;ch.value=channel;b('Connect').click();await wait(()=>connected&&!b('Scan match threads').disabled);
+ b('Scan match threads').click();await wait(()=>b('Record selected ballots')&&!b('Scan match threads').disabled);
+ check(batches.length===3&&batches.map(a=>a.length).join(',')==='5,1,1','bounded batches and archive paging');
+ check(payloads.length===0&&document.body.textContent.includes('gen9natdex-999')&&document.body.textContent.includes('Coach C'),'coverage includes replay with no Discord thread; scan writes nothing');
+ check(document.body.textContent.includes('Possible Discord vote found')&&document.body.textContent.includes('No matching thread found'),'distinguishes pending Discord evidence from missing thread');
+ const a=allAria('Select ballot from Coach A'),bb=aria('Select ballot from Coach B');
+ check(a.length===2&&bb&&b('Record selected ballots').disabled,'nothing selected by default');
+ check(allAria('Confirm coach for Coach A')[0].value==='A','exact coach name suggested');
+ a[0].click();a[1].click();check(a[0].checked&&!a[1].checked,'duplicate coach/author cannot both be selected');
+ bb.click();check(bb.checked&&!b('Record selected ballots').disabled,'valid selection enables bulk record');
+ b('Record selected ballots').click();await wait(()=>payloads.length===2&&!b('Scan match threads').disabled);
+ check(saved.has('A')&&saved.has('B')&&b('Record selected ballots').disabled&&a.every(x=>x.disabled)&&bb.disabled,'already saved selectors disabled');
+ check(!document.querySelector('.discord-mvp-report-list').textContent.includes('gen9natdex-123')&&document.querySelector('.discord-mvp-report-list').textContent.includes('gen9natdex-999'),'coverage refresh removes completed ballots, preserves missing replay');
+ check(document.documentElement.scrollWidth<=innerWidth+2,'bulk review has horizontal overflow');
+ const original=document.querySelector('.discord-mvp-originals');original.open=true;[...original.querySelectorAll('button')].find(x=>x.textContent.includes(thread)).click();
+ await wait(()=>b('Record reviewed ballot')&&!b('Scan match threads').disabled);
+ check(b('Record reviewed ballot').disabled&&aria('Confirm coach for Coach A').options[1].disabled,'individual inspection also protects saved ballots');
+ // Same connected league can be reviewed in League Admin without exposing setup.
+ root.replaceChildren();s.view='admin';s.subview='admin-mvp';s.renderId++;renderDiscordMvp(root,{leagueAdmin:true});
+ await wait(()=>b('Scan match threads')&&!b('Scan match threads').disabled);
+ check(!b('Connect')&&!aria('Discord server ID')&&!aria('Results channel ID'),'league admins cannot configure the connection');
+ b('Missing recorded votes').click();await wait(()=>document.querySelector('.discord-mvp-report-list')&&!b('Scan match threads').disabled);
+ check(document.querySelector('.discord-mvp-report-list').textContent.includes('gen9natdex-999')&&payloads.length===2,'league-admin recorded coverage independently available');
  document.documentElement.dataset.discordMvpSmoke='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;
@@ -60,4 +82,4 @@ const server=createServer(async(req,res)=>{
  res.writeHead(404);res.end();
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-try{for(const size of ['390,844','1440,900'])await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,markers:['data-discord-mvp-smoke="passed"']});console.log('Discord connection form, preview, coach confirmation and no-overwrite UI passed on desktop and mobile');}finally{await new Promise(r=>server.close(r));}
+try{for(const size of ['390,844','1440,900'])await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,markers:['data-discord-mvp-smoke="passed"']});console.log('Discord connection, bulk scan, missing votes, duplicate protection, no-overwrite and league-admin UI passed on desktop and mobile');}finally{await new Promise(r=>server.close(r));}

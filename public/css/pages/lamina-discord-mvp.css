@@ -10,3 +10,24 @@
 .discord-mvp-connection .discord-mvp-threads .mvp-inbox-row{flex-wrap:wrap;gap:4px;min-width:0;text-align:left;overflow-wrap:anywhere}
 .discord-mvp-connection .discord-mvp-evidence .panel{min-width:0;overflow-wrap:anywhere}
 @media(max-width:620px){.discord-mvp-connection .discord-mvp-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.discord-mvp-connection .discord-mvp-actions button:last-child{grid-column:1/-1}}
+/* Batch review and missing ballots report. Do not apply these styles elsewhere. */
+.discord-mvp-connection .discord-mvp-actions{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.discord-mvp-connection .discord-mvp-coverage,.discord-mvp-connection .discord-mvp-report,.discord-mvp-connection .discord-mvp-report-list{display:grid;gap:10px;min-width:0}
+.discord-mvp-connection .discord-mvp-coverage:empty,.discord-mvp-connection .discord-mvp-progress:empty{display:none}
+.discord-mvp-connection .discord-mvp-report{border:1px solid var(--line);border-radius:12px;padding:12px}
+.discord-mvp-connection .discord-mvp-report h3,.discord-mvp-connection .discord-mvp-evidence h3{margin:0}
+.discord-mvp-connection .discord-mvp-report-filters,.discord-mvp-connection .discord-mvp-thread-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.discord-mvp-connection .discord-mvp-thread-actions:empty{display:none}
+.discord-mvp-connection .discord-mvp-missing-row,.discord-mvp-connection .discord-mvp-thread-review,.discord-mvp-connection .discord-mvp-error{display:grid;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.discord-mvp-connection .discord-mvp-match-group,.discord-mvp-connection .discord-mvp-originals{border:1px solid var(--line);border-radius:10px;min-width:0;overflow-wrap:anywhere}
+.discord-mvp-connection .discord-mvp-match-group>summary,.discord-mvp-connection .discord-mvp-originals>summary{padding:12px;cursor:pointer;font-weight:650}
+.discord-mvp-connection .discord-mvp-match-group>section,.discord-mvp-connection .discord-mvp-match-group>.discord-mvp-error,.discord-mvp-connection .discord-mvp-originals>button{margin:0 8px 8px;width:calc(100% - 16px)}
+.discord-mvp-connection .discord-mvp-review-toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.discord-mvp-connection .discord-mvp-review-toolbar p{margin:0}
+.discord-mvp-connection .discord-mvp-ballot-fields>.discord-mvp-pick-check{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.discord-mvp-connection .discord-mvp-pick-check input{width:20px;min-height:20px;height:20px;margin:0;padding:0;flex:0 0 20px;accent-color:currentColor}
+.discord-mvp-connection .discord-mvp-pick-check input:disabled+span{opacity:.6}
+.discord-mvp-connection .discord-mvp-thread-review .mvp-private-slot{min-width:0;overflow-wrap:anywhere}
+@media(max-width:620px){.discord-mvp-connection .discord-mvp-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.discord-mvp-connection .discord-mvp-actions button:last-child{grid-column:auto}.discord-mvp-connection .discord-mvp-report-filters{grid-template-columns:minmax(0,1fr)}}
+.discord-mvp-connection .discord-mvp-report>summary{font-weight:700;cursor:pointer}
+.discord-mvp-connection .discord-mvp-report:not([open])>:not(summary){display:none}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {parseMvpVote,replayBase,extractThreadEvidence,findVerifiedFixture,listThreads,inspectThread,probeConnection,saveConnection,handleDiscordMvp} from '../worker/lamina-discord-mvp.mjs';
+import {parseMvpVote,replayBase,extractThreadEvidence,findVerifiedFixture,listThreads,inspectThread,probeConnection,saveConnection,handleDiscordMvp,fixtureVerifier,validThreadBatch,inspectThreadBatch,missingVoteCoverage} from '../worker/lamina-discord-mvp.mjs';
 const id=n=>'600534112972963'+String(n).padStart(3,'0');
 const guild=id(10),channel=id(20),thread=id(30),other=id(40),user=id(51),user2=id(52);
 const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',league2='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -49,8 +49,8 @@ test('auth gate rejects anonymous and non-admin before outbound requests',async(
  assert.equal((await handleDiscordMvp(req,env,null,async()=>null,options)).status,401);
  const session=async()=>({session:{id:'session'},user:{id:user,email:'a@example.test'}});
  assert.equal((await handleDiscordMvp(req,env,null,session,options)).status,403);
- const good=await handleDiscordMvp(req,env,null,session,{...options,authorizeScope:async()=>({id:league,state:'{}'})});
- assert.equal(good.status,200);assert.deepEqual(await good.json(),{leagueId:league,tokenConfigured:true,connection:null,readOnly:true});
+ const good=await handleDiscordMvp(req,env,null,session,{...options,authorizeScope:async()=>({id:league,state:'{}',siteAdmin:true,leagueAdmin:true})});
+ assert.equal(good.status,200);assert.deepEqual(await good.json(),{leagueId:league,tokenConfigured:true,connection:null,canConfigure:true,readOnly:true});
 });
 test('connection is scoped, preserves state and uses persisted audit rather than change counts',async()=>{
  const sql=new DatabaseSync(':memory:');
@@ -138,4 +138,57 @@ test('native forum starter, conflicting links, unrelated references and failed p
  const mismatch=await inspectThread(env,c,thread,mock({[urls.thread]:t,[urls.messages]:rows,[urls.starter]:{...parent,channel_id:other}}));
  assert.equal(mismatch.starterUnavailable,true);
  assert.deepEqual(mismatch.replayIds,['gen9natdex-456']);
+});
+
+const f1={week:'Week 10',home:'A',away:'B'},f2={week:'Week 10',home:'C',away:'D'},f3={week:'Week 11',home:'E',away:'F'};
+const fixtureData=()=>({seasonId:'season',replayEvidence:[{...f1,replayId:'gen9natdex-123'},{...f2,replayId:'gen9natdex-456-'+ 'a'.repeat(22)+'pw'}],matches:[
+ {...f1,completed:true,votingOpen:true,releasedAt:null,candidates:['Greninja','Corviknight','Zapdos'],coachSlots:[{franchise:'A',label:'Coach A',eligible:true,ballotPresent:true},{franchise:'B',label:'Coach B',eligible:true,ballotPresent:false}],progress:{admins:0},reviewerLabel:'Reviewer'},
+ {...f2,completed:true,votingOpen:false,releasedAt:null,coachSlots:[{franchise:'C',label:'Coach C',eligible:true,ballotPresent:false},{franchise:'D',label:'Coach D',eligible:true,ballotPresent:false}],progress:{admins:1}},
+ {...f3,completed:true,votingOpen:true,coachSlots:[],progress:{admins:0}},
+ {week:'Week 12',home:'G',away:'H',completed:false,coachSlots:[]}
+]});
+test('batch fixture context loads once, only exact verified open fixtures can be reviewed',async()=>{
+ let loads=0;const verify=fixtureVerifier(async()=>{loads++;return fixtureData();});
+ assert.match((await verify({replayIds:[],partial:false})).reason,/unique replay/);
+ assert.equal(loads,0);
+ const [a,b,closed]=await Promise.all([verify({replayIds:['gen9natdex-123']}),verify({replayIds:['gen9natdex-123']}),verify({replayIds:['gen9natdex-456']})]);
+ assert.equal(loads,1);assert.equal(a.match.home,'A');assert.deepEqual(a,b);assert.match(closed.reason,/open MVP ballot/);
+ assert.equal(a.match.coachSlots[0].ballotPresent,true);
+ assert.match((await verify({replayIds:['gen9natdex-123'],starterUnavailable:true})).reason,/Original results post/);
+});
+test('missing-vote coverage includes closed and absent-thread completed fixtures without leaking replay passwords or picks',()=>{
+ const data=fixtureData();data.matches[0].votes=[{picks:['secret pick']}];
+ const report=missingVoteCoverage(data);
+ assert.equal(report.rows.length,2);assert.equal(report.unverifiedCompleted,1);
+ assert.deepEqual(report.rows[0].coaches.map(c=>c.ballotPresent),[true,false]);
+ assert.equal(report.rows[0].adminPresent,false);assert.equal(report.rows[1].adminPresent,true);
+ assert.equal(report.rows[1].replayId,'gen9natdex-456');assert.equal(report.rows[1].votingOpen,false);
+ assert.ok(!JSON.stringify(report).includes('secret pick'));assert.ok(!JSON.stringify(report).includes('a'.repeat(22)));
+ data.replayEvidence.push({...f2,replayId:'gen9natdex-123'});
+ const ambiguous=missingVoteCoverage(data);assert.equal(ambiguous.rows.length,0);assert.equal(ambiguous.unverifiedCompleted,3);
+});
+test('bulk inspection is bounded and isolates failed or cross-channel threads',async()=>{
+ assert.equal(validThreadBatch([thread,thread]),false);assert.equal(validThreadBatch([]),false);assert.equal(validThreadBatch(Array.from({length:6},(_,i)=>id(70+i))),false);
+ const second=id(80),foreign=id(81);
+ const rows=await inspectThreadBatch(env,{id:user},league,c,[thread,foreign,second],{
+  fetcher:mock({[urls.thread]:t,[urls.messages]:[{...m(30,user,'https://replay.pokemonshowdown.com/gen9natdex-123'),channel_id:thread}],['/channels/'+foreign]:{...t,id:foreign,parent_id:other},['/channels/'+second]:{...t,id:second},['/channels/'+second+'/messages?limit=100']:{status:429,body:{}}}),
+  lookup:async ids=>ids.map(id=>({id,status:'recorded'})),verify:fixtureVerifier(async()=>fixtureData())
+ });
+ assert.equal(rows.length,3);assert.equal(rows[0].fixture.match.home,'A');assert.match(rows[1].error,/not a public thread/);assert.match(rows[2].error,/rate limit/);
+});
+test('league admins can read coverage but not configure; players and wrong league rejected',async()=>{
+ const get=async()=>({session:{id:'session'},user:{id:user,email:'a@example.test'}});
+ const url='https://laminaapp.org/api/pilot/admin/discord-mvp/'+league;
+ const post=p=>new Request(url,{method:'POST',headers:{origin:'https://laminaapp.org','content-type':'application/json'},body:JSON.stringify(p)});
+ let reads=0;const options={authorizeScope:async()=>({id:league,state:'{}',siteAdmin:false,leagueAdmin:true}),fetcher:async()=>{throw Error('must not access Discord');},loadContext:async()=>{reads++;return fixtureData();}};
+ const res=await handleDiscordMvp(new Request(url),env,null,get,options);assert.equal(res.status,200);assert.equal((await res.json()).canConfigure,false);
+ const report=await handleDiscordMvp(post({action:'coverage'}),env,null,get,options);assert.equal(report.status,200);assert.equal((await report.json()).coverage.rows.length,2);assert.equal(reads,1);
+ assert.equal((await handleDiscordMvp(post({action:'connect',confirm:true,...c}),env,null,get,options)).status,403);
+ const player={...options,authorizeScope:async()=>({id:league,state:'{}',siteAdmin:false,leagueAdmin:false})};
+ assert.equal((await handleDiscordMvp(post({action:'coverage'}),env,null,get,player)).status,403);
+ const wrong={...options,authorizeScope:async()=>({id:league2,leagueAdmin:true,state:'{}'})};
+ assert.equal((await handleDiscordMvp(post({action:'coverage'}),env,null,get,wrong)).status,403);
+ const conn={...options,authorizeScope:async()=>({id:league,state:JSON.stringify({discordMvpConnection:c}),leagueAdmin:true})};
+ assert.equal((await handleDiscordMvp(post({action:'inspect-batch',threadIds:[thread,thread]}),env,null,get,conn)).status,400);
+ assert.equal(reads,1);
 });
