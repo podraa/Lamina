@@ -5,6 +5,8 @@ import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
 const start=workspace.indexOf('function renderDiscordMvp(root,'),end=workspace.indexOf('async function initialise()',start);
 assert.ok(start>=0&&end>start,'Discord panel missing');
+const managementStart=workspace.indexOf('function renderMvpManagement('),managementEnd=workspace.indexOf('function renderMvpOverview(',managementStart);
+assert.ok(managementStart>=0&&managementEnd>managementStart,'MVP management missing');
 const markup='<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/discord.css"><style>*{box-sizing:border-box}body{margin:12px;font:14px/1.5 sans-serif;--line:#d3d8dc;--ink:#1e2930;--surface-2:#eef0f2}main{max-width:740px;margin:auto;min-width:0}.panel{padding:16px;border:1px solid var(--line);border-radius:10px;min-width:0}button,input,select{font:inherit}button:disabled{opacity:.5}</style></head><body><main></main><script src="/panel.js"></script><script src="/fixture.js"></script></body></html>';
 const scripts=String.raw`
 const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',guild='600000000000000001',channel='600000000000000002',thread='600000000000000003',duplicate='600000000000000004',agree='600000000000000005',extras=['600000000000000006','600000000000000007','600000000000000008','600000000000000009'];
@@ -15,15 +17,19 @@ const btn=(txt,fn,c)=>{const node=el('button',c,txt);node.addEventListener('clic
 const card=(name,desc)=>{const panel=el('section','panel');panel.append(el('h2','',name),el('p','',desc));return {panel}};
 const smallLine=(a,b)=>el('div','',a+': '+b),readMvpJson=r=>r.json();
 const check=(v,m)=>{if(!v)throw Error(m)},wait=async(fn)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Discord UI timeout');};
-const b=t=>[...document.querySelectorAll('button')].find(x=>x.textContent===t),aria=t=>document.querySelector('[aria-label="'+t+'"]'),allAria=t=>[...document.querySelectorAll('[aria-label="'+t+'"]')];
+const b=t=>[...document.querySelectorAll('button')].find(x=>x.textContent===t&&!x.closest('[hidden]')),aria=t=>document.querySelector('[aria-label="'+t+'"]'),allAria=t=>[...document.querySelectorAll('[aria-label="'+t+'"]')];
 let connected=false,payloads=[],batches=[],saved=new Set();
+const state={},uiState=()=>state,renderMvp=()=>{},renderPrivateMvp=()=>{},renderMvpOverview=()=>{},childrenEmpty=()=>{};
 window.confirm=()=>true;
 const slots=()=>[{label:'Coach A',franchise:'A',eligible:true,ballotPresent:saved.has('A')},{label:'Coach B',franchise:'B',eligible:true,ballotPresent:saved.has('B')}];
 const match=()=>({seasonId:'season',week:'Week 1',home:'A',away:'B',candidates:['Greninja','Corviknight','Zapdos'],coachSlots:slots()});
+const secondMatch=()=>({seasonId:'season',week:'Week 2',home:'E',away:'F',candidates:['Greninja','Corviknight','Zapdos'],coachSlots:[{label:'Coach E',franchise:'E',eligible:true,ballotPresent:false},{label:'Coach F',franchise:'F',eligible:true,ballotPresent:false}]});
 const row=id=>{
- const first=[thread,duplicate].includes(id),second=id===agree;
- const v=first?{author:'Coach A',authorId:'600000000000000010',source:'message',messageId:'600000000000000011',picks:['Gren','Corv','Zapdos']}:second?{author:'Coach B',authorId:'600000000000000012',source:'agreement',agreement:true,messageId:'600000000000000013',picks:['Gren','Corv','Zapdos']}:null;
- return {threadId:id,evidence:{thread:{id,title:first?'Match thread '+id:second?'Agreement thread':'Older result'},visibleMessages:2,contentAvailable:true,replayIds:v?['gen9natdex-123']:[],votes:v?[v]:[]},replays:v?[{id:'gen9natdex-123',status:'recorded'}]:[],fixture:v?{match:match()}:{reason:'A unique replay link is required.'}};
+ const first=[thread,duplicate].includes(id),second=id===agree,third=id===extras[0];
+ const v=first?{author:'Coach A',authorId:'600000000000000010',source:'message',messageId:'600000000000000011',picks:['Gren','Corv','Zapdos']}:second?{author:'Coach B',authorId:'600000000000000012',source:'agreement',agreement:true,messageId:'600000000000000013',picks:['Gren','Corv','Zapdos']}:third?{author:'Coach E',authorId:'600000000000000014',source:'message',messageId:'600000000000000015',picks:['Gren','Corv','Zapdos']}:null;
+ if(v)v.proposal={franchise:first?'A':second?'B':'E',picks:['Greninja','Corviknight','Zapdos'],complete:true};
+ const replayId=third?'gen9natdex-888':'gen9natdex-123';
+ return {threadId:id,evidence:{thread:{id,title:first?'Match thread '+id:second?'Agreement thread':'Older result'},visibleMessages:2,contentAvailable:true,replayIds:v?[replayId]:[],votes:v?[v]:[]},replays:v?[{id:replayId,status:'recorded'}]:[],fixture:v?{match:third?secondMatch():match()}:{reason:'A unique replay link is required.'}};
 };
 window.fetch=async(url,opts={})=>{
  const p=opts.body?JSON.parse(opts.body):null;
@@ -33,7 +39,7 @@ window.fetch=async(url,opts={})=>{
   if(p.action==='threads')return Response.json({leagueId:league,threads:(p.before?[agree]:[thread,duplicate,...extras]).map(id=>({id,title:'Match thread '+id,archived:!!p.before})),next:p.before?null:'2026-12-18T00:00:00.000Z'});
   if(p.action==='inspect-batch'){check(p.threadIds.length<=5,'batch size');batches.push(p.threadIds);return Response.json({leagueId:league,rows:p.threadIds.map(row),readOnly:true});}
   if(p.action==='inspect')return Response.json({leagueId:league,...row(p.threadId)});
-  if(p.action==='coverage')return Response.json({leagueId:league,coverage:{seasonId:'season',unverifiedCompleted:0,rows:[{...match(),replayId:'gen9natdex-123',coaches:slots(),adminPresent:true,votingOpen:true},{seasonId:'season',week:'Week 2',home:'C',away:'D',replayId:'gen9natdex-999',coaches:[{label:'Coach C',franchise:'C',eligible:true,ballotPresent:false},{label:'Coach D',franchise:'D',eligible:true,ballotPresent:false}],adminPresent:false,votingOpen:true}]}});
+  if(p.action==='coverage')return Response.json({leagueId:league,coverage:{seasonId:'season',unverifiedCompleted:0,rows:[{...match(),replayId:'gen9natdex-123',coaches:slots(),adminPresent:true,votingOpen:true},{...secondMatch(),replayId:'gen9natdex-888',coaches:secondMatch().coachSlots,adminPresent:false,votingOpen:true},{seasonId:'season',week:'Week 2',home:'C',away:'D',replayId:'gen9natdex-999',coaches:[{label:'Coach C',franchise:'C',eligible:true,ballotPresent:false},{label:'Coach D',franchise:'D',eligible:true,ballotPresent:false}],adminPresent:false,votingOpen:true}]}});
  }
  if(url==='/api/pilot/mvp/'+league){
   payloads.push(p);
@@ -48,35 +54,40 @@ window.fetch=async(url,opts={})=>{
  const g=aria('Discord server ID'),ch=aria('Results channel ID');const gr=g.getBoundingClientRect(),cr=ch.getBoundingClientRect();
  check(cr.top>gr.bottom&&Math.abs(cr.left-gr.left)<1&&Math.abs(cr.width-gr.width)<1,'input labels in separate rows');
  check(document.documentElement.scrollWidth<=innerWidth+2,'connection has horizontal overflow');
- g.value=guild;ch.value=channel;b('Connect').click();await wait(()=>connected&&!b('Scan match threads').disabled);
- b('Scan match threads').click();await wait(()=>b('Record selected ballots')&&!b('Scan match threads').disabled);
+ g.value=guild;ch.value=channel;b('Connect').click();await wait(()=>connected&&!b('Scan MVP votes').disabled);
+ b('Scan MVP votes').click();await wait(()=>b('Submit verified ballots')&&!b('Scan MVP votes').disabled);
  check(batches.length===3&&batches.map(a=>a.length).join(',')==='5,1,1','bounded batches and archive paging');
  check(payloads.length===0&&document.body.textContent.includes('gen9natdex-999')&&document.body.textContent.includes('Coach C'),'coverage includes replay with no Discord thread; scan writes nothing');
- check(document.body.textContent.includes('Possible Discord vote found')&&document.body.textContent.includes('No matching thread found'),'distinguishes pending Discord evidence from missing thread');
+ check(document.body.textContent.includes('Vote found · ballot prepared for verification')&&document.body.textContent.includes('No linked Discord thread found'),'distinguishes pending Discord evidence from missing thread');
+ const followup=[...document.querySelectorAll('.discord-mvp-followup-row')];check(followup.some(x=>x.textContent.includes('Coach F')&&x.dataset.status==='missing')&&followup.some(x=>x.textContent.includes('Coach E')&&x.dataset.status==='found'),'only the coach without votes is marked missing');
+ const filter=aria('Missing vote filter');filter.value='missing';filter.dispatchEvent(new Event('change'));check(document.querySelector('.discord-mvp-report-list').textContent.includes('Coach F')&&!document.querySelector('.discord-mvp-report-list').textContent.includes('Coach C'),'follow-up filter');filter.value='all';filter.dispatchEvent(new Event('change'));
  const a=allAria('Select ballot from Coach A'),bb=aria('Select ballot from Coach B');
- check(a.length===2&&bb&&b('Record selected ballots').disabled,'nothing selected by default');
- check(allAria('Confirm coach for Coach A')[0].value==='A','exact coach name suggested');
+ check(a.length===2&&bb&&b('Submit verified ballots').disabled,'nothing selected by default');
+ check(allAria('Confirm coach for Coach A')[0].value==='A'&&allAria('3 points for Coach A')[0].value==='Greninja'&&allAria('2 points for Coach A')[0].value==='Corviknight','coach and Pokémon prefilled');
  a[0].click();a[1].click();check(a[0].checked&&!a[1].checked,'duplicate coach/author cannot both be selected');
- bb.click();check(bb.checked&&!b('Record selected ballots').disabled,'valid selection enables bulk record');
- b('Record selected ballots').click();await wait(()=>payloads.length===2&&!b('Scan match threads').disabled);
- check(saved.has('A')&&saved.has('B')&&b('Record selected ballots').disabled&&a.every(x=>x.disabled)&&bb.disabled,'already saved selectors disabled');
+ bb.click();check(bb.checked&&!b('Submit verified ballots').disabled,'valid selection enables bulk record');
+ b('Submit verified ballots').click();await wait(()=>payloads.length===2&&!b('Scan MVP votes').disabled);
+ check(saved.has('A')&&saved.has('B')&&b('Submit verified ballots').disabled&&a.every(x=>x.disabled)&&bb.disabled,'already saved selectors disabled');
  check(!document.querySelector('.discord-mvp-report-list').textContent.includes('gen9natdex-123')&&document.querySelector('.discord-mvp-report-list').textContent.includes('gen9natdex-999'),'coverage refresh removes completed ballots, preserves missing replay');
  check(document.documentElement.scrollWidth<=innerWidth+2,'bulk review has horizontal overflow');
  const original=document.querySelector('.discord-mvp-originals');original.open=true;[...original.querySelectorAll('button')].find(x=>x.textContent.includes(thread)).click();
- await wait(()=>b('Record reviewed ballot')&&!b('Scan match threads').disabled);
+ await wait(()=>b('Record reviewed ballot')&&!b('Scan MVP votes').disabled);
  check(b('Record reviewed ballot').disabled&&aria('Confirm coach for Coach A').options[1].disabled,'individual inspection also protects saved ballots');
  // Same connected league can be reviewed in League Admin without exposing setup.
- root.replaceChildren();s.view='admin';s.subview='admin-mvp';s.renderId++;renderDiscordMvp(root,{leagueAdmin:true});
- await wait(()=>b('Scan match threads')&&!b('Scan match threads').disabled);
+ root.replaceChildren();s.view='admin';s.subview='admin-mvp';s.renderId++;renderMvpManagement(root,{matches:[]});
+ check(b('Scan MVP votes')&&b('Scan MVP votes').closest('.mvp-discord-quick-action'),'scan from main MVP screen');
+ b('Scan MVP votes').click();
+ await wait(()=>batches.length===6&&document.querySelector('.discord-mvp-report-list')&&b('Scan MVP votes')&&!b('Scan MVP votes').disabled);
+ check(payloads.length===2&&document.body.textContent.includes('No MVP vote found from this coach'),'one-click scan does not submit any ballot');
  check(!b('Connect')&&!aria('Discord server ID')&&!aria('Results channel ID'),'league admins cannot configure the connection');
- b('Missing recorded votes').click();await wait(()=>document.querySelector('.discord-mvp-report-list')&&!b('Scan match threads').disabled);
+ b('Missing recorded votes').click();await wait(()=>document.querySelector('.discord-mvp-report-list')&&!b('Scan MVP votes').disabled);
  check(document.querySelector('.discord-mvp-report-list').textContent.includes('gen9natdex-999')&&payloads.length===2,'league-admin recorded coverage independently available');
  document.documentElement.dataset.discordMvpSmoke='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;
 const server=createServer(async(req,res)=>{
  if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});return res.end(markup);}
- if(req.url==='/panel.js'){res.writeHead(200,{'content-type':'text/javascript'});return res.end(workspace.slice(start,end));}
+ if(req.url==='/panel.js'){res.writeHead(200,{'content-type':'text/javascript'});return res.end(workspace.slice(managementStart,managementEnd)+workspace.slice(start,end));}
  if(req.url==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript'});return res.end(scripts);}
  if(req.url==='/discord.css'){res.writeHead(200,{'content-type':'text/css'});return res.end(await readFile('public/css/pages/lamina-discord-mvp.css'));}
  res.writeHead(404);res.end();
