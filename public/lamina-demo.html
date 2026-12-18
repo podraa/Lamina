@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Public league demo | Lamina</title>
+<link rel="icon" href="/assets/lamina-mark.svg">
+<link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-entry-1">
+<link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
+<link rel="stylesheet" href="/css/pages/lamina-demo.css?v=1">
+<script src="/js/sbl-themes.js?v=design-v1-1" data-palette-only="true" defer></script>
+<script src="/js/pages/lamina-entry-theme.js?v=1" defer></script>
+<script src="/js/pages/lamina-demo.js?v=1" defer></script>
+</head>
+<body>
+<header class="entry-nav"><a class="entry-brand" href="/" aria-label="Lamina home"><img src="/assets/lamina-mark.svg" width="28" height="28" alt="">Lamina</a><nav aria-label="Account"><a class="entry-text-link" href="/">Home</a><a class="entry-button" href="/auth-pilot.html">Sign in</a></nav></header>
+<main class="demo-main">
+<p id="demoStatus" role="status">Loading public competition…</p>
+<div id="demoContent" hidden>
+<header class="demo-heading"><div><p class="demo-kicker">Public league demo</p><h1 id="leagueName"></h1><p id="seasonName" class="demo-subtitle"></p></div><a class="entry-button secondary" href="/auth-pilot.html?mode=create">Create your league</a></header>
+<div class="demo-metrics" id="demoMetrics"></div>
+<nav class="demo-nav" aria-label="Competition sections"><a href="#standings">Standings</a><a href="#fixtures">Fixtures and results</a><a href="#rosters">Rosters</a></nav>
+<section id="standings"><h2>Standings</h2><div id="demoStandings" class="demo-grid"></div></section>
+<section id="fixtures"><div class="demo-section-heading"><div><h2>Fixtures and results</h2><p>Scores are shown only for verified matches.</p></div><label for="demoWeek">Week <select id="demoWeek"></select></label></div><div id="demoFixtures" class="demo-list"></div></section>
+<section id="rosters"><h2>Participating rosters</h2><div id="demoRosters" class="demo-grid"></div></section>
+<p id="demoPublished" class="entry-muted"></p>
+</div>
+</main>
+<footer class="entry-footer"><span>Lamina</span><span>Read-only competition snapshot</span></footer>
+</body></html>
