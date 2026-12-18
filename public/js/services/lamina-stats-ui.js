@@ -467,7 +467,7 @@ function render(root,data,u,{analysisOnly=false}={}){
          const types=el('div','analytics-profile-types');for(const t of p.types||[]){const pill=el('span','lp-type',t);pill.dataset.type=t.toLowerCase();types.append(pill);}
          const stats=el('div','analytics-profile-base-stats');
          for(const [key,label] of [['hp','HP'],['atk','Atk'],['def','Def'],['spa','SpA'],['spd','SpD'],['spe','Spe']]){const cell=el('span','');cell.append(el('small','muted',label),el('strong','',p.stats?.[key]??'?'));stats.append(cell);}
-         const base=el('details','stat-profile-base');base.append(el('summary','','Base stats'),stats);catalogue.append(types,base);
+         const base=el('details','stat-profile-base');base.append(el('summary','','Base stats'),stats,el('small','muted','Catalogue base stats, not observed battle stats.'));catalogue.append(types,base);
        }).catch(()=>{if(catalogue.isConnected)catalogue.replaceChildren(el('small','muted','Catalogue profile unavailable.'));});
      }else catalogue.append(el('small','muted','Exact-form catalogue profile unavailable.'));
 
@@ -514,7 +514,7 @@ function render(root,data,u,{analysisOnly=false}={}){
            ['Damage','damage','Credited damage',damage,[['Direct',hp(row.directDamage,row.damageSplitKnown)],['Indirect',hp(row.indirectDamage,row.damageSplitKnown)]],'Damage breakdown','damage'],
            ['Utility','utility','Completed pivots',utilityValue(group,m,'completedPivots'),[['Hazards set',utilityValue(group,m,'hazardsSet')],['Hazards removed',utilityValue(group,m,'ownHazardTypesCleared')]],'Utility evidence','utility'],
            ['Survival','survival','HP regained',regained,[['HP lost',hp(row.damageTaken)],['Self-healing',utilityValue(group,m,'selfHealing')]],'Recovery breakdown','recovery'],
-           ['Support','support','Teammate healing',utilityValue(group,m,'allyHealing'),[['Total healing given',recoveryValue(row.healingProvided,row.healingProvidedKnown,recoveryData.causedTotal)]],'Healing breakdown','recovery']
+           ['Support','support','Healing to teammates',utilityValue(group,m,'allyHealing'),[['Total healing given',recoveryValue(row.healingProvided,row.healingProvidedKnown,recoveryData.causedTotal)]],'Healing breakdown','recovery']
          ]){
           const lane=el('section','analytics-contribution-lane stat-profile-contribution');lane.dataset.lane=key;
           const head=el('h4','',title),main=el('div','stat-profile-contribution-primary');main.append(el('strong','',primaryValue),el('span','muted',primaryLabel));lane.append(head,main);
