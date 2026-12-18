@@ -30,9 +30,9 @@ test('agreement, title ballot, ambiguity and protected links are evidence only',
  assert.equal(replayBase('gen9natdex-12345'), 'gen9natdex-12345');
 });
 function mock(routes,trace=[]){return async(url,opts)=>{assert.ok(url.startsWith('https://discord.com/api/v10/'));assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');assert.equal(opts.headers['User-Agent'],'DiscordBot (https://laminaapp.org, 1.1)');assert.equal(opts.headers.Authorization,'Bot example-secret-configured');const path=url.slice('https://discord.com/api/v10'.length);trace.push(path);const response=routes[path];if(!response)throw Error('unexpected '+path);return new Response(JSON.stringify(response.body??response),{status:response.status??200});};}
-const urls={bot:'/users/@me',channel:'/channels/'+channel,active:'/guilds/'+guild+'/threads/active',archived:'/channels/'+channel+'/threads/archived/public?limit=25',thread:'/channels/'+thread,messages:'/channels/'+thread+'/messages?limit=100'};
+const urls={bot:'/users/@me',channel:'/channels/'+channel,active:'/guilds/'+guild+'/threads/active',archived:'/channels/'+channel+'/threads/archived/public?limit=25',thread:'/channels/'+thread,messages:'/channels/'+thread+'/messages?limit=100',starter:'/channels/'+channel+'/messages/'+thread};
 test('probe reads only configured channel and allowed public threads',async()=>{
- const trace=[],routes={[urls.bot]:{id:user,bot:true,username:'Lamina'},[urls.channel]:{id:channel,guild_id:guild,type:0,name:'results'},[urls.active]:{threads:[t,{...t,id:other,parent_id:other},{...t,id:id(60),type:12}]},[urls.archived]:{threads:[],has_more:false},[urls.thread]:t,[urls.messages]:[m(100,user,'3 Aaa 2 Bbb 1 Ccc')]};
+ const trace=[],routes={[urls.bot]:{id:user,bot:true,username:'Lamina'},[urls.channel]:{id:channel,guild_id:guild,type:0,name:'results'},[urls.active]:{threads:[t,{...t,id:other,parent_id:other},{...t,id:id(60),type:12}]},[urls.archived]:{threads:[],has_more:false},[urls.thread]:t,[urls.messages]:[m(100,user,'3 Aaa 2 Bbb 1 Ccc')],[urls.starter]:{...m(30,user,'https://replay.pokemonshowdown.com/gen9natdex-123'),channel_id:channel}};
  const proof=await probeConnection(env,c,mock(routes,trace));
  assert.equal(proof.content,'readable');assert.equal(proof.activeThreads,1);assert.ok(!JSON.stringify(proof).includes(env.DISCORD_BOT_TOKEN));
  assert.deepEqual(trace.sort(),Object.keys(routes).sort());
@@ -83,4 +83,59 @@ test('Worker-compatible fetch does not follow redirects or leak transport except
  await assert.rejects(probeConnection(env,c,async()=>{throw Error('transport included '+env.DISCORD_BOT_TOKEN);}),e=>/Worker transport failed/.test(e.message)&&!e.message.includes(env.DISCORD_BOT_TOKEN));
  await assert.rejects(probeConnection({...env,DISCORD_BOT_TOKEN:'Bot example-secret-configured'},c,async()=>{throw Error('must not contact');}),/only the raw bot token/);
  assert.equal(new Request('https://discord.com/api/v10/users/@me',{redirect:'manual'}).redirect,'manual');
+});
+
+
+
+test('existing-message thread captures original replay, explicit vote and agreement',async()=>{
+ const vote='3 - zapdos\n2 - charizard Y\n1 - gastrodon';
+ const replay='gen9championsnatdexdraft-2728308356';
+ const parent={...m(30,user,'||https://replay.pokemonshowdown.com/'+replay+'||'),channel_id:channel};
+ const wrapper={...m(30,user,''),type:21,channel_id:thread,referenced_message:parent};
+ const rows=[m(102,user2,'agreed'),m(101,user,vote),wrapper];
+ const trace=[];
+ const e=await inspectThread(env,c,thread,mock({[urls.thread]:{...t,name:'Match'},[urls.messages]:rows},trace));
+ assert.deepEqual(e.replayIds,[replay]);
+ assert.deepEqual(e.votes.map(v=>v.picks),[['zapdos','charizard Y','gastrodon'],['zapdos','charizard Y','gastrodon']]);
+ assert.equal(e.votes[1].agreement,true);
+ assert.equal(e.starterUnavailable,false);
+ assert.equal(e.visibleMessages,3);
+ assert.deepEqual(trace,[urls.thread,urls.messages]);
+ assert.ok(!JSON.stringify(e).includes('https://replay.'));
+ assert.equal(findVerifiedFixture(e.replayIds,[{replayId:replay,week:'Week 10',home:'Fabel',away:'Hugepaiya'}]).week,'Week 10');
+ // Missing referenced_message is fetched from the configured parent only.
+ const missing={...wrapper};delete missing.referenced_message;
+ const protectedSuffix='a'.repeat(31)+'pw';
+ const fallback={...parent,content:'',embeds:[{url:'https://replay.pokemonshowdown.com/'+replay+'-'+protectedSuffix}]};
+ const trace2=[];
+ const f=await inspectThread(env,c,thread,mock({[urls.thread]:{...t,name:'Match'},[urls.messages]:[...rows.slice(0,2),missing],[urls.starter]:fallback},trace2));
+ assert.deepEqual(f.replayIds,[replay]);
+ assert.equal(f.starterUnavailable,false);
+ assert.ok(!JSON.stringify(f).includes(protectedSuffix));
+ assert.deepEqual(trace2,[urls.thread,urls.messages,urls.starter]);
+});
+
+test('native forum starter, conflicting links, unrelated references and failed parent lookup',async()=>{
+ const url=id=>'https://replay.pokemonshowdown.com/gen9natdex-'+id;
+ const native={...m(30,user,url(123)),channel_id:thread,type:0};
+ const reply={...m(101,user,'3 Aaa 2 Bbb 1 Ccc'),type:19,channel_id:thread,referenced_message:{...m(30,user,url(999)),channel_id:other}};
+ const trace=[];
+ const direct=await inspectThread(env,c,thread,mock({[urls.thread]:t,[urls.messages]:[native,reply]},trace));
+ assert.deepEqual(direct.replayIds,['gen9natdex-123']);
+ assert.equal(direct.starterUnavailable,false);
+ assert.deepEqual(trace,[urls.thread,urls.messages]);
+ const forged={...m(30,user,''),type:21,channel_id:thread,referenced_message:{...m(30,user,url(999)),channel_id:other}};
+ const rows=[forged,{...reply,referenced_message:null},m(102,user,url(456))];
+ const denied=await inspectThread(env,c,thread,mock({[urls.thread]:t,[urls.messages]:rows,[urls.starter]:{status:403,body:{}}}));
+ assert.deepEqual(denied.replayIds,['gen9natdex-456']);
+ assert.equal(denied.starterUnavailable,true);
+ const parent={...m(30,user,url(123)),channel_id:channel};
+ const ambiguous=await inspectThread(env,c,thread,mock({[urls.thread]:t,[urls.messages]:rows,[urls.starter]:parent}));
+ assert.deepEqual(new Set(ambiguous.replayIds),new Set(['gen9natdex-123','gen9natdex-456']));
+ assert.equal(findVerifiedFixture(ambiguous.replayIds,[{replayId:'gen9natdex-123',week:'Week 1',home:'A',away:'B'}]),null);
+ const orphan=await inspectThread(env,c,thread,mock({[urls.thread]:t,[urls.messages]:rows.slice(1),[urls.starter]:{status:404,body:{}}}));
+ assert.equal(orphan.starterUnavailable,false);
+ const mismatch=await inspectThread(env,c,thread,mock({[urls.thread]:t,[urls.messages]:rows,[urls.starter]:{...parent,channel_id:other}}));
+ assert.equal(mismatch.starterUnavailable,true);
+ assert.deepEqual(mismatch.replayIds,['gen9natdex-456']);
 });
