@@ -203,3 +203,46 @@ test('season history retains frozen and legacy metadata without private data or 
   assert.equal((await loadSeasonHistory(db,other,'other@example.test',league)).status,404);
  }finally{f.d.close();}
 });
+
+test('season closure blocks unfinished competition and preserves the old season before creating the next',async()=>{
+ const f=await fixture();try{
+  const {db,d,league,owner,other,email}=f;
+  const {closeSeason}=await import('../worker/lamina-season-rollover.mjs');
+  const {loadSeasonHistory}=await import('../worker/lamina-season-history.mjs');
+  const a=id(),b=id();
+  for(const [requestId,name] of [[a,'Team A'],[b,'Team B']])assert.equal((await mutateSetup(db,league,owner,{action:'add-franchise',requestId,name})).status,201);
+  const p=draft(),saved=await mutateSetup(db,league,owner,p);assert.equal(saved.status,200);
+  const snapshot={settings:{fixture:{rounds:[{week:'1',matches:[{home:'Team A',away:'Team B'}]}]},laminaMvpClosedAt:'2026-12-18',rosters:{'Team A':[],'Team B':[]}}};
+  d.prepare("UPDATE league_seasons SET status='active',data=? WHERE id=? AND league_id=?").run(JSON.stringify(snapshot),p.seasonId,league);
+  const ladderLoader=async()=>({status:200,body:{season:{id:p.seasonId},partialReplayIndex:false,playedMatches:1,unverifiedMatches:0,groups:[{name:'League',standings:[{team:'Team A',rank:1,games:1,wins:1,losses:0,differential:2},{team:'Team B',rank:2,games:1,wins:0,losses:1,differential:-2}]}]}});
+  const payload={action:'close-season',seasonId:p.seasonId,confirm:true};
+  assert.equal((await closeSeason(db,league,other,payload,{ladderLoader})).status,404);
+  assert.equal((await mutateSetup(db,league,owner,draft())).status,409);
+  const incomplete=async()=>({status:200,body:{season:{id:p.seasonId},partialReplayIndex:false,playedMatches:0,unverifiedMatches:1}});
+  assert.equal((await closeSeason(db,league,owner,payload,{ladderLoader:incomplete})).status,409);
+  assert.equal(d.prepare('SELECT count(*) n FROM sbl_season_frozen_snapshots').get().n,0);
+  const old=d.prepare('SELECT data FROM league_seasons WHERE id=?').get(p.seasonId).data;
+  const closed=await closeSeason(db,league,owner,payload,{ladderLoader});assert.equal(closed.status,200,JSON.stringify(closed.body));
+  assert.equal(d.prepare('SELECT status FROM league_seasons WHERE id=?').get(p.seasonId).status,'archived');
+  assert.equal(d.prepare('SELECT data FROM league_seasons WHERE id=?').get(p.seasonId).data,old);
+  const frozen=d.prepare('SELECT * FROM sbl_season_frozen_snapshots WHERE season_id=?').get(p.seasonId);assert.ok(frozen);assert.equal(JSON.parse(frozen.franchise_definitions).length,2);assert.equal(JSON.parse(frozen.effective_trade_rules).salary_cap,120);
+  assert.equal((await closeSeason(db,league,owner,payload,{ladderLoader})).status,409);
+  const history=await loadSeasonHistory(db,owner,email,league);assert.equal(history.body.seasons[0].summary.groups[0].teams[0].team,'Team A');assert.equal(history.body.seasons[0].summary.champion,null);
+  assert.equal((await loadSetup(db,league,owner)).body.suggestedName,'Season 2');
+  const next={...draft(),name:'Season 2'};assert.equal((await mutateSetup(db,league,owner,next)).status,200);
+  const second=d.prepare('SELECT season_key,status FROM league_seasons WHERE id=?').get(next.seasonId);
+  assert.equal(second.season_key,'2');assert.equal(second.status,'draft');
+  assert.equal(d.prepare('SELECT data FROM league_seasons WHERE id=?').get(p.seasonId).data,old);
+  assert.equal(d.prepare('SELECT count(*) n FROM sbl_season_frozen_snapshots').get().n,1);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{f.d.close();}
+});
+test('archive validation blocks queued movements, incomplete finals and partial replay evidence',async()=>{
+ const {validateSeasonClosure}=await import('../worker/lamina-season-rollover.mjs');
+ const base={settings:{fixture:{rounds:[{week:'1',matches:[{home:'A',away:'B'}]}]}}};
+ const verified={partialReplayIndex:false,playedMatches:1,unverifiedMatches:0};
+ assert.equal(validateSeasonClosure(base,verified).matchCount,1);
+ assert.throws(()=>validateSeasonClosure(base,{...verified,partialReplayIndex:true}),/verified results/);
+ const pending=structuredClone(base);pending.settings.laminaPendingMovements=[{id:'x',effectiveAt:'2027-01-01',kind:'manual_trade',operations:[]}];assert.throws(()=>validateSeasonClosure(pending,verified),/scheduled trades/);
+ const finals=structuredClone(base);finals.settings.laminaFinalsConfig={mainDraw:2};assert.throws(()=>validateSeasonClosure(finals,verified),/finals/);
+});

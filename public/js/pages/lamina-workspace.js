@@ -573,7 +573,16 @@ function renderSeasonHistory(root){
   if(!data.seasons?.length&&!data.legacy?.length){p.panel.append(el('p','muted','No historical seasons recorded yet.'));return;}
   for(const [title,items] of [['Past seasons',data.seasons],['Imported legacy seasons',data.legacy]]){
    if(!items?.length)continue;const section=card(title);
-   for(const item of items)section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+   for(const item of items){
+    section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+    if(item.summary){
+     const detail=el('details');detail.append(el('summary','','Final standings'));
+     if(item.summary.champion)detail.append(smallLine('Champion',item.summary.champion));
+     detail.append(smallLine('Verified regular-season matches',String(item.summary.matchCount)));
+     for(const group of item.summary.groups){detail.append(el('h4','',group.name));for(const team of group.teams)detail.append(smallLine(team.rank+'. '+team.team,team.wins+'–'+team.losses+' · Diff '+(team.differential>0?'+':'')+team.differential));}
+     section.panel.append(detail);
+    }
+   }
    p.panel.append(section.panel);
   }
  }).catch(e=>{if(valid())status.textContent=safeMsg(e);});
@@ -1882,11 +1891,11 @@ function renderAdminDraft(root){
  }
  void load();
 }
-function renderFirstSeasonSetup(root){
+function renderFirstSeasonSetup(root,activeSeason=null){
  const league=s.leagueId,generation=s.renderId,scope=currentScope();
  const valid=()=>root.isConnected&&generation===s.renderId&&scope===currentScope()&&league===s.leagueId&&leagueAdminRole()==='owner';
  const endpoint='/api/pilot/admin/setup/'+encodeURIComponent(league);
- const panel=card('Set up your first season','Save your progress without starting a competition.');
+ const panel=activeSeason?card('Close season','Archive the competition only when all results and outstanding league actions have been resolved.'):card('Season setup','Save your progress without starting a competition.');
  const body=el('div','setup-content'),status=el('p','muted small');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  panel.panel.append(body,status);root.append(panel.panel);
  let busy=false;
@@ -1901,7 +1910,7 @@ function renderFirstSeasonSetup(root){
   try{
    const r=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}),result=await r.json();
    if(!r.ok||!result.saved)throw Error(result.error||'Save not confirmed');
-   if(valid()){if(result.activated){location.replace('/lamina-workspace.html?league='+encodeURIComponent(league)+'&view=season');return;}await load();status.textContent='Saved.';}
+   if(valid()){if(result.activated||result.archived){location.replace('/lamina-workspace.html?league='+encodeURIComponent(league)+'&view='+(result.archived?'admin':'season'));return;}await load();status.textContent='Saved.';}
   }catch(e){if(valid())status.textContent=safeMsg(e);}
   finally{busy=false;if(valid())for(const b of enabled)if(b.isConnected)b.disabled=false;}
  }
@@ -1912,7 +1921,7 @@ function renderFirstSeasonSetup(root){
  }
  function paint(data){
   body.replaceChildren();
-  if(!data.editable){body.append(el('p','muted','First-season setup is closed. Existing seasons are managed separately.'));return;}
+  if(!data.editable){body.append(el('p','muted','Season setup is unavailable until existing seasons have been archived and frozen.'));return;}
   const progress=el('div','setup-checklist');
   for(const [done,text] of [[true,'League created'],[!!data.joinCode,'Invitation available'],[data.franchises.length>0,'Franchises added'],[!!data.draft?.rules,'Season rules saved'],[data.draft?.fixture?.status==='ready','Fixtures prepared'],[data.draft?.board?.status==='saved'&&!data.draft.board.issues.length,'Rosters and board ready'],[data.readiness?.franchises>=2&&data.readiness.assigned===data.readiness.franchises,'Coaches assigned']])progress.append(smallLine(text,done?'Complete':'To do'));
   body.append(progress);
@@ -1937,7 +1946,7 @@ function renderFirstSeasonSetup(root){
   franchises.panel.append(add);body.append(franchises.panel);
   const rules=card('Season rules','Draft only. These rules will not affect existing competitions.');
   const f=el('form','setup-form'),d=data.draft,r=d?.rules||{},seasonId=d?.id||crypto.randomUUID();
-  const seasonName=field(f,'Season name','text',d?.name||'Season 1',{required:true,minLength:2,maxLength:80});
+  const seasonName=field(f,'Season name','text',d?.name||data.suggestedName||'Season 1',{required:true,minLength:2,maxLength:80});
   const cap=field(f,'Salary cap / draft budget','number',r.salaryCap??120,{required:true,min:1,max:100000,step:'any'});
   const min=field(f,'Minimum roster size','number',r.minRosterSize??8,{required:true,min:1,max:24});
   const max=field(f,'Maximum roster size','number',r.maxRosterSize??12,{required:true,min:1,max:24});
@@ -1985,12 +1994,19 @@ function renderFirstSeasonSetup(root){
   activation.panel.append(activateForm,el('p','muted small',ready?'All setup checks are ready. The server will validate everything again.':'Complete the setup checks before activation.'));
   body.append(activation.panel);
  }
- void load().catch(e=>{if(valid())status.textContent=safeMsg(e);});
+ if(activeSeason){
+  body.append(smallLine('Active season',activeSeason.seasonName),el('p','muted small','All fixtures must be verified, configured finals completed, MVP voting closed and scheduled movements resolved. Archiving preserves the season and allows you to prepare another one.'));
+  const close=btn('Archive season',()=>{
+   if(window.confirm('Archive '+activeSeason.seasonName+'? This closes the active competition. The archived records will be retained.'))void save({action:'close-season',seasonId:activeSeason.seasonId,confirm:true});
+  },'small-button');
+  body.append(close);
+ }else void load().catch(e=>{if(valid())status.textContent=safeMsg(e);});
 }
 function renderAdmin(root,data){
  const t=data.totals||{};
  root.append(heading('League management',data.role));
  if(leagueAdminRole()==='owner'&&!data.season)renderFirstSeasonSetup(root);
+ if(leagueAdminRole()==='owner'&&data.season)renderFirstSeasonSetup(root,data.season);
  renderParticipationRepair(root,data.repair);
 
  const panels=el('div','card-grid');
