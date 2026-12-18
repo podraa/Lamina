@@ -29,7 +29,7 @@ test('agreement, title ballot, ambiguity and protected links are evidence only',
  const conflict=extractThreadEvidence({...t,name:'votes'},[m(100,user,'3 Aaa 2 Bbb 1 Ccc'),m(101,user,'3 Ccc 2 Bbb 1 Aaa'),m(102,user2,'^')]);assert.equal(conflict.votes.at(-1).picks,null);
  assert.equal(replayBase('gen9natdex-12345'), 'gen9natdex-12345');
 });
-function mock(routes,trace=[]){return async(url,opts)=>{assert.ok(url.startsWith('https://discord.com/api/v10/'));assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');assert.equal(opts.headers.Authorization,'Bot example-secret-configured');const path=url.slice('https://discord.com/api/v10'.length);trace.push(path);const response=routes[path];if(!response)throw Error('unexpected '+path);return new Response(JSON.stringify(response.body??response),{status:response.status??200});};}
+function mock(routes,trace=[]){return async(url,opts)=>{assert.ok(url.startsWith('https://discord.com/api/v10/'));assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');assert.equal(opts.headers['User-Agent'],'DiscordBot (https://laminaapp.org, 1.1)');assert.equal(opts.headers.Authorization,'Bot example-secret-configured');const path=url.slice('https://discord.com/api/v10'.length);trace.push(path);const response=routes[path];if(!response)throw Error('unexpected '+path);return new Response(JSON.stringify(response.body??response),{status:response.status??200});};}
 const urls={bot:'/users/@me',channel:'/channels/'+channel,active:'/guilds/'+guild+'/threads/active',archived:'/channels/'+channel+'/threads/archived/public?limit=25',thread:'/channels/'+thread,messages:'/channels/'+thread+'/messages?limit=100'};
 test('probe reads only configured channel and allowed public threads',async()=>{
  const trace=[],routes={[urls.bot]:{id:user,bot:true,username:'Lamina'},[urls.channel]:{id:channel,guild_id:guild,type:0,name:'results'},[urls.active]:{threads:[t,{...t,id:other,parent_id:other},{...t,id:id(60),type:12}]},[urls.archived]:{threads:[],has_more:false},[urls.thread]:t,[urls.messages]:[m(100,user,'3 Aaa 2 Bbb 1 Ccc')]};
@@ -74,4 +74,13 @@ test('only one exact verified replay may select a fixture',()=>{
  assert.equal(findVerifiedFixture(['gen9natdex-1234','gen9natdex-9999'],[r]),null);
  assert.equal(findVerifiedFixture(['gen9natdex-1234'],[r,{...r,home:'C'}]),null);
  assert.equal(findVerifiedFixture(['gen9natdex-12345'],[r]),null);
+});
+
+test('Worker-compatible fetch does not follow redirects or leak transport exceptions',async()=>{
+ let count=0;
+ await assert.rejects(probeConnection(env,c,async(url,opts)=>{count++;assert.equal(opts.redirect,'manual');return new Response(null,{status:302,headers:{location:'https://example.test/never'}});}),/unexpected redirect \(HTTP 302\)/);
+ assert.equal(count,1);
+ await assert.rejects(probeConnection(env,c,async()=>{throw Error('transport included '+env.DISCORD_BOT_TOKEN);}),e=>/Worker transport failed/.test(e.message)&&!e.message.includes(env.DISCORD_BOT_TOKEN));
+ await assert.rejects(probeConnection({...env,DISCORD_BOT_TOKEN:'Bot example-secret-configured'},c,async()=>{throw Error('must not contact');}),/only the raw bot token/);
+ assert.equal(new Request('https://discord.com/api/v10/users/@me',{redirect:'manual'}).redirect,'manual');
 });

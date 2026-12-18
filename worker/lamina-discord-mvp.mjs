@@ -2,6 +2,8 @@
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const SNOW=/^[1-9][0-9]{16,19}$/;
 const API='https://discord.com/api/v10';
+// Keep the native Worker fetch invocation bound to the global, and never follow a redirect carrying authorization.
+const nativeFetch=(url,options)=>globalThis.fetch(url,options);
 const key='discordMvpConnection';
 const kinds=new Set([0,5,15,16]);
 const publicThreads=new Set([10,11]);
@@ -15,10 +17,21 @@ const validConfig=x=>validId(x?.guildId)&&validId(x?.channelId);
 class DiscordError extends Error {
  constructor(stage,reason){super(reason);this.stage=stage;}
 }
-async function discordGet(env,path,stage,fetcher=fetch){
+async function discordGet(env,path,stage,fetcher=nativeFetch){
  if(!tokenReady(env))throw new DiscordError('token','Add the DISCORD_BOT_TOKEN secret to this Worker first.');
+ const token=env.DISCORD_BOT_TOKEN.trim();
+ if(/[\x00-\x20\x7f]/.test(token)||/^["']|["']$/.test(token))throw new DiscordError('token','Save only the raw bot token, without Bot, Bearer, spaces or quotation marks.');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
  let r;
- try{r=await fetcher(API+path,{method:'GET',headers:{Authorization:'Bot '+env.DISCORD_BOT_TOKEN.trim(),Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});}catch{throw new DiscordError(stage,'Discord could not be reached. Try again.');}
+ try{
+  // redirect:error is not supported by our current Worker compatibility date.
+  // Manual mode makes redirect responses visible without ever sending the token to a redirect target.
+  r=await fetcher(API+path,{method:'GET',headers:{Authorization:'Bot '+token,Accept:'application/json','User-Agent':'DiscordBot (https://laminaapp.org, 1.1)'},redirect:'manual',signal:controller.signal});
+ }catch(e){
+  // Do not echo arbitrary exception messages, which can contain request headers or token material.
+  throw new DiscordError(stage,controller.signal.aborted||e?.name==='AbortError'||e?.name==='TimeoutError'?'Discord did not respond within the request deadline. Retry shortly.':'Worker transport failed before Discord returned an HTTP response. Retry; if it persists, check Worker outbound access.');
+ }finally{clearTimeout(timer);}
+ if(r.status>=300&&r.status<400)throw new DiscordError(stage,'Discord returned an unexpected redirect (HTTP '+r.status+'). The bot token was not forwarded.');
  if(!r.ok){
   const reason=r.status===401?'Discord rejected the bot token. Check the Worker secret.':r.status===403?'Bot permission denied. Check View Channel and Read Message History.':r.status===404?'Discord resource not found or not visible to the bot.':r.status===429?'Discord rate limit reached. Wait and retry.':'Discord request failed (HTTP '+r.status+').';
   throw new DiscordError(stage,reason);
@@ -78,7 +91,7 @@ async function channelCheck(env,c,fetcher){
  if(ch?.id!==c.channelId||ch.guild_id!==c.guildId||!kinds.has(ch.type))throw new DiscordError('channel','The configured results channel is not a supported channel in this server.');
  return {bot:noLinks(bot.username),channel:noLinks(ch.name),channelType:ch.type};
 }
-export async function listThreads(env,c,{before=null,fetcher=fetch}={}){
+export async function listThreads(env,c,{before=null,fetcher=nativeFetch}={}){
  if(!validConfig(c))throw new DiscordError('configuration','Invalid Discord connection.');
  if(before!==null&&(typeof before!=='string'||before.length>40||!Number.isFinite(Date.parse(before))))throw new DiscordError('archive','Invalid archive cursor.');
  const paths=['/channels/'+c.channelId+'/threads/archived/public?limit=25'+(before?'&before='+encodeURIComponent(before):'')];
@@ -91,7 +104,7 @@ export async function listThreads(env,c,{before=null,fetcher=fetch}={}){
  const next=archived.has_more===true&&typeof cursor==='string'&&Number.isFinite(Date.parse(cursor))&&cursor!==before?cursor:null;
  return {threads:[...new Map([...active.slice(0,50),...rows].map(t=>[t.id,threadSummary(t)])).values()],activeCount:active.length,archiveCount:rows.length,next,limited:active.length>50||archived.has_more===true&&!next};
 }
-export async function inspectThread(env,c,threadId,fetcher=fetch){
+export async function inspectThread(env,c,threadId,fetcher=nativeFetch){
  if(!validConfig(c)||!validId(threadId))throw new DiscordError('thread','Invalid results thread.');
  const t=await discordGet(env,'/channels/'+threadId,'thread',fetcher);
  if(t.id!==threadId||!threadAllowed(t,c))throw new DiscordError('thread','This thread is not a public thread in the configured results channel.');
@@ -99,7 +112,7 @@ export async function inspectThread(env,c,threadId,fetcher=fetch){
  if(!Array.isArray(messages))throw new DiscordError('messages','Discord returned an invalid message list.');
  return {thread:threadSummary(t),...extractThreadEvidence(t,messages)};
 }
-export async function probeConnection(env,c,fetcher=fetch){
+export async function probeConnection(env,c,fetcher=nativeFetch){
  if(!validConfig(c))throw new DiscordError('configuration','Enter valid server and results channel IDs.');
  const info=await channelCheck(env,c,fetcher);
  const list=await listThreads(env,c,{fetcher});
@@ -162,7 +175,7 @@ async function verifiedFixture(env,u,leagueId,evidence){
  if(!mvpWritesEnabled(env)||!await auditReady(env.AUTH_DB)||!await policyReady(env.AUTH_DB))return {reason:'MVP writes or required audit schema are unavailable.'};
  return {match:{seasonId:view.body.season.id,week:found.week,home:found.home,away:found.away,candidates:found.candidates,coachSlots:found.coachSlots.map(({franchise,label,eligible,ballotPresent})=>({franchise,label,eligible,ballotPresent}))}};
 }
-export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScope=authorize,fetcher=fetch}={}){
+export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScope=authorize,fetcher=nativeFetch}={}){
  if(env.AUTH_PILOT_ENABLED!=='true')return reply(404,{error:'Not found'});
  const url=new URL(request.url),leagueId=url.pathname.match(/^\/api\/pilot\/admin\/discord-mvp\/([^/]+)$/)?.[1];
  if(!UUID.test(leagueId||''))return reply(400,{error:'Invalid league'});
