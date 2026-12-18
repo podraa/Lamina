@@ -5,7 +5,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
-const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters',draft:'Draft','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
+const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters',draft:'Draft','draft-room':'Draft room','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
 const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,adminAccess:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
 const htmlText=x=>x==null?'':String(x);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=htmlText(text);return n;};
@@ -278,7 +278,8 @@ function installMobileNavigation(){
    if(dialog.open)return;body.replaceChildren();
    section('League',[
      ['League overview',nav('home'),'Current league summary'],
-     ['Teams',nav('rosters'),'Rosters, Free Agency and transactions']
+     ['Teams',nav('rosters'),'Rosters, Free Agency and transactions'],
+     ['Draft room',nav('draft-room'),'Live draft, board and personal queue']
    ]);
    section('Account',[
      ['Appearance',$('themePickerButton'),'Change colour theme'],
@@ -329,7 +330,7 @@ async function refreshView(force=false){
  const sameLeague=root.dataset.league===league;
  const previousView=root.dataset.view;
  if(!sameLeague)root.replaceChildren();
- const cached=!force&&cacheable(view)?renderedViews.get(view):null;
+ const cached=!force&&view!=='draft-room'&&cacheable(view)?renderedViews.get(view):null;
  if(cached){
    root.inert=true;
    await transitions.swap(()=>{
@@ -346,6 +347,7 @@ async function refreshView(force=false){
  const finish=()=>{if(id===s.renderId){root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');}};
  if(!s.leagueId){root.replaceChildren();finish();childrenEmpty(root,'Sign in to see your league.','Sign in with your activated league account.').append(link('Sign in','/auth-pilot.html','primary-action'));return;}
  if(view==='settings'){root.replaceChildren();renderSettings(root);root.dataset.view=view;root.dataset.league=league;finish();note('');return;}
+ if(view==='draft-room'){root.replaceChildren();root.dataset.view=view;root.dataset.league=league;finish();note('');const scope=currentScope();window.LaminaDraftRoom.render(root,{league,valid:()=>root.isConnected&&scope===currentScope()&&s.view==='draft-room'&&s.renderId===id,preview:()=>s.userPreview,icon,onHistory:()=>setView('season'),onSetup:()=>setView('admin'),onSaved:()=>{readCache.clear();renderedViews.clear();}});return;}
  if(view==='admin'&&!canLeagueAdmin()||view==='site-admin'&&!canSiteAdmin()){
    root.replaceChildren();finish();childrenEmpty(root,'Administrative access unavailable.','Your account does not have the required active role in this league.');return;
  }
@@ -1941,7 +1943,7 @@ function renderFirstSeasonSetup(root,activeSeason=null){
   if(data.readiness?.ownerAssigned)franchises.panel.append(el('p','muted small','You already have a franchise. Other coaches can claim available teams using your invitation.'));
   else franchises.panel.append(el('p','muted small','Playing in your own league? Claim an available franchise here, or remain a non-playing commissioner.'));
   const add=el('form','setup-form'),name=field(add,'Franchise name','text','',{required:true,minLength:2,maxLength:80}),conference=field(add,'Conference (optional)','text','',{maxLength:40});
-  const addButton=btn('Add franchise',()=>{},'primary-action');addButton.type='submit';add.append(addButton);
+  const addButton=btn('Add franchise',()=>{},'primary-action');addButton.type='submit';addButton.disabled=!!data.draft?.roomStatus;add.append(addButton);
   let requestId=null,lastName=null;add.addEventListener('submit',e=>{e.preventDefault();const key=JSON.stringify([name.value,conference.value]);if(key!==lastName){requestId=crypto.randomUUID();lastName=key;}void save({action:'add-franchise',requestId,name:name.value,conference:conference.value});});
   franchises.panel.append(add);body.append(franchises.panel);
   const rules=card('Season rules','Draft only. These rules will not affect existing competitions.');
@@ -1952,7 +1954,7 @@ function renderFirstSeasonSetup(root,activeSeason=null){
   const max=field(f,'Maximum roster size','number',r.maxRosterSize??12,{required:true,min:1,max:24});
   const team=field(f,'Team trade limit','number',r.teamTradeLimit??0,{required:true,min:0,max:100000});
   const free=field(f,'Free Agency trade limit','number',r.freeAgencyTradeLimit??0,{required:true,min:0,max:100000});
-  const submit=btn(d?'Save rules':'Save draft season',()=>{},'primary-action');submit.type='submit';f.append(submit);
+  const submit=btn(d?'Save rules':'Save draft season',()=>{},'primary-action');submit.type='submit';submit.disabled=!!d?.roomStatus;f.append(submit);
   f.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-draft',seasonId,revision:d?.revision??null,name:seasonName.value,salaryCap:Number(cap.value),minRosterSize:Number(min.value),maxRosterSize:Number(max.value),teamTradeLimit:Number(team.value),freeAgencyTradeLimit:Number(free.value)});});
   rules.panel.append(f,el('p','muted small','Save the rules before preparing your fixtures.'));body.append(rules.panel);
   const fixture=card('Draft fixtures','Choose a league-wide round robin, or conference play followed by inter-conference matches.');
@@ -1978,13 +1980,15 @@ function renderFirstSeasonSetup(root,activeSeason=null){
   else{
    const form=el('form','setup-board-form'),label=el('label','filter-field'),area=el('textarea');area.rows=10;area.maxLength=300000;area.required=true;area.value=d.board?.text||'';area.placeholder="Pokémon\tPoints\tFranchise\nPikachu\t5\tTeam A\nEevee\t3\t";
    area.setAttribute('aria-label','Draftboard and roster spreadsheet rows');label.append(el('span','','Board rows'),area);
-   const saveBoard=btn('Validate and save board',()=>{},'primary-action');saveBoard.type='submit';form.append(label,saveBoard);
+   const saveBoard=btn('Validate and save board',()=>{},'primary-action');saveBoard.type='submit';saveBoard.disabled=!!d?.roomStatus;form.append(label,saveBoard);
    form.addEventListener('submit',e=>{e.preventDefault();void save({action:'save-board',seasonId:d.id,revision:d.revision,board:area.value});});
    board.panel.append(form);
    if(d.board?.status==='stale')board.panel.append(el('p','alert','Franchises or rules changed. Re-save the board.'));
    if(d.board?.status==='saved'){board.panel.append(smallLine('Board Pokémon',String(d.board.count)));for(const issue of d.board.issues)board.panel.append(el('p','alert',issue));}
   }
   body.append(board.panel);
+  const liveDraft=card('Live draft',d?.roomStatus==='completed'?'The official draft has been completed. Review the initial rosters before activation.':'Optional: run the draft here instead of importing all completed rosters.');
+  const openDraft=btn(d?.roomStatus==='completed'?'View completed draft':'Open draft room',()=>setView('draft-room'),'primary-action');openDraft.disabled=!d?.rules||d.board?.status!=='saved';liveDraft.panel.append(openDraft);body.append(liveDraft.panel);
   const activation=card('Start your season','Publish the reviewed fixtures, initial rosters and Free Agency board together.');
   const ready=data.readiness?.activationAvailable===true;
   activation.panel.append(smallLine('Assigned franchises',String(data.readiness?.assigned??0)+' / '+String(data.readiness?.franchises??0)),smallLine('Saved rules',data.readiness?.rulesReady?'Ready':'Required'),smallLine('Fixture draft',data.readiness?.fixturesReady?'Ready':'Required'),smallLine('Draft board and rosters',d?.board?.status==='saved'&&!d.board.issues.length?'Ready':'Required'));

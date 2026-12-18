@@ -11,7 +11,7 @@ async function fixture(){
  for(const p of ['001_staging_schema.sql','002_auth_pilot_schema.sql','004_account_access.sql','008_league_permissions.sql'])d.exec(readFileSync(new URL('../d1/'+p,import.meta.url),'utf8'));
  const owner=id(),other=id(),league=id(),foreign=id(),email='owner@example.test';
  for(const [u,e] of [[owner,email],[other,'other@example.test']])d.prepare('INSERT INTO legacy_auth_users(id,email) VALUES (?,?)').run(u,e);
- const db={prepare(sql){const bind=(...args)=>({sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}});return{bind,...bind()};},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>({meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
+ const db={prepare(sql){const bind=(...args)=>({sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}});return{bind,...bind()};},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>(/^\s*SELECT\b/i.test(s.sql)?{results:d.prepare(s.sql).all(...s.args),meta:{changes:0}}:{meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
  assert.equal((await createLeague(db,owner,{requestId:league,name:'First league'})).status,201);
  assert.equal((await createLeague(db,other,{requestId:foreign,name:'Other league'})).status,201);
  return {d,db,owner,other,league,foreign,email};

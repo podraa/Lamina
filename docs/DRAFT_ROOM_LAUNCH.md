@@ -1,0 +1,8 @@
+# Draft room launch
+- The owner creates a league, creates franchises and assigns one active coach per franchise, saves season rules and uploads a current draftboard in **League setup**.
+- Open **Draft room**, choose a snake or linear order and number of rounds, save configuration, and start. An owner records picks, skips turns, finishes teams that already meet their minimum roster size, and can undo the last action. No picks are automatic.
+- Coaches can edit only their own ordered queue. Spectator view is read-only and hides queues and controls; league membership is still required. League admins cannot inspect other queues or impersonate the commissioner.
+- Complete the draft only once all rosters meet the league caps and sizes. This writes official draft history and the final setup roster snapshot together. Return to setup, generate fixtures if needed, and activate the season. Existing imported-roster setup remains available if a live draft is not configured.
+- Rules, franchises and board remain frozen during a configured/live/completed draft. Cancel the configuration before start if these need editing. Undo actions to correct an in-progress draft. Completed history cannot be undone in the draft room.
+- No D1 schema migration is required. The existing D1 tables and the season setup JSON remain authoritative. Set `LAMINA_DRAFT_ROOM_ENABLED=false` to disable the room endpoint in an emergency.
+- Before launch, use a separate test league with owner, coach and spectator accounts. Test account recovery, league invitation/approval, the full draft, season activation, a replay import, and league isolation without mutating an existing league.

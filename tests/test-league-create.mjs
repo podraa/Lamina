@@ -10,7 +10,7 @@ function fixture({migrate=true}={}){
  for(const p of ['001_staging_schema.sql','002_auth_pilot_schema.sql','004_account_access.sql',...(migrate?['008_league_permissions.sql']:[])])d.exec(readFileSync(new URL('../d1/'+p,import.meta.url),'utf8'));
  const owner=id(),other=id(),email='owner@example.test',otherEmail='other@example.test';
  for(const [u,e] of [[owner,email],[other,otherEmail]])d.prepare('INSERT INTO legacy_auth_users(id,email) VALUES (?,?)').run(u,e);
- const db={prepare(sql){return{bind(...args){return{sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}}}}},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>({meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
+ const db={prepare(sql){return{bind(...args){return{sql,args,async first(){return d.prepare(sql).get(...args)||null},async all(){return{results:d.prepare(sql).all(...args)}}}}}},async batch(stmts){d.exec('BEGIN IMMEDIATE');try{const out=stmts.map(s=>(/^\s*SELECT\b/i.test(s.sql)?{results:d.prepare(s.sql).all(...s.args),meta:{changes:0}}:{meta:{changes:Number(d.prepare(s.sql).run(...s.args).changes)}}));d.exec('COMMIT');return out;}catch(e){d.exec('ROLLBACK');throw e;}}};
  return {d,db,owner,other,email,otherEmail};
 }
 test('creation produces exactly one owner, audit, private invite and no implicit season',async()=>{
