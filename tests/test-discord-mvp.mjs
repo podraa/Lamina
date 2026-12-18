@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {parseMvpVote,replayBase,extractThreadEvidence,findVerifiedFixture,listThreads,inspectThread,probeConnection,saveConnection,handleDiscordMvp} from '../worker/lamina-discord-mvp.mjs';
+const id=n=>'600534112972963'+String(n).padStart(3,'0');
+const guild=id(10),channel=id(20),thread=id(30),other=id(40),user=id(51),user2=id(52);
+const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',league2='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const env={AUTH_PILOT_ENABLED:'true',DISCORD_BOT_TOKEN:'example-secret-configured'};
+const c={guildId:guild,channelId:channel};
+const t={id:thread,type:11,guild_id:guild,parent_id:channel,owner_id:user,name:'3. Samurott 2. Incin 1. Bisharp',thread_metadata:{archived:false,archive_timestamp:'2026-12-18T00:00:00.000Z'}};
+const m=(n,author,content)=>({id:id(n),author:{id:author,username:author===user?'Coach A':'Coach B'},content});
+test('all screenshot ballot formats parse without guessing aliases',()=>{
+ const cases=[
+  ['3. Samurott 2. Incin 1. Bisharp',['Samurott','Incin','Bisharp']],
+  ['3 - zapdos\n2 - charizard Y\n1 - gastrodon',['zapdos','charizard Y','gastrodon']],
+  ['3. ribombee 2. iron jugulis 1. toxtricity',['ribombee','iron jugulis','toxtricity']],
+  ['3. gren - 2. Gouging - 1.quaq',['gren','Gouging','quaq']],
+  ['3: Gren\n2: QuaQ\n1: Tapu Lele’s Psychic Terrain',['Gren','QuaQ','Tapu Lele’s Psychic Terrain']],
+  ['3 Skele 2 Corv 1 Arctozolt',['Skele','Corv','Arctozolt']]
+ ];
+ for(const [text,picks] of cases)assert.deepEqual(parseMvpVote(text),picks,text);
+ for(const text of ['agreed','3 Pikachu 2 Pikachu 1 Raichu','3 x 2 y','3 a 2 b 1 https://example.test','2 x 3 y 1 z'])assert.equal(parseMvpVote(text),null);
+});
+test('agreement, title ballot, ambiguity and protected links are evidence only',()=>{
+ const url='https://replay.pokemonshowdown.com/gen9championsnatdexdraft-2728267899-'+ 'a'.repeat(31)+'pw';
+ const e=extractThreadEvidence(t,[m(104,user2,'Works for me'),m(102,user,url),m(103,user,'3 Samurott 2 Incin 1 Bisharp')]);
+ assert.deepEqual(e.replayIds,['gen9championsnatdexdraft-2728267899']);
+ assert.equal(e.votes[0].source,'thread title');assert.equal(e.votes.at(-1).agreement,true);assert.deepEqual(e.votes.at(-1).picks,['Samurott','Incin','Bisharp']);assert.ok(!JSON.stringify(e).includes('a'.repeat(31)));
+ const conflict=extractThreadEvidence({...t,name:'votes'},[m(100,user,'3 Aaa 2 Bbb 1 Ccc'),m(101,user,'3 Ccc 2 Bbb 1 Aaa'),m(102,user2,'^')]);assert.equal(conflict.votes.at(-1).picks,null);
+ assert.equal(replayBase('gen9natdex-12345'), 'gen9natdex-12345');
+});
+function mock(routes,trace=[]){return async(url,opts)=>{assert.ok(url.startsWith('https://discord.com/api/v10/'));assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');assert.equal(opts.headers.Authorization,'Bot example-secret-configured');const path=url.slice('https://discord.com/api/v10'.length);trace.push(path);const response=routes[path];if(!response)throw Error('unexpected '+path);return new Response(JSON.stringify(response.body??response),{status:response.status??200});};}
+const urls={bot:'/users/@me',channel:'/channels/'+channel,active:'/guilds/'+guild+'/threads/active',archived:'/channels/'+channel+'/threads/archived/public?limit=25',thread:'/channels/'+thread,messages:'/channels/'+thread+'/messages?limit=100'};
+test('probe reads only configured channel and allowed public threads',async()=>{
+ const trace=[],routes={[urls.bot]:{id:user,bot:true,username:'Lamina'},[urls.channel]:{id:channel,guild_id:guild,type:0,name:'results'},[urls.active]:{threads:[t,{...t,id:other,parent_id:other},{...t,id:id(60),type:12}]},[urls.archived]:{threads:[],has_more:false},[urls.thread]:t,[urls.messages]:[m(100,user,'3 Aaa 2 Bbb 1 Ccc')]};
+ const proof=await probeConnection(env,c,mock(routes,trace));
+ assert.equal(proof.content,'readable');assert.equal(proof.activeThreads,1);assert.ok(!JSON.stringify(proof).includes(env.DISCORD_BOT_TOKEN));
+ assert.deepEqual(trace.sort(),Object.keys(routes).sort());
+ const list=await listThreads(env,c,{fetcher:mock(routes)});assert.deepEqual(list.threads.map(x=>x.id),[thread]);
+ await assert.rejects(inspectThread(env,c,other,mock({['/channels/'+other]:{...t,id:other,parent_id:other}})),/not a public thread/);
+});
+test('invalid token, permission errors and guild mismatch fail closed',async()=>{
+ await assert.rejects(probeConnection(env,c,mock({[urls.bot]:{status:401,body:{reason:'secret'}}})),/rejected the bot token/);
+ await assert.rejects(probeConnection(env,c,mock({[urls.bot]:{id:user,bot:true,username:'Lamina'},[urls.channel]:{id:channel,guild_id:other,type:0}})),/not a supported channel/);
+});
+test('auth gate rejects anonymous and non-admin before outbound requests',async()=>{
+ const req=new Request('https://laminaapp.org/api/pilot/admin/discord-mvp/'+league);
+ const options={authorizeScope:async()=>null,fetcher:()=>{throw Error('must not fetch');}};
+ assert.equal((await handleDiscordMvp(req,env,null,async()=>null,options)).status,401);
+ const session=async()=>({session:{id:'session'},user:{id:user,email:'a@example.test'}});
+ assert.equal((await handleDiscordMvp(req,env,null,session,options)).status,403);
+ const good=await handleDiscordMvp(req,env,null,session,{...options,authorizeScope:async()=>({id:league,state:'{}'})});
+ assert.equal(good.status,200);assert.deepEqual(await good.json(),{leagueId:league,tokenConfigured:true,connection:null,readOnly:true});
+});
+test('connection is scoped, preserves state and uses persisted audit rather than change counts',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ try{
+  sql.exec("CREATE TABLE leagues(id TEXT PRIMARY KEY,name TEXT,status TEXT,state TEXT,updated_at TEXT);CREATE TABLE league_members(league_id TEXT,user_id TEXT,status TEXT);CREATE TABLE site_admins(user_id TEXT,status TEXT,role TEXT);CREATE TABLE admin_logs(admin_id TEXT,action_type TEXT,message TEXT,metadata TEXT,league_id TEXT);");
+  for(const l of [league,league2]){sql.prepare("INSERT INTO leagues VALUES(?,'league','active','{\"unrelated\":42}',NULL)").run(l);sql.prepare("INSERT INTO league_members VALUES(?,?,'active')").run(l,user);}
+  sql.prepare("INSERT INTO site_admins VALUES(?,'active','admin')").run(user);
+  const db={prepare(q){return{bind(...args){return{first:async()=>sql.prepare(q).get(...args)||null,run:async()=>{sql.prepare(q).run(...args);return{meta:{changes:0}};}};}};},async batch(stmts){sql.exec('BEGIN');try{for(const s of stmts)await s.run();sql.exec('COMMIT');return [];}catch(e){sql.exec('ROLLBACK');throw e;}}};
+  const scope=l=>sql.prepare('SELECT * FROM leagues WHERE id=?').get(l);
+  const before=scope(league),saved=await saveConnection(db,before,user,c);assert.equal(saved.channelId,channel);assert.equal(JSON.parse(scope(league).state).unrelated,42);
+  assert.equal(await saveConnection(db,scope(league2),user,c),null);
+  assert.equal(await saveConnection(db,before,user,{guildId:guild,channelId:other}),null);
+  assert.equal(await saveConnection(db,scope(league2),user2,{guildId:guild,channelId:other}),null);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM admin_logs').get().n,1);
+ }finally{sql.close();}
+});
+
+test('only one exact verified replay may select a fixture',()=>{
+ const r={week:'Week 1',home:'A',away:'B',replayId:'gen9natdex-1234-'+ 'a'.repeat(31)+'pw'};
+ assert.equal(findVerifiedFixture(['gen9natdex-1234'],[r]),r);
+ assert.equal(findVerifiedFixture(['gen9natdex-1234','gen9natdex-9999'],[r]),null);
+ assert.equal(findVerifiedFixture(['gen9natdex-1234'],[r,{...r,home:'C'}]),null);
+ assert.equal(findVerifiedFixture(['gen9natdex-12345'],[r]),null);
+});

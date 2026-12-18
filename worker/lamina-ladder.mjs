@@ -216,8 +216,8 @@ async function participants(db,leagueId,seasonId){
  ORDER BY f.name LIMIT 200`).bind(seasonId,leagueId).all();
  return out.results||[];
 }
-export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=false,includeElo=false}={}){
- if(includeElo&&!(await siteAdminFor(db,userId)).isSiteAdmin)return {status:403,body:{error:'Site admin access required'}};
+export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=false,includeElo=false,includeMvpReplayEvidence=false}={}){
+ if((includeElo||includeMvpReplayEvidence)&&!(await siteAdminFor(db,userId)).isSiteAdmin)return {status:403,body:{error:'Site admin access required'}};
  const access=await loadPilotLeague(db,userId,email,leagueId);
  if(access.status!==200)return access;
  const season=await db.prepare(`SELECT id AS seasonId,name AS seasonName,data AS seasonData
@@ -241,7 +241,7 @@ export async function loadLadder(db,userId,email,leagueId,{includeMvpCandidates=
  });
  const model=buildCoachElo({...projected,partialReplayIndex:replay.partial},fixture,history,people,verified);
  return {status:200,body:{league:scope,season:{id:season.seasonId,name:season.seasonName},readOnly:true,
-    ...projected,...publicEloProjection(model,includeElo),partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
+    ...projected,...publicEloProjection(model,includeElo),...(includeMvpReplayEvidence?{mvpReplayEvidence:coachEvidence.map(({week,home,away,replayId})=>({week,home,away,replayId}))}:{}),partialReplayIndex:replay.partial,source:'cloudflare-d1-staging'}};
 }
 export async function handlePilotLadder(request,env,ctx,getSession){
  if(request.method!=='GET')return reply(405,{error:'Method not allowed'});

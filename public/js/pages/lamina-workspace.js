@@ -2680,6 +2680,111 @@ function renderSiteMvpSetup(root,data){
    try{const r=await fetch('/api/pilot/admin/mvp-setup',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-confirm':'install-mvp-schema'},body:'{}'});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Setup not confirmed');await refreshView(true);note('MVP schema installed.');}catch(err){note('MVP setup failed: '+safeMsg(err),true);}finally{button.disabled=false;}
  }));}
  root.append(setup.panel);
+ renderDiscordMvp(root);
+}
+function renderDiscordMvp(root){
+ if(!canSiteAdmin())return;
+ const league=s.leagueId,scope=currentScope(),id=s.renderId,endpoint='/api/pilot/admin/discord-mvp/'+encodeURIComponent(league);
+ const valid=()=>root.isConnected&&canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&s.subview==='mvp-setup';
+ const p=card('Discord MVP connection','Connect this league’s results channel and preview coach votes. No ballots are changed by scanning.');
+ const token=el('p','small muted','Checking Worker secret…'),status=el('p','small muted'),proof=el('div'),threads=el('div'),evidence=el('div');
+ const form=el('div','mvp-private-body');
+ const field=(label,placeholder)=>{const row=el('label','');const input=el('input');input.type='text';input.inputMode='numeric';input.autocomplete='off';input.placeholder=placeholder;input.setAttribute('aria-label',label);row.append(el('span','',label),input);form.append(row);return input;};
+ const guild=field('Discord server ID','Copy server ID'),channel=field('Results channel ID','Copy channel ID');
+ let connected=null,busy=false,configured=false;
+ const actions=el('div','mvp-private-tabs'),connect=btn('Connect',()=>void save(),'primary-action'),check=btn('Check connection',()=>void runCheck(),'small-button'),scan=btn('Scan match threads',()=>void loadThreads(),'small-button');
+ actions.append(connect,check,scan);form.append(actions,status,proof,threads,evidence);p.panel.append(token,form);root.append(p.panel);
+ const setBusy=state=>{busy=state;connect.disabled=state||!configured;check.disabled=state||!configured||!connected;scan.disabled=state||!configured||!connected;guild.disabled=state;channel.disabled=state;for(const b of threads.querySelectorAll('button'))b.disabled=state;};
+ function setStatus(t,err=false){if(!valid())return;status.className=err?'alert':'small muted';status.textContent=t;}
+ async function call(payload){
+  const r=await fetch(endpoint,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:payload?{'content-type':'application/json'}:{accept:'application/json'},body:payload?JSON.stringify(payload):undefined});
+  let x;try{x=await r.json();}catch{throw Error('Discord service returned an unexpected response');}
+  if(!r.ok)throw Error((x.stage?x.stage+': ':'')+(x.error||'Discord service unavailable'));
+  if(x.leagueId!==league)throw Error('Discord connection scope changed');
+  return x;
+ }
+ function drawProof(x){
+  proof.replaceChildren(smallLine('Bot',x.bot||'Connected'),smallLine('Results channel','#'+x.channel),smallLine('Active public threads',String(x.activeThreads)),smallLine('Archived threads (first page)',String(x.archivedThreads)),smallLine('Message content',x.content==='readable'?'Readable':x.content==='empty_or_intent_disabled'?'Empty; check Message Content Intent':x.content==='no_messages'?'No messages in sample':'Not yet verified'));
+ }
+ function showConnection(c){connected=c;guild.value=c?.guildId||'';channel.value=c?.channelId||'';connect.textContent=c?'Update connection':'Connect';}
+ async function save(){
+  if(busy||!valid())return;
+  const g=guild.value.trim(),c=channel.value.trim();
+  if(!/^[1-9][0-9]{16,19}$/.test(g)||!/^[1-9][0-9]{16,19}$/.test(c)){setStatus('Enter the Discord server and channel IDs.',true);return;}
+  if(!confirm('Connect this results channel to '+s.leagueName+'? The bot will only read its match threads. No votes will be imported.'))return;
+  setBusy(true);setStatus('Checking Discord permissions…');
+  try{const x=await call({action:'connect',guildId:g,channelId:c,confirm:true});if(!valid())return;showConnection(x.connection);drawProof(x.proof);threads.replaceChildren();evidence.replaceChildren();setStatus('Connection saved. Scan match threads to review the available votes.');}
+  catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+ }
+ async function runCheck(){
+  if(busy||!valid())return;
+  setBusy(true);setStatus('Checking Discord…');
+  try{const x=await call({action:'check'});if(!valid())return;drawProof(x.proof);setStatus('Bot and channel access verified.');}catch(e){proof.replaceChildren();setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+ }
+ async function loadThreads(before=null){
+  if(busy||!valid())return;
+  setBusy(true);setStatus('Loading public match threads…');evidence.replaceChildren();
+  try{const x=await call({action:'threads',before});if(!valid())return;threads.replaceChildren(el('h3','','Match threads'),el('p','small muted',x.threads.length+' threads on this page'+(x.limited?' (limited list)':'')+'. Select a thread to preview its vote evidence.'));
+   for(const t of x.threads){const b=btn('',()=>void inspect(t.id),'mvp-inbox-row');b.append(el('strong','',t.title),el('small','muted',t.archived?'Archived · Inspect':'Active · Inspect'));threads.append(b);}
+   if(x.next)threads.append(btn('Older archived threads',()=>void loadThreads(x.next),'small-button'));
+   if(before)threads.append(btn('Back to newest threads',()=>void loadThreads(),'small-button'));
+   setStatus('Thread scan complete. No ballots modified.');
+  }catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+ }
+ async function inspect(threadId){
+  if(busy||!valid())return;
+  setBusy(true);evidence.replaceChildren();setStatus('Reading thread evidence…');
+  try{const x=await call({action:'inspect',threadId});if(!valid())return;
+   const e=x.evidence;const d=card(e.thread.title,'Review the source, coach and exact Pokémon forms. Recording requires explicit confirmation and never replaces a saved vote.');
+   d.panel.append(el('p','small muted',e.visibleMessages+' messages reviewed'+(e.partial?' · Older messages were not scanned.':'')+(e.contentAvailable?'':' · No readable message content found.')));
+   for(const r of x.replays)d.panel.append(smallLine(r.id,r.status==='recorded'?'Current-season replay recorded':r.status==='ambiguous'?'Ambiguous stored replay':'Not recorded in active season'));
+   if(!x.replays.length)d.panel.append(el('p','alert','No Showdown replay link found in the scanned evidence.'));
+   if(!e.votes.length)d.panel.append(el('p','muted','No explicit 3/2/1 votes or agreement messages found.'));
+   const match=x.fixture?.match;
+   if(match)d.panel.append(el('p','',mvpWeek(match.week)+' · '+match.home+' vs '+match.away));
+   else d.panel.append(el('p','small muted',x.fixture?.reason||'Verified fixture unavailable; inspect manually.'));
+   for(const v of e.votes){
+    const row=el('section','mvp-private-slot');row.append(el('strong','',v.author),el('small','muted',v.source+(v.agreement?' · Confirm agreement and coach identity':' · Confirm coach and exact Pokémon forms')));
+    if(v.picks)for(const [i,name] of v.picks.entries())row.append(smallLine(String(3-i)+' points',name));
+    else row.append(el('p','alert','Agreement has no unique preceding ballot.'));
+    if(match&&v.picks){
+     const fields=el('div','mvp-private-body'),slot=el('select');
+     slot.setAttribute('aria-label','Confirm coach for '+v.author);
+     const option=(select,label,value)=>{const o=el('option','',label);o.value=value;select.append(o);return o;};
+     option(slot,'Select the coach represented by '+v.author,'');
+     for(const coach of match.coachSlots){const o=option(slot,coach.label+' · '+coach.franchise+(coach.ballotPresent?' (vote already saved)':''),coach.franchise);o.disabled=!coach.eligible||coach.ballotPresent;}
+     fields.append(slot);
+     const norm=x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,'');
+     const suggest=raw=>{const k=norm(raw),exact=match.candidates.filter(n=>norm(n)===k||norm(n).replace('mega','')===k);if(exact.length===1)return exact[0];const partial=k.length>=3?match.candidates.filter(n=>norm(n).startsWith(k)):[];return partial.length===1?partial[0]:'';};
+     const picks=v.picks.map((raw,i)=>{const label=el('label',''),sel=el('select');sel.setAttribute('aria-label',String(3-i)+' points for '+v.author);label.append(el('span','',String(3-i)+' points · '+raw));option(sel,'Choose exact Pokémon','');for(const n of match.candidates)option(sel,n,n);sel.value=suggest(raw);label.append(sel);fields.append(label);return sel;});
+     const record=btn('Record reviewed ballot',()=>void commit(),'primary-action');
+     const changed=()=>{record.disabled=busy||!slot.value||picks.some(y=>!y.value)||new Set(picks.map(y=>y.value)).size!==3||match.coachSlots.some(y=>y.franchise===slot.value&&(!y.eligible||y.ballotPresent));};
+     slot.addEventListener('change',changed);picks.forEach(sel=>sel.addEventListener('change',changed));
+     const feedback=el('p','small muted');fields.append(record,feedback);row.append(fields);changed();
+     async function commit(){
+      if(busy||!valid()||record.disabled)return;
+      const franchise=slot.value,chosen=picks.map(y=>y.value);
+      if(!confirm('Record '+chosen.map((n,i)=>(3-i)+' '+n).join(', ')+' for '+franchise+' in '+match.home+' vs '+match.away+'? Confirm the Discord author and exact Pokémon. This will not replace an existing vote.'))return;
+      setBusy(true);record.disabled=true;feedback.textContent='Recording verified ballot…';
+      try{
+       const ref='https://discord.com/channels/'+connected.guildId+'/'+threadId+(v.messageId?'/'+v.messageId:'');
+       const r=await fetch('/api/pilot/mvp/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:match.seasonId,week:match.week,home:match.home,away:match.away,franchise,picks:chosen,reference:ref,confirm:true})});
+       const saved=await readMvpJson(r);if(!r.ok||saved.saved!==true)throw Error(saved.error||'Ballot was not confirmed');
+       if(!valid())return;
+       const coach=match.coachSlots.find(y=>y.franchise===franchise);if(coach)coach.ballotPresent=true;
+       feedback.textContent='Ballot recorded. Refreshing thread evidence…';
+       setBusy(false);await inspect(threadId);
+      }catch(err){if(valid()){feedback.textContent=err.message;setBusy(false);changed();}}
+     }
+    }
+    d.panel.append(row);
+   }
+   const url='https://discord.com/channels/'+connected.guildId+'/'+threadId;
+   const source=el('a','small-button','Open original Discord thread');source.href=url;source.target='_blank';source.rel='noopener noreferrer';d.panel.append(source);evidence.append(d.panel);setStatus(match?'Verified fixture found. Confirm the coach and exact Pokémon before recording.':'Read-only preview complete. Existing votes remain unchanged.');
+  }catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+ }
+ setBusy(true);
+ queueMicrotask(async()=>{try{const x=await call();if(!valid())return;configured=x.tokenConfigured;token.textContent=configured?'Bot token configured on Worker.':'Add DISCORD_BOT_TOKEN as a Worker secret, deploy and refresh.';showConnection(x.connection);setStatus(connected?'Connected results channel saved. Check connection or scan match threads.':'Select the league, enter the Discord IDs and connect.');}catch(e){setStatus(e.message,true);token.textContent='Connection status unavailable.';}finally{if(valid())setBusy(false);}});
 }
 async function initialise(){
  void fetch('/api/health',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(h=>{if(typeof h?.workspaceRelease==='string'&&/^CP4\.\d+$/.test(h.workspaceRelease))$('workspaceRelease').textContent=h.workspaceRelease+(h.backendCutoverComplete?'':' · Staging');}).catch(()=>{});
