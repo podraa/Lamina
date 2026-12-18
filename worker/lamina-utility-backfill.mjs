@@ -52,18 +52,22 @@ async function derive(entry,plan,loadRaw){
  return result(token,'ready',{proof,sidecar,counts:audit.counts,unallocated:audit.unallocated,checks:audit.checks});
 }
 async function save(db,actor,plan,entry,derived){
- const {row,token}=entry,sidecar=derived.sidecar;
- // SQLite JSON update touches precisely one field. Keep legacy copies and
- // every other field, including processedAt and parser release, untouched.
- // Compare-and-swap the exact old bytes, season snapshot, admin and active
- // league at write time. Audit is in the same D1 transaction.
- const update=db.prepare("UPDATE league_replays SET replay_data=json_set(replay_data,'$.utilityEvidence',json(?)) WHERE league_id=? AND season_id=? AND replay_id=? AND replay_data=? AND (json_type(replay_data,'$.utilityEvidence') IS NULL OR json_type(replay_data,'$.utilityEvidence')='null') AND length(CAST(json_set(replay_data,'$.utilityEvidence',json(?)) AS BLOB))<=? AND EXISTS(SELECT 1 FROM league_seasons s JOIN leagues l ON l.id=s.league_id WHERE s.league_id=? AND s.id=? AND s.status='active' AND l.status='active' AND s.data=?) AND "+scope).bind(sidecar,plan.league,plan.season,row.replayId,row.replayData,sidecar,MAX_BYTES,plan.league,plan.season,plan.seasonData,actor);
- const log=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'utility_evidence_backfill','Added audited utility evidence only',?,? WHERE changes()=1 AND "+scope).bind(actor,JSON.stringify({seasonId:plan.season,replayToken:token,proof:derived.proof,counts:derived.counts,unallocated:derived.unallocated}),plan.league,actor);
- const verify=db.prepare("SELECT CASE WHEN json_remove(replay_data,'$.utilityEvidence')=json_remove(?,'$.utilityEvidence') AND json_extract(replay_data,'$.utilityEvidence')=json(?) THEN 1 ELSE 0 END AS verified FROM league_replays WHERE league_id=? AND season_id=? AND replay_id=?").bind(row.replayData,sidecar,plan.league,plan.season,row.replayId);
+ const {row,token}=entry,sidecar=derived.sidecar,revision=crypto.randomUUID();
+ // D1 statement change counts are not authoritative, and changes() can be
+ // reset between statements. Use a guarded audit marker in the same atomic
+ // batch; only a request which matched the exact original can create it.
+ const predicate="league_id=? AND season_id=? AND replay_id=? AND replay_data=? AND (json_type(replay_data,'$.utilityEvidence') IS NULL OR json_type(replay_data,'$.utilityEvidence')='null') AND length(CAST(json_set(replay_data,'$.utilityEvidence',json(?)) AS BLOB))<=? AND EXISTS(SELECT 1 FROM league_seasons s JOIN leagues l ON l.id=s.league_id WHERE s.league_id=? AND s.id=? AND s.status='active' AND l.status='active' AND s.data=?) AND "+scope;
+ const guard=[plan.league,plan.season,row.replayId,row.replayData,sidecar,MAX_BYTES,plan.league,plan.season,plan.seasonData,actor];
+ const marker="EXISTS(SELECT 1 FROM admin_logs a WHERE a.league_id=? AND a.admin_id=? AND a.action_type='utility_evidence_backfill' AND json_extract(a.metadata,'$.revision')=?)";
+ const markerArgs=[plan.league,actor,revision];
+ const metadata=JSON.stringify({revision,seasonId:plan.season,replayToken:token,proof:derived.proof,counts:derived.counts,unallocated:derived.unallocated});
+ const log=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'utility_evidence_backfill','Added audited utility evidence only',?,? FROM league_replays WHERE "+predicate).bind(actor,metadata,plan.league,...guard);
+ const update=db.prepare("UPDATE league_replays SET replay_data=json_set(replay_data,'$.utilityEvidence',json(?)) WHERE "+predicate+" AND "+marker).bind(sidecar,...guard,...markerArgs);
+ const verify=db.prepare("SELECT CASE WHEN "+marker+" THEN 1 ELSE 0 END AS matched, CASE WHEN "+marker+" AND EXISTS(SELECT 1 FROM league_replays WHERE league_id=? AND season_id=? AND replay_id=? AND replay_data=json_set(?,'$.utilityEvidence',json(?)) AND json_remove(replay_data,'$.utilityEvidence')=json_remove(?,'$.utilityEvidence')) THEN 1 ELSE 0 END AS verified").bind(...markerArgs,...markerArgs,plan.league,plan.season,row.replayId,row.replayData,sidecar,row.replayData);
  try{
-  const writes=await db.batch([update,log,verify]);
-  if(Number(writes[0]?.meta?.changes)!==1||Number(writes[1]?.meta?.changes)!==1||writes[2]?.results?.[0]?.verified!==1)return result(token,'conflict',{reason:'write_not_verified'});
-  return result(token,'saved',{counts:derived.counts,unallocated:derived.unallocated,checks:derived.checks,protectedFieldsVerified:true});
+  const writes=await db.batch([log,update,verify]),post=writes[2]?.results?.[0];
+  if(Number(post?.verified)===1)return result(token,'saved',{counts:derived.counts,unallocated:derived.unallocated,checks:derived.checks,protectedFieldsVerified:true});
+  return result(token,'conflict',{reason:Number(post?.matched)===0?'stored_replay_or_permissions_changed':'write_not_verified'});
  }catch{return result(token,'conflict',{reason:'write_transaction_failed'});}
 }
 export async function utilityBackfillBatch(db,actor,payload,{loadRaw=fetchReplay,writesEnabled=false}={}){

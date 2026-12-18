@@ -89,3 +89,20 @@ test('bad raw identity, unavailable log, conflicting stores and duplicate fixtur
  f.d.prepare('UPDATE replays SET replay_data=? WHERE league_id=? AND replay_id=?').run(JSON.stringify({...record,winner:'Bob'}),A,ID);
  assert.equal((await utilityBackfillPlan(f.db,U,A,'s')).status,409);assert.equal(f.stored(),f.original);
 });
+test('D1 batch verifies persisted audit marker and replay rather than changes metadata',async()=>{
+ const f=setup(),r=await f.preview(),originalBatch=f.db.batch;
+ // D1 may return zero, omit change counts, or return numeric strings.
+ f.db.batch=async statements=>(await originalBatch(statements)).map((x,i)=>({...x,meta:i===0?{}:{changes:0},results:x.results.map(row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,String(v)])))}));
+ const applied=await f.batch('apply',[{token:r.token,proof:r.proof}]);
+ assert.equal(applied.body.results[0].status,'saved');
+ assert.equal(f.d.prepare('SELECT COUNT(*) AS n FROM admin_logs').get().n,1);
+ assert.ok(JSON.parse(f.stored()).utilityEvidence);
+});
+test('transaction rollback on storage failure leaves no orphan audit marker',async()=>{
+ const f=setup(),r=await f.preview();
+ f.d.exec("CREATE TRIGGER reject_replay_update BEFORE UPDATE ON league_replays BEGIN SELECT RAISE(ABORT,'test failure'); END;");
+ const applied=await f.batch('apply',[{token:r.token,proof:r.proof}]);
+ assert.equal(applied.body.results[0].reason,'write_transaction_failed');
+ assert.equal(f.d.prepare('SELECT COUNT(*) AS n FROM admin_logs').get().n,0);
+ assert.equal(f.stored(),f.original);
+});
