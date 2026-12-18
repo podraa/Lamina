@@ -41,6 +41,15 @@ try {
  root.querySelector('tbody .stat-mon').click();
  check(document.querySelectorAll('dialog[open] .analytics-contribution-lane').length===4,'four profile lanes');
  check(document.querySelectorAll('dialog[open] .stat-player-strip>div').length===5,'five headline metrics');
+ const profile=document.querySelector('dialog[open]'),lanes=profile.querySelectorAll('.stat-profile-contribution');
+ check(!profile.querySelector('.stat-mon-hero-record'),'no duplicated KDA');
+ check(lanes.length===4&&[...lanes].every(n=>n.querySelector('.stat-profile-contribution-primary').getBoundingClientRect().height>0),'all four contribution headlines visible on phone and desktop');
+ const util=profile.querySelector('[data-lane="utility"]');
+ check(util.textContent.includes('Completed pivots')&&util.textContent.includes('Hazards set')&&util.textContent.includes('Hazards removed'),'utility card visible');
+ check(util.querySelector('.stat-profile-contribution-primary strong').textContent==='3','populated utility total');
+ check([...lanes].every(n=>n.scrollWidth<=n.clientWidth+2),'no card content horizontal overflow');
+ util.querySelector('button').click();
+ check(profile.querySelector('.stat-profile-utility-evidence details').open,'utility card opens detailed evidence');
  document.querySelector('dialog[open]').close();
  root.querySelector('[data-stat-board="damage"]').click();
  const source=root.querySelector('select[aria-label="Source"]');check(source,'damage source control');source.value='hazardDamage';source.dispatchEvent(new Event('change'));
