@@ -21,7 +21,8 @@ const changed=r=>Number(r?.meta?.changes??r?.changes??0);
 const MAX_BYTES=512*1024;
 function serializeWithUtility(record,evidence){
  const full=JSON.stringify({...record,utilityEvidence:evidence});
- return new TextEncoder().encode(full).length<=MAX_BYTES?full:JSON.stringify({...record,utilityEvidence:null});
+ if(new TextEncoder().encode(full).length<=MAX_BYTES)return full;
+ const {utilityEvidence:discarded,...original}=record;return JSON.stringify(original);
 }
 export function replayId(input){
  if(typeof input!=='string'||input.length>300)return null;

@@ -14,5 +14,5 @@ test('source view excludes unassigned and redistribution rows but preserves reco
  assert.equal(battleSourceGroups(flow,'damage','A').length,0);
 });
 test('battle summary includes both sides, observed entry, recovery, and source and recipient controls',()=>{
- for(const term of ['analytics-match-hero','analytics-match-mon-metrics','Brought, did not enter','Most healing caused','By recipient','By verified source','Unassigned sources'])assert.ok(source.includes(term),term);
+ for(const term of ['analytics-match-hero','analytics-match-mon-metrics','Brought, did not enter','Utility evidence','HP flow','Observed luck','By recipient','By verified source','Unassigned sources'])assert.ok(source.includes(term),term);
 });
