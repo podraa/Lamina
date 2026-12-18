@@ -2686,13 +2686,13 @@ function renderDiscordMvp(root){
  if(!canSiteAdmin())return;
  const league=s.leagueId,scope=currentScope(),id=s.renderId,endpoint='/api/pilot/admin/discord-mvp/'+encodeURIComponent(league);
  const valid=()=>root.isConnected&&canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&s.subview==='mvp-setup';
- const p=card('Discord MVP connection','Connect this league’s results channel and preview coach votes. No ballots are changed by scanning.');
- const token=el('p','small muted','Checking Worker secret…'),status=el('p','small muted'),proof=el('div'),threads=el('div'),evidence=el('div');
- const form=el('div','mvp-private-body');
+ const p=card('Discord MVP connection','Connect this league’s results channel and preview coach votes. No ballots are changed by scanning.');p.panel.classList.add('discord-mvp-connection');
+ const token=el('p','small muted','Checking Worker secret…'),status=el('p','small muted'),proof=el('div','discord-mvp-proof'),threads=el('div','discord-mvp-threads'),evidence=el('div','discord-mvp-evidence');
+ const form=el('div','discord-mvp-form');
  const field=(label,placeholder)=>{const row=el('label','');const input=el('input');input.type='text';input.inputMode='numeric';input.autocomplete='off';input.placeholder=placeholder;input.setAttribute('aria-label',label);row.append(el('span','',label),input);form.append(row);return input;};
  const guild=field('Discord server ID','Copy server ID'),channel=field('Results channel ID','Copy channel ID');
  let connected=null,busy=false,configured=false;
- const actions=el('div','mvp-private-tabs'),connect=btn('Connect',()=>void save(),'primary-action'),check=btn('Check connection',()=>void runCheck(),'small-button'),scan=btn('Scan match threads',()=>void loadThreads(),'small-button');
+ const actions=el('div','discord-mvp-actions'),connect=btn('Connect',()=>void save(),'primary-action'),check=btn('Check connection',()=>void runCheck(),'small-button'),scan=btn('Scan match threads',()=>void loadThreads(),'small-button');
  actions.append(connect,check,scan);form.append(actions,status,proof,threads,evidence);p.panel.append(token,form);root.append(p.panel);
  const setBusy=state=>{busy=state;connect.disabled=state||!configured;check.disabled=state||!configured||!connected;scan.disabled=state||!configured||!connected;guild.disabled=state;channel.disabled=state;for(const b of threads.querySelectorAll('button'))b.disabled=state;};
  function setStatus(t,err=false){if(!valid())return;status.className=err?'alert':'small muted';status.textContent=t;}
@@ -2748,7 +2748,7 @@ function renderDiscordMvp(root){
     if(v.picks)for(const [i,name] of v.picks.entries())row.append(smallLine(String(3-i)+' points',name));
     else row.append(el('p','alert','Agreement has no unique preceding ballot.'));
     if(match&&v.picks){
-     const fields=el('div','mvp-private-body'),slot=el('select');
+     const fields=el('div','discord-mvp-ballot-fields'),slot=el('select');
      slot.setAttribute('aria-label','Confirm coach for '+v.author);
      const option=(select,label,value)=>{const o=el('option','',label);o.value=value;select.append(o);return o;};
      option(slot,'Select the coach represented by '+v.author,'');
