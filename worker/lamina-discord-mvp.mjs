@@ -1,3 +1,4 @@
+import {proposeBallot} from './lamina-discord-matching.mjs';
 // Discord MVP connection and read-only ballot evidence. Tokens never enter the browser.
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const SNOW=/^[1-9][0-9]{16,19}$/;
@@ -61,6 +62,7 @@ function replayRefs(text){
 }
 const agreement=x=>typeof x==='string'&&/^(?:\^+|agreed!?|agree!?|same!?|works for me[.!]?|i agree[.!]?)$/i.test(x.trim());
 const safeAuthor=m=>noLinks(m?.author?.global_name||m?.author?.username||'Unknown coach').slice(0,80);
+const safeAuthorNames=m=>[...new Set([m?.author?.global_name,m?.author?.username,m?.member?.nick].filter(x=>typeof x==='string').map(x=>noLinks(x).slice(0,80)).filter(x=>x&&!x.includes('[link]')))];
 function threadAllowed(t,c){return validId(t?.id)&&t.parent_id===c.channelId&&(!t.guild_id||t.guild_id===c.guildId)&&publicThreads.has(t.type);}
 // A public thread created on an existing message contains a type-21 system
 // message, not the original post content. Accept only the exact parent starter,
@@ -76,16 +78,16 @@ export function extractThreadEvidence(thread,messages,starter=null){
  const titleVote=parseMvpVote(thread.name);
  if(titleVote&&validId(thread.owner_id)){
   const owner=list.find(m=>m.author.id===thread.owner_id)||(parent?.author?.id===thread.owner_id?parent:null);
-  votes.push({source:'thread title',authorId:thread.owner_id,author:owner?safeAuthor(owner):'Thread starter',picks:titleVote,messageId:null,agreement:false});
+  votes.push({source:'thread title',authorId:thread.owner_id,author:owner?safeAuthor(owner):'Thread starter',authorNames:safeAuthorNames(owner),picks:titleVote,messageId:null,agreement:false});
  }
  for(const m of list){
   const picks=parseMvpVote(m.content);
-  if(picks)votes.push({source:'message',authorId:m.author.id,author:safeAuthor(m),picks,messageId:m.id,agreement:false});
+  if(picks)votes.push({source:'message',authorId:m.author.id,author:safeAuthor(m),authorNames:safeAuthorNames(m),picks,messageId:m.id,agreement:false});
   else if(agreement(m.content)){
    const prior=votes.filter(v=>!v.agreement&&v.authorId!==m.author.id);
    const distinct=new Set(prior.map(v=>JSON.stringify(v.picks.map(x=>x.toLowerCase()))));
    const proposed=distinct.size===1?prior.at(-1).picks:null;
-   votes.push({source:'agreement',authorId:m.author.id,author:safeAuthor(m),picks:proposed,messageId:m.id,agreement:true});
+   votes.push({source:'agreement',authorId:m.author.id,author:safeAuthor(m),authorNames:safeAuthorNames(m),picks:proposed,messageId:m.id,agreement:true});
   }
  }
  return {replayIds:[...references],votes,visibleMessages:list.length+(parent&&parent.author.bot!==true?1:0),contentAvailable:[...list,parent].some(m=>typeof m?.content==='string'&&m.content.trim()),partial:messages.length>=100};
@@ -193,7 +195,7 @@ async function loadFixtureContext(env,u,leagueId){
  const [{loadLadder},{loadPrivateMvp,mvpWritesEnabled,auditReady},{policyReady}]=await Promise.all([import('./lamina-ladder.mjs'),import('./lamina-mvp.mjs'),import('./lamina-mvp-policy.mjs')]);
  const ladder=await loadLadder(env.AUTH_DB,u.id,u.email,leagueId,{includeMvpCandidates:true,includeLeagueMvpReplayEvidence:true});
  if(ladder.status!==200||ladder.body.partialReplayIndex||!ladder.body.season?.id)return {reason:'Verified season replay index unavailable.'};
- const view=await loadPrivateMvp(env.AUTH_DB,u.id,u.email,leagueId,{automatic:true});
+ const view=await loadPrivateMvp(env.AUTH_DB,u.id,u.email,leagueId,{automatic:true,includeDiscordCoachHints:true});
  if(view.status!==200||view.body.season?.id!==ladder.body.season.id)return {reason:'League-admin access to the current MVP season is required.'};
  const writeReady=await Promise.resolve().then(async()=>mvpWritesEnabled(env)&&await auditReady(env.AUTH_DB)&&await policyReady(env.AUTH_DB)).catch(()=>false);
  const writeReason=writeReady?null:'MVP writes or required audit schema are unavailable.';
@@ -206,12 +208,15 @@ export function fixtureVerifier(loadContext){
   if(evidence.partial||evidence.replayIds.length!==1)return {reason:evidence.partial?'Thread history is incomplete; use the manual viewer.':'A unique replay link is required.'};
   context??=Promise.resolve().then(loadContext).catch(()=>({reason:'Fixture verification unavailable; use the manual viewer.'}));
   const data=await context;
-  if(data.reason||data.writeReason)return {reason:data.reason||data.writeReason};
+  if(data.reason)return {reason:data.reason};
   const match=findVerifiedFixture(evidence.replayIds,data.replayEvidence);
   if(!match)return {reason:'No unique verified fixture matches this replay in the active season.'};
   const found=data.matches.find(x=>x.week===match.week&&x.home===match.home&&x.away===match.away);
-  if(!found||!found.completed||!found.votingOpen||found.releasedAt||!Array.isArray(found.candidates)||found.candidates.length<3)return {reason:'The verified fixture does not have an open MVP ballot with valid participants.'};
-  return {match:{seasonId:data.seasonId,week:found.week,home:found.home,away:found.away,candidates:found.candidates,coachSlots:found.coachSlots.map(({franchise,label,eligible,ballotPresent})=>({franchise,label,eligible,ballotPresent}))}};
+  if(!found||!found.completed)return {reason:'The verified replay has no completed MVP fixture.'};
+  const attribution={seasonId:data.seasonId,week:found.week,home:found.home,away:found.away,candidates:found.candidates||[],coachSlots:found.coachSlots.map(({franchise,label,eligible,ballotPresent,discordHints})=>({franchise,label,eligible,ballotPresent,...(discordHints?{discordHints}:{})}))};
+  if(data.writeReason)return {reason:data.writeReason,attribution};
+  if(!found.votingOpen||found.releasedAt||!Array.isArray(found.candidates)||found.candidates.length<3)return {reason:'The verified fixture does not have an open MVP ballot with valid participants.',attribution};
+  return {match:attribution};
  };
 }
 // Presence-only follow-up report. Never expose private replay passwords or
@@ -243,6 +248,10 @@ export function validThreadBatch(ids){return Array.isArray(ids)&&ids.length>0&&i
 async function inspectForReview(env,u,leagueId,c,threadId,fetcher,verify,lookup=ids=>storedReplays(env.AUTH_DB,leagueId,ids)){
  const evidence=await inspectThread(env,c,threadId,fetcher);
  const [replays,fixture]=await Promise.all([lookup(evidence.replayIds),verify(evidence)]);
+ const attributed=fixture.match||fixture.attribution;
+ if(attributed)for(const v of evidence.votes)v.proposal=proposeBallot(v,attributed);
+ // The browser receives proposed slot and picks, not the internal alias directory.
+ if(attributed)attributed.coachSlots=attributed.coachSlots.map(({franchise,label,eligible,ballotPresent})=>({franchise,label,eligible,ballotPresent}));
  return {evidence,replays,fixture};
 }
 export async function inspectThreadBatch(env,u,leagueId,c,ids,{fetcher=nativeFetch,verify=fixtureVerifier(()=>loadFixtureContext(env,u,leagueId)),lookup}={}){
@@ -267,7 +276,7 @@ export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScop
  if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||'')))return reply(403,{error:'Invalid origin or content type'});
  try{
   const s=await getSession(request,env,ctx),u=s?.user;
-  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first',release:'discord-mvp-4'});
+  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first',release:'discord-mvp-5'});
   const scope=await authorizeScope(env.AUTH_DB,u,leagueId,env);
   if(!scope||scope.id!==leagueId||!(scope.siteAdmin||scope.leagueAdmin))return reply(403,{error:'Site administrator or league administrator access and active league membership required'});
   const c=configOf(scope.state);
