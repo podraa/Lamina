@@ -31,3 +31,14 @@
 @media(max-width:620px){.discord-mvp-connection .discord-mvp-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.discord-mvp-connection .discord-mvp-actions button:last-child{grid-column:auto}.discord-mvp-connection .discord-mvp-report-filters{grid-template-columns:minmax(0,1fr)}}
 .discord-mvp-connection .discord-mvp-report>summary{font-weight:700;cursor:pointer}
 .discord-mvp-connection .discord-mvp-report:not([open])>:not(summary){display:none}
+.mvp-discord-quick-action{margin:0 0 10px;display:flex;justify-content:flex-end}
+.mvp-discord-quick-action[hidden]{display:none}
+.discord-mvp-connection .discord-mvp-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.discord-mvp-connection .discord-mvp-summary-item{display:grid;gap:3px;border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0}
+.discord-mvp-connection .discord-mvp-summary-item>strong{font-size:1.5rem;line-height:1.1}
+.discord-mvp-connection .discord-mvp-followup-row{padding:8px;border-radius:8px;background:var(--surface-2);display:grid;gap:3px}
+.discord-mvp-connection .discord-mvp-followup-row>span{font-size:.82rem}
+.discord-mvp-connection .discord-mvp-followup-row[data-status=missing]{border-left:3px solid #c47f31}
+.discord-mvp-connection .discord-mvp-followup-row[data-status=found],.discord-mvp-connection .discord-mvp-prepared-note{border-left:3px solid #279873}
+.discord-mvp-connection .discord-mvp-prepared-note{margin:0;padding:6px 10px;font-size:.82rem;font-weight:650;background:var(--surface-2)}
+@media(max-width:620px){.mvp-discord-quick-action>.primary-action{width:100%}.discord-mvp-connection .discord-mvp-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
