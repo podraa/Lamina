@@ -192,3 +192,32 @@ test('league admins can read coverage but not configure; players and wrong leagu
  assert.equal((await handleDiscordMvp(post({action:'inspect-batch',threadIds:[thread,thread]}),env,null,get,conn)).status,400);
  assert.equal(reads,1);
 });
+
+test('Discord aliases resolve only unique coaches and canonical brought Pokémon',async()=>{
+ const {buildCoachHints,suggestCoach,suggestPokemon,proposeBallot}=await import('../worker/lamina-discord-matching.mjs');
+ const hints=buildCoachHints([{id:'a',username:'Fabel'},{id:'b',username:'Hugepaiya'},{id:'c',username:'Shared'}],[{voterId:'a',alias:'fabel vv'},{voterId:'b',alias:'Hugepaiya PS'},{voterId:'a',alias:'Shared'}]);
+ assert.deepEqual(hints.get('a'),['Fabel','fabel vv']);
+ const match={coachSlots:[{franchise:'A',label:'Fabel',eligible:true,discordHints:hints.get('a')},{franchise:'B',label:'Hugepaiya',eligible:true,discordHints:hints.get('b')}],candidates:['Zapdos','Charizard-Mega-Y','Gastrodon','Darmanitan-Galar','Greninja']};
+ const v={author:'Different Discord display name',authorNames:['fabel vv'],picks:['zapdos','charizard Y','gastrodon']};
+ assert.deepEqual(proposeBallot(v,match),{franchise:'A',picks:['Zapdos','Charizard-Mega-Y','Gastrodon'],complete:true});
+ assert.equal(suggestCoach({author:'Shared'},match.coachSlots),null);
+ assert.equal(suggestCoach({author:'Fabel',authorNames:['Hugepaiya']},match.coachSlots),null);
+ assert.equal(suggestPokemon('DarmG',match.candidates),'Darmanitan-Galar');
+ assert.equal(suggestPokemon('Gren', ['Greninja','Greninja-Ash']),'');
+ assert.equal(suggestPokemon('Charizard', ['Charizard-Mega-X','Charizard-Mega-Y']),'');
+ assert.equal(suggestPokemon('SamG',match.candidates),'');
+ const repeated=proposeBallot({...v,picks:['Zapdos','zap','Gastrodon']},match);
+ assert.equal(repeated.complete,false);assert.deepEqual(repeated.picks,['','','Gastrodon']);
+});
+test('inspection returns ballot suggestions without exposing the coach alias directory',async()=>{
+ const data=fixtureData();data.matches[0].coachSlots[1].discordHints=['fabel vv'];
+ const starter={...m(30,user,'https://replay.pokemonshowdown.com/gen9natdex-123'),channel_id:thread};
+ const vote={...m(101,user2,'3 Gren 2 Corv 1 Zapdos'),author:{id:user2,username:'fabel vv',global_name:'Unrelated display'}};
+ const rows=await inspectThreadBatch(env,{id:user},league,c,[thread],{
+  fetcher:mock({[urls.thread]:{...t,name:'Match'},[urls.messages]:[starter,vote],[urls.starter]:{...starter,channel_id:channel}}),
+  lookup:async ids=>ids.map(id=>({id,status:'recorded'})),verify:fixtureVerifier(async()=>data)
+ });
+ assert.equal(rows[0].evidence.votes[0].proposal.franchise,'B');
+ assert.deepEqual(rows[0].evidence.votes[0].proposal.picks,['Greninja','Corviknight','Zapdos']);
+ assert.equal(rows[0].evidence.votes[0].proposal.complete,true);assert.ok(!JSON.stringify(rows[0].fixture).includes('discordHints'));
+});
