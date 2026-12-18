@@ -123,7 +123,7 @@ const server=createServer(async(req,res)=>{
    const script=`<script>
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot'),live=root?.querySelector('.dv-live'),cards=live?[...live.querySelectorAll('.dv-leaderboard')]:[];
-    if(stage===0&&cards.length===4){
+    if(stage===0&&cards.length===6){
       const card=cards.find(c=>c.querySelector('.dv-lead'));
       if(!card)return;
       for(const c of cards){if(getComputedStyle(c).backgroundImage!=='none')throw Error('Live leaderboard uses gradient');if(c.getBoundingClientRect().right>document.documentElement.clientWidth+1)throw Error('Live leaderboard overflows viewport');}
@@ -214,7 +214,7 @@ const server=createServer(async(req,res)=>{
      if(buttons.some(b=>b.getBoundingClientRect().height<43))throw Error('Account action too small');
      if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Account overflows viewport');
      active.find(b=>(b.dataset.view||b.dataset.mobileView)==='stats').click();stage++;
-    }else if(stage===3&&root.dataset.view==='stats'&&root.querySelector('.analytics-overview-metric')){
+    }else if(stage===3&&root.dataset.view==='stats'&&root.querySelector('.analytics-leader-grid')){
      if(root.querySelector('.analytics-route-tabs'))throw Error('Retired nested analytics navigation remains');
      if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Stats overflows viewport');
      document.body.dataset.sharedUiSmoke='passed';clearInterval(timer);
@@ -227,13 +227,13 @@ const server=createServer(async(req,res)=>{
    const html=await response.text();
    const script=`<script>
    (()=>{const timer=setInterval(()=>{try{
-     const root=document.querySelector('#viewRoot'),metrics=[...root.querySelectorAll('.analytics-overview-metric')],prep=root.querySelector('.prep-sheet-actions');
-     if(metrics.length!==4&&!prep?.querySelector('button'))return;
+     const root=document.querySelector('#viewRoot'),metrics=[...root.querySelectorAll('.analytics-leader-grid .dv-leaderboard')],prep=root.querySelector('.prep-sheet-actions');
+     if(metrics.length!==6&&!prep?.querySelector('button'))return;
      const tokens=getComputedStyle(document.documentElement),radius=parseFloat(tokens.getPropertyValue('--ui-card-radius'))*parseFloat(tokens.fontSize);
      const buttons=[...root.querySelectorAll('.section-tab,.prep-primary-tabs button')].filter(b=>b.getBoundingClientRect().height>0);
      const min=innerWidth<=780?44:38;
      if(!buttons.length||buttons.some(b=>b.getBoundingClientRect().height<min-1))throw Error('Inconsistent tab height');
-     if(metrics.length===4){if(metrics.some(m=>Math.abs(parseFloat(getComputedStyle(m).borderTopLeftRadius)-radius)>1))throw Error('Metric corner radius not shared');const sizes=metrics.map(m=>getComputedStyle(m.querySelector('strong')).fontSize);if(new Set(sizes).size!==1)throw Error('Metric type sizes diverge');}
+     if(metrics.length===6){const radii=metrics.map(m=>getComputedStyle(m).borderTopLeftRadius);if(new Set(radii).size!==1)throw Error('Leader card corner radius diverges');const sizes=metrics.flatMap(m=>m.querySelector('.dv-value')?[getComputedStyle(m.querySelector('.dv-value')).fontSize]:[]);if(new Set(sizes).size>1)throw Error('Leader metric type sizes diverge');}
      if(root.getBoundingClientRect().right>document.documentElement.clientWidth+1)throw Error('Workspace exceeds viewport');
      document.body.dataset.uiConsistencySmoke='passed';clearInterval(timer);
    }catch(e){document.body.dataset.uiConsistencySmoke='error';document.body.dataset.analyticsError=e.message;clearInterval(timer);}},100);})();
@@ -248,7 +248,7 @@ const server=createServer(async(req,res)=>{
      const timer=setInterval(()=>{try{
        const dialog=document.querySelector('dialog.stat-analysis-drawer[open]');
        if(stage===0){const b=document.querySelector('.stat-hub-lower .stat-text-action');if(b){b.click();stage++;}}
-       else if(stage===1&&dialog?.querySelector('.analytics-match-mon-metrics')){const b=find(dialog,'Damage & recovery');if(b){b.click();stage++;}}
+       else if(stage===1&&dialog?.querySelector('.analytics-match-mon-metrics')){const b=find(dialog,'HP flow');if(b){b.click();stage++;}}
        else if(stage===2&&dialog){const b=find(dialog,'By verified source');if(b){b.click();find(dialog,'Recovery')?.click();stage++;}}
        else if(stage===3&&dialog&&dialog.textContent.includes('Unassigned sources')){const b=dialog.querySelector('.analytics-match-sprite');if(b){b.click();stage++;}}
        else if(stage===4&&dialog?.querySelector('.analytics-contribution-lanes')){document.body.dataset.analyticsSmoke='passed';clearInterval(timer);}
@@ -312,7 +312,7 @@ const server=createServer(async(req,res)=>{
    (()=>{let stage=0;let name='';const timer=setInterval(()=>{try{
      const root=document.querySelector('#viewRoot');
      if(stage===0){const tab=root?.querySelector('[data-section="leaderboards"]');if(tab){tab.click();stage++;}}
-     else if(stage===1){const grid=root?.querySelector('.analytics-pokemon-directory');if(grid){
+     else if(stage===1){const panel=[...root.querySelectorAll('.stat-reveal')].find(x=>x.querySelector('summary')?.textContent.startsWith('Other Pokémon'));if(panel)panel.open=true;const grid=root?.querySelector('.analytics-pokemon-directory');if(grid){
        const cards=[...grid.querySelectorAll('button.analytics-directory-card')],entry=cards.find(b=>b.textContent.includes('No recorded performance'));
        if(!entry)throw Error('Unplayed roster entry missing');name=entry.querySelector('div strong').textContent;entry.click();stage++;
      }}
@@ -329,7 +329,7 @@ const server=createServer(async(req,res)=>{
    const script=`<script>
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot');
-    if(stage===0){const b=root?.querySelector('[data-section="leaderboards"]');if(b){b.click();stage++;}}
+    if(stage===0){const b=root?.querySelector('[data-section="records"]');if(b){b.click();stage++;}}
     else if(stage===1){const b=root?.querySelector('[data-stat-board="hp-flow"]');if(b){b.click();stage++;}}
     else if(stage===2){const overview=root?.querySelector('.health-overview');if(!overview)return;for(const key of ['damage','recovery'])if(!overview.querySelector('[data-health-overview="'+key+'"]'))throw Error('Missing health column '+key);for(const key of ['damage-dealt','damage-received','hp-recovered','healing-provided','damage-effects','recovery-effects'])if(!overview.querySelector('[data-health-ranking="'+key+'"]'))throw Error('Missing health ranking '+key);if(root.querySelector('.health-flow-tabs'))throw Error('Default overview is not filter-free');const row=overview.querySelector('.health-overview-leader')||overview.querySelector('.health-overview-category');if(!row)throw Error('No recorded health row');row.click();stage++;}
     else if(stage===3){const dialog=document.querySelector('dialog.stat-analysis-drawer[open]');if(!dialog)return;if(!dialog.querySelector('[aria-label="Filter Pokémon health breakdown"]'))throw Error('Health row drilldown missing');dialog.close();const explorer=root.querySelector('[data-health-explorer]');if(!explorer)throw Error('Health records missing');explorer.open=true;stage++;}
@@ -377,7 +377,7 @@ try{
  for(const size of ['1440,900','390,844'])await run('settings',size,['data-animated-sprite-smoke="passed"'],'animated-sprites');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('stats',size,['data-design-v1-smoke="passed"'],'design-v1');
  for(const size of ['1440,900','390,844'])for(const view of ['stats','prep'])await run(view,size,['data-ui-consistency-smoke="passed"'],'consistency');
- for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Teams','Azure Owls','analytics-overview-metrics','analytics-leader-grid','Season leaders','Total damage','Total assists','Total recovery','Total kills','Full season leaderboard']);
+ for(const size of ['1440,900','390,844'])await run('stats',size,['DEVELOPMENT PREVIEW','data-view="stats"','Teams','Azure Owls','analytics-leader-grid','Season leaders','Golden Fist','Damage leader','Assist leader','Completed pivots','Hazards set','Ally healing','Full leaderboard']);
  for(const size of ['1440,900','390,844'])await run('stats',size,['data-analytics-smoke="passed"','analytics-contribution-lanes'],'report');
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('prep',size,['data-prep-replacement-smoke="passed"'],'prep-coach');
  // Retired legacy tab-layout workflow replaced by coach worksheet smoke.

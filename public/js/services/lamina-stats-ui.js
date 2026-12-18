@@ -740,11 +740,17 @@ function render(root,data,u,{analysisOnly=false}={}){
     if(mode==='golden'){
      const rows=eligible.sort((a,b)=>b.diff-a.diff||b.kills-a.kills||a.species.localeCompare(b.species));
      table(result,['#','Pokémon','Franchise','KOs','Faints','K − D','Assists','Brought','Entered'],rows.map((m,i)=>[i+1,name(m),m.teams[0],m.kills,m.deaths,(m.diff>0?'+':'')+m.diff,m.assists,m.games,m.sentInGames]));
-     // Search remains useful even before a roster has three appearances.
-     if(q){const seen=new Set(rows.map(m=>JSON.stringify([m.teams[0],m.formId]))),other=[];for(const m of all)if(!seen.has(JSON.stringify([m.teams[0],m.formId])))other.push(m);
+     // Keep unplayed and below-threshold roster profiles discoverable without
+     // crowding the ranking table. The same search filters both sections.
+     {
+      const seen=new Set(rows.map(m=>JSON.stringify([m.teams[0],m.formId]))),other=[];
+      for(const m of all)if(!seen.has(JSON.stringify([m.teams[0],m.formId])))other.push(m);
       const recorded=new Set(all.map(m=>JSON.stringify([m.teams[0],m.formId])));
-      for(const t of rosters)for(const mon of t.pokemon||[]){const m={species:mon.name,formId:ident(mon.name),teams:[t.franchiseName],points:mon.points};if(matches(m)&&!recorded.has(JSON.stringify([t.franchiseName,m.formId])))other.push(m);}
-      if(other.length)reveal(result,'Other matching Pokémon',b=>table(b,['Pokémon','Franchise','Brought'],other.map(m=>[name(m),m.teams[0],m.games??'N/A'])),true);
+      for(const t of rosters)for(const mon of t.pokemon||[]){const m={species:mon.name,formId:ident(mon.name),teams:[t.franchiseName],points:mon.points,unrecorded:true};if(matches(m)&&!recorded.has(JSON.stringify([t.franchiseName,m.formId])))other.push(m);}
+      if(other.length)reveal(result,'Other Pokémon ('+other.length+')',b=>{
+       const directory=el('div','analytics-pokemon-directory');
+       for(const m of other){const tile=tint(btn('',()=>profile(m,selection),'analytics-directory-card'),m.teams),copy=el('div');copy.append(el('strong','',m.species),el('small','muted',m.teams[0]),el('small','muted',m.unrecorded?'No recorded performance':m.games+' brought · below minimum'));tile.append(icon('taken',m.species),copy);directory.append(tile);}b.append(directory);
+      },!!q);
      }return;
     }
     if(mode==='utility'){
@@ -1001,7 +1007,7 @@ function render(root,data,u,{analysisOnly=false}={}){
      const selection=scoped(controls.week.value),isSeason=controls.week.value==='all',min=isSeason?3:1;
      body.replaceChildren();
      body.append(el('p','small muted',selection.length+' recorded battles · Minimum '+min+' appearances for leaders.'));
-     const rank=k=>rankedPerformance(selection,k).filter(m=>m.games>=min&&m[k]>0);
+     const rank=k=>rankedPerformance(selection,k).filter(m=>m.games>=min&&(k==='diff'||m[k]>0));
      const awards=[
        {title:'Golden Fist',description:'Kill differential',rows:rank('diff'),key:'golden',value:m=>(m.diff>0?'+':'')+m.diff},
        {title:'Damage leader',description:'Credited damage',rows:rank('damageDealt'),key:'damage',value:m=>format(m.damageDealt,1)+'%'},
@@ -1012,7 +1018,6 @@ function render(root,data,u,{analysisOnly=false}={}){
      const component=window.SBL?.laminaDesignComponents;
      for(const a of awards){
        const rows=a.rows.slice(0,3).map(m=>[m.species,m.teams.join(', '),a.value(m),m.games+' brought · '+m.sentInGames+' entered',m]);
-       if(!rows.length){const tile=el('section','stat-hub-card');tile.append(el('h3','',a.title),el('p','small muted','No qualifying recorded leader'),btn('View evidence',()=>openBoard(a.key,a.metric,controls.week.value),'small-button stat-hub-link'));deck.append(tile);continue;}
        const group={title:a.title,description:a.description,signed:a.title==='Golden Fist',rows};
        if(!component){deck.append(el('p','muted','Leaderboard display unavailable. Refresh the page.'));break;}
        deck.append(component.leaderboard(group,null,{
