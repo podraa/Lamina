@@ -15,7 +15,7 @@ const noLinks=x=>String(x??'').replace(/https?:\/\/[^\s<>]+/gi,'[link]').replace
 const tokenReady=env=>typeof env.DISCORD_BOT_TOKEN==='string'&&env.DISCORD_BOT_TOKEN.trim().length>0;
 const validConfig=x=>validId(x?.guildId)&&validId(x?.channelId);
 class DiscordError extends Error {
- constructor(stage,reason){super(reason);this.stage=stage;}
+ constructor(stage,reason,status=null){super(reason);this.stage=stage;this.status=status;}
 }
 async function discordGet(env,path,stage,fetcher=nativeFetch){
  if(!tokenReady(env))throw new DiscordError('token','Add the DISCORD_BOT_TOKEN secret to this Worker first.');
@@ -34,7 +34,7 @@ async function discordGet(env,path,stage,fetcher=nativeFetch){
  if(r.status>=300&&r.status<400)throw new DiscordError(stage,'Discord returned an unexpected redirect (HTTP '+r.status+'). The bot token was not forwarded.');
  if(!r.ok){
   const reason=r.status===401?'Discord rejected the bot token. Check the Worker secret.':r.status===403?'Bot permission denied. Check View Channel and Read Message History.':r.status===404?'Discord resource not found or not visible to the bot.':r.status===429?'Discord rate limit reached. Wait and retry.':'Discord request failed (HTTP '+r.status+').';
-  throw new DiscordError(stage,reason);
+  throw new DiscordError(stage,reason,r.status);
  }
  try{return await r.json();}catch{throw new DiscordError(stage,'Discord returned an invalid response.');}
 }
@@ -54,7 +54,7 @@ export function replayBase(value){
 }
 function replayRefs(text){
  const found=[];
- for(const m of String(text??'').matchAll(/https:\/\/replay\.pokemonshowdown\.com\/([a-z0-9-]+)(?=$|[\s<>)\]},.?!#?])/gi)){
+ for(const m of String(text??'').matchAll(/https:\/\/replay\.pokemonshowdown\.com\/([a-z0-9-]+)(?=$|[\s<>)\]},.?!#?|*~_])/gi)){
   const id=replayBase(m[1]);if(id)found.push(id);
  }
  return found;
@@ -62,16 +62,23 @@ function replayRefs(text){
 const agreement=x=>typeof x==='string'&&/^(?:\^+|agreed!?|agree!?|same!?|works for me[.!]?|i agree[.!]?)$/i.test(x.trim());
 const safeAuthor=m=>noLinks(m?.author?.global_name||m?.author?.username||'Unknown coach').slice(0,80);
 function threadAllowed(t,c){return validId(t?.id)&&t.parent_id===c.channelId&&(!t.guild_id||t.guild_id===c.guildId)&&publicThreads.has(t.type);}
-export function extractThreadEvidence(thread,messages){
- const list=messages.filter(m=>validId(m?.id)&&validId(m?.author?.id)&&m.author.bot!==true).sort((a,b)=>a.id.length-b.id.length||a.id.localeCompare(b.id));
- const references=new Set(replayRefs(thread.name));const votes=[];
+// A public thread created on an existing message contains a type-21 system
+// message, not the original post content. Accept only the exact parent starter,
+// never arbitrary quoted/replied-to messages or links from another channel.
+const isStarter=(thread,m)=>m?.id===thread.id&&m.channel_id===thread.parent_id&&validId(m.author?.id)&&(!m.thread?.id||m.thread.id===thread.id);
+const embeddedStarter=(thread,messages)=>messages.find(m=>m?.type===21&&isStarter(thread,m.referenced_message))?.referenced_message??null;
+const messageReplayRefs=m=>[...replayRefs(m?.content),...(Array.isArray(m?.embeds)?m.embeds.flatMap(e=>replayRefs(e?.url)):[])];
+export function extractThreadEvidence(thread,messages,starter=null){
+ const scoped=messages.filter(m=>m?.type!==21&&validId(m?.id)&&validId(m?.author?.id)&&(!m.channel_id||m.channel_id===thread.id));
+ const parent=isStarter(thread,starter)?starter:embeddedStarter(thread,messages);
+ const list=scoped.filter(m=>m.author.bot!==true).sort((a,b)=>a.id.length-b.id.length||a.id.localeCompare(b.id));
+ const references=new Set([...replayRefs(thread.name),...scoped.flatMap(messageReplayRefs),...messageReplayRefs(parent)]);const votes=[];
  const titleVote=parseMvpVote(thread.name);
  if(titleVote&&validId(thread.owner_id)){
-  const owner=list.find(m=>m.author.id===thread.owner_id);
+  const owner=list.find(m=>m.author.id===thread.owner_id)||(parent?.author?.id===thread.owner_id?parent:null);
   votes.push({source:'thread title',authorId:thread.owner_id,author:owner?safeAuthor(owner):'Thread starter',picks:titleVote,messageId:null,agreement:false});
  }
  for(const m of list){
-  for(const id of replayRefs(m.content))references.add(id);
   const picks=parseMvpVote(m.content);
   if(picks)votes.push({source:'message',authorId:m.author.id,author:safeAuthor(m),picks,messageId:m.id,agreement:false});
   else if(agreement(m.content)){
@@ -81,7 +88,7 @@ export function extractThreadEvidence(thread,messages){
    votes.push({source:'agreement',authorId:m.author.id,author:safeAuthor(m),picks:proposed,messageId:m.id,agreement:true});
   }
  }
- return {replayIds:[...references],votes,visibleMessages:list.length,contentAvailable:list.some(m=>typeof m.content==='string'&&m.content.trim()),partial:messages.length>=100};
+ return {replayIds:[...references],votes,visibleMessages:list.length+(parent&&parent.author.bot!==true?1:0),contentAvailable:[...list,parent].some(m=>typeof m?.content==='string'&&m.content.trim()),partial:messages.length>=100};
 }
 function threadSummary(t){return {id:t.id,title:noLinks(t.name)||'Untitled thread',archived:t.thread_metadata?.archived===true};}
 async function channelCheck(env,c,fetcher){
@@ -110,7 +117,23 @@ export async function inspectThread(env,c,threadId,fetcher=nativeFetch){
  if(t.id!==threadId||!threadAllowed(t,c))throw new DiscordError('thread','This thread is not a public thread in the configured results channel.');
  const messages=await discordGet(env,'/channels/'+threadId+'/messages?limit=100','messages',fetcher);
  if(!Array.isArray(messages))throw new DiscordError('messages','Discord returned an invalid message list.');
- return {thread:threadSummary(t),...extractThreadEvidence(t,messages)};
+ let starter=embeddedStarter(t,messages),starterUnavailable=false;
+ // Forum posts and threads started without a parent message have their first
+ // ordinary message in the thread. Text-channel threads instead share the
+ // parent message's ID. Fetch only that exact message in the configured channel.
+ const nativeStarter=messages.some(m=>m?.id===t.id&&m.type!==21&&m.channel_id===t.id);
+ if(!starter&&!nativeStarter){
+  try{
+   const candidate=await discordGet(env,'/channels/'+c.channelId+'/messages/'+t.id,'starter message',fetcher);
+   if(isStarter(t,candidate))starter=candidate;
+   else starterUnavailable=true;
+  }catch(e){
+   // A deleted/orphaned starter can legitimately be absent. Permission and
+   // transport failures are not proof of absence: do not verify a ballot.
+   starterUnavailable=!(e instanceof DiscordError&&e.status===404)||messages.some(m=>m?.type===21);
+  }
+ }
+ return {thread:threadSummary(t),...extractThreadEvidence(t,messages,starter),starterUnavailable};
 }
 export async function probeConnection(env,c,fetcher=nativeFetch){
  if(!validConfig(c))throw new DiscordError('configuration','Enter valid server and results channel IDs.');
@@ -161,6 +184,7 @@ export function findVerifiedFixture(ids,rows){
  return matches.length===1?matches[0]:null;
 }
 async function verifiedFixture(env,u,leagueId,evidence){
+ if(evidence.starterUnavailable)return {reason:'Original results post could not be verified. Retry or review manually.'};
  if(evidence.partial||evidence.replayIds.length!==1)return {reason:evidence.partial?'Thread history is incomplete; use the manual viewer.':'A unique replay link is required.'};
  if(env.LAMINA_MVP_SEASON_VOTING_ENABLED!=='true')return {reason:'Automatic fixture MVP voting is not enabled.'};
  const [{loadLadder},{loadPrivateMvp,mvpWritesEnabled,auditReady},{policyReady}]=await Promise.all([import('./lamina-ladder.mjs'),import('./lamina-mvp.mjs'),import('./lamina-mvp-policy.mjs')]);
@@ -183,7 +207,7 @@ export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScop
  if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||'')))return reply(403,{error:'Invalid origin or content type'});
  try{
   const s=await getSession(request,env,ctx),u=s?.user;
-  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first',release:'discord-mvp-2'});
+  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first',release:'discord-mvp-3'});
   const scope=await authorizeScope(env.AUTH_DB,u,leagueId,env);
   if(!scope||scope.id!==leagueId)return reply(403,{error:'Site administrator access and active league membership required'});
   const c=configOf(scope.state);
@@ -209,3 +233,4 @@ export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScop
   return reply(400,{error:'Unsupported Discord action'});
  }catch(e){return e instanceof DiscordError?reply(503,{error:e.message,stage:e.stage}):reply(503,{error:'Discord MVP service unavailable'});}
 }
+
