@@ -2663,6 +2663,7 @@ function renderSiteInfrastructure(root,data){
    try{const r=await fetch('/api/pilot/admin/replay-reconciliation',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});const x=await r.json();if(!r.ok||x.saved!==true)throw Error(x.error||'Reconciliation not confirmed');s.data={};readCache.clear();renderedViews.clear();await refreshView(true);note(x.copied+' legacy replay records copied. Originals retained.');}catch(err){note(safeMsg(err),true);}finally{b.disabled=false;}
  }));
  root.append(infra.panel);
+ const backfillScope=currentScope();window.LaminaUtilityBackfill?.render(root,{preferredLeague:s.leagueId,allowed:()=>canSiteAdmin()&&currentScope()===backfillScope&&s.view==='site-admin',onSaved:()=>{readCache.clear();renderedViews.clear();}});
 }
 function renderSiteMvpSetup(root,data){
  const setup=card('MVP activation','Install the required privacy and audit schema on staging D1.');

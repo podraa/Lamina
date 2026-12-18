@@ -3,10 +3,21 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {browserDOM} from './analytics-browser-runner.mjs';
+import {auditUtility} from '../worker/lamina-utility-audit.mjs';
+import {projectUtility} from '../worker/lamina-utility-projection.mjs';
 const keys=['completedPivots','hazardsSet','ownHazardTypesCleared','allyHealing','hazardDamage','statusDamage','otherDamage','selfHealing'];
 const metrics=value=>Object.fromEntries(keys.map(key=>[key,{known:true,value,moves:value?{Example:value}:{}}]));
 const pokemon=(team,species,formId,value)=>({species,formId,franchiseName:team,games:1,sentInGames:1,sentOut:2,kills:value,deaths:0,assists:value,damageDealt:60*value,damageTaken:30,directDamage:40*value,indirectDamage:20*value,damageSplitKnown:true,damageHealed:10,healingKnown:true,healingProvided:10,healingProvidedKnown:true,observedMoves:[{name:'U-turn',uses:2}],observedItems:[],observedAbilities:[],utility:metrics(value)});
-const games=Array.from({length:3},(_,i)=>({id:'gen9-test-'+i,week:String(i+1),teams:['Alpha','Beta'],coaches:['A','B'],winner:'Alpha',uploadtime:i,pokemon:[pokemon('Alpha','Mew','mew',2),pokemon('Beta','Slowbro','slowbro',1)],utility:{teams:[{team:'Alpha',metrics:metrics(2)},{team:'Beta',metrics:metrics(1)}]},hpFlow:{unknownEvents:0,rows:[]},luckTeams:[],luckPokemon:[],events:[],misc:null}));
+const raw={formatid:'gen9ou',log:['|player|p1|A','|player|p2|B','|gen|9','|gametype|singles','|poke|p1|Mew','|poke|p1|Corviknight','|poke|p2|Slowbro','|switch|p1a: Mew|Mew|100/100','|switch|p2a: Slowbro|Slowbro|100/100','|turn|1','|move|p1a: Mew|Stealth Rock|p2a: Slowbro','|-sidestart|p2: B|move: Stealth Rock','|turn|2','|move|p1a: Mew|U-turn|p2a: Slowbro','|-damage|p2a: Slowbro|60/100','|switch|p1a: Corviknight|Corviknight|100/100|[from] U-turn','|win|A'].join('\n')};
+const audited=auditUtility(raw);
+if(!audited.ok||audited.counts.completedPivots!==1||audited.counts.hazardsSet!==1)throw Error('Audit fixture invalid');
+const games=Array.from({length:3},(_,i)=>{
+ const mons=[pokemon('Alpha','Mew','mew',2),pokemon('Alpha','Corviknight','corviknight',1),pokemon('Beta','Slowbro','slowbro',1)];
+ const hp={unknownEvents:0,rows:[{direction:'damage',category:'Entry hazard',effect:'Stealth Rock',amount:12.5,sourceTeam:'Alpha',targetTeam:'Beta',sourceFormId:'mew',targetFormId:'slowbro'}]};
+ const utility=projectUtility({utilityEvidence:audited.evidence,hpFlow:{unknownEvents:0,rows:[{...hp.rows[0],targetSide:'p2'}]}},mons,{p1:'Alpha',p2:'Beta'},(side,species)=>mons.find(m=>m.franchiseName===(side==='p1'?'Alpha':'Beta')&&m.species.toLowerCase()===species.toLowerCase()),hp);
+ if(!mons[0].utility.completedPivots.known||mons[0].utility.completedPivots.value!==1||mons[0].utility.hazardDamage.value!==12.5)throw Error('Audited fixture projection invalid');
+ return {id:'gen9-test-'+i,week:String(i+1),teams:['Alpha','Beta'],coaches:['A','B'],winner:'Alpha',uploadtime:i,pokemon:mons,utility,hpFlow:hp,luckTeams:[],luckPokemon:[],events:[],misc:null};
+});
 const data={performance:{detail:{games,excluded:0,limited:false},season:{name:'Test season'}},rosters:{teams:[{franchiseName:'Alpha',colour:'#226688',pokemon:[{name:'Mew',points:10}]},{franchiseName:'Beta',colour:'#663322',pokemon:[{name:'Slowbro',points:8}]}]}};
 const script=`<script>
 try {
@@ -25,7 +36,7 @@ try {
  check(root.textContent.includes('Completed pivots'),'utility metric selected');
  check(root.querySelector('tbody').textContent.includes('Mew'),'complete utility sample listed');
  const view=[...root.querySelectorAll('tbody button')].find(b=>b.textContent==='View');check(view,'evidence action');view.click();
- check(document.querySelector('dialog[open]').textContent.includes('Example'),'move-level evidence');
+ check(document.querySelector('dialog[open]').textContent.includes('U-turn'),'move-level evidence');
  document.querySelector('dialog[open]').close();
  root.querySelector('tbody .stat-mon').click();
  check(document.querySelectorAll('dialog[open] .analytics-contribution-lane').length===4,'four profile lanes');
