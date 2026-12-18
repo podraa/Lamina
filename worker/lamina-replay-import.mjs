@@ -1,3 +1,4 @@
+import {captureUtility} from './lamina-utility-projection.mjs';
 import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 import {readReplayIndex,fixtureReplayRows} from './lamina-replay-index.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
@@ -18,6 +19,11 @@ const res=(status,body)=>({status,body});
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 const changed=r=>Number(r?.meta?.changes??r?.changes??0);
 const MAX_BYTES=512*1024;
+function serializeWithUtility(record,evidence){
+ const full=JSON.stringify({...record,utilityEvidence:evidence});
+ if(new TextEncoder().encode(full).length<=MAX_BYTES)return full;
+ const {utilityEvidence:discarded,...original}=record;return JSON.stringify(original);
+}
 export function replayId(input){
  if(typeof input!=='string'||input.length>300)return null;
  let id=input.trim();
@@ -186,7 +192,7 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  const match=resolved.match;
  if((payload.home!=null&&payload.home!==match.home)||(payload.away!=null&&payload.away!==match.away))return res(409,{error:'Replay players do not match the supplied fixture'});
  if(previous.rows.some(r=>weekKey(r.week)===weekKey(match.week)&&r.p1&&r.p2&&pair(resolve(r.p1)?.franchiseName,resolve(r.p2)?.franchiseName)===pair(match.home,match.away)))return res(409,{error:'This fixture already has a replay. Review the existing result before importing a replacement.'});
- const record=JSON.stringify({...parsed,id,week:match.week,weekOverride:payload.week!=null,parserVersionLabel:parser.version,parserSourceSha256:parser.sha});
+ const record=serializeWithUtility({...parsed,id,week:match.week,weekOverride:payload.week!=null,parserVersionLabel:parser.version,parserSourceSha256:parser.sha},captureUtility(raw));
  if(new TextEncoder().encode(record).length>MAX_BYTES)return res(413,{error:'Parsed replay exceeds storage limit'});
  // All authoritative state is rechecked in the INSERT, including the active
  // parser, season snapshot, manager membership and both alias assignments.
@@ -239,7 +245,8 @@ export async function manageReplay(db,userId,email,leagueId,payload,fetcher=fetc
   let raw,next;
   try{raw=await (loadRaw?loadRaw(id):fetchReplay(id,fetcher));next=parser.parse(raw,id);}catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Active parser could not reprocess this replay. Original data retained.'});}
   if(!next?.mons||!next?.luck||!same(current,next))return res(409,{error:'Replay participants or winner changed; original data retained'});
-  reprocessed=parsed.map(x=>x?JSON.stringify({...x,...next,id,uploadtime:x.uploadtime??raw.uploadtime??next.uploadtime??null,processedAt:Date.now(),week:x.week??null,weekOverride:!!x.weekOverride,parserVersionLabel:parser.version,parserSourceSha256:parser.sha}):null);
+  const utility=captureUtility(raw);
+  reprocessed=parsed.map(x=>x?serializeWithUtility({...x,...next,id,uploadtime:x.uploadtime??raw.uploadtime??next.uploadtime??null,processedAt:Date.now(),week:x.week??null,weekOverride:!!x.weekOverride,parserVersionLabel:parser.version,parserSourceSha256:parser.sha},utility):null);
   if(reprocessed.some(x=>x&&new TextEncoder().encode(x).length>MAX_BYTES))return res(413,{error:'Reprocessed replay exceeds storage limit'});
  }
  if(action==='set-replay-week'){

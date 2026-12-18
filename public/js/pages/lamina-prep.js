@@ -365,6 +365,8 @@ function render(root,data,ui){
      if(m){
       const sc=m.scout;report.append(append(el('div','prep-sheet-profile-id'),icon('taken',m.name),append(el('div'),el('h3','',m.name),typePills(m))));
       const lead=leads.rows.find(x=>C.key(x.species)===C.key(m.name));const metrics=el('div','prep-scout-metrics');for(const [label,value] of [['Brought',sc.available?sc.brought+'/'+sc.replays:'?'],['Entered',sc.available?sc.entered+'/'+sc.replays:'?'],['Led (team history)',leads.available&&leads.known?(lead?.count||0)+'/'+leads.known:'?']])metrics.append(append(el('div'),el('strong','',value),el('small','muted',label)));report.append(metrics);
+      const observed=[['completedPivots','Pivots'],['hazardsSet','Hazard placements'],['allyHealing','Ally healing']].flatMap(([k,label])=>{const x=sc.utility?.[k];return x?.seen>0?[label+' '+x.seen+' battle'+(x.seen===1?'':'s')]:[];});
+      if(observed.length)report.append(el('p','small prep-utility-seen','Seen: '+observed.join(' · ')));
       for(const [kind,label] of [['moves','Moves revealed'],['items','Items revealed'],['abilities','Abilities observed']]){
        const block=el('section','prep-overview-evidence');block.append(el('h4','',label));const rows=[...(sc[kind]||[])].sort((a,b)=>b.games-a.games||a.name.localeCompare(b.name));
        for(const v of rows){const display=kind==='abilities'?(m.profile?.abilities||[]).find(a=>C.key(a)===C.key(v.name))||v.name:v.name;block.append(append(el('div','prep-overview-evidence-row'),el('strong','',display),el('small','muted',v.games+'/'+Math.max(v.games,sc.entered)+' battles')));}
@@ -377,6 +379,9 @@ function render(root,data,ui){
       if(!leads.rows.length)report.append(el('p','small muted','No confirmed lead evidence.'));
       report.append(el('h4','','Most brought'));for(const x of [...mons].filter(x=>x.scout.available).sort((a,b)=>b.scout.brought-a.scout.brought))report.append(append(el('div','prep-overview-evidence-row'),el('span','',x.name),el('span','',String(x.scout.brought))));
      }
+     const habits=SBL.laminaScouting.teamHabits(evidence,i?rosterId(right):rosterId(left));
+     const habitsRows=[['completedPivots','Completed pivots'],['hazardsSet','Hazards set'],['allyHealing','Ally healing']].filter(([k])=>habits.metrics[k]?.seen>0);
+     if(habitsRows.length){const section=el('details','prep-overview-evidence');section.append(el('summary','','Team habits'),el('p','small muted',habits.battles+' recorded battles; only positive observed evidence shown.'));for(const [k,label] of habitsRows){const x=habits.metrics[k];section.append(append(el('div','prep-overview-evidence-row'),el('strong','',label),el('small','muted',x.seen+' seen · '+x.covered+' fully measured')));}report.append(section);}
      reports.append(report);
     }
     wrap.append(rosters,el('h3','prep-comparison-heading','Scouting comparison'),reports);return wrap;

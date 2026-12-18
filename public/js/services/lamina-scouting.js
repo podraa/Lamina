@@ -19,6 +19,8 @@ function summarize(performance,franchiseId,formId){
   if(row.brought===true)result.brought++;
   if(!row.entered)continue;
   result.entered++;
+  for(const k of ['completedPivots','hazardsSet','allyHealing']){const m=row.utility?.[k];if(!m)continue;result.utility??={};const u=result.utility[k]??(result.utility[k]={value:0,seen:0,covered:0});if(m.known)u.covered++;if(Number.isFinite(m.value)&&m.value>0){u.value+=m.value;u.seen++;}}
+
   for(const [kind,covered] of [['moves','moveCovered'],['items','itemCovered'],['abilities','abilityCovered']]){
    if(!Array.isArray(row[kind]))continue;result[covered]++;
    const local=new Map();
@@ -111,5 +113,13 @@ function recordedLeads(performance,franchiseId){
  result.rows=[...forms.values()].map(v=>({...v,count:v.battles.length})).sort((a,b)=>b.count-a.count||a.species.localeCompare(b.species));
  return result;
 }
-SBL.laminaScouting={summarize,render,battleSets,currentEpisode,recordedLeads};
+function teamHabits(performance,franchiseId){
+ const seen=new Set(),metrics={};let battles=0;
+ for(const game of performance?.scoutingGames||[]){if(!game.id||seen.has(game.id))continue;const sides=game.lineups?.filter(l=>l.franchiseId===franchiseId)||[];if(sides.length!==1)continue;seen.add(game.id);battles++;
+  for(const k of ['completedPivots','hazardsSet','allyHealing']){const m=sides[0].utility?.[k];if(!m)continue;const x=metrics[k]??(metrics[k]={seen:0,covered:0});if(m.known)x.covered++;if(Number.isFinite(m.value)&&m.value>numericUnallocated(m))x.seen++;}
+ }
+ return {battles,metrics};
+}
+const numericUnallocated=m=>Number.isFinite(m.unallocated)?m.unallocated:0;
+SBL.laminaScouting={teamHabits,summarize,render,battleSets,currentEpisode,recordedLeads};
 })();
