@@ -39,6 +39,8 @@ jobs:
         run: node tools/check-analytics-browser.mjs
       - name: Utility Stats browser smoke
         run: node tools/check-utility-stats-browser.mjs
+      - name: Historical utility admin browser smoke
+        run: node tools/check-utility-backfill-browser.mjs
       - name: Public league demo browser smoke
         run: node tools/check-public-demo-browser.mjs
       - name: Broadcast presentation browser smoke

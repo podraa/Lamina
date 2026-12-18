@@ -80,7 +80,7 @@ export async function readSeasonReplayInputs(db,leagueId,seasonId,{coachNames=fa
  ]);
  const rows=index.entries.filter(e=>!e.conflict).map(({replayId,replayData,source})=>({replayId,replayData,source}));
  return {rows,aliases:aliases.results||[],conflictCount:index.conflictIds.length,
-   partial:index.truncated||index.conflictIds.length>0||(aliases.results||[]).length>500};
+   limited:index.truncated||(aliases.results||[]).length>500,partial:index.truncated||index.conflictIds.length>0||(aliases.results||[]).length>500};
 }
 // Only one replay per published fixture, matching both league-scoped aliases.
 const fixtureWeek=x=>String(x??'').trim().toLowerCase().replace(/^week\s*/,'');
