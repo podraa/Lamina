@@ -1,3 +1,4 @@
+import {projectPrepUtility} from './lamina-utility-projection.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {projectRosters,projectFreeAgency,readSeasonSnapshot} from './lamina-ownership.mjs';
 import {readReplayIndex} from './lamina-replay-index.mjs';
@@ -355,6 +356,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
   if(game)history.push(game);
   const scout=game&&scoutingGames.length<300?{...game,lineups:[]}:null;
   if(scout)scoutingGames.push(scout);
+  const prepResolvers={};
   for(const [side,franchise] of [['p1',p1],['p2',p2]]){
    const mons=Object.values(r.mons).filter(m=>m&&m.side===side&&typeof m.species==='string'&&formId(m.species));
    const specials=new Map(),ambiguous=new Set(),labels=new Map();
@@ -372,6 +374,7 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
    const mappedLabels=new Map([...(mapped?.values()||[])].filter(Boolean).map(x=>[x.id,x.label]));
    const timingIds=new Set([...(mapped?.values()||[])].filter(x=>x?.timingUnverified).map(x=>x.id));observedTimingRecoveries+=timingIds.size;
    const actual=key=>strict?mapped.get(key)?.id||null:specials.get(key)||key;
+   if(scout&&episodeFor)prepResolvers[side]=actual;
    const labelFor=(key,fallback)=>strict?mappedLabels.get(key)||roster.teams.get(norm(franchise.franchiseName))?.get(key)||fallback:labels.get(key)||fallback;
    if(strict&&includeIdentityMap){identityMap[side]=Object.fromEntries(mapped);for(const [observed,match] of mapped)if(!match){const owned=roster.teams.get(norm(franchise.franchiseName));unresolvedDetails.push({team:franchise.franchiseName,observed,candidates:[...new Set([...(owned?.keys()||[]),...(roster.timingCandidates?.get(rosterFamily(franchise.franchiseName,observed))?.keys()||[])])].filter(x=>family(x)===family(observed)),movementEvidence:[...(roster.timingDetails?.get(rosterFamily(franchise.franchiseName,observed))?.values()||[])].slice(0,8),reason:!roster.available?'Roster unavailable':roster.unknownAll&&!roster.confirmed?.has(norm(franchise.franchiseName))?'Incomplete roster history':!owned?'Franchise roster missing':roster.hardBlocked?.get(rosterFamily(franchise.franchiseName,observed))||(roster.blocked.has(rosterFamily(franchise.franchiseName,observed))?'Unverified transaction timing; replay form not uniquely supported':'No unambiguous matching roster form')});}}
    const hasBrought=Array.isArray(brought)&&brought.length>0&&brought.length<=6;
@@ -449,6 +452,13 @@ export function projectReplayFacts(replayRows,aliasRows=[],{scouting=false,roste
      scout.lineups.push({franchiseId:franchise.franchiseId,previewComplete,records,...(episodeFor?{leads}:{})});
    }
    if(scouting)for(const [k,moves] of gameMoves){const total=observations.get(k)||new Map();for(const [id,m] of moves){const v=total.get(id)||{name:m.name,uses:0,games:0};v.uses+=m.uses;v.games++;total.set(id,v);}observations.set(k,total);}
+  }
+  if(scout&&episodeFor){
+   const teams={p1:p1.franchiseName,p2:p2.franchiseName};
+   const records=scout.lineups.flatMap(l=>l.records.map(record=>({...record,franchiseName:l.franchiseId===p1.franchiseId?teams.p1:teams.p2})));
+   const resolve=(side,species)=>{if(!prepResolvers[side]||!species)return null;const id=prepResolvers[side](formId(species));return records.find(record=>record.franchiseName===teams[side]&&record.formId===id)||null;};
+   const utility=projectPrepUtility(r,records,teams,resolve);
+   for(const lineup of scout.lineups){const team=lineup.franchiseId===p1.franchiseId?teams.p1:teams.p2;lineup.utility=utility.find(x=>x.team===team)?.metrics;for(const record of lineup.records){record.utility=records.find(x=>x.franchiseName===team&&x.formId===record.formId)?.utility||null;}}
   }
  }
  const entries=[...output.values()].map(row=>({...row,

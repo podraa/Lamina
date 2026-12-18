@@ -1,3 +1,4 @@
+import {projectUtility} from './lamina-utility-projection.mjs';
 import {projectReferenceStatus} from './lamina-luck-public.mjs';
 /** Public, league-scoped statistical projections only. No raw replay records,
  * usernames, battle chat, private notes, parser code, or account identifiers.
@@ -125,6 +126,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId,{battleObse
      // Provided totals count only attributed recovery. Unknown sources are not assigned to recipients.
      p.healingProvidedKnown=completeFlow&&!lostHealing.some(({x,source})=>!source&&potential(p,x.sourceSide,str(x.source)));
    }
+   const utility=projectUtility(r,pokemon,teams,identity,hpFlow,{battleObserved});
    const luckTeams=['p1','p2'].flatMap(side=>r.luck?.[side]&&typeof r.luck[side]==='object'?[{team:teams[side],...luck(r.luck[side])}]:[]);
    const luckPokemon=Object.entries(obj(r.luckPokemon)).slice(0,48).flatMap(([k,l])=>{
      const side=k.split('|')[0],species=str(l?.species||k.split('|')[1]);
@@ -149,7 +151,7 @@ export function buildStatsDetail(rows,aliases,project,resolve,formId,{battleObse
    }));
    const battleView=!battleObserved&&projected.unresolvedRosterForms?buildStatsDetail([raw],aliases,project,resolve,formId,{battleObserved:true}).games[0]:null;
    games.push({id,parserRelease:/^\d+(?:\.\d+){0,3}$/.test(str(r.parserRelease,20))?str(r.parserRelease,20):null,parserVersion:optionalNum(r.parserVersion),week:String(r.week??r.round??'Unassigned').slice(0,80),format:str(r.format,100),uploadtime:num(r.uploadtime),teams:[a.franchiseName,b.franchiseName],coaches:[str(a.coachName,80)||null,str(b.coachName,80)||null],winner:winnerSide?teams[winnerSide]:null,winnerCoach:winnerSide?str((winnerSide==='p1'?a:b).coachName,80)||null:null,
-     pokemon,previewCoverage,scoutingLineups:projected.scoutingGames?.[0]?.lineups?.flatMap(l=>l.franchiseId===a.franchiseId?[{...l,franchiseName:a.franchiseName}]:l.franchiseId===b.franchiseId?[{...l,franchiseName:b.franchiseName}]:[])||null,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),luckReference:projectReferenceStatus(r.luckOpportunities,teams,identity,r.parserRelease),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,observedTimingRecoveries:projected.observedTimingRecoveries||0,partialSideRosters:projected.partialSideRosters,...(projected.unresolvedDetails?.length?{rosterDiagnostics:projected.unresolvedDetails}:{}),...(battleView?{battleView}: {})});
+     pokemon,utility,previewCoverage,scoutingLineups:projected.scoutingGames?.[0]?.lineups?.flatMap(l=>l.franchiseId===a.franchiseId?[{...l,franchiseName:a.franchiseName}]:l.franchiseId===b.franchiseId?[{...l,franchiseName:b.franchiseName}]:[])||null,hpFlow,luckTeams,luckPokemon,luckEvidence:luckEvidenceSummary(r.luckOpportunities),luckReference:projectReferenceStatus(r.luckOpportunities,teams,identity,r.parserRelease),misc:misc(r,teams,identity),events,eventsLimited,unresolvedRosterForms:projected.unresolvedRosterForms||0,observedTimingRecoveries:projected.observedTimingRecoveries||0,partialSideRosters:projected.partialSideRosters,...(projected.unresolvedDetails?.length?{rosterDiagnostics:projected.unresolvedDetails}:{}),...(battleView?{battleView}: {})});
  }
  games.sort((a,b)=>a.week.localeCompare(b.week,undefined,{numeric:true})||a.uploadtime-b.uploadtime||a.id.localeCompare(b.id));
  return {games,excluded,limited,limit:300};

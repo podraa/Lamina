@@ -58,8 +58,8 @@ test('stats detail has an explicit bounded coverage limit',()=>{
  const p=buildStatsDetail(rows,aliases,projectReplayFacts,resolve,formId);
  assert.equal(p.games.length,300);assert.equal(p.limited,true);
 });
-test('all original Stats destinations are present without raw Supabase access',()=>{
- for(const label of ['League Overview','Pokémon Search','Damage Leaderboard','Assist Leaderboard','Golden Fist','Luckiest','Misc','Franchise Stats','Battle history'])assert.ok(source.includes(label));
+test('consolidated Stats destinations preserve analysis without raw Supabase access',()=>{
+ for(const label of ['League overview','Battle record','Damage','Utility','Golden Fist','Observed luck','Battle records','Season records','HP flow','Battle history'])assert.ok(source.includes(label));
  assert.doesNotMatch(source,/innerHTML|supabase/i);
 });
 
@@ -77,9 +77,9 @@ test('normal event projection excludes technical provenance while preserving rea
 });
 
 
-test('season leaderboards no longer expose redundant Scope selectors; overview and replay browser retain Week filters',()=>{
+test('season leaderboards, overview and replay browser have consistent Week filters',()=>{
  assert.doesNotMatch(source,/\['week','Scope',/);
- assert.equal((source.match(/scoped\(controls\.week\.value\)/g)||[]).length,2);
+ assert.equal((source.match(/scoped\(controls\.week\.value\)/g)||[]).length,3);
  assert.match(source,/\['week','Show',weekOptions\]/);
  assert.match(source,/\['week','Week',weekOptions\]/);
  assert.match(source,/const selection=games,all=aggregate\(selection\)/);
