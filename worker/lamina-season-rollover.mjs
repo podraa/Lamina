@@ -2,7 +2,6 @@ import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {loadLadder} from './lamina-ladder.mjs';
 import {pendingMovements} from './lamina-trade-timing.mjs';
 const fail=(status,error)=>({status,body:{error}});
-const changed=r=>Number(r?.meta?.changes??r?.changes??0);
 const ownerGuard="EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id WHERE m.league_id=? AND m.user_id=? AND m.role='owner' AND m.status='active' AND l.status='active')";
 export function validateSeasonClosure(snapshot,ladder){
  const settings=snapshot?.settings;
@@ -35,10 +34,14 @@ export async function closeSeason(db,league,user,p,{ladderLoader=loadLadder}={})
  if(policy&&!snapshot.settings.laminaMvpClosedAt)return fail(409,'Close regular-season MVP voting before archiving');
  const rule=await db.prepare("SELECT * FROM league_trade_rules WHERE league_id=? AND season_id=?").bind(league,season.id).first();
  if(!rule)return fail(409,'Season rules unavailable for archive');
- const frozen={...snapshot,laminaArchiveSummary:{version:1,champion:verified.champion,matchCount:verified.matchCount,groups:(ladder.body.groups||[]).map(g=>({name:g.name??g.label??null,teams:(g.standings||[]).map(t=>({team:t.team,rank:t.rank,wins:t.wins,losses:t.losses,differential:t.differential,games:t.games}))}))}};
+ const revision=crypto.randomUUID(),frozen={...snapshot,laminaArchiveRevision:revision,laminaArchiveSummary:{version:1,champion:verified.champion,matchCount:verified.matchCount,groups:(ladder.body.groups||[]).map(g=>({name:g.name??g.label??null,teams:(g.standings||[]).map(t=>({team:t.team,rank:t.rank,wins:t.wins,losses:t.losses,differential:t.differential,games:t.games}))}))}};
  const archive=db.prepare("INSERT INTO sbl_season_frozen_snapshots(season_id,league_id,season_key,season_name,season_state,franchise_definitions,ownership_assignments,effective_trade_rules) SELECT s.id,s.league_id,s.season_key,s.name,?,COALESCE((SELECT json_group_array(json_object('id',f.id,'name',f.name,'conference',f.conference,'status',f.status,'metadata',json(f.metadata))) FROM franchises f WHERE f.league_id=s.league_id),'[]'),COALESCE((SELECT json_group_array(json_object('franchiseId',a.franchise_id,'userId',a.user_id,'status',a.status,'participation',sm.status,'assignedAt',a.assigned_at,'vacatedAt',a.vacated_at)) FROM franchise_assignments a LEFT JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.season_id=s.id AND sm.user_id=a.user_id WHERE a.league_id=s.league_id),'[]'),? FROM league_seasons s WHERE s.league_id=? AND s.id=? AND s.status='active' AND s.data=? AND "+ownerGuard+" AND (SELECT count(*) FROM league_seasons WHERE league_id=? AND status='active')=1 AND NOT EXISTS(SELECT 1 FROM sbl_mvp_matches WHERE league_id=? AND season_id=? AND voting_open=1) AND NOT EXISTS(SELECT 1 FROM sbl_season_frozen_snapshots WHERE season_id=s.id)").bind(JSON.stringify(frozen),JSON.stringify(rule),league,season.id,season.data,league,user,league,league,season.id);
- const update=db.prepare("UPDATE league_seasons SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND changes()=1 AND EXISTS(SELECT 1 FROM sbl_season_frozen_snapshots WHERE league_id=? AND season_id=?)").bind(league,season.id,league,season.id);
- const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'season_archived','Season closed and frozen',?,? WHERE changes()=1").bind(user,JSON.stringify({seasonId:season.id,champion:verified.champion,matchCount:verified.matchCount}),league);
- const out=await db.batch([archive,update,audit]);
- return out.every(r=>changed(r)===1)?{status:200,body:{saved:true,archived:true,seasonId:season.id}}:fail(409,'Season or permissions changed. Refresh and retry.');
+ const gate="EXISTS(SELECT 1 FROM sbl_season_frozen_snapshots WHERE league_id=? AND season_id=? AND json_extract(season_state,'$.laminaArchiveRevision')=?)";
+ const update=db.prepare("UPDATE league_seasons SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND id=? AND status='active' AND data=? AND "+gate).bind(league,season.id,season.data,league,season.id,revision);
+ const archived="EXISTS(SELECT 1 FROM league_seasons WHERE league_id=? AND id=? AND status='archived' AND data=?)";
+ const args=[league,season.id,revision,league,season.id,season.data];
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'season_archived','Season closed and frozen',?,? WHERE "+gate+" AND "+archived).bind(user,JSON.stringify({revision,seasonId:season.id,champion:verified.champion,matchCount:verified.matchCount}),league,...args);
+ const check=db.prepare("SELECT CASE WHEN "+gate+" AND "+archived+" AND EXISTS(SELECT 1 FROM admin_logs WHERE league_id=? AND admin_id=? AND json_extract(metadata,'$.revision')=?) THEN 1 ELSE 0 END AS verified").bind(...args,league,user,revision);
+ const out=await db.batch([archive,update,audit,check]);
+ return Number(out.at(-1)?.results?.[0]?.verified)===1?{status:200,body:{saved:true,archived:true,seasonId:season.id}}:fail(409,'Season or permissions changed. Refresh and retry.');
 }

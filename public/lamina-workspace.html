@@ -45,7 +45,9 @@
 <script src="/js/services/lamina-admin-hub.js?v=3" defer></script>
 <script src="/js/services/lamina-user-analytics.js?v=1" defer></script>
 <script src="/js/services/lamina-utility-backfill.js?v=2" defer></script>
-<script src="/js/pages/lamina-workspace.js?v=utility-backfill-1" defer></script>
+<script src="/js/services/lamina-draft-room.js?v=1" defer></script>
+<script src="/js/pages/lamina-workspace.js?v=draft-room-1" defer></script>
+<link rel="stylesheet" href="/css/pages/lamina-draft-room.css?v=1">
 <link rel="stylesheet" href="/css/pages/lamina-live-activity.css?v=CP4.346">
 
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
@@ -70,6 +72,7 @@
         <button type="button" id="userPreviewToggle" hidden aria-pressed="false">View as user</button>
         <button type="button" id="quickRefresh" aria-label="Refresh league data" title="Refresh league data">↻</button>
         <button type="button" data-view="home">League overview</button>
+        <button type="button" data-view="draft-room">Draft room</button>
         <button type="button" data-view="settings" aria-label="Account preferences">Account</button>
         <button type="button" id="leagueAdminNav" data-view="admin" hidden>League Admin</button>
         <button type="button" id="siteAdminNav" data-view="site-admin" hidden>Admin Hub</button>

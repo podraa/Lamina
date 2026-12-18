@@ -15,12 +15,14 @@ export async function submitJoin(db,userId,code,franchiseId){
  if(m&&!['rejected','cancelled'].includes(m.status))return {status:409,body:{error:'Membership or request already exists'}};
  const f=franchiseId?await db.prepare("SELECT f.id FROM franchises f WHERE f.league_id=? AND f.id=? AND "+available).bind(league.id,franchiseId).first():null;
  if(franchiseId&&!f)return {status:409,body:{error:'Franchise is no longer available'}};
- const memberId=crypto.randomUUID(),requestId=crypto.randomUUID();
- const member=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,requested_franchise_id,requested_at) SELECT ?,?,?,'player','pending',?,?,CURRENT_TIMESTAMP WHERE EXISTS(SELECT 1 FROM leagues WHERE id=? AND status='active' AND join_code=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM franchises f WHERE f.id=? AND f.league_id=? AND "+available+")) ON CONFLICT(league_id,user_id) DO UPDATE SET status='pending',requested_franchise_id=excluded.requested_franchise_id,member_type=excluded.member_type,requested_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE league_members.status IN ('rejected','cancelled') AND league_members.role='player' AND league_members.franchise_id IS NULL").bind(memberId,league.id,userId,franchiseId?'player':'spectator',franchiseId,league.id,code,franchiseId,franchiseId,league.id);
- const cmds=[member];
- if(franchiseId)cmds.push(db.prepare("INSERT INTO franchise_requests(id,league_id,user_id,franchise_id,status) SELECT ?,?,?,?,'pending' WHERE changes()=1 AND EXISTS(SELECT 1 FROM league_members WHERE league_id=? AND user_id=? AND status='pending' AND requested_franchise_id=?)").bind(requestId,league.id,userId,franchiseId,league.id,userId,franchiseId));
+ const memberId=crypto.randomUUID(),requestId=crypto.randomUUID(),requestedAt=new Date().toISOString();
+ const member=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,requested_franchise_id,requested_at) SELECT ?,?,?,'player','pending',?,?,? WHERE EXISTS(SELECT 1 FROM leagues WHERE id=? AND status='active' AND join_code=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM franchises f WHERE f.id=? AND f.league_id=? AND "+available+")) AND (? IS NULL OR NOT EXISTS(SELECT 1 FROM franchise_requests WHERE league_id=? AND user_id=? AND status='pending')) ON CONFLICT(league_id,user_id) DO UPDATE SET status='pending',requested_franchise_id=excluded.requested_franchise_id,member_type=excluded.member_type,requested_at=excluded.requested_at,updated_at=CURRENT_TIMESTAMP WHERE league_members.status IN ('rejected','cancelled') AND league_members.role='player' AND league_members.franchise_id IS NULL").bind(memberId,league.id,userId,franchiseId?'player':'spectator',franchiseId,requestedAt,league.id,code,franchiseId,franchiseId,league.id,franchiseId,league.id,userId);
+ const cmds=[member],gate="EXISTS(SELECT 1 FROM league_members WHERE league_id=? AND user_id=? AND status='pending' AND requested_franchise_id IS ? AND requested_at=?)",args=[league.id,userId,franchiseId,requestedAt];
+ if(franchiseId)cmds.push(db.prepare("INSERT INTO franchise_requests(id,league_id,user_id,franchise_id,status) SELECT ?,?,?,?,'pending' WHERE "+gate+" AND NOT EXISTS(SELECT 1 FROM franchise_requests WHERE league_id=? AND user_id=? AND status='pending')").bind(requestId,league.id,userId,franchiseId,...args,league.id,userId));
+ const requestGate=franchiseId?" AND EXISTS(SELECT 1 FROM franchise_requests WHERE id=? AND league_id=? AND user_id=? AND franchise_id=? AND status='pending')":"";
+ cmds.push(db.prepare("SELECT CASE WHEN "+gate+requestGate+" THEN 1 ELSE 0 END AS verified").bind(...args,...(franchiseId?[requestId,league.id,userId,franchiseId]:[])));
  const results=await db.batch(cmds);
- if(results.some(r=>Number(r.meta?.changes??r.changes)!==1))return {status:409,body:{error:'Request changed; refresh and try again'}};
+ if(Number(results.at(-1)?.results?.[0]?.verified)!==1)return {status:409,body:{error:'Request changed; refresh and try again'}};
  return {status:200,body:{saved:true,leagueName:league.name,status:'pending'}};
 }
 // New leagues begin with a verified owner, no active season, and no franchise assignment.
@@ -40,9 +42,12 @@ export async function createLeague(db,userId,p){
  // D1 batch is atomic. Subsequent statements require a successful prior insert;
  // a concurrent limit check cannot attach an owner to an existing league.
  const league=db.prepare("INSERT INTO leagues(id,name,description,join_code,created_by,status) SELECT ?,?,?,?,?,'active' WHERE (SELECT count(*) FROM leagues WHERE created_by=? AND status='active')<10").bind(id,name,description,code,userId,userId);
- const owner=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,approved_at) SELECT ?,?,?,'owner','active','spectator',CURRENT_TIMESTAMP WHERE changes()=1 AND EXISTS(SELECT 1 FROM leagues WHERE id=? AND created_by=?)").bind(crypto.randomUUID(),id,userId,id,userId);
- const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,league_id) SELECT ?,'league_created','League created',? WHERE changes()=1").bind(userId,id);
- try{const result=await db.batch([league,owner,audit]);if(result.some(r=>Number(r.meta?.changes??r.changes)!==1))return {status:409,body:{error:'League creation limit reached or request changed.'}};}catch(e){
+ const memberId=crypto.randomUUID(),gate="EXISTS(SELECT 1 FROM leagues l JOIN league_members m ON m.league_id=l.id WHERE l.id=? AND l.join_code=? AND l.created_by=? AND m.id=? AND m.user_id=? AND m.role='owner' AND m.status='active')";
+ const owner=db.prepare("INSERT INTO league_members(id,league_id,user_id,role,status,member_type,approved_at) SELECT ?,?,?,'owner','active','spectator',CURRENT_TIMESTAMP WHERE EXISTS(SELECT 1 FROM leagues WHERE id=? AND created_by=? AND join_code=?)").bind(memberId,id,userId,id,userId,code);
+ const args=[id,code,userId,memberId,userId];
+ const audit=db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,'league_created','League created',?,? WHERE "+gate).bind(userId,JSON.stringify({memberId}),id,...args);
+ const check=db.prepare("SELECT CASE WHEN "+gate+" AND EXISTS(SELECT 1 FROM admin_logs WHERE league_id=? AND admin_id=? AND json_extract(metadata,'$.memberId')=?) THEN 1 ELSE 0 END AS verified").bind(...args,id,userId,memberId);
+ try{const result=await db.batch([league,owner,audit,check]);if(Number(result.at(-1)?.results?.[0]?.verified)!==1)return {status:409,body:{error:'League creation limit reached or request changed.'}};}catch(e){
   const retry=await existing();if(retry&&retry.leagueName===name&&retry.description===description)return success(retry,200);
   if(await db.prepare('SELECT id FROM leagues WHERE id=?').bind(id).first())return {status:409,body:{error:'Creation request already used. Start a new request.'}};
   throw e;
