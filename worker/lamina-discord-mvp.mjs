@@ -183,7 +183,7 @@ export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScop
  if(request.method==='POST'&&(request.headers.get('origin')!==url.origin||!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||'')))return reply(403,{error:'Invalid origin or content type'});
  try{
   const s=await getSession(request,env,ctx),u=s?.user;
-  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first'});
+  if(!s?.session?.id||!u?.id||!u?.email)return reply(401,{error:'Sign in first',release:'discord-mvp-2'});
   const scope=await authorizeScope(env.AUTH_DB,u,leagueId,env);
   if(!scope||scope.id!==leagueId)return reply(403,{error:'Site administrator access and active league membership required'});
   const c=configOf(scope.state);
