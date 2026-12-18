@@ -72,6 +72,9 @@ function render(root,{allowed,preferredLeague,onSaved=()=>{}}){
     if(!Array.isArray(r.results)||r.results.length!==group.length)throw Error('Incomplete batch response; refresh before retrying.');
     if(!valid()||n!==serial)return;
     incoming.push(...r.results);done+=group.length;saved+=r.results.filter(x=>x.status==='saved').length;
+    const present=new Set(r.results.filter(x=>x.status==='saved'||x.status==='existing').map(x=>x.token));
+    for(const entry of plan.entries)if(present.has(entry.token))entry.status='existing';
+    plan.existing=plan.entries.filter(x=>x.status==='existing').length;plan.missing=plan.entries.filter(x=>x.status==='missing').length;
     // On conflict, don't apply later replays against a potentially changed plan.
     if(action==='apply'&&r.results.some(x=>x.status==='conflict'||x.status==='rejected'||x.status==='unavailable'))stopped=true;
     review=action==='audit'?incoming.slice():[...review.filter(x=>!incoming.some(y=>y.token===x.token)),...incoming];
@@ -82,8 +85,8 @@ function render(root,{allowed,preferredLeague,onSaved=()=>{}}){
    if(valid()&&n===serial){
     busy=false;phase='idle';
     if(action==='audit')auditComplete=done===items.length&&!failed;
-    else{auditComplete=false;if(saved){plan.existing+=saved;plan.missing=Math.max(0,plan.missing-saved);onSaved();}}
-    if(!failed)status.textContent=action==='audit'?(auditComplete?'Audit complete. Review the totals before applying.':'Audit stopped. Run a fresh audit to resume.'):(saved+' protected-field-verified sidecars saved. '+(stopped?'Stopped; refresh the plan to retry remaining replays.':'Refresh the plan to verify remaining coverage.'));
+    else{auditComplete=false;if(saved||stopped||failed)onSaved();}
+    if(!failed)status.textContent=action==='audit'?(auditComplete?'Audit complete. Review the totals before applying.':'Audit stopped. Run a fresh audit to resume.'):(saved+' protected-field-verified sidecars saved. '+(stopped?'Stopped: '+(incoming.find(x=>x.reason)?.reason||'stopped by administrator').replaceAll('_',' ')+'. Refresh the plan to retry remaining replays.':'Refresh the plan to verify remaining coverage.'));
     paint();
    }
   }
