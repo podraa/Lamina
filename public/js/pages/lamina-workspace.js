@@ -1418,9 +1418,9 @@ function renderMvpManagement(root,data){
  if(!canLeagueAdmin()){childrenEmpty(root,'Administrative access unavailable.','');return;}
  if(!data||!Array.isArray(data.matches)){childrenEmpty(root,'MVP data unavailable','Refresh to retry.');return;}
  const state=uiState('admin'),nav=el('div','mvp-private-tabs'),body=el('div','mvp-admin-content');
- const modes=[...(data.matches.some(m=>m.canCoachVote)?[['coach','My coach ballots']]:[]),['review','Independent reviews'],['private','Ballots'],['overview','Match status'],['settings','Settings']];
+ const modes=[...(data.matches.some(m=>m.canCoachVote)?[['coach','My coach ballots']]:[]),['review','Independent reviews'],['private','Ballots'],['discord','Discord votes'],['overview','Match status'],['settings','Settings']];
  let mode=modes.some(x=>x[0]===state.mvpAdminMode)?state.mvpAdminMode:'review';
- function paint(){state.mvpAdminMode=mode;for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));body.replaceChildren();if(mode==='coach')renderMvp(body,data);else if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else renderMvpOverview(body,data,{settings:mode==='settings'});}
+ function paint(){state.mvpAdminMode=mode;for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));body.replaceChildren();if(mode==='coach')renderMvp(body,data);else if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else if(mode==='discord')renderDiscordMvp(body,{leagueAdmin:true});else renderMvpOverview(body,data,{settings:mode==='settings'});}
  for(const [id,label] of modes){const b=btn(label,()=>{mode=id;paint();},'small-button');b.dataset.mode=id;nav.append(b);}root.append(nav,body);paint();
 }
 function renderMvpOverview(root,data,{settings=false}={}){
@@ -2682,19 +2682,25 @@ function renderSiteMvpSetup(root,data){
  root.append(setup.panel);
  renderDiscordMvp(root);
 }
-function renderDiscordMvp(root){
- if(!canSiteAdmin())return;
+function renderDiscordMvp(root,{leagueAdmin=false}={}){
+ if(leagueAdmin?!canLeagueAdmin():!canSiteAdmin())return;
  const league=s.leagueId,scope=currentScope(),id=s.renderId,endpoint='/api/pilot/admin/discord-mvp/'+encodeURIComponent(league);
- const valid=()=>root.isConnected&&canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&s.subview==='mvp-setup';
- const p=card('Discord MVP connection','Connect this league’s results channel and preview coach votes. No ballots are changed by scanning.');p.panel.classList.add('discord-mvp-connection');
- const token=el('p','small muted','Checking Worker secret…'),status=el('p','small muted'),proof=el('div','discord-mvp-proof'),threads=el('div','discord-mvp-threads'),evidence=el('div','discord-mvp-evidence');
+ const valid=()=>root.isConnected&&p.panel.isConnected&&currentScope()===scope&&s.renderId===id&&(leagueAdmin?canLeagueAdmin()&&s.view==='admin'&&s.subview==='admin-mvp':canSiteAdmin()&&s.view==='site-admin'&&s.subview==='mvp-setup');
+ const p=card(leagueAdmin?'Discord vote review':'Discord MVP connection','Scan match threads, follow up missing votes and record reviewed coach ballots. Scanning never changes ballots.');p.panel.classList.add('discord-mvp-connection');
+ const token=el('p','small muted'),status=el('p','small muted'),proof=el('div','discord-mvp-proof'),threads=el('div','discord-mvp-threads'),evidence=el('div','discord-mvp-evidence'),coverageBox=el('div','discord-mvp-coverage'),progress=el('div','discord-mvp-progress');
  const form=el('div','discord-mvp-form');
- const field=(label,placeholder)=>{const row=el('label','');const input=el('input');input.type='text';input.inputMode='numeric';input.autocomplete='off';input.placeholder=placeholder;input.setAttribute('aria-label',label);row.append(el('span','',label),input);form.append(row);return input;};
+ const field=(label,placeholder)=>{const row=el('label','');const input=el('input');input.type='text';input.inputMode='numeric';input.autocomplete='off';input.placeholder=placeholder;input.setAttribute('aria-label',label);row.append(el('span','',label),input);if(!leagueAdmin)form.append(row);return input;};
  const guild=field('Discord server ID','Copy server ID'),channel=field('Results channel ID','Copy channel ID');
- let connected=null,busy=false,configured=false;
- const actions=el('div','discord-mvp-actions'),connect=btn('Connect',()=>void save(),'primary-action'),check=btn('Check connection',()=>void runCheck(),'small-button'),scan=btn('Scan match threads',()=>void loadThreads(),'small-button');
- actions.append(connect,check,scan);form.append(actions,status,proof,threads,evidence);p.panel.append(token,form);root.append(p.panel);
- const setBusy=state=>{busy=state;connect.disabled=state||!configured;check.disabled=state||!configured||!connected;scan.disabled=state||!configured||!connected;guild.disabled=state;channel.disabled=state;for(const b of threads.querySelectorAll('button'))b.disabled=state;};
+ let connected=null,busy=false,configured=false,canConfigure=false,stopRequested=false,archiveNext=null,scanLimited=false,coverage=null,scanned=false,reviewEntries=[],bulkButton=null,selectionStatus=null;
+ const catalog=new Map(),results=new Map(),savedSlots=new Set(),savedAuthors=new Set();
+ const actions=el('div','discord-mvp-actions'),connect=btn('Connect',()=>void saveConnection(),'primary-action'),check=btn('Check connection',()=>void runCheck(),'small-button'),scan=btn('Scan match threads',()=>void scanAll(true),'primary-action'),missing=btn('Missing recorded votes',()=>void checkCoverage(),'small-button');
+ if(!leagueAdmin)actions.append(connect);
+ actions.append(check,scan,missing);form.append(actions,status,proof,progress,coverageBox,threads,evidence);p.panel.append(token,form);root.append(p.panel);
+ const groupKey=m=>JSON.stringify([m.seasonId,m.week,m.home,m.away]),slotKey=(m,f)=>JSON.stringify([groupKey(m),f]),authorKey=(m,a)=>JSON.stringify([groupKey(m),a]);
+ const norm=x=>String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const coachMatches=(match,author)=>match.coachSlots.filter(c=>norm(c.label)&&norm(c.label)===norm(author));
+ const option=(select,label,value)=>{const o=el('option','',label);o.value=value;select.append(o);return o;};
+ function setBusy(state){busy=state;connect.disabled=state||!configured||!canConfigure;check.disabled=state||!configured||!connected;scan.disabled=state||!configured||!connected;missing.disabled=state;guild.disabled=state;channel.disabled=state;for(const b of threads.querySelectorAll('button'))b.disabled=state;syncReview();}
  function setStatus(t,err=false){if(!valid())return;status.className=err?'alert':'small muted';status.textContent=t;}
  async function call(payload){
   const r=await fetch(endpoint,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:payload?{'content-type':'application/json'}:{accept:'application/json'},body:payload?JSON.stringify(payload):undefined});
@@ -2703,88 +2709,205 @@ function renderDiscordMvp(root){
   if(x.leagueId!==league)throw Error('Discord connection scope changed');
   return x;
  }
- function drawProof(x){
-  proof.replaceChildren(smallLine('Bot',x.bot||'Connected'),smallLine('Results channel','#'+x.channel),smallLine('Active public threads',String(x.activeThreads)),smallLine('Archived threads (first page)',String(x.archivedThreads)),smallLine('Message content',x.content==='readable'?'Readable':x.content==='empty_or_intent_disabled'?'Empty; check Message Content Intent':x.content==='no_messages'?'No messages in sample':'Not yet verified'));
- }
+ function drawProof(x){proof.replaceChildren(smallLine('Bot',x.bot||'Connected'),smallLine('Results channel','#'+x.channel),smallLine('Active public threads',String(x.activeThreads)),smallLine('Archived threads (first page)',String(x.archivedThreads)),smallLine('Message content',x.content==='readable'?'Readable':x.content==='empty_or_intent_disabled'?'Empty; check Message Content Intent':x.content==='no_messages'?'No messages in sample':'Not yet verified'));}
  function showConnection(c){connected=c;guild.value=c?.guildId||'';channel.value=c?.channelId||'';connect.textContent=c?'Update connection':'Connect';}
- async function save(){
-  if(busy||!valid())return;
+ function clearReview(){reviewEntries=[];bulkButton=null;selectionStatus=null;evidence.replaceChildren();}
+ function resetScan(){catalog.clear();results.clear();savedSlots.clear();savedAuthors.clear();coverage=null;scanned=false;archiveNext=null;scanLimited=false;clearReview();coverageBox.replaceChildren();threads.replaceChildren();}
+ const discardReview=()=>!reviewEntries.some(e=>e.check?.checked)||confirm('Discard the current unsaved ballot selections? Saved ballots remain unchanged.');
+ async function saveConnection(){
+  if(busy||!valid()||!canConfigure||!discardReview())return;
   const g=guild.value.trim(),c=channel.value.trim();
   if(!/^[1-9][0-9]{16,19}$/.test(g)||!/^[1-9][0-9]{16,19}$/.test(c)){setStatus('Enter the Discord server and channel IDs.',true);return;}
   if(!confirm('Connect this results channel to '+s.leagueName+'? The bot will only read its match threads. No votes will be imported.'))return;
   setBusy(true);setStatus('Checking Discord permissions…');
-  try{const x=await call({action:'connect',guildId:g,channelId:c,confirm:true});if(!valid())return;showConnection(x.connection);drawProof(x.proof);threads.replaceChildren();evidence.replaceChildren();setStatus('Connection saved. Scan match threads to review the available votes.');}
+  try{const x=await call({action:'connect',guildId:g,channelId:c,confirm:true});if(!valid())return;showConnection(x.connection);drawProof(x.proof);resetScan();setStatus('Connection saved. Scan match threads to review the available votes.');}
   catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
  }
  async function runCheck(){
-  if(busy||!valid())return;
-  setBusy(true);setStatus('Checking Discord…');
+  if(busy||!valid())return;setBusy(true);setStatus('Checking Discord…');
   try{const x=await call({action:'check'});if(!valid())return;drawProof(x.proof);setStatus('Bot and channel access verified.');}catch(e){proof.replaceChildren();setStatus(e.message,true);}finally{if(valid())setBusy(false);}
  }
- async function loadThreads(before=null){
-  if(busy||!valid())return;
-  setBusy(true);setStatus('Loading public match threads…');evidence.replaceChildren();
-  try{const x=await call({action:'threads',before});if(!valid())return;threads.replaceChildren(el('h3','','Match threads'),el('p','small muted',x.threads.length+' threads on this page'+(x.limited?' (limited list)':'')+'. Select a thread to preview its vote evidence.'));
-   for(const t of x.threads){const b=btn('',()=>void inspect(t.id),'mvp-inbox-row');b.append(el('strong','',t.title),el('small','muted',t.archived?'Archived · Inspect':'Active · Inspect'));threads.append(b);}
-   if(x.next)threads.append(btn('Older archived threads',()=>void loadThreads(x.next),'small-button'));
-   if(before)threads.append(btn('Back to newest threads',()=>void loadThreads(),'small-button'));
-   setStatus('Thread scan complete. No ballots modified.');
-  }catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+ async function refreshCoverage(){try{const x=await call({action:'coverage'});if(valid())coverage=x.coverage;}catch(e){if(valid())coverage={reason:e.message};}if(valid())drawCoverage();}
+ async function checkCoverage(){if(busy||!valid())return;setBusy(true);setStatus('Checking recorded season ballots…');try{await refreshCoverage();if(valid())setStatus('Recorded ballot check complete.');}finally{if(valid())setBusy(false);}}
+ function drawCoverage(){
+  coverageBox.replaceChildren();if(!coverage)return;
+  const d=el('details','discord-mvp-report');d.open=true;d.append(el('summary','','Missing MVP votes'));coverageBox.append(d);
+  if(coverage.reason){d.append(el('p','alert',coverage.reason));return;}
+  const present=c=>c.ballotPresent||savedSlots.has(slotKey(c.row,c.franchise));
+  const rows=(coverage.rows||[]).map(row=>({...row,coaches:row.coaches.map(c=>({...c,row}))}));
+  const needs=rows.filter(row=>row.coaches.some(c=>!present(c))||!row.adminPresent);
+  const coachCount=needs.reduce((n,row)=>n+row.coaches.filter(c=>c.eligible&&!present(c)).length,0);
+  d.append(el('p','small muted',needs.length+' of '+rows.length+' verified replays have incomplete MVP voting · '+coachCount+' missing coach ballots.'));
+  if(coverage.unverifiedCompleted)d.append(el('p','alert',coverage.unverifiedCompleted+' completed fixtures could not be matched to one verified replay and need a manual check.'));
+  if(scanned){const failures=[...results.values()].filter(r=>r.error).length;d.append(el('p','small muted','Discord status refers only to '+(results.size-failures)+' successfully inspected threads of '+catalog.size+' discovered'+(archiveNext?' · More archived threads available':'')+(failures?' · '+failures+' could not be inspected':'')+(scanLimited?' · Listing limited':'')+'. Not found does not prove no vote exists. A name match is a suggestion, not verified identity.'));}
+  else d.append(el('p','small muted','Discord has not been scanned yet. This report shows recorded Lamina ballots only.'));
+  const controls=el('div','discord-mvp-report-filters'),week=el('select'),filter=el('select'),list=el('div','discord-mvp-report-list');
+  week.setAttribute('aria-label','Missing votes week');filter.setAttribute('aria-label','Missing vote filter');
+  option(week,'All weeks','');for(const w of [...new Set(needs.map(m=>m.week))])option(week,mvpWeek(w),w);
+  option(filter,'Missing coach or admin votes','all');option(filter,'Missing coach votes','coach');option(filter,'No ballots recorded','zero');option(filter,'Missing independent review','admin');
+  controls.append(week,filter);d.append(controls,list);
+  function paint(){
+   list.replaceChildren();
+   for(const row of needs.filter(r=>(!week.value||r.week===week.value)&&(filter.value==='all'||filter.value==='coach'&&r.coaches.some(c=>!present(c))||filter.value==='admin'&&!r.adminPresent||filter.value==='zero'&&!r.adminPresent&&!r.coaches.some(present)))){
+    const entry=el('article','discord-mvp-missing-row'),count=row.coaches.filter(present).length+Number(row.adminPresent);
+    entry.append(el('strong','',mvpWeek(row.week)+' · '+row.home+' vs '+row.away),el('small','muted',row.replayId+' · '+count+'/3 ballots recorded'+(row.released?' · Released':row.votingOpen?'':' · Voting closed')));
+    const related=[...results.values()].filter(r=>r.evidence?.replayIds?.length===1&&r.evidence.replayIds[0]===row.replayId),unsafe=related.some(r=>r.evidence.partial||r.evidence.starterUnavailable),votes=related.flatMap(r=>r.evidence.votes||[]).filter(v=>Array.isArray(v.picks));
+    for(const c of row.coaches.filter(c=>!present(c))){
+     const matched=votes.some(v=>norm(v.author)===norm(c.label)&&norm(c.label)&&row.coaches.filter(x=>norm(x.label)===norm(c.label)).length===1);
+     const msg=!c.eligible?'Coach assignment needs fixing':!scanned?'Not recorded in Lamina':unsafe?'Thread incomplete; review manually':matched?'Possible Discord vote found; review/import':votes.length?'Discord vote evidence exists; confirm identity':related.length?'No explicit vote found in scanned thread':'No matching thread found in scanned results';
+     entry.append(smallLine(c.label+' · '+c.franchise,msg));
+    }
+    if(!row.adminPresent)entry.append(smallLine(row.reviewerLabel||'Independent reviewer','Admin ballot missing'));
+    list.append(entry);
+   }
+   if(!list.children.length)list.append(el('p','muted','No matching replays with missing votes.'));
+  }
+  week.addEventListener('change',paint);filter.addEventListener('change',paint);paint();
+ }
+ async function scanAll(fresh=false,retry=false){
+  if(busy||!valid()||!connected||!discardReview())return;
+  if(fresh)resetScan();clearReview();setBusy(true);stopRequested=false;scanned=true;
+  const stop=btn('Stop after current batch',()=>{stopRequested=true;stop.disabled=true;stop.textContent='Stopping…';},'small-button');progress.replaceChildren(stop);
+  let pageCursor=fresh?null:archiveNext,needList=fresh||(!retry&&!!archiveNext),pages=0,failed=false,scanError='';
+  if(retry)for(const [key,r] of results)if(r.error)results.delete(key);
+  try{
+   do{
+    if(needList&&!stopRequested){
+     setStatus('Discovering Discord match threads…');const page=await call({action:'threads',before:pageCursor});if(!valid())return;
+     for(const t of page.threads)catalog.set(t.id,t);
+     scanLimited=scanLimited||!!page.limited;archiveNext=page.next||null;pageCursor=archiveNext;pages++;
+    }
+    const pending=[...catalog.keys()].filter(t=>!results.has(t));
+    for(let i=0;i<pending.length&&!stopRequested;i+=5){
+     const threadIds=pending.slice(i,i+5);
+     setStatus('Reading Discord votes · '+results.size+'/'+catalog.size+' threads processed…');
+     const response=await call({action:'inspect-batch',threadIds});if(!valid())return;
+     if(!Array.isArray(response.rows)||response.rows.length!==threadIds.length||new Set(response.rows.map(r=>r.threadId)).size!==threadIds.length||response.rows.some(r=>!threadIds.includes(r.threadId)))throw Error('Unexpected batch response; retry the remaining threads.');
+     for(const row of response.rows)results.set(row.threadId,row);
+     if(response.rows.some(r=>r.error&&/rate limit/i.test(r.error))){stopRequested=true;failed=true;break;}
+    }
+    needList=!retry&&!!archiveNext&&pages<4&&catalog.size<150;
+   }while(needList&&!stopRequested);
+  }catch(e){if(valid()){failed=true;scanError=e.message;setStatus(e.message,true);}}
+  finally{
+   if(valid()){
+    progress.replaceChildren();renderThreadList();renderBulk();await refreshCoverage();
+    if(valid()){setBusy(false);const errors=[...results.values()].filter(r=>r.error).length;setStatus('Scan '+(failed||stopRequested?'paused':'complete')+' · '+results.size+'/'+catalog.size+' threads processed'+(errors?' · '+errors+' failed':'')+(scanError?' · '+scanError:'')+'. No ballots modified.',failed);}
+   }
+  }
+ }
+ function renderThreadList(){
+  threads.replaceChildren();if(!catalog.size){threads.append(el('p','small muted','No public match threads discovered.'));return;}
+  const errors=[...results.values()].filter(r=>r.error).length;
+  const bar=el('div','discord-mvp-thread-actions');
+  if(results.size<catalog.size||errors)bar.append(btn('Retry unfinished threads',()=>void scanAll(false,true),'small-button'));
+  if(archiveNext)bar.append(btn('Scan older archived threads',()=>void scanAll(false),'small-button'));
+  if(results.size)bar.append(btn('Show bulk review',()=>{if(!busy&&discardReview()){renderBulk();evidence.scrollIntoView({block:'start'});}},'small-button'));
+  threads.append(bar);
+  threads.append(el('p','small muted',results.size+'/'+catalog.size+' threads processed'+(archiveNext?' · More archived threads available':'')+(scanLimited?' · Discord returned a limited listing':'')+(errors?' · '+errors+' unavailable':'')));
+  const originals=el('details','discord-mvp-originals');originals.append(el('summary','','Browse original threads ('+catalog.size+')'));
+  for(const t of catalog.values()){const b=btn('',()=>void inspect(t.id),'mvp-inbox-row');b.append(el('strong','',t.title),el('small','muted',t.archived?'Archived · Inspect':'Active · Inspect'));originals.append(b);}
+  threads.append(originals);
+ }
+ function renderBulk(){
+  clearReview();if(!results.size)return;
+  const groups=new Map(),unmatched=[];
+  for(const row of results.values()){const match=row.fixture?.match;if(!match){unmatched.push(row);continue;}const k=groupKey(match);if(!groups.has(k))groups.set(k,{match,rows:[]});groups.get(k).rows.push(row);}
+  const toolbar=el('div','discord-mvp-review-toolbar');selectionStatus=el('p','small muted');bulkButton=btn('Record selected ballots',()=>void recordSelected(),'primary-action');toolbar.append(selectionStatus,bulkButton);
+  evidence.append(el('h3','','Review Discord ballots'),el('p','small muted','Open a matchup, confirm each coach and Pokémon, then select the ballots to record. Existing and ambiguous ballots are not overwritten.'),toolbar);
+  const sorted=[...groups.values()].sort((a,b)=>String(b.match.week).localeCompare(String(a.match.week),undefined,{numeric:true})||a.match.home.localeCompare(b.match.home));
+  for(const [i,g] of sorted.entries()){
+   const {match,rows}=g,section=el('details','discord-mvp-match-group'),count=rows.reduce((n,r)=>n+(r.evidence?.votes?.length||0),0);
+   section.append(el('summary','',mvpWeek(match.week)+' · '+match.home+' vs '+match.away+' · '+count+' vote candidates'));
+   if(i===0)section.open=true;
+   for(const row of rows)renderThread(row,section,true);
+   evidence.append(section);
+  }
+  if(unmatched.length){const section=el('details','discord-mvp-match-group');section.append(el('summary','','Needs manual review ('+unmatched.length+' threads)'));if(!groups.size)section.open=true;for(const row of unmatched)renderThread(row,section,true);evidence.append(section);}
+  syncReview();
  }
  async function inspect(threadId){
-  if(busy||!valid())return;
-  setBusy(true);evidence.replaceChildren();setStatus('Reading thread evidence…');
-  try{const x=await call({action:'inspect',threadId});if(!valid())return;
-   const e=x.evidence;const d=card(e.thread.title,'Review the source, coach and exact Pokémon forms. Recording requires explicit confirmation and never replaces a saved vote.');
-   d.panel.append(el('p','small muted',e.visibleMessages+' messages reviewed'+(e.partial?' · Older messages were not scanned.':'')+(e.contentAvailable?'':' · No readable message content found.')));
-   for(const r of x.replays)d.panel.append(smallLine(r.id,r.status==='recorded'?'Current-season replay recorded':r.status==='ambiguous'?'Ambiguous stored replay':'Not recorded in active season'));
-   if(!x.replays.length)d.panel.append(el('p','alert','No Showdown replay link found in the scanned evidence.'));
-   if(!e.votes.length)d.panel.append(el('p','muted','No explicit 3/2/1 votes or agreement messages found.'));
-   const match=x.fixture?.match;
-   if(match)d.panel.append(el('p','',mvpWeek(match.week)+' · '+match.home+' vs '+match.away));
-   else d.panel.append(el('p','small muted',x.fixture?.reason||'Verified fixture unavailable; inspect manually.'));
-   for(const v of e.votes){
-    const row=el('section','mvp-private-slot');row.append(el('strong','',v.author),el('small','muted',v.source+(v.agreement?' · Confirm agreement and coach identity':' · Confirm coach and exact Pokémon forms')));
-    if(v.picks)for(const [i,name] of v.picks.entries())row.append(smallLine(String(3-i)+' points',name));
-    else row.append(el('p','alert','Agreement has no unique preceding ballot.'));
-    if(match&&v.picks){
-     const fields=el('div','discord-mvp-ballot-fields'),slot=el('select');
-     slot.setAttribute('aria-label','Confirm coach for '+v.author);
-     const option=(select,label,value)=>{const o=el('option','',label);o.value=value;select.append(o);return o;};
-     option(slot,'Select the coach represented by '+v.author,'');
-     for(const coach of match.coachSlots){const o=option(slot,coach.label+' · '+coach.franchise+(coach.ballotPresent?' (vote already saved)':''),coach.franchise);o.disabled=!coach.eligible||coach.ballotPresent;}
-     fields.append(slot);
-     const norm=x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,'');
-     const suggest=raw=>{const k=norm(raw),exact=match.candidates.filter(n=>norm(n)===k||norm(n).replace('mega','')===k);if(exact.length===1)return exact[0];const partial=k.length>=3?match.candidates.filter(n=>norm(n).startsWith(k)):[];return partial.length===1?partial[0]:'';};
-     const picks=v.picks.map((raw,i)=>{const label=el('label',''),sel=el('select');sel.setAttribute('aria-label',String(3-i)+' points for '+v.author);label.append(el('span','',String(3-i)+' points · '+raw));option(sel,'Choose exact Pokémon','');for(const n of match.candidates)option(sel,n,n);sel.value=suggest(raw);label.append(sel);fields.append(label);return sel;});
-     const record=btn('Record reviewed ballot',()=>void commit(),'primary-action');
-     const changed=()=>{record.disabled=busy||!slot.value||picks.some(y=>!y.value)||new Set(picks.map(y=>y.value)).size!==3||match.coachSlots.some(y=>y.franchise===slot.value&&(!y.eligible||y.ballotPresent));};
-     slot.addEventListener('change',changed);picks.forEach(sel=>sel.addEventListener('change',changed));
-     const feedback=el('p','small muted');fields.append(record,feedback);row.append(fields);changed();
-     async function commit(){
-      if(busy||!valid()||record.disabled)return;
-      const franchise=slot.value,chosen=picks.map(y=>y.value);
-      if(!confirm('Record '+chosen.map((n,i)=>(3-i)+' '+n).join(', ')+' for '+franchise+' in '+match.home+' vs '+match.away+'? Confirm the Discord author and exact Pokémon. This will not replace an existing vote.'))return;
-      setBusy(true);record.disabled=true;feedback.textContent='Recording verified ballot…';
-      try{
-       const ref='https://discord.com/channels/'+connected.guildId+'/'+threadId+(v.messageId?'/'+v.messageId:'');
-       const r=await fetch('/api/pilot/mvp/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:match.seasonId,week:match.week,home:match.home,away:match.away,franchise,picks:chosen,reference:ref,confirm:true})});
-       const saved=await readMvpJson(r);if(!r.ok||saved.saved!==true)throw Error(saved.error||'Ballot was not confirmed');
-       if(!valid())return;
-       const coach=match.coachSlots.find(y=>y.franchise===franchise);if(coach)coach.ballotPresent=true;
-       feedback.textContent='Ballot recorded. Refreshing thread evidence…';
-       setBusy(false);await inspect(threadId);
-      }catch(err){if(valid()){feedback.textContent=err.message;setBusy(false);changed();}}
-     }
-    }
-    d.panel.append(row);
+  if(busy||!valid()||!discardReview())return;setBusy(true);clearReview();setStatus('Reading thread evidence…');
+  try{const x=await call({action:'inspect',threadId});if(!valid())return;renderThread({threadId,...x},evidence,false);setStatus(x.fixture?.match?'Verified fixture found. Confirm the coach and exact Pokémon before recording.':'Read-only preview complete. Existing votes remain unchanged.');evidence.scrollIntoView({block:'start'});}
+  catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+ }
+ function renderThread(x,parent,bulk){
+  if(x.error){const b=el('div','discord-mvp-error');b.append(el('strong','',catalog.get(x.threadId)?.title||'Thread unavailable'),el('p','alert',x.error));parent.append(b);return;}
+  const e=x.evidence,match=x.fixture?.match,threadId=x.threadId||e.thread.id;
+  const d=el('section','discord-mvp-thread-review');
+  d.append(el('strong','',e.thread.title),el('p','small muted',e.visibleMessages+' messages reviewed'+(e.partial?' · Older messages were not scanned.':'')+(e.contentAvailable?'':' · No readable message content found.')));
+  for(const r of x.replays||[])d.append(smallLine(r.id,r.status==='recorded'?'Current-season replay recorded':r.status==='ambiguous'?'Ambiguous stored replay':'Not recorded in active season'));
+  if(!x.replays?.length)d.append(el('p','muted','No Showdown replay link found in the scanned evidence.'));
+  if(!e.votes.length)d.append(el('p','muted','No explicit 3/2/1 votes or agreement messages found.'));
+  if(match&&!bulk)d.append(el('p','',mvpWeek(match.week)+' · '+match.home+' vs '+match.away));
+  if(!match)d.append(el('p','small muted',x.fixture?.reason||'Verified fixture unavailable; inspect manually.'));
+  for(const v of e.votes){
+   const row=el('section','mvp-private-slot');row.append(el('strong','',v.author),el('small','muted',v.source+(v.agreement?' · Confirm agreement and coach identity':' · Confirm coach and exact Pokémon forms')));
+   if(v.picks)for(const [i,name] of v.picks.entries())row.append(smallLine(String(3-i)+(i===2?' point':' points'),name));
+   else row.append(el('p','alert','Agreement has no unique preceding ballot.'));
+   if(match&&Array.isArray(v.picks)&&v.picks.length===3){
+    const fields=el('div','discord-mvp-ballot-fields'),slot=el('select');slot.setAttribute('aria-label','Confirm coach for '+v.author);option(slot,'Select the coach represented by '+v.author,'');
+    for(const c of match.coachSlots)option(slot,c.label+' · '+c.franchise,c.franchise);
+    if(bulk){const hints=coachMatches(match,v.author);if(hints.length===1&&hints[0].eligible&&!hints[0].ballotPresent)slot.value=hints[0].franchise;}
+    fields.append(slot);
+    const suggest=raw=>{const k=norm(raw),exact=match.candidates.filter(n=>norm(n)===k||norm(n).replace('mega','')===k);if(exact.length===1)return exact[0];const partial=k.length>=3?match.candidates.filter(n=>norm(n).startsWith(k)):[];return partial.length===1?partial[0]:'';};
+    const picks=v.picks.map((raw,i)=>{const label=el('label',''),sel=el('select');sel.setAttribute('aria-label',String(3-i)+' points for '+v.author);label.append(el('span','',String(3-i)+' points · '+raw));option(sel,'Choose exact Pokémon','');for(const n of match.candidates)option(sel,n,n);sel.value=suggest(raw);label.append(sel);fields.append(label);return sel;});
+    const feedback=el('p','small muted'),entry={match,v,threadId,slot,picks,feedback,check:null,record:null,saved:false};
+    if(bulk){const label=el('label','discord-mvp-pick-check'),box=el('input');box.type='checkbox';box.setAttribute('aria-label','Select ballot from '+v.author);label.append(box,el('span','','Confirm and include this ballot'));fields.append(label);entry.check=box;
+     box.addEventListener('change',()=>{if(box.checked&&reviewEntries.some(other=>other!==entry&&other.check?.checked&&overlap(entry,other))){box.checked=false;feedback.textContent='Another selected ballot already represents this coach or Discord author in the match.';}syncReview();});
+    }else{const b=btn('Record reviewed ballot',()=>void recordOne(entry),'primary-action');entry.record=b;fields.append(b);}
+    const change=()=>{if(entry.check)entry.check.checked=false;feedback.textContent='';syncReview();};
+    slot.addEventListener('change',change);picks.forEach(sel=>sel.addEventListener('change',change));
+    fields.append(feedback);row.append(fields);reviewEntries.push(entry);
    }
-   const url='https://discord.com/channels/'+connected.guildId+'/'+threadId;
-   const source=el('a','small-button','Open original Discord thread');source.href=url;source.target='_blank';source.rel='noopener noreferrer';d.panel.append(source);evidence.append(d.panel);setStatus(match?'Verified fixture found. Confirm the coach and exact Pokémon before recording.':'Read-only preview complete. Existing votes remain unchanged.');
-  }catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
+   d.append(row);
+  }
+  const source=el('a','small-button','Open original Discord thread');source.href='https://discord.com/channels/'+connected.guildId+'/'+threadId;source.target='_blank';source.rel='noopener noreferrer';d.append(source);parent.append(d);
+ }
+ function overlap(a,b){return groupKey(a.match)===groupKey(b.match)&&(a.slot.value&&a.slot.value===b.slot.value||a.v.authorId&&a.v.authorId===b.v.authorId);}
+ function slotBlocked(entry,coach){return !coach.eligible||coach.ballotPresent||savedSlots.has(slotKey(entry.match,coach.franchise));}
+ function ready(entry){const c=entry.match.coachSlots.find(c=>c.franchise===entry.slot.value),picks=entry.picks.map(x=>x.value);return !entry.saved&&!!c&&!slotBlocked(entry,c)&&!(entry.v.authorId&&savedAuthors.has(authorKey(entry.match,entry.v.authorId)))&&picks.every(n=>entry.match.candidates.includes(n))&&new Set(picks).size===3;}
+ function syncReview(){
+  for(const e of reviewEntries){
+   for(const c of e.match.coachSlots){const o=[...e.slot.options].find(x=>x.value===c.franchise);if(o){o.disabled=slotBlocked(e,c);o.textContent=c.label+' · '+c.franchise+(c.ballotPresent||savedSlots.has(slotKey(e.match,c.franchise))?' (vote already saved)':!c.eligible?' (ineligible)':'');}}
+   const ok=ready(e);if(!ok&&e.check)e.check.checked=false;
+   e.slot.disabled=busy||e.saved;e.picks.forEach(p=>p.disabled=busy||e.saved);
+   if(e.check)e.check.disabled=busy||!ok;
+   if(e.record)e.record.disabled=busy||!ok;
+  }
+  const chosen=reviewEntries.filter(e=>e.check?.checked&&ready(e));
+  if(selectionStatus)selectionStatus.textContent=chosen.length+' selected · '+reviewEntries.filter(ready).length+' reviewable ballots';
+  if(bulkButton)bulkButton.disabled=busy||!chosen.length;
+ }
+ async function writeEntry(entry){
+  const {match,v,threadId,slot,picks,feedback}=entry,franchise=slot.value;
+  feedback.textContent='Recording ballot…';
+  try{
+   const ref='https://discord.com/channels/'+connected.guildId+'/'+threadId+(v.messageId?'/'+v.messageId:'');
+   const r=await fetch('/api/pilot/mvp/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({operation:'discord-coach-ballot',seasonId:match.seasonId,week:match.week,home:match.home,away:match.away,franchise,picks:picks.map(y=>y.value),reference:ref,confirm:true})});
+   const saved=await readMvpJson(r);if(!r.ok||saved.saved!==true)throw Error(saved.error||'Ballot was not confirmed');
+   if(!valid())return false;
+   savedSlots.add(slotKey(match,franchise));if(v.authorId)savedAuthors.add(authorKey(match,v.authorId));entry.saved=true;if(entry.check)entry.check.checked=false;
+   feedback.textContent='Ballot recorded.';syncReview();return true;
+  }catch(err){if(valid())feedback.textContent=err.message;return false;}
+ }
+ async function recordOne(entry){
+  if(busy||!valid()||!ready(entry))return;
+  if(!confirm('Record '+entry.picks.map((n,i)=>(3-i)+' '+n.value).join(', ')+' for '+entry.slot.value+' in '+entry.match.home+' vs '+entry.match.away+'? Confirm the Discord author and exact Pokémon. This will not replace an existing vote.'))return;
+  setBusy(true);try{await writeEntry(entry);if(valid())await refreshCoverage();}finally{if(valid())setBusy(false);}
+ }
+ async function recordSelected(){
+  if(busy||!valid())return;
+  const chosen=reviewEntries.filter(e=>e.check?.checked&&ready(e));
+  if(!chosen.length)return;
+  if(chosen.some((e,i)=>chosen.slice(0,i).some(o=>overlap(e,o)))){setStatus('Duplicate coach or author selections. Review the conflicts first.',true);return;}
+  if(!confirm('Record '+chosen.length+' explicitly selected coach ballots across '+new Set(chosen.map(e=>groupKey(e.match))).size+' fixtures? Existing votes will not be replaced.'))return;
+  let saved=0,failed=0;setBusy(true);
+  try{for(const e of chosen){if(!valid())return;if(!ready(e)){failed++;continue;}setStatus('Recording selected ballots · '+(saved+failed)+'/'+chosen.length);if(await writeEntry(e))saved++;else failed++;}if(valid()){await refreshCoverage();setStatus(saved+' ballots recorded'+(failed?' · '+failed+' not confirmed; review individually':'')+'. Existing votes were not replaced.',!!failed);}}
+  finally{if(valid())setBusy(false);}
  }
  setBusy(true);
- queueMicrotask(async()=>{try{const x=await call();if(!valid())return;configured=x.tokenConfigured;token.textContent=configured?'Bot token configured on Worker.':'Add DISCORD_BOT_TOKEN as a Worker secret, deploy and refresh.';showConnection(x.connection);setStatus(connected?'Connected results channel saved. Check connection or scan match threads.':'Select the league, enter the Discord IDs and connect.');}catch(e){setStatus(e.message,true);token.textContent='Connection status unavailable.';}finally{if(valid())setBusy(false);}});
+ queueMicrotask(async()=>{try{const x=await call();if(!valid())return;configured=x.tokenConfigured;canConfigure=x.canConfigure===true||!leagueAdmin&&x.canConfigure===undefined;token.textContent=configured?'Discord bot configured.':'Discord bot is not configured on the Worker.';showConnection(x.connection);setStatus(connected?'Results channel connected. Scan match threads or check missing recorded votes.':leagueAdmin?'No connected results channel. A site administrator can connect Discord; recorded vote checks are still available.':'Select the league, enter the Discord IDs and connect.');}catch(e){setStatus(e.message,true);token.textContent='Connection status unavailable.';}finally{if(valid())setBusy(false);}});
 }
 async function initialise(){
  void fetch('/api/health',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(h=>{if(typeof h?.workspaceRelease==='string'&&/^CP4\.\d+$/.test(h.workspaceRelease))$('workspaceRelease').textContent=h.workspaceRelease+(h.backendCutoverComplete?'':' · Staging');}).catch(()=>{});
