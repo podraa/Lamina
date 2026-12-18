@@ -1,3 +1,4 @@
+import {buildCoachHints} from './lamina-discord-matching.mjs';
 import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
 import {loadLadder} from './lamina-ladder.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
@@ -194,7 +195,7 @@ function tallyBallots(rows){
  return [...map.values()].sort((a,b)=>b.points-a.points||b.firsts-a.firsts||a.name.localeCompare(b.name));
 }
 // Explicit admin-only read. Never included in the ordinary coach response.
-export async function loadPrivateMvp(db,userId,email,leagueId,{automatic=false}={}){
+export async function loadPrivateMvp(db,userId,email,leagueId,{automatic=false,includeDiscordCoachHints=false}={}){
  const ctx=await scoped(db,userId,email,leagueId);if(ctx.status!==200)return ctx;
  const {access,season,published}=ctx.body;
  if(!managerRole(access))return result(404,{error:'League management not available'});
@@ -211,6 +212,13 @@ export async function loadPrivateMvp(db,userId,email,leagueId,{automatic=false}=
  const names=(await db.prepare("SELECT DISTINCT p.id,p.username FROM profiles p JOIN league_members m ON m.user_id=p.id WHERE m.league_id=? AND m.status='active' LIMIT 401").bind(leagueId).all().catch(()=>({results:[]}))).results||[];
  if(names.length>400)throw Error('MVP name directory limit exceeded');
  const label=new Map(names.map(x=>[x.id,String(x.username||'').slice(0,80)]));
+ // Internal Discord review opt-in only; normal private and coach responses
+ // are unchanged. Alias lookup is constrained to this league.
+ let discordHints=null;
+ if(includeDiscordCoachHints){
+  const aliases=(await db.prepare("SELECT user_id AS voterId,showdown_username AS alias FROM showdown_account_aliases WHERE league_id=? LIMIT 2001").bind(leagueId).all().catch(()=>({results:[]}))).results||[];
+  discordHints=buildCoachHints(names,aliases.length<=2000?aliases:[]);
+ }
  // Read the latest event for each ballot once, rather than a correlated scan
  // for each administrative log entry. Never return an old manual reference
  // when the coach has subsequently submitted their own vote.
@@ -229,7 +237,7 @@ export async function loadPrivateMvp(db,userId,email,leagueId,{automatic=false}=
   const k=key(m),saved=groups.get(k)||[],candidates=automatic?(completed.candidates.get(k)||[]):verifyAvailableCandidates(season.seasonData,m),releasedAt=released.get(k)||null;
   const votingOpen=!releasedAt&&(automatic?!isSeasonClosed(season)&&completed.keys.has(k):open.get(k)===true);
   const coachSlots=[m.home,m.away].map(franchise=>{const owners=directory.filter(x=>x.franchise===franchise);const unique=owners.length===1&&directory.filter(x=>x.voterId===owners[0].voterId).length===1;const voter=unique?owners[0]:null;
-   return {franchise,label:voter?(label.get(voter.voterId)||franchise):franchise,eligible:!!voter,ballotPresent:!!voter&&saved.some(x=>x.role==='coach'&&x.voterId===voter.voterId)};});
+   return {franchise,label:voter?(label.get(voter.voterId)||franchise):franchise,eligible:!!voter,ballotPresent:!!voter&&saved.some(x=>x.role==='coach'&&x.voterId===voter.voterId),...(discordHints?{discordHints:voter?discordHints.get(voter.voterId)||[]:[]}:{})};});
   const votes=saved.map(b=>{const owner=directory.find(x=>x.voterId===b.voterId&&[m.home,m.away].includes(x.franchise)),manual=b.role==='coach'?provenance.get(JSON.stringify([k,b.voterId])):null;
    return {role:b.role,franchise:b.role==='coach'?owner?.franchise||null:null,label:label.get(b.voterId)||owner?.franchise||(b.role==='admin'?'Independent admin':'Unresolved coach'),picks:picksOf(b),submittedAt:b.submittedAt,source:manual?'discord':'website_or_imported',...(manual?{enteredBy:label.get(manual.enteredBy)||'League admin',reference:manual.reference||null}:{}),validPicks:!!verifyMatchPicks(candidates,picksOf(b)),eligible:b.role==='coach'?!!owner:assigned.get(k)===b.voterId};});
   return {...m,votingOpen,releasedAt,completed:automatic?completed.keys.has(k):null,candidates,coachSlots,votes,reviewerLabel:label.get(assigned.get(k))||(assigned.has(k)?'Assigned admin':null),progress:progress.get(k)||{coaches:0,admins:0,complete:false},totals:tallyBallots(saved)};
