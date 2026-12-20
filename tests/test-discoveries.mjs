@@ -9,7 +9,7 @@ function fixture(install=true){
  const raw=new DatabaseSync(':memory:');
  raw.exec("CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY); INSERT INTO legacy_auth_users VALUES('a'),('b');");
  if(install)raw.exec(migration);
- const db={prepare(sql){return {bind(...args){const st=raw.prepare(sql);return {first:async()=>st.get(...args)||null,all:async()=>({results:st.all(...args)}),run:async()=>({meta:{changes:st.run(...args).changes}})};}};}};
+ const db={async batch(statements){raw.exec('BEGIN');try{const results=[];for(const st of statements)results.push(await st.all());raw.exec('COMMIT');return results;}catch(e){raw.exec('ROLLBACK');throw e;}},prepare(sql){return {bind(...args){const st=raw.prepare(sql);return {first:async()=>st.get(...args)||null,all:async()=>({results:st.all(...args)}),run:async()=>({meta:{changes:st.run(...args).changes}})};}};}};
  return {db,raw};
 }
 const inspect=(db,u,place)=>discoveryAction(db,u,{action:'inspect',place},now);
@@ -70,7 +70,7 @@ test('missing migration makes the feature unavailable, not a workspace outage',a
 
 test('API uses authenticated identity, denies anonymous and ordinary members admin actions, rejects cross-origin writes',async()=>{
  const {handleDiscoveries}=await import('../worker/lamina-discoveries.mjs');
- const {db,raw}=fixture();
+ const {db,raw}=expandedFixture();
  raw.exec(`ALTER TABLE legacy_auth_users ADD COLUMN email TEXT;
  UPDATE legacy_auth_users SET email=id||'@lamina.test';
  CREATE TABLE "user"(id TEXT,email TEXT);
@@ -95,6 +95,13 @@ test('API uses authenticated identity, denies anonymous and ordinary members adm
  assert.equal((await call('b',false,{action:'solve',id:'anomaly',answer:'echo',userId:'a'})).status,200);
  assert.equal((await (await call('b')).json()).collection.length,1);
  assert.equal((await (await call('a')).json()).collection.length,0);
+ for(const id of ['a','b']){
+  for(const place of ['home','stats']){const r=await call(id,false,{action:'inspect',place});assert.equal(r.status,200);assert.notEqual((await r.json()).message,'Nothing unusual here.');}
+  assert.equal((await call(id,false,{action:'solve',id:'layer',answer:'strata'})).status,200);
+  for(const place of ['history','rosters','team']){const r=await call(id,false,{action:'inspect',place});assert.equal(r.status,200);assert.notEqual((await r.json()).message,'Nothing unusual here.');}
+  assert.equal((await call(id,false,{action:'solve',id:'lost-page',answer:'palimpsest'})).status,200);
+  const own=await (await call(id)).json();assert.ok(own.collection.some(c=>c.id==='layer')&&own.collection.some(c=>c.id==='lost-page'));
+ }
 });
 
 const extensionMigration=readFileSync(new URL('../d1/014_lamina_archive_trails.sql',import.meta.url),'utf8');
@@ -109,7 +116,7 @@ test('older migration still supports the original trail and event, extensions re
  assert.equal((await find(db,'a','history')).body.message,'Nothing unusual here.');
  assert.equal((await visitorAdmin(db,'launch',0)).status,503);
  assert.equal((await solve(db,'a','lost-page','palimpsest')).status,503);
- await earnLayer(db);assert.equal((await admin(db,'launch',0)).status,200);
+ await earnLayer(db);assert.equal((await state(db,'a')).extensionUnavailable,true);assert.equal((await find(db,'a','history')).status,503);assert.equal((await admin(db,'launch',0)).status,200);
 });
 
 test('Lost Page requires the earned seal plus all three ordered impressions; reward is private and permanent',async()=>{
@@ -175,4 +182,18 @@ test('event generation invalidates stale progress and expiry denies new rewards'
  assert.equal((await state(db,'a',now+48*HOUR+2)).visitorEvent,null);
  assert.equal((await state(db,'a')).collection.length,0);
  assert.equal((await changeDiscoveryEvent(db,{action:'launch',eventId:'unknown',generation:0,confirm:true},now)).status,400);
+});
+
+test('ordinary players can complete the same two permanent discoveries independently, even after the owner completed both',async()=>{
+ const {db}=expandedFixture();
+ for(const u of ['a','b']){
+  const before=await state(db,u);assert.equal(before.collection.length,0);
+  assert.match((await inspect(db,u,'home')).body.message,/A thin seam/);
+  assert.match((await inspect(db,u,'stats')).body.message,/A second fragment/);
+  assert.equal((await solve(db,u,'layer','strata')).status,200);
+  assert.equal((await state(db,u)).lostTrail.stage,0);
+  for(const place of ['history','rosters','team'])assert.notEqual((await find(db,u,place)).body.message,'Nothing unusual here.');
+  assert.equal((await solve(db,u,'lost-page','palimpsest')).status,200);
+  assert.deepEqual((await state(db,u)).collection.map(r=>r.id),['layer','lost-page']);
+ }
 });

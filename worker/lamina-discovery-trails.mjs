@@ -43,12 +43,16 @@ export async function extendedDiscoveryState(db,userId,collection,now){
 }
 // Advance precisely one ordered step. Re-inspecting a completed step is safe.
 async function advanceLost(db,u,stage){
- if(!await owned(db,u,'layer')||await owned(db,u,L))return null;
- if(stage===1)await run(db,`INSERT OR IGNORE INTO lamina_discovery_trails(user_id,trail_id,generation,stage)
-  SELECT ?,'lost-page',0,1 WHERE EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='layer')`,u,u);
- else await run(db,"UPDATE lamina_discovery_trails SET stage=? WHERE user_id=? AND trail_id='lost-page' AND generation=0 AND stage=?",stage,u,stage-1);
- const row=await progress(db,u,L,0);
- return row?.stage>=stage?lostHints[row.stage]:null;
+ // Account ownership and ordered progression are validated with the write.
+ // Returning the stage in the same D1 batch also avoids a stale read after
+ // the mark has already been saved.
+ const eligible="EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='layer') AND NOT EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='lost-page')";
+ const write=stage===1?db.prepare("INSERT OR IGNORE INTO lamina_discovery_trails(user_id,trail_id,generation,stage) SELECT ?,'lost-page',0,1 WHERE "+eligible).bind(u,u,u)
+  :db.prepare("UPDATE lamina_discovery_trails SET stage=? WHERE user_id=? AND trail_id='lost-page' AND generation=0 AND stage=? AND "+eligible).bind(stage,u,stage-1,u,u);
+ const read=db.prepare("SELECT stage FROM lamina_discovery_trails WHERE user_id=? AND trail_id='lost-page' AND generation=0 AND "+eligible).bind(u,u,u);
+ const [,saved]=await db.batch([write,read]);
+ const actual=Number(saved.results?.[0]?.stage||0);
+ return actual>=stage?lostHints[actual]:null;
 }
 async function advanceVisitor(db,u,stage,now){
  const e=await eventRow(db);
@@ -62,7 +66,11 @@ async function advanceVisitor(db,u,stage,now){
  return row?.stage>=stage?visitorHints[Math.min(row.stage,2)]:null;
 }
 export async function inspectArchiveTrail(db,u,place,now){
- if(!await extensionReady(db))return result(200,{message:'Nothing unusual here.'});
+ if(!await extensionReady(db)){
+  // Do not disguise a missing continuation migration as a wrong location.
+  if(['history','rosters','team'].includes(place)&&await owned(db,u,'layer'))return result(503,{error:'The extended archive is not available yet'});
+  return result(200,{message:'Nothing unusual here.'});
+ }
  const messages=[];
  const stage=['history','rosters','team'].indexOf(place)+1;
  if(stage){const m=await advanceLost(db,u,stage);if(m)messages.push(m);}

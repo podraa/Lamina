@@ -33,7 +33,7 @@ export async function discoveryState(db,userId,{admin=false,now=Date.now()}={}){
   const hasLayer=collection.some(r=>r.id==='layer'),hasAnomaly=collection.some(r=>r.id==='anomaly');
   const stage=Number(progress?.stage||0);
   return {ready:true,collection,trail:hasLayer?null:stage===2?{stage,hint:'The geological word for layers of rock (plural). Six letters.'}:stage===1?{stage,hint:'The archive remembers more than the score. Look where battles become records.'}:null,
-   ...(extended?{lostTrail:extended.lostTrail,visitorEvent:extended.visitorEvent}:{}),event:active&&!hasAnomaly?{endsAt:event.endsAt,hint:'I return without moving, repeat without speaking, and exist only after something else. What am I?'}:null};
+   ...(extended?{lostTrail:extended.lostTrail,visitorEvent:extended.visitorEvent}:hasLayer?{extensionUnavailable:true}:{}),event:active&&!hasAnomaly?{endsAt:event.endsAt,hint:'I return without moving, repeat without speaking, and exist only after something else. What am I?'}:null};
  }catch(e){if(absent(e))return {ready:false,collection:[]};throw e;}
 }
 
@@ -45,14 +45,17 @@ export async function discoveryAction(db,userId,p,now=Date.now()){
    if(ARCHIVE_PLACES.includes(p.place))return await inspectArchiveTrail(db,userId,p.place,now);
    if(!['home','stats'].includes(p.place))return result(400,{error:'Unknown interaction'});
    if(await owns(db,userId,'layer'))return result(200,{message:'The seal is already part of your collection.'});
-   if(p.place==='home'){
-    await run(db,'INSERT OR IGNORE INTO lamina_discovery_progress(user_id,stage) VALUES(?,1)',userId);
-    return result(200,{message:'A thin seam opens. The archive remembers more than the score. Look where battles become records.'});
-   }
-   // The second location cannot be collected before the first.
-   await run(db,'UPDATE lamina_discovery_progress SET stage=2 WHERE user_id=? AND stage=1',userId);
-   const stage=await first(db,'SELECT stage FROM lamina_discovery_progress WHERE user_id=?',userId);
-   return result(200,{message:stage?.stage===2?'A second fragment: the geological word for layers of rock (plural). Six letters. Return to your collection.':'Nothing unusual here.'});
+   // D1 batches execute sequentially in one transaction. Read the actual
+   // persisted stage with the write, not a later potentially stale read.
+   const write=p.place==='home'
+    ?db.prepare('INSERT OR IGNORE INTO lamina_discovery_progress(user_id,stage) VALUES(?,1)').bind(userId)
+    :db.prepare('UPDATE lamina_discovery_progress SET stage=2 WHERE user_id=? AND stage=1').bind(userId);
+   const [,read]=await db.batch([write,db.prepare('SELECT stage FROM lamina_discovery_progress WHERE user_id=?').bind(userId)]);
+   const stage=Number(read.results?.[0]?.stage||0);
+   if(p.place==='home'&&stage!==1&&stage!==2)return result(503,{error:'Archive progress could not be verified. Retry shortly'});
+   if(stage===2)return result(200,{message:'A second fragment: the geological word for layers of rock (plural). Six letters. Return to your collection.'});
+   return result(200,{message:p.place==='home'?'A thin seam opens. The archive remembers more than the score. Look where battles become records.':'Nothing unusual here.'});
+
   }
   if(p?.action!=='solve'||typeof p?.id!=='string'||!Object.hasOwn(answerFor,p.id)||!normalizeAnswer(p?.answer))return result(400,{error:'Invalid discovery action'});
   const id=p.id;

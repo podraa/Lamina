@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
-const start=workspace.indexOf('function renderDiscoveries(root)'),end=workspace.indexOf('function renderHome(',start);
+const start=workspace.indexOf('function appendDiscoveryMark(root,place)'),end=workspace.indexOf('function renderHome(',start);
 if(start<0||end<=start)throw Error('archive rendering missing');
 const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish','lamina-career-history'];
 const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-career-history'];
@@ -16,7 +16,8 @@ const card=(title,body)=>{const panel=el('section','panel');panel.append(append(
 const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s={view:'site-admin'},safeMsg=e=>e.message,discoveryPath='/archive',discoveryAdminPath='/admin',renderedViews=new Map(),checkAchievementCelebrations=()=>{};
 let archive={ready:true,collection:[{mark:'layers',kind:'artifact',name:'Sample layered artifact',description:'An example recovered from an archive trail.',claimedAt:'2026-12-15T00:00:00Z'},{mark:'page',kind:'artifact',name:'Sample restored page',description:'A second example for longer text and responsive spacing.',claimedAt:'2026-12-16T00:00:00Z'},{mark:'visitor',kind:'event artifact',name:'Sample visitor artifact',description:'A recovered artifact from a limited discovery window.',claimedAt:'2026-12-17T00:00:00Z'}],trail:{stage:1,hint:'A sample clue; this fixture contains no actual answers.'},event:{hint:'A sample time-limited puzzle.',endsAt:'2026-12-24T12:00:00Z'}};
 const childrenEmpty=()=>{};
-const discoveryRequest=async path=>path==='/archive'?archive:{ready:true,extendedReady:true,events:[{title:'Example event',hours:72,active:true,endsAt:'2026-12-24T12:00:00Z'},{title:'Another example',hours:48,active:false}]};
+let markFails=true,opened=false;const uiState=()=>({}),setView=v=>{opened=v==='my-team'};
+const discoveryRequest=async (path,payload)=>{if(payload?.action==='inspect'){if(markFails)throw Error('Archive request unavailable');return {message:'A sample fragment was recovered.'};}return path==='/archive'?archive:{ready:true,extendedReady:true,events:[{title:'Example event',hours:72,active:true,endsAt:'2026-12-24T12:00:00Z'},{title:'Another example',hours:48,active:false}]};};
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 (async()=>{
  const root=document.getElementById('root'),params=new URLSearchParams(location.search),screen=params.get('screen');
@@ -25,6 +26,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
  const wait=()=>new Promise(r=>setTimeout(r,100));
  const career={totals:{games:17,wins:11,losses:6,winRate:64.7,championships:1,discovered:8,drafted:3,used:2,defeated:5},history:[{name:'Season 1',teams:['A longer franchise name'],games:17,wins:11,losses:6,champion:true}],partial:true,legacyCount:1,quirks:[{name:'Creature of habit',description:'Your most-used Pokémon has entered many of your verified battles.'}],trophies:[{name:'League champion',description:'Season 1 · Example franchise',earned:true,kind:'championship'},{name:'Veteran',description:'Win 25 verified battles',value:11,target:25,earned:false,kind:'milestone'}],pokemon:['Pikachu','Iron Jugulis','Charizard-Mega-Y','Samurott-Hisui','Garchomp','Gastrodon','Corviknight','Mamoswine'].map((name,i)=>({formId:name.toLowerCase(),name,drafted:i<3?1:0,used:i<2?5:0,defeated:i>=3?1:0,kills:2,deaths:1,seasons:['Season 1']}))};
  if(screen==='archive'){
+  const marks=el('div');root.append(marks);appendDiscoveryMark(marks,'home');const mark=marks.querySelector('.archive-inspect-mark');mark.click();await wait();check(marks.textContent.includes('Could not inspect this mark')&&marks.textContent.includes('Archive request unavailable')&&!marks.textContent.includes('Nothing unusual here')&&!mark.disabled,'mark failure is visible and retryable');markFails=false;mark.click();await wait();check(marks.textContent.includes('A sample fragment was recovered')&&marks.querySelectorAll('button').length===2,'successful retry reveals clue and shortcut');[...marks.querySelectorAll('button')].find(x=>x.textContent==='Open discoveries').click();check(opened,'discovery shortcut opens own collection');marks.remove();
   const p=el('div');root.append(p);renderDiscoveries(p);await wait();
   check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');
   check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
