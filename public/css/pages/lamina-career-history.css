@@ -1,0 +1,18 @@
+.ch-panel,.ch-content,.ch-fields,.ch-review{display:grid;gap:14px;min-width:0}
+.ch-panel>.panel-title{padding:0}.ch-panel>.subtitle{margin:0;font-size:.88rem}
+.ch-status{color:var(--muted);margin:0;overflow-wrap:anywhere}.ch-status:empty,.ch-review:empty,.ch-note:empty{display:none}
+.ch-field{display:grid;gap:6px;min-width:0;font-weight:650}
+.ch-field input,.ch-field select,.ch-field textarea,.ch-directory input{font:inherit;font-weight:400;min-height:44px;min-width:0;width:100%;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--surface-2);color:var(--ink);font-size:16px}
+.ch-field textarea{resize:vertical;font-family:ui-monospace,monospace;font-size:14px;line-height:1.5;min-height:160px}
+.ch-field input[type=file]{padding:9px}
+.ch-note{color:var(--muted);font-size:.84rem;overflow-wrap:anywhere;margin:0}
+.ch-actions{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}.ch-actions button,.ch-person button{min-height:44px;white-space:normal}
+.ch-directory{border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}.ch-directory summary{cursor:pointer;font-weight:650;padding:6px 0}.ch-directory input{margin-top:8px}.ch-people{max-height:320px;overflow:auto;display:grid;gap:6px;margin-top:8px}
+.ch-person{display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0;min-width:0}.ch-person>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}.ch-person code{font-size:.73rem;color:var(--muted);user-select:all}.ch-person button{flex:none}
+.ch-review h4{margin:0}.ch-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ch-count{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:5px;background:var(--surface-2)}.ch-count strong{font-size:1.4rem}.ch-count span{font-size:.8rem;color:var(--muted)}
+.ch-list{border:1px solid var(--line);border-radius:9px;max-height:480px;overflow:auto}.ch-record{display:grid;grid-template-columns:100px minmax(0,1fr) minmax(0,1fr);gap:10px;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ch-record:last-child{border:0}
+.ch-errors{border:1px solid var(--line);border-inline-start:3px solid var(--red);border-radius:8px;background:var(--surface-2);padding:12px 12px 12px 30px;margin:0;overflow-wrap:anywhere}
+@media(max-width:650px){.ch-actions button{flex:1 1 100%}.ch-count{padding:8px}.ch-record{grid-template-columns:minmax(0,1fr)}.ch-record span:empty{display:none}.ch-person{flex-wrap:wrap}}
+/* The career legacy view has five metrics now; other collection views retain four. */
+@media(min-width:850px){.lc-metrics:has(> .lc-metric:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:849px){.lc-metrics:has(> .lc-metric:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr))}.lc-metrics:has(> .lc-metric:nth-child(5))>.lc-metric:last-child{grid-column:1/-1}}

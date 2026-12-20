@@ -5,8 +5,8 @@ import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
 const start=workspace.indexOf('function renderDiscoveries(root)'),end=workspace.indexOf('function renderHome(',start);
 if(start<0||end<=start)throw Error('archive rendering missing');
-const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish'];
-const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations'];
+const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish','lamina-career-history'];
+const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-career-history'];
 const html='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(x=>'<link rel="stylesheet" href="/css/pages/'+x+'.css">').join('')+'<style>#root{width:min(calc(100% - 24px),1060px);margin:12px auto 40px;display:grid;gap:16px;min-width:0}#root>section{min-width:0}#root>section>h2{margin:0 0 12px;font-size:1.2rem}</style></head><body data-theme="trainer"><main id="root"></main>'+js.map(x=>'<script src="/js/services/'+x+'.js"></script>').join('')+'<script src="/archive.js"></script><script src="/fixture.js"></script></body></html>';
 const fixture=String.raw`
 const el=(tag,cls,copy)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(copy!==undefined)n.textContent=copy;return n;};
@@ -41,12 +41,28 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const p=group('Achievement analytics');p.append(LaminaAchievementAnalytics.dashboard({eligibleUsers:37,usersWithUnlocks:2,uniqueUnlocks:2,achievements:a,members:[{name:'Example member with a long coach name',achievementIds:['a']},{name:'Another coach',achievementIds:['a']}]}));
   p.querySelector('.aa-row').click();const mode=p.querySelector('select');mode.value='member';mode.dispatchEvent(new Event('change'));check(p.querySelector('.aa-field[hidden]'),'irrelevant sort remains visible');mode.value='achievement';mode.dispatchEvent(new Event('change'));p.querySelectorAll('.aa-row')[1].click();
   const u=group('User analytics');u.append(LaminaUserAnalytics.dashboard({summary:{dau:13,mau:37,activeUsers:35,entries:615,seconds:98331},start:'2026-12-01',today:'2026-12-20',trend:Array.from({length:20},(_,i)=>({day:'2026-12-'+String(i+1).padStart(2,'0'),users:(i*7)%15})),pages:[{label:'Match prep',entries:314,users:29,seconds:50000},{label:'Stats',entries:150,users:20,seconds:30000}],coaches:[{name:'Example member with a long coach name',days:10,entries:35,seconds:4200,sections:[{label:'Match prep',seconds:3000,entries:20,days:8},{label:'Stats',seconds:1200,entries:15,days:4}]}]}));u.querySelector('summary').click();
+ }else if(screen==='history'){
+  const p=el('div');root.append(p);let saves=0,submitted;
+  const data={ready:true,seasons:[{ref:'legacy:old',name:'Season 1',source:'Legacy season'}],members:[{id:'coach-a',name:'Example coach',aliases:['Old nickname'],status:'active'}]};
+  window.confirm=()=>true;
+  LaminaCareerHistory.render(p,{valid:()=>true,load:async()=>data,post:async x=>{
+   if(x.action==='load')return {records:[],revision:0,official:{}};
+   if(x.action==='preview')return {valid:true,season:{name:'Season 0',revision:0},token:'test-token',records:[{type:'draft',coach:'Example coach',team:'Old Team',pokemon:{name:'Charizard-Mega-Y'}},{type:'champion',coach:'Example coach',team:'Old Team',pokemon:null}]};
+   if(x.action==='save'){saves++;submitted=x;return {saved:true,ref:'manual:season0'};}
+  },onSaved:()=>{}});
+  await wait();const csv=p.querySelector('textarea'),name=p.querySelector('input[placeholder="e.g. Season 2"]');name.value='Season 0';
+  csv.value='type,coach,team,pokemon\ndraft,coach-a,Old Team,Charizard-Mega-Y\nchampion,coach-a,Old Team,';
+  const byText=copy=>[...p.querySelectorAll('button')].find(b=>b.textContent===copy);
+  byText('Preview import').click();await wait();check(p.querySelectorAll('.ch-record').length===2,'historical preview missing');check(saves===0,'preview wrote records');check(!byText('Save verified history').disabled,'verified save unavailable');
+  csv.dispatchEvent(new Event('input'));check(byText('Save verified history').disabled,'editing did not invalidate preview');byText('Preview import').click();await wait();
+  byText('Save verified history').click();await wait();check(saves===1&&submitted.confirm&&submitted.token==='test-token','explicit verified save failed');
+  name.value='Season 0';csv.value='type,coach,team,pokemon\ndraft,coach-a,Old Team,Charizard-Mega-Y\nchampion,coach-a,Old Team,';byText('Preview import').click();await wait();p.querySelector('summary').click();
  }else if(screen==='reveal'){
   const p=group('Achievement animation');p.append(el('p','muted','Preview of a rare unlock using the selected workspace palette.'));
   const service=LaminaAchievementCelebrations.create({rarity:LaminaAchievementGallery.rarity,tiers:LaminaAchievementGallery.tiers});service.preview('master');await new Promise(r=>setTimeout(r,1500));const toast=document.querySelector('.lamina-unlock');check(toast&&toast.dataset.tier==='master','reveal missing');check(toast.querySelector('button').getBoundingClientRect().height>=44,'reveal tap target too small');check(toast.getBoundingClientRect().bottom<=innerHeight,'reveal offscreen');
  }
  await wait();check(root.scrollWidth<=root.clientWidth+1,'collection horizontal overflow: '+screen);
- for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
+ for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
  document.documentElement.dataset.collectionDesign='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;
@@ -62,7 +78,7 @@ const server=createServer(async(req,res)=>{try{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
  for(const [size,theme] of [['390,844','trainer'],['1440,900','clubhouse']]){
-  for(const screen of ['archive','career','analytics','reveal']){
+  for(const screen of ['archive','career','analytics','reveal','history']){
    await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/?screen='+screen+'&theme='+theme,size,markers:['data-collection-design="passed"'],screenshotPath:'artifacts/broadcast-grid/collection-review/'+screen+'-'+size.split(',')[0]+'.png'});
    console.log('Collection design fixture passed:',screen,size,theme);
   }
