@@ -2703,6 +2703,7 @@ function renderSiteAdmin(root,data){
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
    else if(tab==='mvp-setup')renderSiteMvpSetup(body,data);
+   else if(tab==='discord-bot')renderDiscordMvp(body);
    else if(tab==='elo')renderSiteElo(body,data);
    else if(tab==='live-activity')renderLiveActivity(body);
    else if(tab==='user-analytics')renderUserAnalytics(body);
@@ -2943,12 +2944,11 @@ function renderSiteMvpSetup(root,data){
    try{const r=await fetch('/api/pilot/admin/mvp-setup',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-lamina-confirm':'install-mvp-schema'},body:'{}'});const result=await r.json();if(!r.ok||!result.saved)throw Error(result.error||'Setup not confirmed');await refreshView(true);note('MVP schema installed.');}catch(err){note('MVP setup failed: '+safeMsg(err),true);}finally{button.disabled=false;}
  }));}
  root.append(setup.panel);
- renderDiscordMvp(root);
 }
 function renderDiscordMvp(root,{leagueAdmin=false,autoScan=false}={}){
  if(leagueAdmin?!canLeagueAdmin():!canSiteAdmin())return;
  const league=s.leagueId,scope=currentScope(),id=s.renderId,endpoint='/api/pilot/admin/discord-mvp/'+encodeURIComponent(league);
- const valid=()=>root.isConnected&&p.panel.isConnected&&currentScope()===scope&&s.renderId===id&&(leagueAdmin?canLeagueAdmin()&&s.view==='admin'&&s.subview==='admin-mvp':canSiteAdmin()&&s.view==='site-admin'&&s.subview==='mvp-setup');
+ const valid=()=>root.isConnected&&p.panel.isConnected&&currentScope()===scope&&s.renderId===id&&(leagueAdmin?canLeagueAdmin()&&s.view==='admin'&&s.subview==='admin-mvp':canSiteAdmin()&&s.view==='site-admin'&&s.subview==='discord-bot');
  const p=card(leagueAdmin?'Discord vote review':'Discord MVP connection','Only uploaded replays in the current season are included. Scan Discord for their votes, then verify and save ballots.');p.panel.classList.add('discord-mvp-connection');
  const token=el('p','small muted'),status=el('p','small muted'),proof=el('div','discord-mvp-proof'),threads=el('div','discord-mvp-threads'),evidence=el('div','discord-mvp-evidence'),coverageBox=el('div','discord-mvp-coverage'),progress=el('div','discord-mvp-progress');
  const form=el('div','discord-mvp-form'),summaryBox=el('div','discord-mvp-scan-summary'),reviewNav=el('nav','discord-mvp-review-nav'),readyPane=el('div','discord-mvp-evidence discord-mvp-ready'),attentionPane=el('div','discord-mvp-evidence'),reviewToolbar=el('div','discord-mvp-review-toolbar');
@@ -2964,7 +2964,8 @@ function renderDiscordMvp(root,{leagueAdmin=false,autoScan=false}={}){
  if(leagueAdmin)actions.append(scan,missing);else actions.append(check,scan,missing);
  if(leagueAdmin){const connection=el('details','discord-mvp-connection-details');connection.append(el('summary','','Connection details'),token,check,proof);form.append(actions,connection);}else{p.panel.append(token);form.append(actions,proof);}
  form.append(status,progress,summaryBox,reviewNav,coverageBox,readyPane,attentionPane,threads,evidence);p.panel.append(form);root.append(p.panel);
- if(!leagueAdmin)window.LaminaDiscordCompanion?.setup(root,league);
+ const automationRoot=leagueAdmin?null:el('div','discord-companion-settings-root');
+ if(automationRoot){root.append(automationRoot);window.LaminaDiscordCompanion?.setup(automationRoot,league);}
  const otherEvidence=el('details','discord-mvp-other');otherEvidence.append(el('summary','','Other evidence'));
  for(const [key,label] of [['ready','Ready to verify'],['missing','Follow up'],['attention','Needs review'],['threads','Linked threads']]){
   const b=btn(label,()=>{if(busy)return;if(reviewMode==='thread'){if(!discardReview())return;renderBulk();}showReview(key);},'small-button');b.dataset.review=key;navButtons.set(key,b);(['ready','missing'].includes(key)?reviewNav:otherEvidence).append(b);
@@ -2995,7 +2996,7 @@ function renderDiscordMvp(root,{leagueAdmin=false,autoScan=false}={}){
   if(!/^[1-9][0-9]{16,19}$/.test(g)||!/^[1-9][0-9]{16,19}$/.test(c)){setStatus('Enter the Discord server and channel IDs.',true);return;}
   if(!confirm('Connect this results channel to '+s.leagueName+'? The bot will only read its match threads. No votes will be imported.'))return;
   setBusy(true);setStatus('Checking Discord permissions…');
-  try{const x=await call({action:'connect',guildId:g,channelId:c,confirm:true});if(!valid())return;showConnection(x.connection);drawProof(x.proof);resetScan();setStatus('Connection saved. Scan match threads to review the available votes.');}
+  try{const x=await call({action:'connect',guildId:g,channelId:c,confirm:true});if(!valid())return;showConnection(x.connection);drawProof(x.proof);resetScan();setStatus('Connection saved. Scan match threads to review the available votes.');if(automationRoot){automationRoot.replaceChildren();window.LaminaDiscordCompanion?.setup(automationRoot,league);}}
   catch(e){setStatus(e.message,true);}finally{if(valid())setBusy(false);}
  }
  async function runCheck(){
