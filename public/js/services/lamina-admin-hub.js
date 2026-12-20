@@ -3,7 +3,7 @@
 'use strict';
 const groups=[
  {label:'Workspace',items:[['overview','Overview','Platform totals and tool directory'],['live-activity','Live activity','Online members and general activity'],['user-analytics','User analytics','Usage trends and general page activity']]},
- {label:'Battle systems',items:[['parser-testing','Parser testing','Test replay calculations in isolation'],['parser-registry','Parser registry','Review and activate parser releases'],['achievement-testing','Achievement testing','Test conditions and record verified awards'],['elo','Elo ratings','Coach ratings and historical imports'],['mvp-setup','MVP setup','Voting schema and activation']]},
+ {label:'Battle systems',items:[['parser-testing','Parser testing','Test replay calculations in isolation'],['parser-registry','Parser registry','Review and activate parser releases'],['achievement-testing','Achievement testing','Test conditions and record verified awards'],['achievement-analytics','Achievement analytics','Member collections and measured unlock rates'],['elo','Elo ratings','Coach ratings and historical imports'],['mvp-setup','MVP setup','Voting schema and activation']]},
  {label:'Site operations',items:[['accounts','Accounts','Account recovery and privileged access'],['infrastructure','Infrastructure','Database readiness and reconciliation'],['release-spotlight','Release spotlight','Manage feature announcements']]},
  {label:'Design',items:[['design-preview','Design preview','Inspect visual designs']]}
 ];
