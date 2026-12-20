@@ -27,7 +27,7 @@ function pokedex(data,sprite){
  root.append(metrics([['Discovered forms',fmt(t.discovered)],['Drafted',fmt(t.drafted)],['Used',fmt(t.used)],['Defeated',fmt(t.defeated)]]));
  const p=section('Personal Pokédex','Competitive forms remain distinct. Defeated means an opposing Pokémon fainted in your verified battle, not necessarily a direct KO credited to yours.');
  const controls=n('div','lc-controls'),search=n('input'),filter=n('select'),sort=n('select');
- search.type='search';search.placeholder='Find a Pokémon';for(const [label,value] of [['All discovered','all'],['Drafted','drafted'],['Used','used'],['Defeated','defeated']])option(filter,label,value);
+ search.type='search';search.placeholder='Find a Pokémon';for(const [label,value] of [['All forms','all'],['Drafted','drafted'],['Used','used'],['Defeated','defeated']])option(filter,label,value);
  for(const [label,value] of [['Most used','used'],['Most drafted','drafted'],['Most defeated','defeated'],['Name A–Z','name']])option(sort,label,value);
  controls.append(control('Search',search),control('Collection',filter),control('Sort',sort));p.append(controls);
  const grid=n('div','lc-dex-grid'),nav=n('div','lc-pager'),prev=n('button','small-button','Previous'),next=n('button','small-button','Next'),counter=n('span','lc-muted');
@@ -60,8 +60,9 @@ function trophyCabinet(data){
  const grid=n('div','lc-trophies');
  for(const trophy of data.trophies){
   const tile=n('article','lc-trophy'+(trophy.earned?' is-earned':''));
+  tile.dataset.kind=trophy.kind;
   const plinth=n('div','lc-trophy-mark');plinth.setAttribute('aria-hidden','true');
-  const badge=n('span','lc-trophy-symbol',trophy.kind==='championship'?'★':'◇');plinth.append(badge);
+  const badge=n('span','lc-trophy-symbol',trophy.kind==='championship'?'★':'◆');plinth.append(badge);
   const text=n('div','lc-trophy-copy');text.append(n('strong','',trophy.name),n('small','lc-muted',trophy.description));
   if(trophy.kind==='milestone'){const track=n('div','lc-progress'),fill=n('div','');fill.style.width=Math.min(100,trophy.value/trophy.target*100)+'%';track.setAttribute('aria-hidden','true');track.append(fill);text.append(track,n('small','lc-muted',fmt(Math.min(trophy.value,trophy.target))+' / '+fmt(trophy.target)));}
   else text.append(n('small','lc-champion','Confirmed title'));

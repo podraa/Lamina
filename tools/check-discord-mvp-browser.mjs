@@ -7,7 +7,7 @@ const start=workspace.indexOf('function renderDiscordMvp(root,'),end=workspace.i
 assert.ok(start>=0&&end>start,'Discord panel missing');
 const managementStart=workspace.indexOf('function renderMvpManagement('),managementEnd=workspace.indexOf('function renderMvpOverview(',managementStart);
 assert.ok(managementStart>=0&&managementEnd>managementStart,'MVP management missing');
-const markup='<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/discord.css"><style>*{box-sizing:border-box}body{margin:12px;font:14px/1.5 sans-serif;--line:#d3d8dc;--ink:#1e2930;--surface-2:#eef0f2}main{max-width:740px;margin:auto;min-width:0}.panel{padding:16px;border:1px solid var(--line);border-radius:10px;min-width:0}button,input,select{font:inherit}button:disabled{opacity:.5}</style></head><body><main></main><script src="/panel.js"></script><script src="/fixture.js"></script></body></html>';
+const markup='<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/discord.css"><link rel="stylesheet" href="/polish.css"><style>*{box-sizing:border-box}body{margin:12px;font:14px/1.5 sans-serif;--line:#d3d8dc;--ink:#1e2930;--surface-2:#eef0f2;--surface:#fff;--amber:#855900;--green:#176f52;--focus:#246b86}main{max-width:740px;margin:auto;min-width:0}.panel{padding:16px;border:1px solid var(--line);border-radius:10px;min-width:0}button,input,select{font:inherit}button:disabled{opacity:.5}</style></head><body><main></main><script src="/panel.js"></script><script src="/fixture.js"></script></body></html>';
 const scripts=String.raw`
 const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',guild='600000000000000001',channel='600000000000000002',thread='600000000000000003',duplicate='600000000000000004',agree='600000000000000005',extras=['600000000000000006','600000000000000007','600000000000000008','600000000000000009'];
 const s={leagueId:league,leagueName:'Test league',renderId:1,view:'site-admin',subview:'mvp-setup'};
@@ -89,8 +89,9 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});return res.end(markup);}
  if(req.url==='/panel.js'){res.writeHead(200,{'content-type':'text/javascript'});return res.end(workspace.slice(managementStart,managementEnd)+workspace.slice(start,end));}
  if(req.url==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript'});return res.end(scripts);}
+ if(req.url==='/polish.css'){res.writeHead(200,{'content-type':'text/css'});return res.end(await readFile('public/css/pages/lamina-collection-polish.css'));}
  if(req.url==='/discord.css'){res.writeHead(200,{'content-type':'text/css'});return res.end(await readFile('public/css/pages/lamina-discord-mvp.css'));}
  res.writeHead(404);res.end();
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
-try{for(const size of ['390,844','1440,900'])await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,markers:['data-discord-mvp-smoke="passed"']});console.log('Discord connection, bulk scan, missing votes, duplicate protection, no-overwrite and league-admin UI passed on desktop and mobile');}finally{await new Promise(r=>server.close(r));}
+try{for(const size of ['390,844','1440,900'])await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,screenshotPath:'artifacts/broadcast-grid/collection-review/mvp-'+size.split(',')[0]+'.png',markers:['data-discord-mvp-smoke="passed"']});console.log('Discord connection, bulk scan, missing votes, duplicate protection, no-overwrite and league-admin UI passed on desktop and mobile');}finally{await new Promise(r=>server.close(r));}

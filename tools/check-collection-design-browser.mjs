@@ -1,0 +1,70 @@
+// Synthetic layout fixtures. Render actual collection components, not production account data.
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {browserDOM} from './analytics-browser-runner.mjs';
+const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
+const start=workspace.indexOf('function renderDiscoveries(root)'),end=workspace.indexOf('function renderHome(',start);
+if(start<0||end<=start)throw Error('archive rendering missing');
+const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish'];
+const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations'];
+const html='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(x=>'<link rel="stylesheet" href="/css/pages/'+x+'.css">').join('')+'<style>#root{width:min(calc(100% - 24px),1060px);margin:12px auto 40px;display:grid;gap:16px;min-width:0}#root>section{min-width:0}#root>section>h2{margin:0 0 12px;font-size:1.2rem}</style></head><body data-theme="trainer"><main id="root"></main>'+js.map(x=>'<script src="/js/services/'+x+'.js"></script>').join('')+'<script src="/archive.js"></script><script src="/fixture.js"></script></body></html>';
+const fixture=String.raw`
+const el=(tag,cls,copy)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(copy!==undefined)n.textContent=copy;return n;};
+const append=(parent,...children)=>{parent.append(...children);return parent;};
+const btn=(copy,fn,cls='small-button')=>{const b=el('button',cls,copy);b.type='button';b.addEventListener('click',fn);return b;};
+const card=(title,body)=>{const panel=el('section','panel');panel.append(append(el('div','panel-title'),el('h3','',title)));if(body!==undefined)panel.append(el('p','subtitle',body));return {panel};};
+const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s={view:'site-admin'},safeMsg=e=>e.message,discoveryPath='/archive',discoveryAdminPath='/admin',renderedViews=new Map(),checkAchievementCelebrations=()=>{};
+let archive={ready:true,collection:[{mark:'layers',kind:'artifact',name:'Sample layered artifact',description:'An example recovered from an archive trail.',claimedAt:'2026-12-15T00:00:00Z'},{mark:'page',kind:'artifact',name:'Sample restored page',description:'A second example for longer text and responsive spacing.',claimedAt:'2026-12-16T00:00:00Z'},{mark:'visitor',kind:'event artifact',name:'Sample visitor artifact',description:'A recovered artifact from a limited discovery window.',claimedAt:'2026-12-17T00:00:00Z'}],trail:{stage:1,hint:'A sample clue; this fixture contains no actual answers.'},event:{hint:'A sample time-limited puzzle.',endsAt:'2026-12-24T12:00:00Z'}};
+const childrenEmpty=()=>{};
+const discoveryRequest=async path=>path==='/archive'?archive:{ready:true,extendedReady:true,events:[{title:'Example event',hours:72,active:true,endsAt:'2026-12-24T12:00:00Z'},{title:'Another example',hours:48,active:false}]};
+const check=(v,msg)=>{if(!v)throw Error(msg)};
+(async()=>{
+ const root=document.getElementById('root'),params=new URLSearchParams(location.search),screen=params.get('screen');
+ if(params.get('theme')==='clubhouse')document.body.dataset.theme='clubhouse';
+ const group=title=>{const p=el('section','panel');p.append(el('h2','',title));root.append(p);return p;};
+ const wait=()=>new Promise(r=>setTimeout(r,100));
+ const career={totals:{games:17,wins:11,losses:6,winRate:64.7,championships:1,discovered:8,drafted:3,used:2,defeated:5},history:[{name:'Season 1',teams:['A longer franchise name'],games:17,wins:11,losses:6,champion:true}],partial:true,legacyCount:1,quirks:[{name:'Creature of habit',description:'Your most-used Pokémon has entered many of your verified battles.'}],trophies:[{name:'League champion',description:'Season 1 · Example franchise',earned:true,kind:'championship'},{name:'Veteran',description:'Win 25 verified battles',value:11,target:25,earned:false,kind:'milestone'}],pokemon:['Pikachu','Iron Jugulis','Charizard-Mega-Y','Samurott-Hisui','Garchomp','Gastrodon','Corviknight','Mamoswine'].map((name,i)=>({formId:name.toLowerCase(),name,drafted:i<3?1:0,used:i<2?5:0,defeated:i>=3?1:0,kills:2,deaths:1,seasons:['Season 1']}))};
+ if(screen==='archive'){
+  const p=el('div');root.append(p);renderDiscoveries(p);await wait();
+  check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');
+  check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
+  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');empty.remove();
+  const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');
+ }else if(screen==='career'){
+  const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
+  const dex=group('Personal Pokédex');dex.append(LaminaCareer.dashboard(career,{initial:'pokedex',sprite:name=>el('span','mon-glyph',name.slice(0,1))}));dex.querySelector('summary').click();
+  group('Coach quirks').append(LaminaCareer.dashboard(career,{initial:'quirks'}));
+  group('Personal trophies').append(LaminaCareer.dashboard(career,{initial:'trophies'}));
+  check(root.querySelectorAll('.lc-mon').length===8,'dex layout fixture missing');
+ }else if(screen==='analytics'){
+  const a=[{id:'a',name:'Example achievement with a deliberately long name',description:'Verification evidence.',unlockedUsers:2,eligibleUsers:37,unlockRate:200/37},{id:'b',name:'An unclaimed award',description:'No recorded unlocks.',unlockedUsers:0,eligibleUsers:37,unlockRate:0}];
+  const p=group('Achievement analytics');p.append(LaminaAchievementAnalytics.dashboard({eligibleUsers:37,usersWithUnlocks:2,uniqueUnlocks:2,achievements:a,members:[{name:'Example member with a long coach name',achievementIds:['a']},{name:'Another coach',achievementIds:['a']}]}));
+  p.querySelector('.aa-row').click();const mode=p.querySelector('select');mode.value='member';mode.dispatchEvent(new Event('change'));check(p.querySelector('.aa-field[hidden]'),'irrelevant sort remains visible');mode.value='achievement';mode.dispatchEvent(new Event('change'));p.querySelectorAll('.aa-row')[1].click();
+  const u=group('User analytics');u.append(LaminaUserAnalytics.dashboard({summary:{dau:13,mau:37,activeUsers:35,entries:615,seconds:98331},start:'2026-12-01',today:'2026-12-20',trend:Array.from({length:20},(_,i)=>({day:'2026-12-'+String(i+1).padStart(2,'0'),users:(i*7)%15})),pages:[{label:'Match prep',entries:314,users:29,seconds:50000},{label:'Stats',entries:150,users:20,seconds:30000}],coaches:[{name:'Example member with a long coach name',days:10,entries:35,seconds:4200,sections:[{label:'Match prep',seconds:3000,entries:20,days:8},{label:'Stats',seconds:1200,entries:15,days:4}]}]}));u.querySelector('summary').click();
+ }else if(screen==='reveal'){
+  const p=group('Achievement animation');p.append(el('p','muted','Preview of a rare unlock using the selected workspace palette.'));
+  const service=LaminaAchievementCelebrations.create({rarity:LaminaAchievementGallery.rarity,tiers:LaminaAchievementGallery.tiers});service.preview('master');await new Promise(r=>setTimeout(r,1500));const toast=document.querySelector('.lamina-unlock');check(toast&&toast.dataset.tier==='master','reveal missing');check(toast.querySelector('button').getBoundingClientRect().height>=44,'reveal tap target too small');check(toast.getBoundingClientRect().bottom<=innerHeight,'reveal offscreen');
+ }
+ await wait();check(root.scrollWidth<=root.clientWidth+1,'collection horizontal overflow: '+screen);
+ for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
+ document.documentElement.dataset.collectionDesign='passed';
+})().catch(e=>document.documentElement.dataset.analyticsError=e.message);
+`;
+const server=createServer(async(req,res)=>{try{
+ const url=new URL(req.url,'http://localhost');
+ if(url.pathname==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(html);}
+ if(url.pathname==='/archive.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(workspace.slice(start,end));}
+ if(url.pathname==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(fixture);}
+ const permitted=css.some(x=>url.pathname==='/css/pages/'+x+'.css')||js.some(x=>url.pathname==='/js/services/'+x+'.js');
+ if(!permitted){res.writeHead(404);return res.end();}
+ res.writeHead(200,{'content-type':url.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});res.end(await readFile('public'+url.pathname));
+}catch{res.writeHead(500);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+try{
+ for(const [size,theme] of [['390,844','trainer'],['1440,900','clubhouse']]){
+  for(const screen of ['archive','career','analytics','reveal']){
+   await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/?screen='+screen+'&theme='+theme,size,markers:['data-collection-design="passed"'],screenshotPath:'artifacts/broadcast-grid/collection-review/'+screen+'-'+size.split(',')[0]+'.png'});
+   console.log('Collection design fixture passed:',screen,size,theme);
+  }
+ }
+}finally{await new Promise(r=>server.close(r));}

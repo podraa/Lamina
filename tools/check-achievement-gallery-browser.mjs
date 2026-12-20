@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {browserDOM} from './analytics-browser-runner.mjs';
 const paths={
+ '/polish.css':['public/css/pages/lamina-collection-polish.css','text/css'],
  '/career.js':['public/js/services/lamina-career.js','text/javascript'],
  '/career.css':['public/css/pages/lamina-career.css','text/css'],
  '/gallery.js':['public/js/services/lamina-achievement-gallery.js','text/javascript'],
@@ -9,7 +10,7 @@ const paths={
  '/gallery.css':['public/css/pages/lamina-achievement-gallery.css','text/css'],
  '/spotlight.css':['public/css/pages/lamina-release-spotlight.css','text/css']
 };
-const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><link rel="stylesheet" href="/spotlight.css"><link rel="stylesheet" href="/career.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),1100px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script src="/career.js"></script><script>
+const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><link rel="stylesheet" href="/spotlight.css"><link rel="stylesheet" href="/career.css"><link rel="stylesheet" href="/polish.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),1100px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script src="/career.js"></script><script>
 (async()=>{try{
  const root=document.querySelector('#root');
  const definitions=Array.from({length:40},(_,i)=>({id:'A'+i,name:'Achievement '+String(i).padStart(2,'0'),description:'Win a verified battle under this condition.'})).concat({id:'S40',name:'Hidden mystery',description:'Do not expose',secret:true});
@@ -65,3 +66,5 @@ const server=createServer(async(req,res)=>{try{if(req.url==='/'){res.writeHead(2
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{for(const size of ['390,844','1440,900']){await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,markers:['data-gallery-smoke="passed"']});console.log('Achievement gallery browser smoke passed',size);}}
 finally{await new Promise(r=>server.close(r));}
+
+await import('./check-collection-design-browser.mjs');
