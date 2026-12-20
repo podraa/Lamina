@@ -70,11 +70,16 @@ function threadAllowed(t,c){return validId(t?.id)&&t.parent_id===c.channelId&&(!
 const isStarter=(thread,m)=>m?.id===thread.id&&m.channel_id===thread.parent_id&&validId(m.author?.id)&&(!m.thread?.id||m.thread.id===thread.id);
 const embeddedStarter=(thread,messages)=>messages.find(m=>m?.type===21&&isStarter(thread,m.referenced_message))?.referenced_message??null;
 const messageReplayRefs=m=>[...replayRefs(m?.content),...(Array.isArray(m?.embeds)?m.embeds.flatMap(e=>replayRefs(e?.url)):[])];
-export function extractThreadEvidence(thread,messages,starter=null){
+function scopedThread(thread,messages,starter){
  const scoped=messages.filter(m=>m?.type!==21&&validId(m?.id)&&validId(m?.author?.id)&&(!m.channel_id||m.channel_id===thread.id));
  const parent=isStarter(thread,starter)?starter:embeddedStarter(thread,messages);
+ const replayIds=[...new Set([...replayRefs(thread.name),...scoped.flatMap(messageReplayRefs),...messageReplayRefs(parent)])];
+ return {scoped,parent,replayIds};
+}
+export function extractThreadEvidence(thread,messages,starter=null){
+ const {scoped,parent,replayIds}=scopedThread(thread,messages,starter);
  const list=scoped.filter(m=>m.author.bot!==true).sort((a,b)=>a.id.length-b.id.length||a.id.localeCompare(b.id));
- const references=new Set([...replayRefs(thread.name),...scoped.flatMap(messageReplayRefs),...messageReplayRefs(parent)]);const votes=[];
+ const votes=[];
  const titleVote=parseMvpVote(thread.name);
  if(titleVote&&validId(thread.owner_id)){
   const owner=list.find(m=>m.author.id===thread.owner_id)||(parent?.author?.id===thread.owner_id?parent:null);
@@ -90,7 +95,7 @@ export function extractThreadEvidence(thread,messages,starter=null){
    votes.push({source:'agreement',authorId:m.author.id,author:safeAuthor(m),authorNames:safeAuthorNames(m),picks:proposed,messageId:m.id,agreement:true});
   }
  }
- return {replayIds:[...references],votes,visibleMessages:list.length+(parent&&parent.author.bot!==true?1:0),contentAvailable:[...list,parent].some(m=>typeof m?.content==='string'&&m.content.trim()),partial:messages.length>=100};
+ return {replayIds,votes,visibleMessages:list.length+(parent&&parent.author.bot!==true?1:0),contentAvailable:[...list,parent].some(m=>typeof m?.content==='string'&&m.content.trim()),partial:messages.length>=100};
 }
 function threadSummary(t){return {id:t.id,title:noLinks(t.name)||'Untitled thread',archived:t.thread_metadata?.archived===true};}
 async function channelCheck(env,c,fetcher){
@@ -113,7 +118,7 @@ export async function listThreads(env,c,{before=null,fetcher=nativeFetch}={}){
  const next=archived.has_more===true&&typeof cursor==='string'&&Number.isFinite(Date.parse(cursor))&&cursor!==before?cursor:null;
  return {threads:[...new Map([...active.slice(0,50),...rows].map(t=>[t.id,threadSummary(t)])).values()],activeCount:active.length,archiveCount:rows.length,next,limited:active.length>50||archived.has_more===true&&!next};
 }
-export async function inspectThread(env,c,threadId,fetcher=nativeFetch){
+async function readThread(env,c,threadId,fetcher=nativeFetch){
  if(!validConfig(c)||!validId(threadId))throw new DiscordError('thread','Invalid results thread.');
  const t=await discordGet(env,'/channels/'+threadId,'thread',fetcher);
  if(t.id!==threadId||!threadAllowed(t,c))throw new DiscordError('thread','This thread is not a public thread in the configured results channel.');
@@ -135,6 +140,10 @@ export async function inspectThread(env,c,threadId,fetcher=nativeFetch){
    starterUnavailable=!(e instanceof DiscordError&&e.status===404)||messages.some(m=>m?.type===21);
   }
  }
+ return {t,messages,starter,starterUnavailable};
+}
+export async function inspectThread(env,c,threadId,fetcher=nativeFetch){
+ const {t,messages,starter,starterUnavailable}=await readThread(env,c,threadId,fetcher);
  return {thread:threadSummary(t),...extractThreadEvidence(t,messages,starter),starterUnavailable};
 }
 export async function probeConnection(env,c,fetcher=nativeFetch){
@@ -174,12 +183,18 @@ export async function saveConnection(db,scope,userId,c){
  const row=await db.prepare("SELECT l.state,EXISTS(SELECT 1 FROM admin_logs a WHERE a.league_id=l.id AND a.action_type='discord_mvp_connection' AND json_extract(a.metadata,'$.revision')=?) AS audited FROM leagues l WHERE l.id=?").bind(revision,scope.id).first();
  return configOf(row?.state)?.revision===revision&&Number(row?.audited)===1?configOf(row.state):null;
 }
-async function storedReplays(db,leagueId,ids){
- const out=[];
- for(const id of ids.slice(0,20)){
-  const r=await db.prepare("SELECT replay_id FROM league_replays WHERE league_id=? AND season_id=(SELECT id FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1) AND (replay_id=? OR replay_id LIKE ?) LIMIT 4").bind(leagueId,leagueId,id,id+'-%').all();
-  const n=(r.results||[]).filter(x=>replayBase(x.replay_id)===id).length;
-  out.push({id,status:n===1?'recorded':n>1?'ambiguous':'not_recorded'});
+// Match base replay IDs against the league's actual active-season uploads.
+// Exact IDs and protected replay suffixes are verified locally; never return
+// passwords or look in another league/season. One bounded query per chunk.
+const REPLAY_LOOKUP_LIMIT=100;
+export async function storedReplays(db,leagueId,ids){
+ const requested=[...new Set(ids.filter(id=>replayBase(id)===id))].slice(0,REPLAY_LOOKUP_LIMIT),out=[];
+ for(let i=0;i<requested.length;i+=25){
+  const chunk=requested.slice(i,i+25);
+  const result=await db.prepare("WITH wanted(id) AS (VALUES "+chunk.map(()=>'(?)').join(',')+") SELECT w.id,r.replay_id FROM wanted w JOIN league_replays r ON r.league_id=? AND r.season_id=(SELECT id FROM league_seasons WHERE league_id=? AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1) AND (r.replay_id=w.id OR r.replay_id LIKE w.id||'-%')").bind(...chunk,leagueId,leagueId).all();
+  const counts=new Map(chunk.map(id=>[id,0]));
+  for(const row of result.results||[])if(counts.has(row.id)&&replayBase(row.replay_id)===row.id)counts.set(row.id,counts.get(row.id)+1);
+  for(const [id,count] of counts)out.push({id,status:count===1?'recorded':count>1?'ambiguous':'not_recorded'});
  }
  return out;
 }
@@ -246,13 +261,26 @@ export function missingVoteCoverage(data){
 const BATCH_SIZE=5;
 export function validThreadBatch(ids){return Array.isArray(ids)&&ids.length>0&&ids.length<=BATCH_SIZE&&ids.every(validId)&&new Set(ids).size===ids.length;}
 async function inspectForReview(env,u,leagueId,c,threadId,fetcher,verify,lookup=ids=>storedReplays(env.AUTH_DB,leagueId,ids)){
- const evidence=await inspectThread(env,c,threadId,fetcher);
- const [replays,fixture]=await Promise.all([lookup(evidence.replayIds),verify(evidence)]);
+ const {t,messages,starter,starterUnavailable}=await readThread(env,c,threadId,fetcher);
+ const {scoped,parent,replayIds}=scopedThread(t,messages,starter);
+ const replays=(await lookup(replayIds.slice(0,REPLAY_LOOKUP_LIMIT))).filter(r=>replayIds.includes(r.id)&&['recorded','ambiguous'].includes(r.status));
+ // Do not parse, match or send votes from threads without an uploaded replay.
+ // Keep a minimal scope status so the browser can finish pagination and report
+ // unreadable threads without exposing unrelated votes or thread titles.
+ if(!replays.length){
+  const readable=[...scoped,parent].some(m=>typeof m?.content==='string'&&m.content.trim())||replayIds.length>0;
+  return {scope:starterUnavailable||messages.length>=100||!readable||replayIds.length>REPLAY_LOOKUP_LIMIT?'unverified':'excluded'};
+ }
+ const evidence={thread:threadSummary(t),...extractThreadEvidence(t,messages,starter),starterUnavailable};
+ // Verify using the full distinct reference set before narrowing returned IDs.
+ // A thread with mixed links or duplicate uploads must never autofill a ballot.
+ const multipleReplayLinks=replayIds.length!==1||replays.some(r=>r.status==='ambiguous');
+ const fixture=multipleReplayLinks?{reason:'Multiple replay links or duplicate uploaded replay IDs. Verify the correct match manually.'}:await verify(evidence);
+ evidence.replayIds=replays.map(r=>r.id);evidence.multipleReplayLinks=multipleReplayLinks;
  const attributed=fixture.match||fixture.attribution;
  if(attributed)for(const v of evidence.votes)v.proposal=proposeBallot(v,attributed);
- // The browser receives proposed slot and picks, not the internal alias directory.
  if(attributed)attributed.coachSlots=attributed.coachSlots.map(({franchise,label,eligible,ballotPresent})=>({franchise,label,eligible,ballotPresent}));
- return {evidence,replays,fixture};
+ return {scope:'matched',evidence,replays,fixture};
 }
 export async function inspectThreadBatch(env,u,leagueId,c,ids,{fetcher=nativeFetch,verify=fixtureVerifier(()=>loadFixtureContext(env,u,leagueId)),lookup}={}){
  if(!validThreadBatch(ids))throw new DiscordError('threads','Select one to five distinct results threads.');
@@ -299,7 +327,7 @@ export async function handleDiscordMvp(request,env,ctx,getSession,{authorizeScop
   }
   if(!c)return reply(409,{error:'Connect the results channel first'});
   if(p?.action==='check')return reply(200,{leagueId,connection:c,proof:await probeConnection(env,c,fetcher)});
-  if(p?.action==='threads')return reply(200,{leagueId,...await listThreads(env,c,{before:p.before??null,fetcher})});
+  if(p?.action==='threads'){const listing=await listThreads(env,c,{before:p.before??null,fetcher});return reply(200,{leagueId,...listing,threads:listing.threads.map(({id,archived})=>({id,archived}))});}
   if(p?.action==='inspect-batch'){
    if(!validThreadBatch(p.threadIds))return reply(400,{error:'Select one to five distinct results threads.'});
    const rows=await inspectThreadBatch(env,u,leagueId,c,p.threadIds,{fetcher,verify:fixtureVerifier(()=>loadContext(env,u,leagueId))});
