@@ -72,3 +72,15 @@
  .discord-mvp-connection .discord-mvp-pick-grid{grid-template-columns:minmax(0,1fr)}
  .discord-mvp-connection .discord-mvp-review-toolbar>button{width:100%}
 }
+
+/* Verification queue: complete autofills only, with extra evidence opt-in. */
+.discord-mvp-connection .discord-mvp-review-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.discord-mvp-connection .discord-mvp-review-nav>button{flex:1 1 130px}
+.discord-mvp-connection .discord-mvp-other{flex:0 0 auto;min-width:0;padding:4px 8px}
+.discord-mvp-connection .discord-mvp-other summary{cursor:pointer;font-size:.86rem;font-weight:650;padding:8px 0}
+.discord-mvp-connection .discord-mvp-other[open]{flex:1 1 100%;border-top:1px solid var(--line)}
+.discord-mvp-connection .discord-mvp-other>button{margin:0 5px 4px 0}
+.discord-mvp-connection .discord-mvp-ready .discord-mvp-review-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,510px),1fr));align-items:start}
+.discord-mvp-connection .discord-mvp-ready .discord-mvp-candidate{padding:16px}
+.discord-mvp-connection .discord-mvp-ready .discord-mvp-ballot-actions{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
+.discord-mvp-connection .discord-mvp-empty{border:1px dashed var(--line);border-radius:10px;padding:16px;margin:0}

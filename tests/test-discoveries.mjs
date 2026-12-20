@@ -197,3 +197,17 @@ test('ordinary players can complete the same two permanent discoveries independe
   assert.deepEqual((await state(db,u)).collection.map(r=>r.id),['layer','lost-page']);
  }
 });
+
+test('site-admin event previews show the same clues and rewards without launching or mutating discoveries',async()=>{
+ const {db,raw}=expandedFixture();
+ const before=await state(db,'a'),adminState=await discoveryState(db,'a',{admin:true,now});
+ const anomaly=adminState.events.find(e=>e.id==='anomaly'),visitor=adminState.events.find(e=>e.id==='visitor');
+ assert.equal(anomaly.active,false);assert.equal(visitor.active,false);
+ assert.equal(anomaly.preview.steps.length,1);assert.equal(visitor.preview.steps.length,3);
+ assert.equal(anomaly.preview.reward.name,'Anomaly imprint');assert.equal(visitor.preview.reward.mark,'visitor');
+ assert.equal(visitor.preview.steps.at(-1).challenge,true);
+ assert.deepEqual(await state(db,'a'),before);
+ assert.equal(Object.hasOwn(before,'events'),false);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM lamina_discovery_claims').get().n,0);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM lamina_discovery_trails').get().n,0);
+});

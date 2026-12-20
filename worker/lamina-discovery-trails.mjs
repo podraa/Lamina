@@ -23,11 +23,11 @@ const lostHints=[
  'First impression: PALI. Middle impression: MP. The final impression is hidden in your own roster.',
  'First impression: PALI. Middle impression: MP. Last impression: SEST. Join the three in order. What word is formed?'
 ];
-const visitorHints=[
+export const visitorHints=Object.freeze([
  'Someone has arrived without a franchise. Look where unassigned Pokémon wait.',
  'Walk quietly. Ask nothing. Never announce yourself. Disappear before dawn. The visitor has followed an old path: look where past seasons are kept.',
  'Walk quietly. Ask nothing. Never announce yourself. Disappear before dawn. Every road returns. Remember no name. Enter without a sound. Return before dawn. Read the first letter of each sentence, in order.'
-];
+]);
 export async function extensionReady(db){
  try{await first(db,'SELECT stage FROM lamina_discovery_trails LIMIT 1');return !!await eventRow(db);}
  catch(e){if(missing(e))return false;throw e;}

@@ -1,6 +1,7 @@
-import {EXTENDED_REWARDS,EXTENDED_ANSWERS,ARCHIVE_PLACES,extensionReady,extendedDiscoveryState,inspectArchiveTrail,extendedEligibility,claimExtended} from './lamina-discovery-trails.mjs';
+import {EXTENDED_REWARDS,EXTENDED_ANSWERS,visitorHints,ARCHIVE_PLACES,extensionReady,extendedDiscoveryState,inspectArchiveTrail,extendedEligibility,claimExtended} from './lamina-discovery-trails.mjs';
 // Server-owned immutable discovery catalogue. Only earned items are serialized.
 const HOUR=3600000;
+const anomalyHint='I return without moving, repeat without speaking, and exist only after something else. What am I?';
 const EVENT_DURATION=72*HOUR;
 const REWARDS=Object.freeze({
  ...EXTENDED_REWARDS,
@@ -29,11 +30,11 @@ export async function discoveryState(db,userId,{admin=false,now=Date.now()}={}){
   const collection=(rows.results||[]).flatMap(r=>Object.hasOwn(REWARDS,r.discovery_id)?[{...REWARDS[r.discovery_id],claimedAt:r.claimed_at}]:[]);
   const active=isActive(event,now);
   const extended=await extendedDiscoveryState(db,userId,collection,now);
-  if(admin)return {ready:true,event:{...event,active},events:[{id:'anomaly',title:'The Anomaly',hours:72,...event,active},...(extended?[{id:'visitor',title:'The Visitor',hours:48,...extended.visitorAdmin}]:[])],extendedReady:!!extended};
+  if(admin)return {ready:true,event:{...event,active},events:[{id:'anomaly',title:'The Anomaly',hours:72,...event,active,preview:{steps:[{title:'An unfamiliar disturbance',location:'My Team → Discoveries',hint:anomalyHint,challenge:true}],reward:REWARDS.anomaly}},...(extended?[{id:'visitor',title:'The Visitor',hours:48,...extended.visitorAdmin,preview:{steps:visitorHints.map((hint,i)=>({title:i===2?'The visitor’s message':'A visitor’s trace',location:['My Team → Discoveries','Teams → Free Agency → Inspect the archive mark','Season → History → Inspect the archive mark, then Discoveries'][i],hint,challenge:i===2})),reward:REWARDS.visitor}}]:[])],extendedReady:!!extended};
   const hasLayer=collection.some(r=>r.id==='layer'),hasAnomaly=collection.some(r=>r.id==='anomaly');
   const stage=Number(progress?.stage||0);
   return {ready:true,collection,trail:hasLayer?null:stage===2?{stage,hint:'The geological word for layers of rock (plural). Six letters.'}:stage===1?{stage,hint:'The archive remembers more than the score. Look where battles become records.'}:null,
-   ...(extended?{lostTrail:extended.lostTrail,visitorEvent:extended.visitorEvent}:hasLayer?{extensionUnavailable:true}:{}),event:active&&!hasAnomaly?{endsAt:event.endsAt,hint:'I return without moving, repeat without speaking, and exist only after something else. What am I?'}:null};
+   ...(extended?{lostTrail:extended.lostTrail,visitorEvent:extended.visitorEvent}:hasLayer?{extensionUnavailable:true}:{}),event:active&&!hasAnomaly?{endsAt:event.endsAt,hint:anomalyHint}:null};
  }catch(e){if(absent(e))return {ready:false,collection:[]};throw e;}
 }
 
