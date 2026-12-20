@@ -194,10 +194,11 @@ const server=createServer(async(req,res)=>{
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot');
     const desktop=[...document.querySelectorAll('.nav-inner [data-view]')],mobile=[...document.querySelectorAll('.mobile-dock [data-mobile-view]')];
-    const expect='my-team,season,rosters,stats,prep';
+    const expect='my-team,season,rosters,stats,prep,admin';
     if(desktop.map(b=>b.dataset.view).join(',')!==expect||mobile.map(b=>b.dataset.mobileView).join(',')!==expect)throw Error('Primary navigation order changed');
     const active=innerWidth<=780?mobile:desktop;
     if(stage===0&&root.dataset.view==='rosters'&&root.querySelector('.teams-route-tabs')){
+     if(!desktop.at(-1).hidden||!mobile.at(-1).hidden)throw Error('Ordinary member sees League Admin destination');
      if(active.find(b=>b.hasAttribute('aria-current'))?.textContent.trim()!=='Teams')throw Error('Teams selection not reflected in primary nav');
      const tabs=[...root.querySelectorAll('.teams-route-tabs button')];
      if(tabs.map(b=>b.textContent).join(',')!=='Rosters,Free Agency,Transactions')throw Error('Incomplete Teams routes');

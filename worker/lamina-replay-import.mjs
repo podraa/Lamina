@@ -163,8 +163,11 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  const matches=fixture.rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week})));
  const parser=await activeParser(db);
  if(parser.status!=='ready')return res(423,{error:'Active parser unavailable: '+parser.status});
- const existing=await db.prepare("SELECT 1 AS found FROM league_replays WHERE league_id=? AND replay_id=? UNION ALL SELECT 1 FROM replays WHERE league_id=? AND replay_id=? LIMIT 1").bind(leagueId,id,leagueId,id).first();
- if(existing)return res(409,{error:'Replay already exists in this league; no overwrite performed'});
+ const existing=await db.prepare("SELECT season_id AS seasonId FROM league_replays WHERE league_id=? AND replay_id=? UNION ALL SELECT season_id FROM replays WHERE league_id=? AND replay_id=?").bind(leagueId,id,leagueId,id).all();
+ if(existing.results?.length){
+  if(existing.results.every(r=>r.seasonId===season.seasonId))return res(200,{saved:false,alreadyPresent:true,replayId:id,seasonId:season.seasonId});
+  return res(409,{error:'Replay already exists in this league outside the active season; no overwrite performed'});
+ }
  let raw,parsed;
  try{raw=await fetchReplay(id,fetcher);}
  catch(e){return res(422,{error:e instanceof ReplayFetchError?e.message:'Showdown replay could not be retrieved.',code:e instanceof ReplayFetchError?e.code:'FETCH_FAILED'});}
@@ -212,8 +215,10 @@ export async function importReplay(db,userId,email,leagueId,payload,fetcher=fetc
  ON CONFLICT(league_id,replay_id) DO NOTHING`;
  const args=[id,record,leagueId,season.seasonId,season.seasonData,userId,parser.id,parser.sha,id,previous.primaryCount,previous.legacyCount,season.seasonId,leagueId,aliases.length,season.seasonId,leagueId,JSON.stringify(aliases.map(a=>[a.aliasId,a.username,a.franchiseId,a.franchiseName]))];
  for(const p of [p1,p2])args.push(season.seasonId,leagueId,p.aliasId,p.username,p.franchiseId,p.franchiseName);
- const out=await db.prepare(sql).bind(...args).run();
- return changed(out)===1?res(201,{saved:true,replayId:id,seasonId:season.seasonId,parserVersion:parser.version,week:match.week,home:match.home,away:match.away}):res(409,{error:'Replay already exists or league, season, parser or alias changed'});
+ // Verify the exact committed record within the same D1 transaction rather
+ // than relying on changes metadata, which may include auxiliary writes.
+ const [,proof]=await db.batch([db.prepare(sql).bind(...args),db.prepare("SELECT COUNT(*) AS verified FROM league_replays WHERE league_id=? AND season_id=? AND replay_id=? AND replay_data=?").bind(leagueId,season.seasonId,id,record)]);
+ return Number(proof?.results?.[0]?.verified)===1?res(201,{saved:true,replayId:id,seasonId:season.seasonId,parserVersion:parser.version,week:match.week,home:match.home,away:match.away}):res(409,{code:'REPLAY_WRITE_CONFLICT',error:'Replay was not confirmed. The replay, season, parser or alias changed; refresh before retrying.'});
 }
 
 /** Change metadata only, or delete one replay identity, across both season stores.

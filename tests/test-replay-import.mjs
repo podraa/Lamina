@@ -53,7 +53,7 @@ test('authoritative parser imports official replay once with fixture week and pr
  assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,201);
  const saved=JSON.parse(d.prepare('SELECT replay_data FROM league_replays').get().replay_data);
  assert.equal(saved.week,'1');assert.equal(saved.parserSourceSha256,sha);assert.equal(saved.winner,'Alpha');
- assert.equal((await importReplay(db,U,E,A,payload,fetcher)).status,409);
+ const duplicate=await importReplay(db,U,E,A,payload,fetcher);assert.equal(duplicate.status,200);assert.equal(duplicate.body.alreadyPresent,true);assert.equal(duplicate.body.saved,false);
  assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,1);
 });
 test('wrong roles, stale season, unknown parser and unresolved aliases fail closed',async()=>{
@@ -288,4 +288,27 @@ test('committed import and reprocess refresh real verified achievement ledger wi
   assert.equal(d.prepare('SELECT COUNT(*) n FROM battle_achievement_evaluations').get().n,1);
   assert.equal(new Set(second.map(a=>a.achievementId)).size,second.length);
  }finally{d.close();}
+});
+
+
+test('new replay imports confirm the exact persisted row despite unreliable D1 changes metadata',async()=>{
+ const {db,d}=fixture(),batch=db.batch;
+ db.batch=async stmts=>(await batch(stmts)).map(r=>({...r,meta:{changes:99}}));
+ const result=await importReplay(db,U,E,A,payload,fetcher);
+ assert.equal(result.status,201,JSON.stringify(result.body));assert.equal(result.body.saved,true);
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,1);
+ const stored=d.prepare('SELECT replay_data FROM league_replays').get().replay_data;
+ const duplicate=await importReplay(db,U,E,A,payload,()=>{throw Error('Existing replay must not be downloaded again');});
+ assert.equal(duplicate.body.alreadyPresent,true);
+ assert.equal(d.prepare('SELECT replay_data FROM league_replays').get().replay_data,stored);
+ d.prepare('UPDATE league_replays SET season_id=?').run('historic');
+ const historic=await importReplay(db,U,E,A,payload,fetcher);
+ assert.equal(historic.status,409);assert.equal(historic.body.alreadyPresent,undefined);
+});
+test('import confirmation rejects a guarded write even when D1 reports misleading changes',async()=>{
+ const {db,d}=fixture(),batch=db.batch;
+ db.batch=async stmts=>{d.exec("UPDATE replay_parser_active SET parser_id='other'");return (await batch(stmts)).map(r=>({...r,meta:{changes:1}}));};
+ const result=await importReplay(db,U,E,A,payload,fetcher);
+ assert.equal(result.status,409);assert.equal(result.body.code,'REPLAY_WRITE_CONFLICT');
+ assert.equal(d.prepare('SELECT COUNT(*) AS n FROM league_replays').get().n,0);
 });
