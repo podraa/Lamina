@@ -202,7 +202,7 @@ function uiState(view=s.view){
 function rememberTab(key){uiState().tab=key;s.subview=key;}
 function updateLocation(){
  const u=new URL(location.href),tab=s.subview;
- u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(tab)?tab:s.view);
+ u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(tab)?tab:s.view);
  u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
 }
 function prefetch(which){
@@ -299,10 +299,10 @@ function installMobileNavigation(){
  const media=window.matchMedia('(max-width: 780px)');media.addEventListener('change',()=>close());
  syncMobileNavigation();
 }
-function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(view)?'admin':view==='ladder'?'season':view==='mvp'?'my-team':sectionTitles[view]?view:'home';}
+function normalizeView(view){return ['replays','users','admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(view)?'admin':view==='ladder'?'season':view==='mvp'?'my-team':sectionTitles[view]?view:'home';}
 function setView(which,updateURL=true){
  transitions.cancel();
- const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(which)?which:which==='mvp'?'mvp':null;
+ const tab=which==='ladder'?'standings':which==='replays'?'replays':which==='users'?'users':['admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(which)?which:which==='mvp'?'mvp':null;
  which=normalizeView(which);
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
@@ -2020,11 +2020,12 @@ function renderFreeAgencyBoardEditor(root,info){
 
 function renderAdminPage(root,data){
  root.append(heading('League admin',s.leagueName));
- pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Rosters and trades'],['admin-fa','Free Agency board'],['users','Members'],...(leagueAdminRole()==='owner'?[['permissions','League permissions']]:[]),['replays','Replays'],['draft','Draft'],['finals','Finals']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','League management'],['admin-mvp','MVP voting'],['admin-rosters','Rosters and trades'],['admin-fa','Free Agency board'],['career-history','Career history'],['users','Members'],...(leagueAdminRole()==='owner'?[['permissions','League permissions']]:[]),['replays','Replays'],['draft','Draft'],['finals','Finals']],s.subview,(body,tab)=>{
    if(tab==='overview')renderAdmin(body,data);
    else if(tab==='admin-mvp')renderMvpManagement(body,data.mvp);
    else if(tab==='admin-rosters')renderRosterEditor(body,data.rosterEditor);
    else if(tab==='admin-fa')renderFreeAgencyBoardEditor(body,data.rosterEditor);
+   else if(tab==='career-history')renderCareerHistoryAdmin(body);
    else if(tab==='finals')renderFinals(body,data.finals,true);
    else if(tab==='draft')renderAdminDraft(body);
    else if(tab==='permissions')renderLeaguePermissions(body);
@@ -2032,6 +2033,12 @@ function renderAdminPage(root,data){
    else if(data.replayData||data.replayImport)renderReplays(body,{...(data.replayData||{}),importInfo:data.replayImport});
    else childrenEmpty(body,'Replay management unavailable','Refresh to retry the replay service.');
  });
+}
+function renderCareerHistoryAdmin(root){
+ const league=s.leagueId,scope=currentScope(),endpoint='/api/pilot/admin/career-history/'+encodeURIComponent(league);
+ const valid=()=>root.isConnected&&scope===currentScope()&&canLeagueAdmin();
+ const call=async (body)=>{const response=await fetch(endpoint,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'content-type':'application/json',accept:'application/json'}:{accept:'application/json'},...(body?{body:JSON.stringify(body)}:{})});const x=await response.json();if(!response.ok)throw Error(x.error||'Historical import unavailable');return x;};
+ window.LaminaCareerHistory.render(root,{valid,load:()=>call(),post:call,onSaved:()=>{readCache.clear();renderedViews.clear();}});
 }
 function renderLeaguePermissions(root){
  const league=s.leagueId, generation=s.renderId;
@@ -2243,7 +2250,7 @@ function renderAdmin(root,data){
  if(leagueAdminRole()==='owner')actions.panel.append(btn('League permissions',()=>setView('permissions')));
  if(data.mvp?.viewer?.participating)actions.panel.append(btn('My player ballots',()=>setView('mvp')));
  actions.panel.append(btn('Replays',()=>setView('replays')),btn('Members',()=>setView('users')));
- actions.panel.append(btn('Fixtures',()=>setView('season')),btn('Draft',()=>setView('draft')));
+ actions.panel.append(btn('Fixtures',()=>setView('season')),btn('Draft',()=>setView('draft')),btn('Career history',()=>setView('career-history')));
  panels.append(actions.panel);root.append(panels);
  // Dedicated admin tabs keep voting and roster tasks separate from diagnostics.
  const health=data.health;
@@ -3148,7 +3155,7 @@ async function initialise(){
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
  $('userPreviewToggle').addEventListener('click',toggleUserPreview);$('exitUserPreview').addEventListener('click',toggleUserPreview);
  const params=new URLSearchParams(location.search);
- const preferredView=params.get('view');s.view=normalizeView(preferredView||'my-team');s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':['replays','users','admin-mvp','admin-rosters','admin-fa','permissions','draft','finals'].includes(preferredView)?preferredView:null;
+ const preferredView=params.get('view');s.view=normalizeView(preferredView||'my-team');s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':['replays','users','admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(preferredView)?preferredView:null;
  renderShell();
  try{
    s.profile=await request('/api/pilot/me');

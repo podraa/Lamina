@@ -63,3 +63,60 @@ test('real schema: frozen old franchise survives current rename; private and mis
   sql.exec("UPDATE league_members SET status='removed' WHERE user_id='u'");assert.equal((await handleCareer(new Request(url),env,null,session)).status,404);
  }finally{sql.close();}
 });
+
+import {careerHistoryAdmin,handleCareerHistoryAdmin,validateHistoryRows} from '../worker/lamina-career-history.mjs';
+import vm from 'node:vm';
+test('history CSV accepts quoted names, TSV, BOM and rejects malformed data',()=>{
+ const sandbox={};vm.runInNewContext(readFileSync(new URL('../public/js/services/lamina-career-history.js',import.meta.url),'utf8'),sandbox);
+ const csv=sandbox.LaminaCareerHistory.parseCSV;
+ assert.equal(csv('\uFEFFtype,coach,team,pokemon\r\ndraft,Test Coach,"Team, Inc.",Pikachu')[0].team,'Team, Inc.');
+ assert.equal(csv('type\tcoach\tteam\tpokemon\nmvp\tTest Coach\tOld Team\tPikachu')[0].type,'mvp');
+ assert.throws(()=>csv('type,coach,team,pokemon\ndraft,a,"broken,pika'),/Unclosed/);
+ assert.throws(()=>csv('type,coach,team,pokemon\ndraft,a,b'),/four columns/);
+});
+test('admin historical import: validation, preview, atomic replacement, scope and career projection',async()=>{
+ const {sql}=dbFixture();
+ // Baseline schema is the pre-role migration; commissioner remains supported
+ // by the existing league permission guard.
+ sql.exec("UPDATE league_members SET role='commissioner' WHERE user_id='u'");
+ sql.exec(readFileSync(new URL('../d1/015_lamina_career_history.sql',import.meta.url),'utf8'));
+ const run=(q,...args)=>sql.prepare(q).run(...args);
+ run('INSERT INTO pokemon_catalog(pokemon_id,source_version,name) VALUES (?,?,?)','pikachu','test','Pikachu');
+ run('INSERT INTO pokemon_catalog(pokemon_id,source_version,name) VALUES (?,?,?)','charizardmegay','test','Charizard-Mega-Y');
+ run('INSERT INTO pokemon_catalog(pokemon_id,source_version,name) VALUES (?,?,?)','bulbasaur','test','Bulbasaur');
+ const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)}),first:async()=>sql.prepare(q).get(...args),run:async()=>({meta:{changes:Number(sql.prepare(q).run(...args).changes)}})})}),batch:async statements=>Promise.all(statements.map(s=>s.all()))};
+ try{
+  const list=await careerHistoryAdmin(db,league,'u');assert.equal(list.status,200);assert.ok(list.body.seasons.some(s=>s.ref==='season:s1'));assert.ok(!list.body.seasons.some(s=>s.ref==='season:s2'));
+  assert.equal((await careerHistoryAdmin(db,otherLeague,'u')).status,404);assert.equal((await careerHistoryAdmin(db,league,'v')).status,404);
+  const records=[{type:'draft',coach:'Test Coach',team:'Historical franchise',pokemon:'Mega Charizard Y'},{type:'champion',coach:'u',team:'Historical franchise',pokemon:''},{type:'mvp',coach:'u',team:'Historical franchise',pokemon:'Pikachu'},{type:'draft',coach:'Rival',team:'Old Rival',pokemon:'Pikachu'}];
+  const request={ref:'new',name:'Season Zero',rows:records};
+  const p=await careerHistoryAdmin(db,league,'u',{action:'preview',...request});assert.equal(p.body.valid,true,JSON.stringify(p.body));assert.equal(p.body.records[0].pokemon.name,'Charizard-Mega-Y');
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM lamina_career_history_imports').get().n,0);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...request,token:'forged',revision:0,confirm:true})).status,409);
+  const saved=await careerHistoryAdmin(db,league,'u',{action:'save',...request,token:p.body.token,revision:0,confirm:true});assert.equal(saved.body.saved,true,JSON.stringify(saved.body));
+  const x=(await loadCareer(db,'u','u@example.test',league)).body;
+  assert.equal(x.totals.games,2);assert.equal(x.totals.championships,2);assert.equal(x.totals.mvpAwards,1);assert.equal(x.pokemon.find(m=>m.name==='Charizard-Mega-Y').drafted,1);assert.ok(x.trophies.some(t=>t.kind==='mvp'&&t.imported));assert.equal(x.history.find(s=>s.name==='Season Zero').importedHistory,true);
+  const rival=(await loadCareer(db,'v','v@example.test',league)).body;assert.equal(rival.totals.mvpAwards,0);assert.ok(!rival.pokemon.some(m=>m.name==='Charizard-Mega-Y'));
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s2',rows:records})).status,400);
+  const conflict=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s1',rows:records});assert.equal(conflict.body.valid,false);assert.ok(conflict.body.errors.some(e=>e.includes('Official draft')));assert.ok(conflict.body.errors.some(e=>e.includes('official frozen champion')));
+  const edit={ref:saved.body.ref,rows:[records[0]]},p2=await careerHistoryAdmin(db,league,'u',{action:'preview',...edit});
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...edit,token:p2.body.token,revision:p2.body.season.revision,confirm:true})).body.saved,true);
+  assert.equal((await loadCareer(db,'u','u@example.test',league)).body.totals.mvpAwards,0);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...edit,token:p2.body.token,revision:p2.body.season.revision,confirm:true})).status,409);
+  const invalid=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'new',name:'Other season',rows:[{...records[0],coach:'unknown'},{...records[0],pokemon:'Imaginarymon'}]});assert.equal(invalid.body.valid,false);assert.equal(invalid.body.errors.length,2);
+  const env={AUTH_PILOT_ENABLED:'true',AUTH_DB:db,AUTH_PILOT_EMAIL:'u@example.test'},url='https://example.test/api/pilot/admin/career-history/'+league,session=async()=>({session:{id:'x'},user:{id:'u',email:'u@example.test'}});
+  assert.equal((await handleCareerHistoryAdmin(new Request(url),env,null,async()=>null)).status,401);
+  assert.equal((await handleCareerHistoryAdmin(new Request(url,{method:'POST',headers:{'content-type':'application/json'},body:'{}'}),env,null,session)).status,403);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'clear',ref:saved.body.ref,revision:1,confirm:true})).status,409);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'clear',ref:saved.body.ref,revision:2,confirm:true})).body.saved,true);
+  assert.ok(!(await loadCareer(db,'u','u@example.test',league)).body.pokemon.some(m=>m.name==='Charizard-Mega-Y'));
+  sql.exec("UPDATE league_members SET status='removed' WHERE user_id='u'");
+  assert.equal((await careerHistoryAdmin(db,league,'u')).status,404);
+ }finally{sql.close();}
+});
+test('history import rejects ambiguous coach and duplicate rows without guessing forms',()=>{
+ const members=[{id:'a',name:'Same',aliases:[]},{id:'b',name:'Same',aliases:[]}],catalog=[{id:'p',name:'Pikachu'}];
+ const row={type:'draft',coach:'Same',team:'Team',pokemon:'Pikachu'};
+ assert.equal(validateHistoryRows([row],members,catalog).errors.length,1);
+ assert.equal(validateHistoryRows([{...row,coach:'a'},{...row,coach:'a'}],members,catalog).errors.length,1);
+});

@@ -122,8 +122,9 @@ function trophies(totals,seasons){
   ['Three-season club','Play a verified battle in three seasons',totals.playedSeasons,3]
  ];
  const milestones=rules.map(([name,description,value,target])=>({name,description,value,target,earned:value>=target,kind:'milestone'}));
- const champions=seasons.filter(s=>s.champion).map(s=>({name:'League champion',description:s.name+' · '+s.champion,earned:true,kind:'championship',seasonId:s.seasonId}));
- return [...champions,...milestones];
+ const champions=seasons.filter(s=>s.champion).map(s=>({name:'League champion',description:s.name+' · '+s.champion,earned:true,kind:'championship',seasonId:s.seasonId,imported:!!s.importedChampion}));
+ const mvps=seasons.flatMap(s=>(s.mvpAwards||[]).map(a=>({name:'Season MVP',description:s.name+' · '+a.team+(a.pokemon?' · '+a.pokemon.name:''),earned:true,kind:'mvp',seasonId:s.seasonId,imported:true})));
+ return [...champions,...mvps,...milestones];
 }
 export function combineCareer(seasons,{partial=false,legacyCount=0}={}){
  const idCounts=new Map();
@@ -139,13 +140,58 @@ export function combineCareer(seasons,{partial=false,legacyCount=0}={}){
    for(const m of g.used){const entry=touch(m,s);entry.used++;entry.kills+=m.kills;entry.deaths+=m.deaths;}
    for(const m of g.defeated){const entry=touch(m,s);entry.defeated++;entry.opponentFaints+=m.faints;}
   }
-  history.push({seasonId:s.seasonId,name:s.name,status:s.status,teams:s.teams,participating:s.participating,games:valid.length,wins,losses:valid.length-wins,draftPicks:s.drafted.length,champion:s.champion,partial:s.partial||dup});
+  history.push({seasonId:s.seasonId,name:s.name,status:s.status,teams:s.teams,participating:s.participating,games:valid.length,wins,losses:valid.length-wins,draftPicks:s.drafted.length,champion:s.champion,importedChampion:!!s.importedChampion,importedDraftPicks:s.importedDraftPicks||0,mvpAwards:s.mvpAwards||[],importedHistory:!!s.importedHistory,partial:s.partial||dup});
  }
  const pokemon=[...dex.values()].map(r=>({...r,seasons:[...r.seasons]})).sort((a,b)=>b.used-a.used||b.drafted-a.drafted||b.defeated-a.defeated||a.name.localeCompare(b.name));
  const wins=games.filter(g=>g.won).length;
- const totals={games:games.length,wins,losses:games.length-wins,winRate:games.length?wins/games.length*100:null,playedSeasons:history.filter(s=>s.games>0).length,championships:history.filter(s=>s.champion).length,
+ const totals={games:games.length,wins,losses:games.length-wins,winRate:games.length?wins/games.length*100:null,playedSeasons:history.filter(s=>s.games>0).length,championships:history.filter(s=>s.champion).length,mvpAwards:history.reduce((n,s)=>n+s.mvpAwards.length,0),
   drafted:pokemon.filter(p=>p.drafted>0).length,used:pokemon.filter(p=>p.used>0).length,defeated:pokemon.filter(p=>p.defeated>0).length,discovered:pokemon.length};
  return {totals,pokemon,history,quirks:quirks(games,totals.used),trophies:trophies(totals,history),partial:partial||legacyCount>0,legacyCount};
+}
+// Imported historical records supplement missing official evidence only. A
+// native draft or frozen title always wins, even if imported before it existed.
+export function mergeImportedCareer(projections,imports,userId){
+ let linkedLegacy=0;
+ for(const row of imports){
+  const all=read(row.records);
+  if(!Array.isArray(all)||all.length>800)continue;
+  const own=all.filter(x=>x&&x.userId===userId);if(!own.length)continue;
+  const native=row.ref.startsWith('season:'),id=native?row.ref.slice(7):row.ref;
+  const draft=own.filter(x=>x.type==='draft'&&!row.officialDraft&&x.pokemon?.id&&x.pokemon?.name);
+  const champion=own.find(x=>x.type==='champion'&&!row.officialChampion);
+  const mvpAwards=own.filter(x=>x.type==='mvp').map(x=>({team:x.team,pokemon:x.pokemon||null}));
+  if(!draft.length&&!champion&&!mvpAwards.length)continue;
+  let s=projections.find(x=>x.seasonId===id);
+  if(!s){s={seasonId:id,name:row.name,status:'archived',teams:[],participating:true,champion:null,drafted:[],games:[],partial:true};projections.push(s);}
+  s.importedHistory=true;s.participating=true;
+  s.teams=[...new Set([...s.teams,...own.map(x=>x.team).filter(Boolean)])];
+  const ids=new Set(s.drafted.map(m=>m.id));for(const x of draft){if(ids.has(x.pokemon.id))continue;ids.add(x.pokemon.id);s.drafted.push(x.pokemon);s.importedDraftPicks=(s.importedDraftPicks||0)+1;}
+  if(champion&&!s.champion){s.champion=champion.team;s.importedChampion=true;}
+  s.mvpAwards=mvpAwards;
+  if(!native&&row.ref.startsWith('legacy:'))linkedLegacy++;
+ }
+ return linkedLegacy;
+}
+async function importedHistory(db,leagueId,userId){
+ // Old deployments keep the original career view until the migration is applied.
+ const available=await db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='lamina_career_history_imports'").bind().first();
+ if(!available)return [];
+ const list=(await db.prepare(`SELECT h.season_ref AS ref,COALESCE(s.name,l.name,h.season_name) AS name,h.records,
+  EXISTS(SELECT 1 FROM draft_picks p WHERE p.league_id=h.league_id AND p.season_id=s.id AND p.reverted_at IS NULL) AS officialDraft,
+  COALESCE(json_extract(f.season_state,'$.laminaArchiveSummary.champion'),'') AS officialChampion
+  FROM lamina_career_history_imports h
+  LEFT JOIN league_seasons s ON h.season_ref='season:'||s.id AND s.league_id=h.league_id
+  LEFT JOIN sbl_legacy_seasons l ON h.season_ref='legacy:'||l.id AND l.league_id=h.league_id
+  LEFT JOIN sbl_season_frozen_snapshots f ON f.season_id=s.id AND f.league_id=h.league_id
+  WHERE h.league_id=? AND EXISTS(SELECT 1 FROM json_each(h.records) a WHERE json_extract(a.value,'$.userId')=?)
+  AND ((s.id IS NOT NULL AND s.status NOT IN ('active','draft')) OR (l.id IS NOT NULL AND l.status NOT IN ('active','draft')) OR h.season_ref LIKE 'manual:%')
+  ORDER BY h.updated_at DESC LIMIT 100`).bind(leagueId,userId).all()).results||[];
+ // Suppress a manual/legacy duplicate when a native season of that name
+ // is subsequently registered. Do not silently reattribute to a new season.
+ const seasons=(await db.prepare("SELECT name,season_key AS seasonKey FROM league_seasons WHERE league_id=?").bind(leagueId).all()).results||[];
+ const legacy=(await db.prepare("SELECT name,season_label AS seasonKey FROM sbl_legacy_seasons WHERE league_id=?").bind(leagueId).all()).results||[];
+ const norm=x=>key(x).replace(/[^a-z0-9]/g,''),nativeKeys=new Set(seasons.flatMap(s=>[norm(s.name),norm(s.seasonKey)]).filter(Boolean)),allKeys=new Set([...nativeKeys,...legacy.flatMap(s=>[norm(s.name),norm(s.seasonKey)]).filter(Boolean)]);
+ return list.filter(x=>x.ref.startsWith('season:')||x.ref.startsWith('legacy:')&&!nativeKeys.has(norm(x.name))||x.ref.startsWith('manual:')&&!allKeys.has(x.ref.slice(7)));
 }
 export async function loadCareer(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
@@ -187,7 +233,8 @@ export async function loadCareer(db,userId,email,leagueId){
   if(!directory.fixtureAliases.some(a=>directory.resolved.get(a.showdownUsername)?.userId===userId)&&index.entries.length)partial=true;
   projections.push(projectCareerSeason({season,userId,directory,replayRows:skip?[]:index.entries.filter(e=>!e.conflict),picks:picks.length>pickLimit?[]:picks,partial:skip||picks.length>pickLimit}));
  }
- return result(200,{league:{leagueId,leagueName:access.body.league.leagueName},readOnly:true,...combineCareer(projections,{partial,legacyCount})});
+ const linkedLegacy=mergeImportedCareer(projections,await importedHistory(db,leagueId,userId),userId);
+ return result(200,{league:{leagueId,leagueName:access.body.league.leagueName},readOnly:true,...combineCareer(projections,{partial,legacyCount:Math.max(0,legacyCount-linkedLegacy)})});
 }
 export async function handleCareer(request,env,ctx,getSession){
  if(env.AUTH_PILOT_ENABLED!=='true')return send(result(404,{error:'Not found'}));

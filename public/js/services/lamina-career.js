@@ -11,14 +11,17 @@ function option(select,text,value){const o=n('option','',text);o.value=value;sel
 function control(label,input){const e=n('label','lc-control');e.append(n('span','lc-muted',label),input);return e;}
 function legacy(data){
  const root=n('div','lc-section'),t=data.totals;
- root.append(metrics([['Verified battles',fmt(t.games)],['Win–loss',fmt(t.wins)+'–'+fmt(t.losses)],['Win rate',rate(t.winRate)],['Championships',fmt(t.championships)]]));
+ root.append(metrics([['Verified battles',fmt(t.games)],['Win–loss',fmt(t.wins)+'–'+fmt(t.losses)],['Win rate',rate(t.winRate)],['Championships',fmt(t.championships)],['Season MVPs',fmt(t.mvpAwards)]]));
  const p=section('Season history','Your recorded seasons and franchise history in this league.');
  if(!data.history.length)empty(p,'No attributable seasons yet.');
  for(const s of data.history){
   const row=n('div','lc-season'),title=n('div','lc-season-title'),record=n('div','lc-season-record');
   title.append(n('strong','',s.name),n('small','lc-muted',s.teams.join(' · ')||'Franchise identity unavailable'));
   record.append(n('strong','',s.games?fmt(s.wins)+'–'+fmt(s.losses):'—'),n('small','lc-muted',s.games?fmt(s.games)+' verified battles':s.partial?'Evidence unavailable':'No verified battles'));
-  row.append(title,record);if(s.champion)row.append(n('span','lc-season-title-won','Champion'));else if(s.partial)row.append(n('small','lc-muted','Partial record'));p.append(row);
+  row.append(title,record);if(s.champion)title.append(n('span','lc-season-title-won','Champion'+(s.importedChampion?' · Admin-imported':'')));
+  if(s.mvpAwards?.length)title.append(n('small','lc-muted','Season MVP'+(s.mvpAwards.length>1?' ×'+s.mvpAwards.length:'')+' · Admin-imported'));
+  if(s.importedHistory)title.append(n('small','lc-muted','Historical import'+(s.importedDraftPicks?' · '+s.importedDraftPicks+' draft picks':'')));
+  else if(s.partial)title.append(n('small','lc-muted','Partial record'));p.append(row);
  }
  root.append(p);return root;
 }
@@ -62,10 +65,10 @@ function trophyCabinet(data){
   const tile=n('article','lc-trophy'+(trophy.earned?' is-earned':''));
   tile.dataset.kind=trophy.kind;
   const plinth=n('div','lc-trophy-mark');plinth.setAttribute('aria-hidden','true');
-  const badge=n('span','lc-trophy-symbol',trophy.kind==='championship'?'★':'◆');plinth.append(badge);
+  const badge=n('span','lc-trophy-symbol',trophy.kind==='championship'?'★':trophy.kind==='mvp'?'✦':'◆');plinth.append(badge);
   const text=n('div','lc-trophy-copy');text.append(n('strong','',trophy.name),n('small','lc-muted',trophy.description));
   if(trophy.kind==='milestone'){const track=n('div','lc-progress'),fill=n('div','');fill.style.width=Math.min(100,trophy.value/trophy.target*100)+'%';track.setAttribute('aria-hidden','true');track.append(fill);text.append(track,n('small','lc-muted',fmt(Math.min(trophy.value,trophy.target))+' / '+fmt(trophy.target)));}
-  else text.append(n('small','lc-champion','Confirmed title'));
+  else text.append(n('small','lc-champion',trophy.imported?'Admin-imported historical award':'Confirmed title'));
   tile.append(plinth,text,n('span','lc-trophy-state',trophy.earned?'Earned':'Locked'));grid.append(tile);
  }
  p.append(grid);root.append(p);return root;
