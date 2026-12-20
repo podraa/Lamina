@@ -13,3 +13,6 @@
 .ch-list{border:1px solid var(--line);border-radius:9px;max-height:480px;overflow:auto}.ch-record{display:grid;grid-template-columns:100px minmax(0,1fr) minmax(0,1fr);gap:10px;padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.ch-record:last-child{border:0}
 .ch-errors{border:1px solid var(--line);border-inline-start:3px solid var(--red);border-radius:8px;background:var(--surface-2);padding:12px 12px 12px 30px;margin:0;overflow-wrap:anywhere}
 @media(max-width:650px){.ch-actions button{flex:1 1 100%}.ch-count{padding:8px}.ch-record{grid-template-columns:minmax(0,1fr)}.ch-record span:empty{display:none}.ch-person{flex-wrap:wrap}}
+/* The career legacy view has five metrics now; other collection views retain four. */
+@media(min-width:850px){.lc-metrics:has(> .lc-metric:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:849px){.lc-metrics:has(> .lc-metric:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr))}.lc-metrics:has(> .lc-metric:nth-child(5))>.lc-metric:last-child{grid-column:1/-1}}
