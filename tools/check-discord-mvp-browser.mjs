@@ -10,7 +10,7 @@ assert.ok(managementStart>=0&&managementEnd>managementStart,'MVP management miss
 const markup='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/discord.css"><link rel="stylesheet" href="/polish.css"><style>*{box-sizing:border-box}body{margin:12px;font:14px/1.5 sans-serif;--line:#d3d8dc;--ink:#1e2930;--surface-2:#eef0f2;--surface:#fff;--amber:#855900;--green:#176f52;--focus:#246b86}main{max-width:740px;margin:auto;min-width:0}.panel{padding:16px;border:1px solid var(--line);border-radius:10px;min-width:0}button,input,select{font:inherit}button:disabled{opacity:.5}</style></head><body><main></main><script src="/panel.js"></script><script src="/fixture.js"></script></body></html>';
 const scripts=String.raw`
 const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',guild='600000000000000001',channel='600000000000000002',thread='600000000000000003',duplicate='600000000000000004',agree='600000000000000005',extras=['600000000000000006','600000000000000007','600000000000000008','600000000000000009','600000000000000016'];
-const s={leagueId:league,leagueName:'Test league',renderId:1,view:'site-admin',subview:'mvp-setup'};
+const s={leagueId:league,leagueName:'Test league',renderId:1,view:'site-admin',subview:'discord-bot'};
 const currentScope=()=>league,canSiteAdmin=()=>s.view==='site-admin',canLeagueAdmin=()=>true,mvpWeek=x=>x;
 const el=(t,c,txt)=>{const node=document.createElement(t);if(c)node.className=c;if(txt!==undefined)node.textContent=txt;return node};
 const btn=(txt,fn,c)=>{const node=el('button',c,txt);node.addEventListener('click',fn);return node};

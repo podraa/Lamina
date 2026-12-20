@@ -44,7 +44,7 @@
    try{
     const data=await api(league,{kind});if(!p.isConnected)return;
     list.replaceChildren();const c=data.settings,enabled=kind==='trade'?c?.tradeEnabled:c?.replayEnabled;scan.hidden=!enabled;
-    if(!enabled){status.textContent='Enable '+(kind==='trade'?'trade detection':'replay detection')+' in Site Admin → MVP setup → Discord bot automation.';return;}
+    if(!enabled){status.textContent='Enable '+(kind==='trade'?'trade detection':'replay detection')+' in Site Admin → Discord bot.';return;}
     if(seasonId!==data.seasonId){status.textContent='The active season changed. Refresh the page.';scan.disabled=true;return;}
     status.textContent=message||((c.lastScan?date(c.lastScan)+' · ':'')+(c.lastStatus||'Automatic scanning is enabled.'));
     if(!data.entries.length){list.append(el('p',kind==='trade'?'No outstanding trade requests detected.':'No new replay links detected.','small muted'));return;}
