@@ -1,6 +1,8 @@
 /* Collection and admin review refinements. All surfaces use the selected Lamina palette. */
 .archive-panel,.archive-content,.archive-section,.archive-trails,.archive-event-grid{min-width:0;display:grid;gap:16px}
 .archive-panel {align-content:start}
+.archive-panel .panel-title{padding-bottom:0}
+.archive-panel>.subtitle,.archive-panel .archive-trail>.subtitle,.archive-panel .archive-event>.subtitle{margin:0;font-size:.88rem;line-height:1.5}
 .archive-panel>p:empty,.archive-panel .archive-answer+p:empty,.collection-preview-controls+p:empty{display:none}
 .archive-collection-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:4px;border-bottom:1px solid var(--line)}
 .archive-collection-toolbar p{margin:0;font-size:.86rem}
@@ -20,6 +22,8 @@
 .archive-artifact-mark[data-mark=page]::after{width:47px;height:66px;transform:rotate(13deg);border-radius:3px;opacity:.4}
 .archive-artifact-mark[data-mark=visitor]::before{width:46px;height:46px;transform:rotate(45deg);border-radius:50% 50% 4px 50%}
 .archive-artifact-mark[data-mark=visitor]::after{width:18px;height:18px;transform:rotate(45deg);opacity:.85}
+.archive-artifact:only-child{grid-template-columns:120px minmax(0,1fr)}
+.archive-artifact:only-child>.archive-artifact-mark{border-bottom:0;border-inline-end:1px solid var(--line)}
 .archive-artifact-copy{display:grid;gap:7px;padding:15px;min-width:0;overflow-wrap:anywhere}
 .archive-artifact-copy h4,.archive-artifact-copy p,.archive-empty p{margin:0}
 .archive-artifact-copy h4{font-size:1.02rem;line-height:1.3}
@@ -36,7 +40,7 @@
 .archive-answer,.archive-event-actions,.collection-preview-controls{display:flex;align-items:end;flex-wrap:wrap;gap:8px;min-width:0}
 .archive-answer input,.collection-field select{min-width:0;flex:1 1 140px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:16px;min-height:44px;width:100%}
 .archive-answer button,.archive-event-actions button,.archive-collection-toolbar button,.collection-preview-controls button{min-height:44px;white-space:normal}
-.archive-event-actions button{flex:1 1 120px}
+.archive-event-actions{align-items:stretch}.archive-event-actions button{flex:1 1 120px;text-align:center}
 .archive-event-state{border-inline-start:3px solid var(--line);padding:8px 10px;background:var(--surface-2);font-weight:650;font-size:.82rem}
 .archive-event[data-active=true] .archive-event-state{border-inline-start-color:var(--green)}
 .collection-field{display:grid;gap:4px;flex:1 1 140px;min-width:0;max-width:280px}
@@ -90,6 +94,8 @@
 /* Admin analytics, drill-downs and review states */
 .aa-list{gap:8px}
 .aa-field span{font-size:.8rem}
+.aa-row::after{content:'';width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);margin:0 3px}
+.aa-entry[open]>.aa-row::after{transform:rotate(45deg)}
 .aa-row{min-height:64px;gap:10px;border-radius:9px;padding:13px}
 .aa-rate{flex-basis:142px;max-width:42%}
 .aa-rate small{font-size:.76rem;line-height:1.35}
@@ -131,6 +137,7 @@
  .archive-panel,.archive-content{gap:13px}
  .archive-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .archive-artifact-mark{min-height:105px}
+ .archive-artifact:only-child{grid-column:1/-1;grid-template-columns:105px minmax(0,1fr)}
  .archive-artifact-copy{padding:10px;gap:5px}
  .archive-artifact-copy h4{font-size:.93rem}
  .archive-artifact-copy p{font-size:.82rem}
@@ -143,7 +150,10 @@
  .lc-metric,.aa-metric,.ua-metric{padding:11px}
  .lc-control,.aa-field{flex:1 1 120px}
  .lc-control:first-child{flex-basis:100%}
- .lc-season{gap:8px}
+ .lc-season{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px}
+ .lc-season>span,.lc-season>small{grid-column:1/-1}
+ .aa-controls>.aa-field:nth-child(1),.aa-controls>.aa-field:nth-child(2){flex-basis:100%}
+ .ua-metrics>.ua-metric:last-child:nth-child(odd){grid-column:1/-1}
  .aa-row{padding:10px}
  .aa-rate{flex-basis:108px;max-width:42%}
  .ua-member span{font-size:.74rem}
