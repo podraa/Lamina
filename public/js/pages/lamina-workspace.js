@@ -461,7 +461,7 @@ function appendDiscoveryMark(root,place){
  const mark=btn('◇',async()=>{
   if(mark.disabled||!discoveryAllowed()||currentScope()!==scope)return;
   mark.disabled=true;
-  try{const x=await discoveryRequest(discoveryPath,{action:'inspect',place});if(wrap.isConnected&&currentScope()===scope)status.textContent=x.message||'Nothing unusual here.';}
+  try{const x=await discoveryRequest(discoveryPath,{action:'inspect',place});if(wrap.isConnected&&currentScope()===scope){status.textContent=x.message||'Nothing unusual here.';if(x.message&&x.message!=='Nothing unusual here.')renderedViews.clear();}}
   catch{if(wrap.isConnected&&currentScope()===scope)status.textContent='Nothing unusual here.';}
   finally{mark.disabled=false;}
  },'small-button');
@@ -471,7 +471,7 @@ function appendDiscoveryMark(root,place){
 function renderDiscoveries(root){
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','Discoveries belong to your real account.');return;}
  const scope=currentScope(),valid=()=>root.isConnected&&currentScope()===scope&&discoveryAllowed();
- const p=card('Discoveries','A personal archive of things found across Lamina. Your discoveries stay with you across leagues and seasons.');
+ const p=card('Discoveries','Follow traces across Lamina. Everything you recover is preserved in your personal museum.');
  const status=el('p','small muted','Opening the archive…');status.setAttribute('role','status');
  const content=el('div'),refresh=btn('Refresh collection',()=>void load());
  p.panel.append(status,content,refresh);root.append(p.panel);let busy=false;
@@ -485,7 +485,7 @@ function renderDiscoveries(root){
    e.preventDefault();if(submit.disabled||busy||!valid()||!input.value.trim())return;
    busy=true;submit.disabled=true;refresh.disabled=true;message.textContent='Checking…';
    try{const x=await discoveryRequest(discoveryPath,{action:'solve',id,answer:input.value});
-    if(valid()&&x.saved){status.textContent='Discovery recorded.';await load(true);}
+    if(valid()&&x.saved){renderedViews.clear();status.textContent='Discovery recorded.';await load(true);}
    }catch(e){if(valid())message.textContent=safeMsg(e);}
    finally{busy=false;submit.disabled=false;refresh.disabled=false;}
   });c.panel.append(form,message);return c.panel;
@@ -494,17 +494,34 @@ function renderDiscoveries(root){
   content.replaceChildren();
   if(!data.ready){status.textContent='The archive is not open yet.';return;}
   status.textContent=data.collection.length?data.collection.length+' '+(data.collection.length===1?'discovery':'discoveries')+' recorded':'Nothing has been recorded yet.';
-  const list=el('div');
-  for(const reward of data.collection){
-   const c=card(reward.name,reward.kind==='event artifact'?'Secret event artifact':'Archive artifact');
-   const row=el('div','team-line'),stamp=el('strong','',reward.mark==='layers'?'▱ ▱ ▱':'◇');
-   stamp.setAttribute('aria-hidden','true');row.append(stamp,el('span','small muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
-   c.panel.append(row,el('p','',reward.description));list.append(c.panel);
+  const museum=card('Museum');
+  if(!data.collection.length)museum.panel.append(el('p','muted','Your museum is waiting for its first artifact.'));
+  const marks={layers:'▱ ▱ ▱',anomaly:'◇',page:'▤',visitor:'⋄'};
+  for(const [kind,label] of [['artifact','Archive artifacts'],['event artifact','Secret event artifacts']]){
+   const rewards=data.collection.filter(r=>r.kind===kind);
+   if(!rewards.length)continue;
+   museum.panel.append(el('h4','',label));
+   for(const reward of rewards){
+    const c=card(reward.name);
+    const row=el('div','team-line'),stamp=el('strong','',marks[reward.mark]||'◇');
+    stamp.setAttribute('aria-hidden','true');
+    row.append(stamp,el('span','small muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
+    c.panel.append(row,el('p','',reward.description));museum.panel.append(c.panel);
+   }
   }
-  content.append(list);
-  if(data.trail?.stage===1){const c=card('A fragment','A trail has begun.');c.panel.append(el('p','',data.trail.hint));content.append(c.panel);}
+  content.append(museum.panel);
+  function trace(title,hint){const c=card(title);c.panel.append(el('p','',hint));content.append(c.panel);}
+  if(data.trail?.stage===1)trace('A fragment',data.trail.hint);
   if(data.trail?.stage===2)content.append(challenge('The final fragment',data.trail.hint,'layer'));
   if(data.event)content.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
+  if(data.lostTrail){
+   if(data.lostTrail.stage===3)content.append(challenge('The restored impressions',data.lostTrail.hint,'lost-page'));
+   else trace('An erased reference',data.lostTrail.hint);
+  }
+  if(data.visitorEvent){
+   if(data.visitorEvent.stage===2)content.append(challenge('The visitor’s message',data.visitorEvent.hint,'visitor',data.visitorEvent.endsAt));
+   else trace('A visitor’s trace',data.visitorEvent.hint);
+  }
  }
  async function load(internal=false){
   if((busy&&!internal)||!valid())return;
@@ -513,30 +530,40 @@ function renderDiscoveries(root){
   catch(e){if(valid())status.textContent=safeMsg(e);}
   finally{refresh.disabled=false;}
  }
+ root.addEventListener('lamina-discovery-reopen',()=>{if(valid())void load();});
  queueMicrotask(()=>{if(valid())void load();});
 }
 function renderDiscoveryEventAdmin(root){
  if(!canSiteAdmin())return;
- const p=card('Secret events','Open a 72-hour archive disturbance for all Lamina accounts. It is not announced, and earned artifacts remain permanently owned.');
+ const p=card('Secret events','Open time-limited discoveries for all Lamina accounts. Events are not announced, and earned artifacts remain permanently owned.');
  const status=el('p','small muted','Checking event state…');status.setAttribute('role','status');
  const scope=currentScope(),valid=()=>canSiteAdmin()&&p.panel.isConnected&&currentScope()===scope&&s.view==='site-admin';
+ const events=el('div'),reload=btn('Refresh',()=>void load());
  let data=null,busy=false;
- const launch=btn('Launch secret event',()=>void change('launch'),'primary-action'),stop=btn('Close event',()=>void change('stop')),reload=btn('Refresh',()=>void load());
  function paint(){
-  launch.disabled=busy||!data?.ready||data.event.active;stop.disabled=busy||!data?.ready||!data.event.active;reload.disabled=busy;
-  status.textContent=!data?.ready?'Discovery migration is not installed.':data.event.active?'Active until '+new Date(data.event.endsAt).toLocaleString():'Inactive';
+  reload.disabled=busy;events.replaceChildren();
+  if(!data?.ready){status.textContent='Discovery migration is not installed.';return;}
+  status.textContent=data.extendedReady?'':'The extended archive migration is not installed. The Anomaly remains available.';
+  const list=data.events||[{id:'anomaly',title:'The Anomaly',hours:72,...data.event}];
+  for(const event of list){
+   const item=card(event.title,event.hours+'-hour discovery window');
+   const launch=btn('Launch secret event',()=>void change(event,'launch'),'primary-action');
+   const stop=btn('Close event',()=>void change(event,'stop'));
+   launch.disabled=busy||event.active;stop.disabled=busy||!event.active;
+   item.panel.append(append(el('div','toolbar'),launch,stop),el('p','small muted',event.active?'Active until '+new Date(event.endsAt).toLocaleString():'Inactive'));
+   events.append(item.panel);
+  }
  }
  async function load(){try{const x=await discoveryRequest(discoveryAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
- async function change(action){
+ async function change(event,action){
   if(busy||!valid()||!data?.ready)return;
-  if(!confirm(action==='launch'?'Launch the secret event for 72 hours? All eligible accounts can discover the artifact while it is active.':'Close the secret event now? Existing artifact ownership will be preserved.'))return;
+  if(!confirm(action==='launch'?'Launch '+event.title+' for '+event.hours+' hours? All eligible accounts can discover the artifact while the event is active.':'Close '+event.title+' now? Existing artifact ownership will be preserved.'))return;
   busy=true;paint();let error='';
-  try{await discoveryRequest(discoveryAdminPath,{action,generation:data.event.generation,confirm:true});}
+  try{await discoveryRequest(discoveryAdminPath,{action,eventId:event.id,generation:event.generation,confirm:true});}
   catch(e){error=safeMsg(e);}
   finally{busy=false;if(valid()){await load();if(error)status.textContent=error;}}
  }
- launch.disabled=stop.disabled=true;
- p.panel.append(append(el('div','toolbar'),launch,stop,reload),status);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
+ p.panel.append(status,events,reload);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
 }
 
 function renderHome(root,data){
@@ -592,11 +619,12 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
    if(panels.has(key)&&!panels.get(key).hidden){transitions.cancel();rememberTab(key);updateLocation();return;}
    const scope=currentScope(),id=s.renderId;
    const update=()=>{
-     let panel=panels.get(key);
+     let panel=panels.get(key);const existed=!!panel;
      if(!panel){panel=el('div','section-pane');paint(panel,key);panels.set(key,panel);body.append(panel);}
      rememberTab(key);updateLocation();
      if(custom)custom.sync(key);else for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===key));
      for(const [k,p] of panels)p.hidden=k!==key;
+     if(existed&&key==='discoveries')panel.dispatchEvent(new Event('lamina-discovery-reopen'));
    };
    if(!root.isConnected||!panels.size){update();return;}
    void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));
@@ -650,7 +678,7 @@ function renderTeamPage(root,data){
  if(!shown){childrenEmpty(root,'No participating franchise available','Publish a participating roster to preview a coach layout.');return;}
  const achievementsVisible=shown.achievements?.published===true||canSiteAdmin();
  pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),...(!shown.layoutPreview&&discoveryAllowed()?[['discoveries','Discoveries']]:[]),['mvp','MVP voting']],s.subview,(body,tab)=>{
-   if(tab==='overview')renderTeam(body,shown);
+   if(tab==='overview'){renderTeam(body,shown);if(!shown.layoutPreview)appendDiscoveryMark(body,'team');}
    else if(tab==='achievements')renderCoachAchievements(body,shown.achievements);
    else if(tab==='discoveries'&&!shown.layoutPreview)renderDiscoveries(body);
    else if(shown.layoutPreview)childrenEmpty(body,tab==='mvp'?'MVP voting preview':'Account preview','Private ballots and account settings are not available in layout preview. No changes can be submitted.');
@@ -660,7 +688,7 @@ function renderTeamPage(root,data){
 }
 function renderSeasonHistory(root){
  const league=s.leagueId,scope=currentScope(),valid=()=>root.isConnected&&s.leagueId===league&&scope===currentScope()&&s.view==='season';
- const p=card('Season history','Historical season records retained by Lamina.');root.append(p.panel);
+ const p=card('Season history','Historical season records retained by Lamina.');root.append(p.panel);appendDiscoveryMark(root,'history');
  const status=el('p','muted small','Loading history…');p.panel.append(status);
  void request('/api/pilot/season-history/'+encodeURIComponent(league)).then(data=>{
   if(!valid())return;if(data.league?.leagueId!==league||data.readOnly!==true)throw Error('History scope check failed');
@@ -839,7 +867,7 @@ function renderTeamsNavigation(root,active){
  root.append(bar);
 }
 function renderRosters(root,data){
- const teams=window.LaminaSeasonHub.visibleRosters(data.teams);root.append(heading('Rosters'));
+ const teams=window.LaminaSeasonHub.visibleRosters(data.teams);root.append(heading('Rosters'));appendDiscoveryMark(root,'rosters');
  if(data.reconciliationStatus==='reconciliation_required')root.append(el('p','small muted','Some ownership records need reconciliation in Admin.'));
  if(!teams.length){childrenEmpty(root,'No published rosters','');return;}
  const layout=el('div','roster-board'),picker=el('div','team-card-list'),detail=el('section','roster-selected panel'),search=el('input','roster-search');
@@ -930,7 +958,7 @@ function renderTrades(root,data){
 }
 function renderAgency(root,data){
  const mons=data.pokemon||[],state=uiState('free-agency'),filters=state.filters||(state.filters={query:'',availability:'all',mega:'all',type:'',min:'',max:'',move:'',ability:'',stat:'',statMin:'',statMax:'',sort:'points'});
- root.append(heading('Free Agency',mons.length+' Pokémon in the published pool'));
+ root.append(heading('Free Agency',mons.length+' Pokémon in the published pool'));appendDiscoveryMark(root,'free-agency');
  const rules=data.leagueRules;
  if(rules?.status==='configured'&&rules.rules)root.append(el('p','small muted','Salary cap: '+(rules.rules.salaryCap===null?'Cap-free':rules.rules.salaryCap+' points')+' · Roster size: '+rules.rules.minRosterSize+' to '+(rules.rules.maxRosterSize??'unlimited')));
  if(data.unknown)root.append(el('div','alert','Some ownership records are unverified. These Pokémon are not marked available.'));
