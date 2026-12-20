@@ -1,0 +1,37 @@
+.lc-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
+.lc-heading h3,.lc-heading p,.lc-panel h3,.lc-panel>p{margin:0 0 .4rem}
+.lc-muted{color:var(--muted,#6a737d);font-size:.82rem;line-height:1.5;overflow-wrap:anywhere}
+.lc-dashboard,.lc-section{display:grid;gap:.85rem;min-width:0}
+.lc-tabs{display:flex;gap:.4rem;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:.65rem}
+.lc-tab{background:var(--surface);color:var(--ink);border:1px solid var(--line);padding:.6rem .8rem;border-radius:8px;cursor:pointer;font:inherit;font-weight:600}
+.lc-tab[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.lc-coverage{margin:0;border:1px solid var(--line);border-left:3px solid var(--accent);padding:.65rem;border-radius:7px;font-size:.8rem;color:var(--muted);line-height:1.5}
+.lc-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem}
+.lc-metric,.lc-panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.85rem;min-width:0}
+.lc-metric{display:grid;gap:.35rem}.lc-metric strong{font-size:1.5rem;line-height:1.15;font-variant-numeric:tabular-nums}
+.lc-panel{display:grid;gap:.55rem}.lc-empty{color:var(--muted);font-size:.9rem;margin:.5rem 0;grid-column:1/-1}
+.lc-season{display:flex;gap:.8rem;align-items:center;padding:.8rem 0;border-top:1px solid var(--line);min-width:0}
+.lc-season-title{flex:1;min-width:0;display:grid;gap:.2rem;overflow-wrap:anywhere}.lc-season-record{display:grid;text-align:right;min-width:0;gap:.2rem;font-variant-numeric:tabular-nums}
+.lc-season-title-won,.lc-champion{color:var(--accent);font-weight:650;font-size:.78rem}
+.lc-controls{display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end}
+.lc-control{min-width:0;flex:1 1 130px;display:grid;gap:.25rem}.lc-control:first-child{flex:2 1 170px}
+.lc-control input,.lc-control select{min-width:0;max-width:100%;width:100%;font:inherit;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:7px;padding:.55rem}
+.lc-dex-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:.55rem;align-items:start;min-width:0}
+.lc-mon{border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-width:0;overflow:hidden}
+.lc-mon-summary{display:grid;text-align:center;gap:.5rem;padding:.8rem .45rem;cursor:pointer;list-style:none;min-width:0}
+.lc-mon-summary::-webkit-details-marker{display:none}.lc-mon-summary>strong{overflow-wrap:anywhere;font-size:.88rem}
+.lc-portrait{height:88px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.lc-portrait [data-sprite-name]{width:82px!important;height:82px!important;max-width:100%;display:flex;justify-content:center;align-items:center}
+.lc-portrait img{max-width:100%;max-height:100%;object-fit:contain}
+.lc-stamps{display:flex;justify-content:center;flex-wrap:wrap;gap:.2rem}.lc-stamp{font-size:.63rem;padding:.16rem .3rem;border:1px solid var(--line);border-radius:4px;color:var(--muted);opacity:.65}.lc-stamp.is-earned{color:var(--ink);border-color:var(--accent);opacity:1;font-weight:650}
+.lc-mon-info{border-top:1px solid var(--line);padding:.55rem;display:grid;gap:.35rem;min-width:0}.lc-mon-info p{margin:.2rem 0 0}.lc-info-row{display:flex;justify-content:space-between;gap:.4rem;font-size:.8rem}
+.lc-pager{display:flex;align-items:center;justify-content:space-between;gap:.4rem}.lc-pager[hidden]{display:none}
+.lc-quirk{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:.8rem;display:flex;gap:.85rem;align-items:center;min-width:0}.lc-quirk p{margin:.25rem 0 0}
+.lc-trophies{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:.5rem;min-width:0}
+.lc-trophy{display:grid;grid-template-columns:45px minmax(0,1fr) auto;align-items:start;gap:.6rem;padding:.75rem;border:1px solid var(--line);border-radius:9px;min-width:0}
+.lc-trophy.is-earned{border-color:var(--accent);background:var(--surface-2)}
+.lc-trophy-mark{width:45px;height:45px;border:1px solid var(--line);border-radius:7px;display:grid;place-items:center;color:var(--muted);background:var(--surface-2)}
+.lc-trophy-symbol{font-size:1.6rem;line-height:1}.lc-trophy.is-earned .lc-trophy-mark{border-color:var(--accent);color:var(--accent)}
+.lc-trophy-copy{display:grid;gap:.3rem;min-width:0;overflow-wrap:anywhere}.lc-trophy-state{font-size:.7rem;color:var(--muted);text-align:right}.lc-trophy.is-earned .lc-trophy-state{color:var(--ink);font-weight:650}
+.lc-progress{height:5px;background:var(--line);border-radius:5px;overflow:hidden}.lc-progress>div{height:100%;background:var(--accent)}
+@media(max-width:650px){.lc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.lc-dex-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lc-tab{flex:1 1 40%;font-size:.85rem}.lc-panel{padding:.65rem}.lc-season{flex-wrap:wrap}.lc-trophies{grid-template-columns:minmax(0,1fr)}}

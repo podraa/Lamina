@@ -2,12 +2,14 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {browserDOM} from './analytics-browser-runner.mjs';
 const paths={
+ '/career.js':['public/js/services/lamina-career.js','text/javascript'],
+ '/career.css':['public/css/pages/lamina-career.css','text/css'],
  '/gallery.js':['public/js/services/lamina-achievement-gallery.js','text/javascript'],
  '/workspace.css':['public/css/pages/lamina-workspace.css','text/css'],
  '/gallery.css':['public/css/pages/lamina-achievement-gallery.css','text/css'],
  '/spotlight.css':['public/css/pages/lamina-release-spotlight.css','text/css']
 };
-const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><link rel="stylesheet" href="/spotlight.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),1100px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script>
+const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/gallery.css"><link rel="stylesheet" href="/spotlight.css"><link rel="stylesheet" href="/career.css"><style>body{margin:0}#root{width:min(calc(100vw - 16px),1100px);margin:8px auto}</style></head><body data-theme="trainer"><main id="root"></main><script src="/gallery.js"></script><script src="/career.js"></script><script>
 (async()=>{try{
  const root=document.querySelector('#root');
  const definitions=Array.from({length:40},(_,i)=>({id:'A'+i,name:'Achievement '+String(i).padStart(2,'0'),description:'Win a verified battle under this condition.'})).concat({id:'S40',name:'Hidden mystery',description:'Do not expose',secret:true});
@@ -48,6 +50,14 @@ const html=`<!doctype html><html><head><meta name="viewport" content="width=devi
  check(launch.scrollHeight<=launch.clientHeight+2,'announcement should fit phone viewport');
  check(cta.getBoundingClientRect().bottom<=window.innerHeight,'announcement action below viewport');
  launch.close();launch.remove();
+ const career={totals:{games:5,wins:4,losses:1,winRate:80,championships:1,discovered:30,drafted:2,used:1,defeated:27},history:[{seasonId:'s1',name:'Season 1',teams:['Old Team'],games:5,wins:4,losses:1,champion:'Old Team'}],partial:true,legacyCount:1,quirks:[{name:'Creature of habit',description:'Pikachu entered all five battles.',pokemon:'Pikachu'}],trophies:[{name:'League champion',description:'Season 1 · Old Team',earned:true,kind:'championship'},{name:'Veteran',description:'Win 25 verified battles',value:4,target:25,earned:false,kind:'milestone'}],pokemon:Array.from({length:30},(_,i)=>({formId:'pokemon-'+i,name:i===0?'Pikachu':'Pokémon '+i,drafted:i<2?1:0,used:i===0?5:0,defeated:i>2?1:0,kills:0,deaths:0,seasons:['Season 1']}))};
+ root.replaceChildren(LaminaCareer.dashboard(career));check(root.textContent.includes('Old Team')&&root.textContent.includes('80%')&&root.textContent.includes('legacy season record'),'career overview failed');
+ const tab=key=>root.querySelector('.lc-tab[data-career-section="'+key+'"]').click();tab('pokedex');
+ check(root.querySelectorAll('.lc-mon').length===24,'Pokédex pagination');
+ root.querySelector('.lc-pager button:last-child').click();check(root.querySelectorAll('.lc-mon').length===6,'Pokédex next page');
+ const dexFilter=root.querySelector('.lc-controls select');dexFilter.value='used';dexFilter.dispatchEvent(new Event('change'));check(root.querySelectorAll('.lc-mon').length===1&&root.querySelector('.lc-mon').textContent.includes('Pikachu'),'Pokédex used filter');
+ root.querySelector('.lc-mon summary').click();check(root.querySelector('.lc-mon').open&&root.querySelector('.lc-mon-info').textContent.includes('Battles entered'),'Pokédex details');
+ check(root.scrollWidth<=root.clientWidth+1,'Pokédex horizontal overflow');tab('quirks');check(root.textContent.includes('Creature of habit'),'coach quirk missing');tab('trophies');check(root.querySelectorAll('.lc-trophy').length===2&&root.querySelectorAll('.lc-trophy.is-earned').length===1,'trophy progress inaccurate');check(root.scrollWidth<=root.clientWidth+1,'trophy horizontal overflow');
  document.documentElement.dataset.gallerySmoke='passed';
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}})();
 </script></body></html>`;
