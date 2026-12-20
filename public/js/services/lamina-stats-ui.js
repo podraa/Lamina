@@ -754,7 +754,7 @@ function render(root,data,u,{analysisOnly=false}={}){
       for(const t of rosters)for(const mon of t.pokemon||[]){const m={species:mon.name,formId:ident(mon.name),teams:[t.franchiseName],points:mon.points,unrecorded:true};if(matches(m)&&!recorded.has(JSON.stringify([t.franchiseName,m.formId])))other.push(m);}
       if(other.length)reveal(result,'Other Pokémon ('+other.length+')',b=>{
        const directory=el('div','analytics-pokemon-directory');
-       for(const m of other){const tile=tint(btn('',()=>profile(m,selection),'analytics-directory-card'),m.teams),copy=el('div');copy.append(el('strong','',m.species),el('small','muted',m.teams[0]),el('small','muted','No recorded appearance'));tile.append(icon('taken',m.species),copy);directory.append(tile);}b.append(directory);
+       for(const m of other){const tile=tint(btn('',()=>profile(m,selection),'analytics-directory-card'),m.teams),copy=el('div');copy.append(el('strong','',m.species),el('small','muted',m.teams[0]),el('small','muted',m.unrecorded?'No recorded performance':'No recorded appearance'));tile.append(icon('taken',m.species),copy);directory.append(tile);}b.append(directory);
       },!!q);
      }return;
     }
