@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {parseMvpVote,replayBase,extractThreadEvidence,findVerifiedFixture,listThreads,inspectThread,probeConnection,saveConnection,handleDiscordMvp,fixtureVerifier,validThreadBatch,inspectThreadBatch,missingVoteCoverage} from '../worker/lamina-discord-mvp.mjs';
+import {parseMvpVote,replayBase,extractThreadEvidence,findVerifiedFixture,listThreads,inspectThread,probeConnection,saveConnection,handleDiscordMvp,fixtureVerifier,validThreadBatch,inspectThreadBatch,missingVoteCoverage,storedReplays} from '../worker/lamina-discord-mvp.mjs';
 const id=n=>'600534112972963'+String(n).padStart(3,'0');
 const guild=id(10),channel=id(20),thread=id(30),other=id(40),user=id(51),user2=id(52);
 const league='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',league2='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -224,4 +224,35 @@ test('inspection returns ballot suggestions without exposing the coach alias dir
  assert.equal(rows[0].evidence.votes[0].proposal.franchise,'B');
  assert.deepEqual(rows[0].evidence.votes[0].proposal.picks,['Greninja','Corviknight','Zapdos']);
  assert.equal(rows[0].evidence.votes[0].proposal.complete,true);assert.ok(!JSON.stringify(rows[0].fixture).includes('discordHints'));
+});
+
+test('uploaded replay filter is league and active-season scoped, including protected replay IDs',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ try{
+  sql.exec("CREATE TABLE league_seasons(id TEXT,league_id TEXT,status TEXT,created_at TEXT);CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT);");
+  const season=sql.prepare("INSERT INTO league_seasons VALUES(?,?,?,?)"),replay=sql.prepare("INSERT INTO league_replays VALUES(?,?,?)");
+  season.run('active',league,'active','2026-12-18');season.run('old',league,'archived','2026-10-18');season.run('other',league2,'active','2026-12-18');
+  replay.run(league,'active','gen9natdex-123');replay.run(league,'active','gen9natdex-456-'+ 'a'.repeat(22)+'pw');replay.run(league,'old','gen9natdex-777');replay.run(league2,'other','gen9natdex-888');
+  replay.run(league,'active','gen9natdex-999');replay.run(league,'active','gen9natdex-999-'+ 'b'.repeat(22)+'pw');
+  const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)})})})};
+  const actual=await storedReplays(db,league,['gen9natdex-123','gen9natdex-456','gen9natdex-777','gen9natdex-888','gen9natdex-999']);
+  assert.deepEqual(actual.map(r=>r.status),['recorded','recorded','not_recorded','not_recorded','ambiguous']);assert.ok(!JSON.stringify(actual).includes('a'.repeat(22)));
+ }finally{sql.close();}
+});
+test('bulk scope gate discards unuploaded votes before verifying fixtures, but preserves linked ambiguous evidence',async()=>{
+ const otherReplay=id(85),mixed=id(86),noLink=id(87),unknown=id(88);
+ const post=(threadId,links)=>[{...m(Number(threadId.slice(-3)),user,links),channel_id:threadId},m(103,user2,'3 Gren 2 Corv 1 Zapdos')];
+ const url=n=>'https://replay.pokemonshowdown.com/gen9natdex-'+n;
+ const routes={};
+ for(const [tid,links] of [[thread,url(123)],[otherReplay,url(777)],[mixed,url(123)+' '+url(777)],[noLink,'No replay here'],[unknown,'']]){
+  routes['/channels/'+tid]={...t,id:tid,name:'Thread '+tid};routes['/channels/'+tid+'/messages?limit=100']=tid===unknown?[{...m(88,user,''),channel_id:unknown}]:post(tid,links);
+ }
+ let verified=0;
+ const rows=await inspectThreadBatch(env,{id:user},league,c,[thread,otherReplay,mixed,noLink,unknown],{fetcher:mock(routes),lookup:async ids=>ids.map(id=>({id,status:id==='gen9natdex-123'?'recorded':'not_recorded'})),verify:async evidence=>{verified++;return fixtureVerifier(async()=>fixtureData())(evidence);}});
+ assert.equal(verified,1);
+ assert.equal(rows[0].scope,'matched');assert.ok(rows[0].fixture.match);
+ assert.deepEqual(rows[1],{threadId:otherReplay,scope:'excluded'});
+ assert.equal(rows[2].scope,'matched');assert.deepEqual(rows[2].evidence.replayIds,['gen9natdex-123']);assert.equal(rows[2].evidence.multipleReplayLinks,true);assert.equal(rows[2].fixture.match,undefined);assert.ok(rows[2].evidence.votes.every(v=>!v.proposal));
+ assert.deepEqual(rows[3],{threadId:noLink,scope:'excluded'});assert.deepEqual(rows[4],{threadId:unknown,scope:'unverified'});
+ assert.ok(!JSON.stringify(rows).includes('gen9natdex-777'));
 });

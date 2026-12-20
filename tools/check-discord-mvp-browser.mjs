@@ -29,15 +29,16 @@ const row=id=>{
  const first=[thread,duplicate].includes(id),second=id===agree,third=id===extras[0];
  const v=first?{author:'Coach A',authorId:'600000000000000010',source:'message',messageId:'600000000000000011',picks:['Gren','Corv','Zapdos']}:second?{author:'Coach B',authorId:'600000000000000012',source:'agreement',agreement:true,messageId:'600000000000000013',picks:['Gren','Corv','Zapdos']}:third?{author:'Coach E',authorId:'600000000000000014',source:'message',messageId:'600000000000000015',picks:['Gren','Corv','Zapdos']}:null;
  if(v)v.proposal={franchise:first?'A':second?'B':'E',picks:['Greninja','Corviknight','Zapdos'],complete:true};
+ if(!v)return {threadId:id,scope:id===extras[3]?'unverified':'excluded'};
  const replayId=third?'gen9natdex-888':'gen9natdex-123';
- return {threadId:id,evidence:{thread:{id,title:first?'Match thread '+id:second?'Agreement thread':'Older result'},visibleMessages:2,contentAvailable:true,replayIds:v?[replayId]:[],votes:v?[v]:[]},replays:v?[{id:replayId,status:'recorded'}]:[],fixture:v?{match:third?secondMatch():match()}:{reason:'A unique replay link is required.'}};
+ return {threadId:id,scope:'matched',evidence:{thread:{id,title:first?'Match thread '+id:second?'Agreement thread':'Older result'},visibleMessages:2,contentAvailable:true,replayIds:v?[replayId]:[],votes:v?[v]:[]},replays:v?[{id:replayId,status:'recorded'}]:[],fixture:v?{match:third?secondMatch():match()}:{reason:'A unique replay link is required.'}};
 };
 window.fetch=async(url,opts={})=>{
  const p=opts.body?JSON.parse(opts.body):null;
  if(url.includes('/admin/discord-mvp/')){
   if(!p)return Response.json({leagueId:league,tokenConfigured:true,canConfigure:s.view==='site-admin',connection:connected?{guildId:guild,channelId:channel}:null});
   if(p.action==='connect'){check(s.view==='site-admin'&&p.guildId===guild&&p.channelId===channel&&p.confirm,'connection payload');connected=true;return Response.json({leagueId:league,connection:{guildId:guild,channelId:channel},proof:{bot:'Lamina',channel:'results',activeThreads:6,archivedThreads:1,content:'readable'},saved:true});}
-  if(p.action==='threads')return Response.json({leagueId:league,threads:(p.before?[agree]:[thread,duplicate,...extras]).map(id=>({id,title:'Match thread '+id,archived:!!p.before})),next:p.before?null:'2026-12-18T00:00:00.000Z'});
+  if(p.action==='threads')return Response.json({leagueId:league,threads:(p.before?[agree]:[thread,duplicate,...extras]).map(id=>({id,title:extras.slice(1).includes(id)?'UNUPLOADED THREAD '+id:'Match thread '+id,archived:!!p.before})),next:p.before?null:'2026-12-18T00:00:00.000Z'});
   if(p.action==='inspect-batch'){check(p.threadIds.length<=5,'batch size');batches.push(p.threadIds);return Response.json({leagueId:league,rows:p.threadIds.map(row),readOnly:true});}
   if(p.action==='inspect')return Response.json({leagueId:league,...row(p.threadId)});
   if(p.action==='coverage')return Response.json({leagueId:league,coverage:{seasonId:'season',unverifiedCompleted:0,rows:[{...match(),replayId:'gen9natdex-123',coaches:slots(),adminPresent:true,votingOpen:true},{...secondMatch(),replayId:'gen9natdex-888',coaches:secondMatch().coachSlots,adminPresent:false,votingOpen:true},{seasonId:'season',week:'Week 2',home:'C',away:'D',replayId:'gen9natdex-999',coaches:[{label:'Coach C',franchise:'C',eligible:true,ballotPresent:false},{label:'Coach D',franchise:'D',eligible:true,ballotPresent:false}],adminPresent:false,votingOpen:true}]}});
@@ -58,6 +59,7 @@ window.fetch=async(url,opts={})=>{
  g.value=guild;ch.value=channel;b('Connect').click();await wait(()=>connected&&!b('Scan MVP votes').disabled);
  b('Scan MVP votes').click();await wait(()=>b('Submit verified ballots')&&!b('Scan MVP votes').disabled);
  check(batches.length===3&&batches.map(a=>a.length).join(',')==='5,1,1','bounded batches and archive paging');
+ check(nav('threads').textContent==='Linked threads (4)'&&document.querySelector('.discord-mvp-threads .discord-mvp-originals').querySelectorAll('button').length===4&&!document.body.textContent.includes('UNUPLOADED THREAD')&&document.body.textContent.includes('2 unrelated threads excluded'),'only matching uploaded replay threads appear; unknown scope kept out of review');
  check(payloads.length===0&&document.body.textContent.includes('gen9natdex-999')&&document.body.textContent.includes('Coach C'),'coverage includes replay with no Discord thread; scan writes nothing');
  check(document.body.textContent.includes('Vote found · ballot prepared for verification')&&document.body.textContent.includes('No linked Discord thread found'),'distinguishes pending Discord evidence from missing thread');
  const followup=[...document.querySelectorAll('.discord-mvp-followup-row')];check(followup.some(x=>x.textContent.includes('Coach F')&&x.dataset.status==='missing')&&followup.some(x=>x.textContent.includes('Coach E')&&x.dataset.status==='found'),'only the coach without votes is marked missing');
