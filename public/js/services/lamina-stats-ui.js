@@ -191,6 +191,8 @@ function observedRecovery(games,query){
 
 function metricKnown(m,key){return key==='healingProvided'?m.healingProvidedKnown:key==='damageHealed'?m.healingKnown:['directDamage','indirectDamage'].includes(key)?m.damageSplitKnown:true;}
 function metricRecorded(m,key){return key==='healingProvided'?m.healingProvidedRecordedGames>0:key==='damageHealed'?m.healingRecordedGames>0:false;}
+// Cumulative battle records need evidence of an appearance, not a sample-size cutoff.
+const hasBattleRecord=m=>m.games>0||m.sentInGames>0;
 function rankedPerformance(games,key){
  return aggregate(games).filter(m=>metricKnown(m,key)).sort((a,b)=>numeric(b[key])-numeric(a[key])||b.kills-a.kills||a.species.localeCompare(b.species));
 }
@@ -732,18 +734,18 @@ function render(root,data,u,{analysisOnly=false}={}){
    parent.append(el('p','small muted','Unallocated evidence is retained at team level, not credited to an individual. An incomplete sample is not a zero.'));
  }
  function compactPokemon(parent,mode){
-   const controls=fields(parent,[['query','Search Pokémon or franchise'],['week','Week',weekOptions],['min','Minimum appearances',[['auto','Automatic'],['1','1'],['3','3'],['5','5'],['10','10']]],...(mode==='damage'?[['measure','Measure',[['total','Total'],['per','Per game']]],['source','Source',[['damageDealt','All credited damage'],['directDamage','Direct'],['hazardDamage','Hazards'],['statusDamage','Burn & poison'],['otherDamage','Other indirect']]]]:mode==='utility'?[['metric','Metric',['completedPivots','hazardsSet','allyHealing','ownHazardTypesCleared'].map(k=>[k,utilityDefinitions[k].label])]]:[])],'compact-'+mode);
+   const controls=fields(parent,[['query','Search Pokémon or franchise'],['week','Week',weekOptions],...(mode==='golden'?[]:[['min','Minimum appearances',[['auto','Automatic'],['1','1'],['3','3'],['5','5'],['10','10']]]]),...(mode==='damage'?[['measure','Measure',[['total','Total'],['per','Per game']]],['source','Source',[['damageDealt','All credited damage'],['directDamage','Direct'],['hazardDamage','Hazards'],['statusDamage','Burn & poison'],['otherDamage','Other indirect']]]]:mode==='utility'?[['metric','Metric',['completedPivots','hazardsSet','allyHealing','ownHazardTypesCleared'].map(k=>[k,utilityDefinitions[k].label])]]:[])],'compact-'+mode);
    const result=el('div','stat-results');parent.append(result);
    watch(controls,()=>{
     result.replaceChildren();
-    const selection=scoped(controls.week.value),min=controls.min.value==='auto'?(controls.week.value==='all'?3:1):Number(controls.min.value),q=controls.query.value.trim().toLowerCase();
+    const selection=scoped(controls.week.value),min=controls.min?(controls.min.value==='auto'?(controls.week.value==='all'?3:1):Number(controls.min.value)):null,q=controls.query.value.trim().toLowerCase();
     const matches=m=>!q||[m.species,...m.teams].join(' ').toLowerCase().includes(q);
-    const all=aggregate(selection).filter(matches),eligible=all.filter(m=>(mode==='utility'?m.sentInGames:m.games)>=min);
+    const all=aggregate(selection).filter(matches),eligible=mode==='golden'?all.filter(hasBattleRecord):all.filter(m=>(mode==='utility'?m.sentInGames:m.games)>=min);
     const name=m=>monLabel(m,()=>profile(m,selection));
     if(mode==='golden'){
      const rows=eligible.sort((a,b)=>b.diff-a.diff||b.kills-a.kills||a.species.localeCompare(b.species));
      table(result,['#','Pokémon','Franchise','KOs','Faints','K − D','Assists','Brought','Entered'],rows.map((m,i)=>[i+1,name(m),m.teams[0],m.kills,m.deaths,(m.diff>0?'+':'')+m.diff,m.assists,m.games,m.sentInGames]));
-     // Keep unplayed and below-threshold roster profiles discoverable without
+     // Keep unplayed roster profiles discoverable without
      // crowding the ranking table. The same search filters both sections.
      {
       const seen=new Set(rows.map(m=>JSON.stringify([m.teams[0],m.formId]))),other=[];
@@ -752,7 +754,7 @@ function render(root,data,u,{analysisOnly=false}={}){
       for(const t of rosters)for(const mon of t.pokemon||[]){const m={species:mon.name,formId:ident(mon.name),teams:[t.franchiseName],points:mon.points,unrecorded:true};if(matches(m)&&!recorded.has(JSON.stringify([t.franchiseName,m.formId])))other.push(m);}
       if(other.length)reveal(result,'Other Pokémon ('+other.length+')',b=>{
        const directory=el('div','analytics-pokemon-directory');
-       for(const m of other){const tile=tint(btn('',()=>profile(m,selection),'analytics-directory-card'),m.teams),copy=el('div');copy.append(el('strong','',m.species),el('small','muted',m.teams[0]),el('small','muted',m.unrecorded?'No recorded performance':m.games+' brought · below minimum'));tile.append(icon('taken',m.species),copy);directory.append(tile);}b.append(directory);
+       for(const m of other){const tile=tint(btn('',()=>profile(m,selection),'analytics-directory-card'),m.teams),copy=el('div');copy.append(el('strong','',m.species),el('small','muted',m.teams[0]),el('small','muted','No recorded appearance'));tile.append(icon('taken',m.species),copy);directory.append(tile);}b.append(directory);
       },!!q);
      }return;
     }
@@ -1009,8 +1011,8 @@ function render(root,data,u,{analysisOnly=false}={}){
    watch(controls,()=>{
      const selection=scoped(controls.week.value),isSeason=controls.week.value==='all',min=isSeason?3:1;
      body.replaceChildren();
-     body.append(el('p','small muted',selection.length+' recorded battles · Minimum '+min+' appearances for leaders.'));
-     const rank=k=>rankedPerformance(selection,k).filter(m=>m.games>=min&&(k==='diff'||m[k]>0));
+     body.append(el('p','small muted',selection.length+' recorded battles · Golden Fist has no minimum appearances. Other leader cards require '+min+' appearances (entered battles for utility).'));
+     const rank=k=>rankedPerformance(selection,k).filter(m=>k==='diff'?hasBattleRecord(m):m.games>=min&&m[k]>0);
      const awards=[
        {title:'Golden Fist',description:'Kill differential',rows:rank('diff'),key:'golden',value:m=>(m.diff>0?'+':'')+m.diff},
        {title:'Damage leader',description:'Credited damage',rows:rank('damageDealt'),key:'damage',value:m=>format(m.damageDealt,1)+'%'},
