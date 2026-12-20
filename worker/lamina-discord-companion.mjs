@@ -229,12 +229,20 @@ async function commandText(db,c,p){
   const moves=new Map();
   for(const hit of hits)for(const m of hit.observedMoves||[]){const key=norm(m.name),v=moves.get(key)||{name:m.name,uses:0};v.uses+=Number(m.uses)||0;moves.set(key,v);}
   const topMoves=[...moves.values()].sort((a,b)=>b.uses-a.uses||a.name.localeCompare(b.name)).slice(0,5);
+  const items=new Map(),form=hits[0].formId;
+  for(const game of facts.scoutingGames||[])for(const lineup of game.lineups||[]){
+   const observed=new Set();
+   for(const record of lineup.records||[])if(record.formId===form)for(const item of record.items||[])observed.add(item);
+   for(const item of observed)items.set(item,(items.get(item)||0)+1);
+  }
+  const topItems=[...items].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,5);
+
 
   return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,fields:[
    {name:'Appearances',value:String(games),inline:true},{name:'KOs',value:String(kills),inline:true},{name:'Deaths',value:String(deaths),inline:true},
    {name:'Assists',value:String(assists),inline:true},{name:'KOs per game',value:games?(kills/games).toFixed(2):'—',inline:true},{name:'K/D ratio',value:deaths?(kills/deaths).toFixed(2):'—',inline:true},
-   {name:'Damage dealt',value:String(sum('damageDealt'))+'%',inline:true},{name:'Damage taken',value:String(sum('damageTaken'))+'%',inline:true},{name:'Most used observed moves',value:topMoves.map(m=>safeText(m.name)+': '+m.uses+' uses').join('\n').slice(0,1024)||'No verified move observations.'},{name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
-   footer:{text:raw.partial||facts.status==='partial'||facts.truncated?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
+   {name:'Damage dealt',value:String(sum('damageDealt'))+'%',inline:true},{name:'Damage taken',value:String(sum('damageTaken'))+'%',inline:true},{name:'Most used observed moves',value:topMoves.map(m=>safeText(m.name)+': '+m.uses+' uses').join('\n').slice(0,1024)||'No verified move observations.'},{name:'Observed held items',value:topItems.map(([item,count])=>safeText(item)+': '+count+' game observations').join('\n').slice(0,1024)||'No verified item observations.'},{name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
+   footer:{text:raw.partial||facts.status==='partial'||facts.truncated||facts.scoutingLimited?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
 
  }
  if(p.data.name==='coach'||p.data.name==='team'){
