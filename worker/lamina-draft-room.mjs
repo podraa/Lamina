@@ -2,11 +2,13 @@
 // The official board and rules remain authoritative; personal queues are never
 // included in another member's projection, even for site/league admins.
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
-import {ownershipKey} from './lamina-ownership.mjs';
+import {cataloguePokemonId,exactFormKey} from './lamina-form-identity.mjs';
 import {normalizeTradeRules,effectiveSalaryCap,validateRosterProposal} from './lamina-rules.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const ok=(body,status=200)=>({status,body}),fail=(status,error)=>({status,body:{error}});
-const parse=x=>JSON.parse(x||'{}'),key=ownershipKey;
+// Draft events and private queues persist these original pool IDs. Do not
+// rewrite them when exact ownership alias rules are improved.
+const parse=x=>JSON.parse(x||'{}'),key=cataloguePokemonId;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const franchiseKey=rows=>JSON.stringify(rows.map(f=>[f.id,f.name]).sort((a,b)=>a[0].localeCompare(b[0])));
 const memberSql="SELECT m.role,m.franchise_id AS franchiseId,l.name AS leagueName FROM league_members m JOIN leagues l ON l.id=m.league_id WHERE m.league_id=? AND m.user_id=? AND m.status='active' AND l.status='active'";
@@ -17,8 +19,8 @@ const roomActions=new Set(['configure','start','pick','skip','finish-team','undo
 function boardContext(snapshot,franchises,rules,catalogueVersion){
  const b=snapshot.setupBoard;
  if(!b||b.rulesChanged||b.franchiseKey!==franchiseKey(franchises)||b.catalogueVersion!==catalogueVersion||!rules||franchises.length<2||franchises.length>64||!Array.isArray(b.mons)||!b.mons.length||b.mons.length>3000||!b.rosters||rules.maxRosterSize===null||rules.maxRosterSize>24||rules.minRosterSize<1||rules.salaryCap===null||rules.salaryCap<=0)return null;
- const pool=new Map(),rosters=new Map(),taken=new Set();
- for(const m of b.mons){const id=key(m?.name);if(!id||pool.has(id)||typeof m.points!=='number'||!Number.isFinite(m.points)||m.points<0||m.points>999)return null;pool.set(id,{id,name:m.name,points:m.points});}
+ const pool=new Map(),rosters=new Map(),taken=new Set(),identities=new Set();
+ for(const m of b.mons){const id=key(m?.name),identity=exactFormKey(m?.name);if(!id||!identity||pool.has(id)||identities.has(identity)||typeof m.points!=='number'||!Number.isFinite(m.points)||m.points<0||m.points>999)return null;identities.add(identity);pool.set(id,{id,name:m.name,points:m.points});}
  if(Object.keys(b.rosters).length!==franchises.length)return null;
  for(const f of franchises){
   const entries=Object.hasOwn(b.rosters,f.name)?b.rosters[f.name]:null,cap=effectiveSalaryCap(rules,f.name);

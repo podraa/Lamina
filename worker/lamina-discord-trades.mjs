@@ -1,3 +1,4 @@
+import {exactFormKey} from './lamina-form-identity.mjs';
 // Conservative parsing: accept explicit exchange syntax, never infer intent
 // from ordinary conversation or from a quoted/replied-to Discord message.
 const snow=/^[1-9][0-9]{16,19}$/;
@@ -36,16 +37,7 @@ export function parseDiscordTrade(content){
  return {kind,out:out.picks,in:incoming.picks,counterpartyId,counterparty,warnings:[...out.warnings,...incoming.warnings]};
 }
 // Explicit form aliases only. Never fuzzy-match a spelling or collapse forms.
-export function tradeFormKey(s){
- let x=String(s||'').toLowerCase().trim().replace(/♀/g,'-f').replace(/♂/g,'-m');
- x=x.replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2').replace(/^mega[ -]+(.+)$/,'$1-mega').replace(/^primal[ -]+(groudon|kyogre)$/,'$1-primal');
- x=x.replace(/^(alolan|galarian|hisuian|paldean)[ -]+(.+)$/,(_,r,m)=>m+'-'+({alolan:'alola',galarian:'galar',hisuian:'hisui',paldean:'paldea'}[r]));
- // Common shorthand only for species known to have these specific forms.
- x=x.replace(/^(darmanitan|slowbro|slowking|weezing|rapidash|moltres|articuno|zapdos|corsola|farfetch.d|meowth|stunfisk|yamask|ponyta|mr[. -]*mime|zigzagoon|linoone|darumaka|sirfetch.d)[ -]g$/,'$1-galar')
- .replace(/^(qwilfish|samurott|typhlosion|decidueye|zoroark|zorua|braviary|lilligant|avalugg|goodra|sliggoo|growlithe|arcanine|voltorb|electrode|sneasel)[ -]h$/,'$1-hisui')
- .replace(/^(raichu|ninetales|vulpix|sandslash|sandshrew|muk|grimer|marowak|exeggutor|persian|meowth|geodude|graveler|golem|rattata|raticate|diglett|dugtrio)[ -]a$/,'$1-alola');
- return x.replace(/[^a-z0-9]/g,'');
-}
+export const tradeFormKey=exactFormKey;
 export function proposeTrade(trade,info){
  const teams=info?.teams||[],free=(info?.available||[]).filter(x=>x.points!=null);
  const byKey=new Map(),put=(name,owner,points)=>{const k=tradeFormKey(name);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push({name,owner,points});};

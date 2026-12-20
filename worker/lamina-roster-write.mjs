@@ -1,4 +1,5 @@
 import {isLeagueAdminRole} from './lamina-league-permissions.mjs';
+import {cataloguePokemonId} from './lamina-form-identity.mjs';
 /** Manual commissioner roster transactions, not automated trade negotiation.
  * All removals/additions are planned together against one published snapshot.
  * Existing roster metadata is preserved; FA acquisitions use published cost.
@@ -287,7 +288,7 @@ export function planFreeAgencyBoard(snapshot,directory,rules,edits,catalogue){
  const data=structuredClone(readSeasonSnapshot(snapshot));
  if(reconcileOwnership(data,directory).status!=='reconciled'||!Array.isArray(data.settings?.freeAgency?.mons))throw Error('Reconcile published ownership first');
  if(!Array.isArray(edits)||!edits.length||edits.length>100)throw Error('Provide 1 to 100 edits');
- const pool=data.settings.freeAgency.mons,owned=new Set(reconcileOwnership(data,directory).rosters.teams.flatMap(t=>t.pokemon.map(key))),seen=new Set();
+ const pool=data.settings.freeAgency.mons,owned=new Set(projectRosters(data).teams.flatMap(t=>t.pokemon.map(key))),seen=new Set();
  const reserved=new Set(pendingMovements(data).flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(ownershipKey));
  for(const e of edits){
   const k=key(e?.name);if(!k||seen.has(k)||owned.has(k))throw Error('Duplicate or rostered Pokémon');
@@ -295,7 +296,7 @@ export function planFreeAgencyBoard(snapshot,directory,rules,edits,catalogue){
   if(reserved.has(k))throw Error('Resolve the queued movement before editing this Pokémon');
   if(e.action!=='add'&&(i<0||!Object.hasOwn(e,'expectedPoints')||(pool[i]?.points==null?null:Number(pool[i].points))!==e.expectedPoints))throw Error('Board price changed; refresh before editing');
   if(e.action==='remove'){if(i<0)throw Error('Pokémon not on board');pool.splice(i,1);continue;}
-  if(!['add','price'].includes(e.action)||!Number.isSafeInteger(e.points)||e.points<0||e.points>1000)throw Error('Invalid point value or action');
+  if(!['add','price'].includes(e.action)||!Number.isSafeInteger(e.points)||e.points<0||e.points>999)throw Error('Invalid point value or action');
   if(e.action==='price'){if(i<0)throw Error('Pokémon not on board');pool[i]={...(typeof pool[i]==='object'?pool[i]:{name:pool[i]}),points:e.points};}
   else{const mon=catalogue.get(k);if(i>=0||!mon)throw Error('Duplicate or unknown catalogue Pokémon');pool.push({name:mon.name,points:e.points});}
  }
@@ -311,8 +312,10 @@ async function saveFreeAgencyBoard(db,c,userId,leagueId,payload){
  if(!Array.isArray(payload.edits)||payload.edits.length>100)return res(400,{error:'Invalid edits'});
  const catalogue=new Map();
  for(const e of payload.edits.filter(e=>e?.action==='add')){
-  const row=await db.prepare("SELECT p.name FROM pokemon_catalog p JOIN pokemon_catalog_meta m ON m.active_version=p.source_version AND m.singleton=1 WHERE p.pokemon_id=?").bind(key(e.name)).first();
-  if(row)catalogue.set(key(e.name),row);
+  const id=cataloguePokemonId(e.name),canonical=key(e.name);
+  const query=()=>db.prepare("SELECT p.name FROM pokemon_catalog p JOIN pokemon_catalog_meta m ON m.active_version=p.source_version AND m.singleton=1 WHERE p.pokemon_id=?");
+  const row=await query().bind(id).first()||(id!==canonical?await query().bind(canonical).first():null);
+  if(row&&key(row.name)===canonical)catalogue.set(canonical,row);
  }
  let data;try{data=planFreeAgencyBoard(snapshot,directory,rules,payload.edits,catalogue);}catch(e){return res(400,{error:e.message});}
  const revision=crypto.randomUUID();data.settings.freeAgencyRevision=revision;
