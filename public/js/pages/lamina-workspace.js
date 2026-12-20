@@ -448,6 +448,97 @@ async function refreshView(force=false){
    note('Could not load '+sectionTitles[view]+': '+safeMsg(e),true);
  }finally{finish();}
 }
+const discoveryPath='/api/pilot/discoveries',discoveryAdminPath='/api/pilot/admin/discoveries';
+async function discoveryRequest(path,payload){
+ const r=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000),headers:{accept:'application/json',...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+ const data=await r.json();if(!r.ok)throw Error(data.error||'Discovery unavailable');return data;
+}
+function discoveryAllowed(){return !s.userPreview&&!!s.profile?.accountId;}
+function appendDiscoveryMark(root,place){
+ if(!discoveryAllowed())return;
+ const scope=currentScope(),wrap=el('div','toolbar'),status=el('span','small muted');
+ status.setAttribute('role','status');
+ const mark=btn('◇',async()=>{
+  if(mark.disabled||!discoveryAllowed()||currentScope()!==scope)return;
+  mark.disabled=true;
+  try{const x=await discoveryRequest(discoveryPath,{action:'inspect',place});if(wrap.isConnected&&currentScope()===scope)status.textContent=x.message||'Nothing unusual here.';}
+  catch{if(wrap.isConnected&&currentScope()===scope)status.textContent='Nothing unusual here.';}
+  finally{mark.disabled=false;}
+ },'small-button');
+ mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
+ wrap.append(mark,status);root.append(wrap);
+}
+function renderDiscoveries(root){
+ if(!discoveryAllowed()){childrenEmpty(root,'Account preview','Discoveries belong to your real account.');return;}
+ const scope=currentScope(),valid=()=>root.isConnected&&currentScope()===scope&&discoveryAllowed();
+ const p=card('Discoveries','A personal archive of things found across Lamina. Your discoveries stay with you across leagues and seasons.');
+ const status=el('p','small muted','Opening the archive…');status.setAttribute('role','status');
+ const content=el('div'),refresh=btn('Refresh collection',()=>void load());
+ p.panel.append(status,content,refresh);root.append(p.panel);let busy=false;
+ function challenge(title,hint,id,endsAt){
+  const c=card(title,hint),input=el('input'),form=el('form','toolbar'),message=el('p','small muted');
+  input.type='text';input.placeholder='Your answer';input.maxLength=80;input.autocomplete='off';input.setAttribute('aria-label','Answer for '+title);
+  message.setAttribute('role','status');
+  const submit=btn('Try answer',()=>{});submit.type='submit';form.append(input,submit);
+  if(endsAt)c.panel.append(el('p','small muted','Closes '+new Date(endsAt).toLocaleString()));
+  form.addEventListener('submit',async e=>{
+   e.preventDefault();if(submit.disabled||busy||!valid()||!input.value.trim())return;
+   busy=true;submit.disabled=true;refresh.disabled=true;message.textContent='Checking…';
+   try{const x=await discoveryRequest(discoveryPath,{action:'solve',id,answer:input.value});
+    if(valid()&&x.saved){status.textContent='Discovery recorded.';await load(true);}
+   }catch(e){if(valid())message.textContent=safeMsg(e);}
+   finally{busy=false;submit.disabled=false;refresh.disabled=false;}
+  });c.panel.append(form,message);return c.panel;
+ }
+ function paint(data){
+  content.replaceChildren();
+  if(!data.ready){status.textContent='The archive is not open yet.';return;}
+  status.textContent=data.collection.length?data.collection.length+' '+(data.collection.length===1?'discovery':'discoveries')+' recorded':'Nothing has been recorded yet.';
+  const list=el('div');
+  for(const reward of data.collection){
+   const c=card(reward.name,reward.kind==='event artifact'?'Secret event artifact':'Archive artifact');
+   const row=el('div','team-line'),stamp=el('strong','',reward.mark==='layers'?'▱ ▱ ▱':'◇');
+   stamp.setAttribute('aria-hidden','true');row.append(stamp,el('span','small muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
+   c.panel.append(row,el('p','',reward.description));list.append(c.panel);
+  }
+  content.append(list);
+  if(data.trail?.stage===1){const c=card('A fragment','A trail has begun.');c.panel.append(el('p','',data.trail.hint));content.append(c.panel);}
+  if(data.trail?.stage===2)content.append(challenge('The final fragment',data.trail.hint,'layer'));
+  if(data.event)content.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
+ }
+ async function load(internal=false){
+  if((busy&&!internal)||!valid())return;
+  refresh.disabled=true;
+  try{const data=await discoveryRequest(discoveryPath);if(valid())paint(data);}
+  catch(e){if(valid())status.textContent=safeMsg(e);}
+  finally{refresh.disabled=false;}
+ }
+ queueMicrotask(()=>{if(valid())void load();});
+}
+function renderDiscoveryEventAdmin(root){
+ if(!canSiteAdmin())return;
+ const p=card('Secret events','Open a 72-hour archive disturbance for all Lamina accounts. It is not announced, and earned artifacts remain permanently owned.');
+ const status=el('p','small muted','Checking event state…');status.setAttribute('role','status');
+ const scope=currentScope(),valid=()=>canSiteAdmin()&&p.panel.isConnected&&currentScope()===scope&&s.view==='site-admin';
+ let data=null,busy=false;
+ const launch=btn('Launch secret event',()=>void change('launch'),'primary-action'),stop=btn('Close event',()=>void change('stop')),reload=btn('Refresh',()=>void load());
+ function paint(){
+  launch.disabled=busy||!data?.ready||data.event.active;stop.disabled=busy||!data?.ready||!data.event.active;reload.disabled=busy;
+  status.textContent=!data?.ready?'Discovery migration is not installed.':data.event.active?'Active until '+new Date(data.event.endsAt).toLocaleString():'Inactive';
+ }
+ async function load(){try{const x=await discoveryRequest(discoveryAdminPath);if(valid()){data=x;paint();}}catch(e){if(valid())status.textContent=safeMsg(e);}}
+ async function change(action){
+  if(busy||!valid()||!data?.ready)return;
+  if(!confirm(action==='launch'?'Launch the secret event for 72 hours? All eligible accounts can discover the artifact while it is active.':'Close the secret event now? Existing artifact ownership will be preserved.'))return;
+  busy=true;paint();let error='';
+  try{await discoveryRequest(discoveryAdminPath,{action,generation:data.event.generation,confirm:true});}
+  catch(e){error=safeMsg(e);}
+  finally{busy=false;if(valid()){await load();if(error)status.textContent=error;}}
+ }
+ launch.disabled=stop.disabled=true;
+ p.panel.append(append(el('div','toolbar'),launch,stop,reload),status);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
+}
+
 function renderHome(root,data){
  const my=data['my-team'],active=activeAssignment(),ladder=data.ladder;
  const teams=window.LaminaSeasonHub.visibleRosters(data.rosters?.teams),byName=new Map(teams.map(t=>[t.franchiseName,t]));
@@ -482,6 +573,7 @@ function renderHome(root,data){
  movements.panel.append(btn('All movements →',()=>setView('trades')));
  main.append(roundCard.panel,standing.panel,movements.panel);root.append(main);
  if(data.unavailable?.length)root.append(el('p','small muted','Some league data is unavailable. Refresh to retry.'));
+ appendDiscoveryMark(root,'home');
 }
 function smallLine(left,right){
  const r=el('div','team-line');append(r,el('strong','',left),el('span','count',right));return r;
@@ -557,9 +649,10 @@ function renderTeamPage(root,data){
  }
  if(!shown){childrenEmpty(root,'No participating franchise available','Publish a participating roster to preview a coach layout.');return;}
  const achievementsVisible=shown.achievements?.published===true||canSiteAdmin();
- pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),['mvp','MVP voting']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),...(!shown.layoutPreview&&discoveryAllowed()?[['discoveries','Discoveries']]:[]),['mvp','MVP voting']],s.subview,(body,tab)=>{
    if(tab==='overview')renderTeam(body,shown);
    else if(tab==='achievements')renderCoachAchievements(body,shown.achievements);
+   else if(tab==='discoveries'&&!shown.layoutPreview)renderDiscoveries(body);
    else if(shown.layoutPreview)childrenEmpty(body,tab==='mvp'?'MVP voting preview':'Account preview','Private ballots and account settings are not available in layout preview. No changes can be submitted.');
    else if(tab==='mvp'){if(shown.mvp)renderMvp(body,shown.mvp,{review:!shown.mvp.viewer?.participating&&shown.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
    else renderSettings(body);
@@ -1031,7 +1124,7 @@ function renderLadder(root,data){
 function statsUtilities(){return {el,append,heading,btn,link,icon,childrenEmpty,pageTabs,animateIn,uiState,tag,card,fmt,canSiteAdmin};}
 // Two independent routes, one navigation destination. Do not reset the
 // existing stats or prep state on entry from the companion route.
-function renderStats(root,data){window.LaminaStatsUI.render(root,data,statsUtilities());}
+function renderStats(root,data){window.LaminaStatsUI.render(root,data,statsUtilities());appendDiscoveryMark(root,'stats');}
 let analysisRequest=0;
 async function openWorkspaceAnalysis(data,open){
  const requestId=++analysisRequest,scope=currentScope(),view=s.view,renderId=s.renderId,seasonId=data.season?.id;
@@ -2442,7 +2535,7 @@ function renderSiteAdmin(root,data){
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
-   else if(tab==='release-spotlight')renderReleaseSpotlightAdmin(body);
+   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);}
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
