@@ -1,3 +1,4 @@
+import {readDiscoveryAchievements} from './lamina-discovery-achievements.mjs';
 import {achievementPlayers} from './lamina-achievement-players.mjs';
 import {executeAwardProjection,awardProjectionSummary,awardDiagnostic} from './lamina-achievement-projection.mjs';
 import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
@@ -121,9 +122,9 @@ export async function readCoachAwards(db,leagueId,userId){
 // Do not restrict this reader to the active season: earned awards survive
 // season rollover while their authoritative replay and fixture remain valid.
 export async function readPlayerAchievementCollection(db,leagueId,userId){
- const records=await readCoachAwards(db,leagueId,userId);
- const earned=new Set(records.awards.map(a=>a.achievementId));
- return {...records,definitions:records.definitions.filter(r=>!r.secret||earned.has(r.id))};
+ const [records,discoveries]=await Promise.all([readCoachAwards(db,leagueId,userId),readDiscoveryAchievements(db,userId)]);
+ const awards=[...records.awards,...discoveries.awards],earned=new Set(awards.map(a=>a.achievementId));
+ return {...records,awards,definitions:[...records.definitions,...discoveries.definitions].filter(r=>!r.secret||earned.has(r.id))};
 }
 
 // All identities are obtained from the official replay's league-scoped

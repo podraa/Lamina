@@ -64,6 +64,15 @@ test('ledger reads are coach and league scoped; corrections and fixture deletion
   sqlite.prepare('UPDATE league_seasons SET data=?').run(snapshot);
   sqlite.exec('DELETE FROM league_replays');
   assert.equal(await count('league','old'),0);
+  // Museum claims are account-wide and independent of the replay ledger.
+  sqlite.exec("CREATE TABLE lamina_discovery_claims(user_id TEXT,discovery_id TEXT,claimed_at INTEGER,PRIMARY KEY(user_id,discovery_id)); INSERT INTO lamina_discovery_claims VALUES ('old','layer',1800000000000)");
+  const archive=await readPlayerAchievementCollection(db,'league','old');
+  assert.deepEqual(archive.awards.map(a=>a.achievementId),['X01']);
+  assert.equal(archive.definitions.find(r=>r.id==='X01').source,'discovery');
+  assert.ok(!archive.definitions.some(r=>r.id==='X02'));
+  assert.deepEqual((await readPlayerAchievementCollection(db,'other','old')).awards.map(a=>a.achievementId),['X01']);
+  assert.equal((await readPlayerAchievementCollection(db,'league','new')).awards.length,0);
+  assert.equal(await count('league','old'),0);
  }finally{sqlite.close();}
 });
 
