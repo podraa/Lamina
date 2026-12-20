@@ -178,7 +178,7 @@ export async function handleDiscordCompanion(request,env,ctx,getSession){
       ON CONFLICT(league_id) DO UPDATE SET connection_revision=excluded.connection_revision,guild_id=excluded.guild_id,results_channel_id=excluded.results_channel_id,trade_channel_id=excluded.trade_channel_id,replay_enabled=excluded.replay_enabled,trade_enabled=excluded.trade_enabled,commands_enabled=excluded.commands_enabled,application_id=excluded.application_id,verify_key=excluded.verify_key,enabled_at=excluded.enabled_at,lease_until=0,lease_id=NULL`,
       leagueId,conn.revision,conn.guildId,conn.channelId,tradeChannel,Number(p.replayEnabled===true),Number(p.tradeEnabled===true),Number(commands),app?.id||null,app?.verify_key||null,enabledAt,u.id,leagueId,conn.revision);
    if(!saved.meta?.changes)return json(409,{error:'Settings changed. Refresh.'});
-   if(commands)for(const command of [{name:'stats',description:'Current season Pokémon stats',options:[{type:3,name:'pokemon',description:'Exact Pokémon or form name',required:true}]},{name:'coach',description:'Current season coach record',options:[{type:3,name:'name',description:'Coach, Showdown or franchise name',required:true}]}])await discord(env,'/applications/'+app.id+'/guilds/'+conn.guildId+'/commands',{method:'POST',body:command});
+   if(commands)for(const command of [{name:'stats',description:'Current season Pokémon stats',options:[{type:3,name:'pokemon',description:'Exact Pokémon or form name',required:true}]},{name:'coach',description:'Current season coach record',options:[{type:3,name:'name',description:'Coach, Showdown or franchise name',required:true}]},{name:'team',description:'Current season franchise standings',options:[{type:3,name:'name',description:'Exact franchise name',required:true}]}])await discord(env,'/applications/'+app.id+'/guilds/'+conn.guildId+'/commands',{method:'POST',body:command});
    return json(200,{saved:true,settings:settings(await current(db,leagueId))});
   }
   if(!a.admin||!c||!season)return json(403,{error:'Connected league administrator access required'});
@@ -229,11 +229,11 @@ async function commandText(db,c,p){
   return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,fields:[
    {name:'Appearances',value:String(games),inline:true},{name:'KOs',value:String(kills),inline:true},{name:'Deaths',value:String(deaths),inline:true},
    {name:'Assists',value:String(assists),inline:true},{name:'KOs per game',value:games?(kills/games).toFixed(2):'—',inline:true},{name:'K/D ratio',value:deaths?(kills/deaths).toFixed(2):'—',inline:true},
-   {name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
+   {name:'Damage dealt',value:String(sum('damageDealt'))+'%',inline:true},{name:'Damage taken',value:String(sum('damageTaken'))+'%',inline:true},{name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
    footer:{text:raw.partial||facts.status==='partial'||facts.truncated?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
 
  }
- if(p.data.name==='coach'){
+ if(p.data.name==='coach'||p.data.name==='team'){
   const [{projectLadder},{projectPublishedFixtures}]=await Promise.all([import('./lamina-ladder.mjs'),import('./lamina-fixtures.mjs')]);
   const people=await all(db,`SELECT f.id AS franchiseId,f.name AS franchiseName,p.username AS coachName,sm.status AS participation
    FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'
@@ -241,12 +241,12 @@ async function commandText(db,c,p){
    JOIN league_season_memberships sm ON sm.league_id=a.league_id AND sm.user_id=a.user_id AND sm.season_id=? AND sm.status='participating'
    LEFT JOIN profiles p ON p.id=a.user_id WHERE a.league_id=? AND a.status='active' LIMIT 201`,season.id,c.league_id);
   if(people.length>200)return 'Coach directory is incomplete. Use Lamina.';
-  const key=norm(option),matches=people.filter(x=>[x.coachName,x.franchiseName,...raw.aliases.filter(a=>a.franchiseId===x.franchiseId).map(a=>a.showdownUsername)].some(n=>norm(n)===key));
+  const key=norm(option),matches=people.filter(x=>(p.data.name==='team'?[x.franchiseName]:[x.coachName,x.franchiseName,...raw.aliases.filter(a=>a.franchiseId===x.franchiseId).map(a=>a.showdownUsername)]).some(n=>norm(n)===key));
   if(matches.length!==1)return matches.length?'Multiple coaches match. Use the exact franchise name.':'No participating coach matches that name.';
   const coach=matches[0],ladder=projectLadder(season.data,projectPublishedFixtures(season.data),people,rows,raw.aliases);
   const standing=ladder.groups.flatMap(g=>g.standings).find(t=>t.team===coach.franchiseName);
   if(!standing)return 'No verified standings for that coach.';
-  return {title:safeText(coach.coachName||coach.franchiseName).slice(0,256),description:(header+'\n'+safeText(coach.franchiseName)).slice(0,4096),color:0x648bc1,fields:[
+  return {title:safeText(p.data.name==='team'?coach.franchiseName:coach.coachName||coach.franchiseName).slice(0,256),description:(header+'\n'+safeText(p.data.name==='team'?coach.coachName||coach.franchiseName:coach.franchiseName)).slice(0,4096),color:0x648bc1,fields:[
    {name:'Record',value:standing.wins+'–'+standing.losses,inline:true},{name:'Win rate',value:standing.winPercent==null?'—':standing.winPercent+'%',inline:true},{name:'Differential',value:String(standing.differential),inline:true}],
    footer:{text:raw.partial?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
 
@@ -263,7 +263,7 @@ export async function handleDiscordInteraction(request,env,ctx){
  if(key.length!==1||!await verifyDiscordSignature(key[0],request.headers.get('X-Signature-Ed25519'),request.headers.get('X-Signature-Timestamp'),raw))return json(401,{error:'Invalid signature'});
  if(p.type===1)return json(200,{type:1});
  const c=keys.find(x=>x.guild_id===p.guild_id);
- if(p.type!==2||!c||!['stats','coach'].includes(p.data?.name)||!snow.test(p.id)||!p.member?.user?.id||typeof p.token!=='string'||!/^[A-Za-z0-9._-]{10,300}$/.test(p.token))return json(200,{type:4,data:{content:'This command is not enabled for this server.',flags:64,allowed_mentions:{parse:[]}}});
+ if(p.type!==2||!c||!['stats','coach','team'].includes(p.data?.name)||!snow.test(p.id)||!p.member?.user?.id||typeof p.token!=='string'||!/^[A-Za-z0-9._-]{10,300}$/.test(p.token))return json(200,{type:4,data:{content:'This command is not enabled for this server.',flags:64,allowed_mentions:{parse:[]}}});
  ctx.waitUntil((async()=>{
   let content;try{content=await commandText(env.AUTH_DB,c,p);}catch{content='Unable to calculate verified league statistics right now. Try again later.';}
   try{await discord(env,'/webhooks/'+p.application_id+'/'+p.token+'/messages/@original',{method:'PATCH',auth:false,body:{...(typeof content==='string'?{content:content.slice(0,1900)}:{content:'',embeds:[content]}),allowed_mentions:{parse:[]}}});}catch{/* Do not log interaction tokens or private request details. */}
