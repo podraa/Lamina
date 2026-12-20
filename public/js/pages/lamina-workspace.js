@@ -451,7 +451,7 @@ async function refreshView(force=false){
 }
 const discoveryPath='/api/pilot/discoveries',discoveryAdminPath='/api/pilot/admin/discoveries';
 async function discoveryRequest(path,payload){
- const r=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(7000),headers:{accept:'application/json',...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+ const r=await fetch(path,{method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{accept:'application/json',...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
  const data=await r.json();if(!r.ok)throw Error(data.error||'Discovery unavailable');return data;
 }
 function discoveryAllowed(){return !s.userPreview&&!!s.profile?.accountId;}
@@ -504,11 +504,19 @@ function appendDiscoveryMark(root,place){
  if(!discoveryAllowed())return;
  const scope=currentScope(),wrap=el('div','archive-mark-row'),status=el('span','small muted');
  status.setAttribute('role','status');
+ const open=btn('Open discoveries',()=>{if(discoveryAllowed()&&currentScope()===scope){const state=uiState('my-team');state.layoutPreview='actual';state.tab='discoveries';setView('my-team');}},'small-button');
  const mark=btn('◇',async()=>{
   if(mark.disabled||!discoveryAllowed()||currentScope()!==scope)return;
-  mark.disabled=true;
-  try{const x=await discoveryRequest(discoveryPath,{action:'inspect',place});if(wrap.isConnected&&currentScope()===scope){status.textContent=x.message||'Nothing unusual here.';if(x.message&&x.message!=='Nothing unusual here.')renderedViews.clear();}}
-  catch{if(wrap.isConnected&&currentScope()===scope)status.textContent='Nothing unusual here.';}
+  const valid=()=>wrap.isConnected&&currentScope()===scope&&discoveryAllowed();
+  mark.disabled=true;open.remove();status.className='small muted';status.textContent='Inspecting…';
+  try{
+   const x=await discoveryRequest(discoveryPath,{action:'inspect',place});
+   if(valid()){
+    if(typeof x.message!=='string')throw Error('Archive returned an unexpected response');
+    status.textContent=x.message;
+    if(x.message!=='Nothing unusual here.'){renderedViews.clear();wrap.append(open);}
+   }
+  }catch(e){if(valid()){status.className='small alert';status.textContent='Could not inspect this mark. '+(e?.name==='TimeoutError'||e?.name==='AbortError'?'Request timed out.':safeMsg(e).replace(/[.!?]+$/,''))+'. Try again.';}}
   finally{mark.disabled=false;}
  },'small-button archive-inspect-mark');
  mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
@@ -546,6 +554,7 @@ function renderDiscoveries(root){
   if(data.trail?.stage===1)trace('A fragment',data.trail.hint);
   if(data.trail?.stage===2)trails.append(challenge('The final fragment',data.trail.hint,'layer'));
   if(data.event)trails.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
+  if(data.extensionUnavailable)trails.append(el('p','alert','The next archive trail is temporarily unavailable. Your existing discoveries are safe. Contact a site administrator.'));
   if(data.lostTrail){
    if(data.lostTrail.stage===3)trails.append(challenge('The restored impressions',data.lostTrail.hint,'lost-page'));
    else trace('An erased reference',data.lostTrail.hint);
@@ -594,7 +603,7 @@ function renderDiscoveryEventAdmin(root){
  function paint(){
   reload.disabled=busy;events.replaceChildren();
   if(!data?.ready){status.textContent='Discovery migration is not installed.';return;}
-  status.textContent=data.extendedReady?'':'The extended archive migration is not installed. The Anomaly remains available.';
+  status.textContent=data.extendedReady?'Archive and extended trails are available to signed-in accounts.':'The extended archive migration is not installed. The Anomaly remains available.';
   const list=data.events||[{id:'anomaly',title:'The Anomaly',hours:72,...data.event}];
   for(const event of list){
    const item=card(event.title,event.hours+'-hour discovery window');item.panel.classList.add('archive-event');item.panel.dataset.active=String(!!event.active);
