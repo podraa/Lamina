@@ -178,7 +178,7 @@ export async function handleDiscordCompanion(request,env,ctx,getSession){
       ON CONFLICT(league_id) DO UPDATE SET connection_revision=excluded.connection_revision,guild_id=excluded.guild_id,results_channel_id=excluded.results_channel_id,trade_channel_id=excluded.trade_channel_id,replay_enabled=excluded.replay_enabled,trade_enabled=excluded.trade_enabled,commands_enabled=excluded.commands_enabled,application_id=excluded.application_id,verify_key=excluded.verify_key,enabled_at=excluded.enabled_at,lease_until=0,lease_id=NULL`,
       leagueId,conn.revision,conn.guildId,conn.channelId,tradeChannel,Number(p.replayEnabled===true),Number(p.tradeEnabled===true),Number(commands),app?.id||null,app?.verify_key||null,enabledAt,u.id,leagueId,conn.revision);
    if(!saved.meta?.changes)return json(409,{error:'Settings changed. Refresh.'});
-   if(commands)for(const command of [{name:'rules',description:'Open Lamina for league rules'},{name:'standings',description:'Current conference standings'},{name:'schedule',description:'Published fixtures for a week',options:[{type:3,name:'week',description:'Published week label',required:true}]},{name:'stats',description:'Current season Pokémon stats',options:[{type:3,name:'pokemon',description:'Exact Pokémon or form name',required:true}]},{name:'coach',description:'Current season coach record',options:[{type:3,name:'name',description:'Coach, Showdown or franchise name',required:true}]},{name:'team',description:'Current season franchise standings',options:[{type:3,name:'name',description:'Exact franchise name',required:true}]}])await discord(env,'/applications/'+app.id+'/guilds/'+conn.guildId+'/commands',{method:'POST',body:command});
+   if(commands)for(const command of [{name:'roster',description:'Current published franchise roster',options:[{type:3,name:'name',description:'Exact franchise name',required:true}]},{name:'fixture',description:'Next fixture without a verified result',options:[{type:3,name:'name',description:'Exact franchise name',required:true}]},{name:'rules',description:'Open Lamina for league rules'},{name:'standings',description:'Current conference standings'},{name:'schedule',description:'Published fixtures for a week',options:[{type:3,name:'week',description:'Published week label',required:true}]},{name:'stats',description:'Current season Pokémon stats',options:[{type:3,name:'pokemon',description:'Exact Pokémon or form name',required:true}]},{name:'coach',description:'Current season coach record',options:[{type:3,name:'name',description:'Coach, Showdown or franchise name',required:true}]},{name:'team',description:'Current season franchise standings',options:[{type:3,name:'name',description:'Exact franchise name',required:true}]}])await discord(env,'/applications/'+app.id+'/guilds/'+conn.guildId+'/commands',{method:'POST',body:command});
    return json(200,{saved:true,settings:settings(await current(db,leagueId))});
   }
   if(!a.admin||!c||!season)return json(403,{error:'Connected league administrator access required'});
@@ -217,6 +217,14 @@ async function commandText(db,c,p){
  const {readSeasonReplayInputs,fixtureStatRows,projectReplayFacts,rosterAtWeek,formId}=await import('./lamina-replay-facts.mjs');
  const raw=await readSeasonReplayInputs(db,c.league_id,season.id,{coachNames:true}),rows=raw.rows.filter(r=>r.source==='league_replays');
  const header=safeText(c.league_name)+' · '+safeText(season.name);
+ if(p.data.name==='roster'){
+  const {projectRosters,readSeasonSnapshot}=await import('./lamina-ownership.mjs');
+  const data=readSeasonSnapshot(season.data),rosters=projectRosters(data);
+  const team=rosters.status==='published'&&rosters.teams.find(t=>norm(t.franchiseName)===norm(option));
+  if(!team)return 'No published roster matches that franchise.';
+  const colour=data.settings?.teamColors?.[team.franchiseName];
+  return {title:safeText(team.franchiseName)+' · Roster',description:header+'\n\n'+team.pokemon.map(m=>safeText(m.name)).join(' · ').slice(0,3500),color:typeof colour==='string'&&/^#[0-9a-f]{6}$/i.test(colour)?parseInt(colour.slice(1),16):0x648bc1,footer:{text:'Lamina · Published roster'}};
+ }
  if(p.data.name==='schedule'){
   const {projectPublishedFixtures}=await import('./lamina-fixtures.mjs');
   const round=projectPublishedFixtures(season.data).rounds.find(r=>norm(r.week)===norm(option)||norm(r.week)===norm('Week '+option));
@@ -240,7 +248,7 @@ async function commandText(db,c,p){
    footer:{text:facts.truncated||raw.limited?'Lamina · Limited results. See website for details.':'Lamina · Recorded season statistics'},url:'https://laminaapp.org'};
 
  }
- if(['coach','team','standings'].includes(p.data.name)){
+ if(['coach','team','standings','fixture'].includes(p.data.name)){
   const [{projectLadder},{projectPublishedFixtures}]=await Promise.all([import('./lamina-ladder.mjs'),import('./lamina-fixtures.mjs')]);
   const people=await all(db,`SELECT f.id AS franchiseId,f.name AS franchiseName,p.username AS coachName,sm.status AS participation
    FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active'
@@ -252,9 +260,15 @@ async function commandText(db,c,p){
    const ladder=projectLadder(season.data,projectPublishedFixtures(season.data),people,rows,raw.aliases);
    return {title:'Conference standings',description:header,color:0x648bc1,fields:ladder.groups.slice(0,10).map(g=>({name:safeText(g.name).slice(0,256),value:g.standings.slice(0,10).map(t=>'**'+t.rank+'.** '+safeText(t.team)+' · '+t.wins+'–'+t.losses).join('\n').slice(0,1024)||'No standings'})),footer:{text:'Lamina · Current season'}};
   }
-  const key=norm(option),matches=people.filter(x=>(p.data.name==='team'?[x.franchiseName]:[x.coachName,x.franchiseName,...raw.aliases.filter(a=>a.franchiseId===x.franchiseId).map(a=>a.showdownUsername)]).some(n=>norm(n)===key));
+  const key=norm(option),matches=people.filter(x=>(['team','fixture'].includes(p.data.name)?[x.franchiseName]:[x.coachName,x.franchiseName,...raw.aliases.filter(a=>a.franchiseId===x.franchiseId).map(a=>a.showdownUsername)]).some(n=>norm(n)===key));
   if(matches.length!==1)return matches.length?'Multiple coaches match. Use the exact franchise name.':'No participating coach matches that name.';
   const coach=matches[0],ladder=projectLadder(season.data,projectPublishedFixtures(season.data),people,rows,raw.aliases);
+  if(p.data.name==='fixture'){
+   const rounds=projectPublishedFixtures(season.data).rounds;
+   const pending=rounds.flatMap(r=>r.matches.map(m=>({...m,week:r.week}))).find(m=>[m.home,m.away].includes(coach.franchiseName)&&!ladder.matchResults.some(x=>x.week===m.week&&x.home===m.home&&x.away===m.away));
+   if(!pending)return 'No remaining published fixture without a verified result.';
+   return {title:safeText(pending.week)+' · Fixture',description:header+'\n\n**'+safeText(pending.home)+' vs '+safeText(pending.away)+'**',color:0x648bc1,footer:{text:'Lamina · Awaiting verified result'}};
+  }
   const standing=ladder.groups.flatMap(g=>g.standings).find(t=>t.team===coach.franchiseName);
   if(!standing)return 'No verified standings for that coach.';
   const colour=season.data?.settings?.teamColors?.[coach.franchiseName];
@@ -276,7 +290,7 @@ export async function handleDiscordInteraction(request,env,ctx){
  if(key.length!==1||!await verifyDiscordSignature(key[0],request.headers.get('X-Signature-Ed25519'),request.headers.get('X-Signature-Timestamp'),raw))return json(401,{error:'Invalid signature'});
  if(p.type===1)return json(200,{type:1});
  const c=keys.find(x=>x.guild_id===p.guild_id);
- if(p.type!==2||!c||!['stats','coach','team','rules','standings','schedule'].includes(p.data?.name)||!snow.test(p.id)||!p.member?.user?.id||typeof p.token!=='string'||!/^[A-Za-z0-9._-]{10,300}$/.test(p.token))return json(200,{type:4,data:{content:'This command is not enabled for this server.',flags:64,allowed_mentions:{parse:[]}}});
+ if(p.type!==2||!c||!['stats','coach','team','rules','standings','schedule','roster','fixture'].includes(p.data?.name)||!snow.test(p.id)||!p.member?.user?.id||typeof p.token!=='string'||!/^[A-Za-z0-9._-]{10,300}$/.test(p.token))return json(200,{type:4,data:{content:'This command is not enabled for this server.',flags:64,allowed_mentions:{parse:[]}}});
  ctx.waitUntil((async()=>{
   let content;try{content=await commandText(env.AUTH_DB,c,p);}catch{content='Unable to calculate verified league statistics right now. Try again later.';}
   try{await discord(env,'/webhooks/'+p.application_id+'/'+p.token+'/messages/@original',{method:'PATCH',auth:false,body:{...(typeof content==='string'?{content:content.slice(0,1900)}:{content:'',embeds:[content],components:[{type:1,components:[{type:2,style:5,label:'View on Lamina',url:'https://laminaapp.org'}]}]}),allowed_mentions:{parse:[]}}});}catch{/* Do not log interaction tokens or private request details. */}
