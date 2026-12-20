@@ -210,6 +210,267 @@ export async function verifyDiscordSignature(key,signature,ts,body,at=now()){
 }
 const safeText=x=>plain(x).replace(/([\\*`_~|<>@#])/g,'\\$1');
 const norm=x=>String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const TYPO_CANONICAL={
+    'scovilalian':'scovillain','cincinno':'cinccino','cinccinno':'cinccino','daschbun':'dachsbun','taurus-blaze':'tauros-paldeablaze','taurus-combat':'tauros-paldeacombat',
+    'scovillian':'scovillain',
+    'scovilion':'scovillain'
+  };
+const FORM_FILES={
+    'chi-yu':'chiyu','chien-pao':'chienpao','ting-lu':'tinglu','wo-chien':'wochien',
+    'aegislash-shield':'aegislash',
+    'mimikyu-disguised':'mimikyu',
+    'palafin-zero':'palafin',
+    'eiscue-ice':'eiscue',
+    'morpeko-full-belly':'morpeko',
+    'wishiwashi-solo':'wishiwashi',
+    'deoxys-normal':'deoxys',
+    'darmanitan-standard':'darmanitan',
+    'giratina-altered':'giratina',
+    'keldeo-ordinary':'keldeo',
+    'meloetta-aria':'meloetta',
+    'shaymin-land':'shaymin',
+    'zygarde-50':'zygarde',
+    'zygarde-50-percent':'zygarde',
+    'basculin-red-striped':'basculin-red-striped',
+    'lycanroc-midday':'lycanroc',
+    'minior-red-meteor':'minior-redmeteor',
+    'pumpkaboo-average':'pumpkaboo',
+    'gourgeist-average':'gourgeist',
+    'squawkabilly-green-plumage':'squawkabilly-green',
+    'squawkabilly-blue-plumage':'squawkabilly-blue',
+    'squawkabilly-yellow-plumage':'squawkabilly-yellow',
+    'squawkabilly-white-plumage':'squawkabilly-white',
+    'dudunsparce-two-segment':'dudunsparce',
+    'alcremie-matcha-cream':'alcremie-matchacream',
+    'alcremie-mint-cream':'alcremie-mintcream',
+    'alcremie-lemon-cream':'alcremie-lemoncream',
+    'alcremie-salted-cream':'alcremie-saltedcream',
+    'alcremie-ruby-cream':'alcremie-rubycream',
+    'alcremie-ruby-swirl':'alcremie-rubyswirl',
+    'alcremie-caramel-swirl':'alcremie-caramelswirl',
+    'alcremie-rainbow-swirl':'alcremie-rainbowswirl',
+    'maushold-family-of-four':'maushold',
+    'toxtricity-amped':'toxtricity-amped',
+    'indeedee-male':'indeedee-m',
+    'indeedee-female':'indeedee-f',
+    'meowstic-male':'meowstic',
+    'meowstic-female':'meowstic-f',
+    'frillish-male':'frillish-m',
+    'frillish-female':'frillish-f',
+    'jellicent-male':'jellicent-m',
+    'jellicent-female':'jellicent-f',
+    'pyroar-male':'pyroar-m',
+    'pyroar-female':'pyroar-f',
+    'oinkologne-male':'oinkologne-m',
+    'oinkologne-female':'oinkologne-f',
+    'basculegion-male':'basculegion-m',
+    'basculegion-female':'basculegion-f',
+    'nidoran-m':'nidoran-m',
+    'nidoran-f':'nidoran-f',
+    'tatsugiri-curly':'tatsugiri-curly',
+    'tatsugiri-droopy':'tatsugiri-droopy',
+    'tatsugiri-stretchy':'tatsugiri-stretchy',
+    'tauros-paldeablaze':'tauros-paldeablaze',
+    'tauros-paldea-blaze':'tauros-paldeablaze',
+    'tauros-paldeaaqua':'tauros-paldeaaqua',
+    'tauros-paldea-aqua':'tauros-paldeaaqua',
+    'tauros-paldeacombat':'tauros-paldeacombat',
+    'tapu-koko':'tapukoko','tapu-lele':'tapulele','tapu-bulu':'tapubulu','tapu-fini':'tapufini',
+    'tauros-paldea-combat':'tauros-paldeacombat',
+    'ogerpon-teal-mask':'ogerpon',
+    'ogerpon-wellspring-mask':'ogerpon-wellspring',
+    'ogerpon-hearthflame-mask':'ogerpon-hearthflame',
+    'ogerpon-cornerstone-mask':'ogerpon-cornerstone',
+    'terapagos-terastal':'terapagos-terastal',
+    'terapagos-stellar':'terapagos-stellar',
+    'zacian-crowned':'zacian-crowned',
+    'zamazenta-crowned':'zamazenta-crowned',
+    'calyrex-ice-rider':'calyrex-ice',
+    'calyrex-shadow-rider':'calyrex-shadow',
+    'necrozma-dusk-mane':'necrozma-dusk-mane',
+    'necrozma-dawn-wings':'necrozma-dawn-wings',
+    'necrozma-ultra':'necrozma-ultra',
+    'kyurem-black':'kyurem-black',
+    'kyurem-white':'kyurem-white',
+    'giratina-origin':'giratina-origin',
+    'shaymin-sky':'shaymin-sky',
+    'hoopa-unbound':'hoopa-unbound',
+    'genesect-douse':'genesect-douse',
+    'genesect-shock':'genesect-shock',
+    'genesect-burn':'genesect-burn',
+    'genesect-chill':'genesect-chill',
+    'silvally-bug':'silvally-bug','silvally-dark':'silvally-dark','silvally-dragon':'silvally-dragon',
+    'silvally-electric':'silvally-electric','silvally-fairy':'silvally-fairy','silvally-fighting':'silvally-fighting',
+    'silvally-fire':'silvally-fire','silvally-flying':'silvally-flying','silvally-ghost':'silvally-ghost',
+    'silvally-grass':'silvally-grass','silvally-ground':'silvally-ground','silvally-ice':'silvally-ice',
+    'silvally-poison':'silvally-poison','silvally-psychic':'silvally-psychic','silvally-rock':'silvally-rock',
+    'silvally-steel':'silvally-steel','silvally-water':'silvally-water'
+  };
+const EXTRA_FORM_FILES={
+    'deoxys-attack':'deoxys-attack','deoxys-defense':'deoxys-defense','deoxys-speed':'deoxys-speed',
+    'thundurus-incarnate':'thundurus','tornadus-incarnate':'tornadus','landorus-incarnate':'landorus','enamorus-incarnate':'enamorus',
+    'thundurus-therian':'thundurus-therian','tornadus-therian':'tornadus-therian','landorus-therian':'landorus-therian','enamorus-therian':'enamorus-therian',
+    'urshifu-single-strike':'urshifu','urshifu-rapid-strike':'urshifu-rapidstrike',
+    'mr-mime-galar':'mrmime-galar','mr-rime':'mrrime','mr-mime':'mrmime','mime-jr':'mimejr',
+    'basculegion-male':'basculegion','basculegion-female':'basculegion-f',
+    'basculin-red-striped':'basculin','basculin-blue-striped':'basculin-bluestriped','basculin-white-striped':'basculin-whitestriped',
+    'dudunsparce-two-segment':'dudunsparce','dudunsparce-three-segment':'dudunsparce-threesegment',
+    'maushold-family-of-four':'maushold','maushold-family-of-three':'maushold-four',
+    'tatsugiri-curly':'tatsugiri','tatsugiri-droopy':'tatsugiri-droopy','tatsugiri-stretchy':'tatsugiri-stretchy',
+    'tauros-paldea-combat':'tauros-paldeacombat','tauros-paldea-blaze':'tauros-paldeablaze','tauros-paldea-aqua':'tauros-paldeaaqua',
+    'squawkabilly-green-plumage':'squawkabilly','squawkabilly-blue-plumage':'squawkabilly-blue','squawkabilly-yellow-plumage':'squawkabilly-yellow','squawkabilly-white-plumage':'squawkabilly-white',
+    'ogerpon-teal-mask':'ogerpon','ogerpon-wellspring-mask':'ogerpon-wellspring','ogerpon-hearthflame-mask':'ogerpon-hearthflame','ogerpon-cornerstone-mask':'ogerpon-cornerstone',
+    'calyrex-ice-rider':'calyrex-ice','calyrex-shadow-rider':'calyrex-shadow',
+    'necrozma-dusk-mane':'necrozma-duskmane','necrozma-dawn-wings':'necrozma-dawnwings','necrozma-ultra':'necrozma-ultra',
+    'kyurem-black':'kyurem-black','kyurem-white':'kyurem-white','giratina-origin':'giratina-origin','shaymin-sky':'shaymin-sky','hoopa-unbound':'hoopa-unbound',
+    'genesect-douse':'genesect-douse','genesect-shock':'genesect-shock','genesect-burn':'genesect-burn','genesect-chill':'genesect-chill',
+    'terapagos':'terapagos','terapagos-normal':'terapagos','terapagos-base':'terapagos','terapagos-middle':'terapagos-terastal','terapagos-mid':'terapagos-terastal','terapagos-terastal':'terapagos-terastal','terapagos-stellar':'terapagos-stellar','zacian-crowned':'zacian-crowned','zamazenta-crowned':'zamazenta-crowned'
+  };
+const MEGA_FORM_FILES={
+    'meowstic':'meowstic-mmega',
+    'meowstic-male':'meowstic-mmega',
+    'meowstic-female':'meowstic-fmega'
+  };
+const MEGA_STATIC_ASSETS={
+    'raichu-megax':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10304.png',
+    'raichu-megay':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10305.png',
+    'scolipede-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10288.png',
+    'dragalge-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10299.png',
+    'eelektross-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10290.png',
+    'pyroar-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10295.png',
+    'falinks-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10303.png',
+    'barbaracle-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10298.png',
+    'malamar-mega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10297.png',
+    'meowstic-mmega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10314.png',
+    'meowstic-fmega':'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/10326.png'
+  };
+const PRESENTATION_MEGA_IDS={
+    // Verified canonical presentation filenames, including compact X/Y keys.
+    'venusaur-mega':10033,
+    'charizard-megax':10034,
+    'charizard-megay':10035,
+    'blastoise-mega':10036,
+    'alakazam-mega':10037,
+    'gengar-mega':10038,
+    'kangaskhan-mega':10039,
+    'pinsir-mega':10040,
+    'gyarados-mega':10041,
+    'aerodactyl-mega':10042,
+    'mewtwo-megax':10043,
+    'mewtwo-megay':10044,
+    'ampharos-mega':10045,
+    'scizor-mega':10046,
+    'heracross-mega':10047,
+    'houndoom-mega':10048,
+    'tyranitar-mega':10049,
+    'blaziken-mega':10050,
+    'gardevoir-mega':10051,
+    'mawile-mega':10052,
+    'aggron-mega':10053,
+    'medicham-mega':10054,
+    'manectric-mega':10055,
+    'banette-mega':10056,
+    'absol-mega':10057,
+    'garchomp-mega':10058,
+    'lucario-mega':10059,
+    'abomasnow-mega':10060,
+    'latias-mega':10062,
+    'latios-mega':10063,
+    'swampert-mega':10064,
+    'sceptile-mega':10065,
+    'sableye-mega':10066,
+    'altaria-mega':10067,
+    'gallade-mega':10068,
+    'audino-mega':10069,
+    'sharpedo-mega':10070,
+    'slowbro-mega':10071,
+    'steelix-mega':10072,
+    'pidgeot-mega':10073,
+    'glalie-mega':10074,
+    'diancie-mega':10075,
+    'metagross-mega':10076,
+    'rayquaza-mega':10079,
+    'camerupt-mega':10087,
+    'lopunny-mega':10088,
+    'salamence-mega':10089,
+    'beedrill-mega':10090,
+    'clefable-mega':10278,
+    'victreebel-mega':10279,
+    'starmie-mega':10280,
+    'dragonite-mega':10281,
+    'meganium-mega':10282,
+    'feraligatr-mega':10283,
+    'skarmory-mega':10284,
+    'froslass-mega':10285,
+    'emboar-mega':10286,
+    'excadrill-mega':10287,
+    'scolipede-mega':10288,
+    'scrafty-mega':10289,
+    'eelektross-mega':10290,
+    'chandelure-mega':10291,
+    'chesnaught-mega':10292,
+    'delphox-mega':10293,
+    'greninja-mega':10294,
+    'pyroar-mega':10295,
+    'floette-mega':10296,
+    'malamar-mega':10297,
+    'barbaracle-mega':10298,
+    'dragalge-mega':10299,
+    'hawlucha-mega':10300,
+    'zygarde-mega':10301,
+    'drampa-mega':10302,
+    'falinks-mega':10303,
+    'raichu-megax':10304,
+    'raichu-megay':10305,
+    'chimecho-mega':10306,
+    'absol-megaz':10307,
+    'staraptor-mega':10308,
+    'garchomp-megaz':10309,
+    'lucario-megaz':10310,
+    'heatran-mega':10311,
+    'darkrai-mega':10312,
+    'golurk-mega':10313,
+    'meowstic-mmega':10314,
+    'crabominable-mega':10315,
+    'golisopod-mega':10316,
+    'magearna-mega':10317,
+    'magearna-original-mega':10318,
+    'zeraora-mega':10319,
+    'scovillain-mega':10320,
+    'glimmora-mega':10321,
+    'tatsugiri-curly-mega':10322,
+    'tatsugiri-droopy-mega':10323,
+    'tatsugiri-stretchy-mega':10324,
+    'baxcalibur-mega':10325,
+    'meowstic-fmega':10326
+  };
+function normalizeName(name){
+    let raw=String(name??'').trim().toLowerCase()
+      .replace(/[’']/g,'').replace(/[♀]/g,'-f').replace(/[♂]/g,'-m')
+      .replace(/[.:]/g,'').replace(/_/g,'-').replace(/\s+/g,'-')
+      .replace(/-+/g,'-').replace(/^-|-$/g,'');
+    raw=raw.replace(/-(forme|form|style)$/,'');
+    raw=raw.replace(/^(thundurus|tornadus|landorus|enamorus)-incarnate(?:-forme)?$/,'$1');
+    return TYPO_CANONICAL[raw] || raw;
+  }
+function megaParts(name){
+    const id=normalizeName(name);
+    if(/^raichu-[xy]$/.test(id)) return {base:'raichu',suffix:'mega'+id.slice(-1)};
+    let m=id.match(/^mega-(.+?)-([xyz])$/); if(m) return {base:m[1],suffix:'mega'+m[2]};
+    m=id.match(/^(.+?)-mega-([xyz])$/); if(m) return {base:m[1],suffix:'mega'+m[2]};
+    m=id.match(/^mega-(.+)$/); if(m) return {base:m[1],suffix:'mega'};
+    m=id.match(/^(.+?)-(mega[xyz]?)$/); if(m) return {base:m[1],suffix:m[2]};
+    return null;
+  }
+function discordSprite(name){
+ const id=normalizeName(name),mega=megaParts(name);
+ const file=mega?(MEGA_FORM_FILES[mega.base]||mega.base+'-'+mega.suffix):(EXTRA_FORM_FILES[id]||FORM_FILES[id]||id);
+ if(!/^[a-z0-9-]{1,80}$/.test(file))return null;
+ if(MEGA_STATIC_ASSETS[file])return MEGA_STATIC_ASSETS[file];
+ if(mega&&PRESENTATION_MEGA_IDS[file])return 'https://assets.pokestats.gg/pokeapi/orig/pokemon/other/home/'+PRESENTATION_MEGA_IDS[file]+'.png';
+ return 'https://play.pokemonshowdown.com/sprites/home/'+file+'.png';
+}
+
 async function commandText(db,c,p){
  const season=await activeSeason(db,c.league_id);if(!season)return 'There is no active season in this league.';
  if(p.data.name==='rules')return {title:'League rules',description:'Open your league on Lamina to view its rules and settings.',color:0x648bc1,url:'https://laminaapp.org'};
@@ -241,8 +502,8 @@ async function commandText(db,c,p){
   if(new Set(hits.map(r=>r.formId)).size!==1)return 'Several forms match. Enter the exact form name.';
   const sum=key=>hits.reduce((n,r)=>n+(Number(r[key])||0),0);
   const games=sum('games'),kills=sum('kills'),deaths=sum('deaths'),assists=sum('assists');
-  const sprite=String(hits[0].species||'').toLowerCase().replace(/[^a-z0-9-]/g,'');
-  return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,...(/^[a-z0-9-]{1,80}$/.test(sprite)?{thumbnail:{url:'https://play.pokemonshowdown.com/sprites/gen5/'+sprite+'.png'}}:{}),fields:[
+  const sprite=discordSprite(hits[0].species);
+  return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,...(sprite?{thumbnail:{url:sprite}}:{}),fields:[
    {name:'Appearances',value:String(games),inline:true},{name:'KOs',value:String(kills),inline:true},{name:'Deaths',value:String(deaths),inline:true},
    {name:'Assists',value:String(assists),inline:true}],
    footer:{text:facts.truncated||raw.limited?'Lamina · Limited results. See website for details.':'Lamina · Recorded season statistics'},url:'https://laminaapp.org'};
