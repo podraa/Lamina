@@ -220,16 +220,20 @@ async function commandText(db,c,p){
   const {tradeFormKey}=await import('./lamina-discord-trades.mjs');
   const filtered=fixtureStatRows(rows,raw.aliases,season.data);
   const movements=await all(db,'SELECT id,transaction_type AS transactionType,operations,metadata,created_at AS createdAt FROM admin_roster_transactions WHERE league_id=? AND season_id=? ORDER BY created_at DESC,id DESC LIMIT 1001',c.league_id,season.id);
-  const cache=new Map(),facts=projectReplayFacts(filtered,raw.aliases,{rosterForWeek:week=>{if(!cache.has(week))cache.set(week,rosterAtWeek(season.data,movements,week,{historyComplete:movements.length<=1000,weeklyEligibility:true}));return cache.get(week);},allowObservedTiming:true});
+  const cache=new Map(),facts=projectReplayFacts(filtered,raw.aliases,{rosterForWeek:week=>{if(!cache.has(week))cache.set(week,rosterAtWeek(season.data,movements,week,{historyComplete:movements.length<=1000,weeklyEligibility:true}));return cache.get(week);},allowObservedTiming:true,scouting:true});
   const k=tradeFormKey(option),hits=facts.pokemon.filter(r=>tradeFormKey(r.formId)===k||tradeFormKey(r.species)===k||formId(option)===r.formId);
   if(!hits.length)return header+'\nNo recorded statistics for that exact Pokémon form.';
   if(new Set(hits.map(r=>r.formId)).size!==1)return 'Several forms match. Enter the exact form name.';
   const sum=key=>hits.reduce((n,r)=>n+(Number(r[key])||0),0);
   const games=sum('games'),kills=sum('kills'),deaths=sum('deaths'),assists=sum('assists');
+  const moves=new Map();
+  for(const hit of hits)for(const m of hit.observedMoves||[]){const key=norm(m.name),v=moves.get(key)||{name:m.name,uses:0};v.uses+=Number(m.uses)||0;moves.set(key,v);}
+  const topMoves=[...moves.values()].sort((a,b)=>b.uses-a.uses||a.name.localeCompare(b.name)).slice(0,5);
+
   return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,fields:[
    {name:'Appearances',value:String(games),inline:true},{name:'KOs',value:String(kills),inline:true},{name:'Deaths',value:String(deaths),inline:true},
    {name:'Assists',value:String(assists),inline:true},{name:'KOs per game',value:games?(kills/games).toFixed(2):'—',inline:true},{name:'K/D ratio',value:deaths?(kills/deaths).toFixed(2):'—',inline:true},
-   {name:'Damage dealt',value:String(sum('damageDealt'))+'%',inline:true},{name:'Damage taken',value:String(sum('damageTaken'))+'%',inline:true},{name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
+   {name:'Damage dealt',value:String(sum('damageDealt'))+'%',inline:true},{name:'Damage taken',value:String(sum('damageTaken'))+'%',inline:true},{name:'Most used observed moves',value:topMoves.map(m=>safeText(m.name)+': '+m.uses+' uses').join('\n').slice(0,1024)||'No verified move observations.'},{name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
    footer:{text:raw.partial||facts.status==='partial'||facts.truncated?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
 
  }
