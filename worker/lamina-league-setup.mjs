@@ -1,6 +1,7 @@
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {normalizeTradeRules,validateRosterProposal} from './lamina-rules.mjs';
 import {ownershipKey,reconcileOwnership} from './lamina-ownership.mjs';
+import {cataloguePokemonId} from './lamina-form-identity.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const reply=(status,body)=>({status,body});
@@ -69,8 +70,8 @@ export function prepareInitialBoard(text,franchises,rules,catalogue){
  for(const [i,line] of lines.entries()){
   const fields=line.split('\t'),name=fields[0]?.trim(),price=fields[1]?.trim(),team=fields[2]?.trim()||'';
   if(fields.length<2||fields.length>3||!name||!/^\d+(?:\.\d+)?$/.test(price||''))throw Error('Row '+(i+1)+': use Pokémon, points and optional franchise in separate tab-separated columns.');
-  const key=ownershipKey(name),mon=catalogue.get(key),points=Number(price);
-  if(!mon||seen.has(key)||!Number.isFinite(points)||points<0||points>999)throw Error('Row '+(i+1)+': unknown, duplicate or invalidly priced Pokémon: '+name);
+  const key=ownershipKey(name),mon=catalogue.get(cataloguePokemonId(name))||catalogue.get(key),points=Number(price);
+  if(!mon||ownershipKey(mon.name)!==key||seen.has(key)||!Number.isFinite(points)||points<0||points>999)throw Error('Row '+(i+1)+': unknown, duplicate or invalidly priced Pokémon: '+name);
   seen.add(key);const item={name:mon.name,points};mons.push(item);
   if(team){const canonical=byName.get(team.toLowerCase());if(!canonical)throw Error('Row '+(i+1)+': unknown franchise '+team);rosters[canonical].push({...item});}
  }

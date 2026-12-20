@@ -23,27 +23,8 @@ const resp=(status,value)=>new Response(JSON.stringify(value),{status,headers:{
  'vary':'Cookie','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
  'x-robots-tag':'noindex, nofollow'
 }});
-export function formId(name){
- let id=norm(name).replace(/[’']/g,'').replace(/♀/g,'-f').replace(/♂/g,'-m')
-   .replace(/[.:_]/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
- const regional=id.match(/^(alolan|galarian|hisuian)-(.+)$/);
- if(regional){const suffix={alolan:'alola',galarian:'galar',hisuian:'hisui'}[regional[1]];if(!regional[2].endsWith('-'+suffix))id=regional[2]+'-'+suffix;}
- const pre=id.match(/^mega-(.+?)(?:-([xyz]))?$/);
- if(pre)id=pre[1]+'-mega'+(pre[2]?'-'+pre[2]:'');
- const primal=id.match(/^primal-(kyogre|groudon)$/);
- if(primal)id=primal[1]+'-primal';
- const ending=id.match(/^(.+)-mega([xyz])$/);
- if(ending)id=ending[1]+'-mega-'+ending[2];
- // These family-size/segment variants are cosmetic roster aliases, not
- // alternate competitive forms. Do not use catalogue learnset inheritance
- // to infer roster equivalence: that would merge distinct Megas and forms.
- if(/^(?:squawkabilly-?b|squawkabilly-?blue(?:-?plumage)?)$/.test(id))return 'squawkabilly-blue';
- if(/^squawkabilly-?(?:green)(?:-?plumage)?$/.test(id))return 'squawkabilly';
- const plumage=id.match(/^squawkabilly-?(yellow|white)(?:-?plumage)?$/);if(plumage)return 'squawkabilly-'+plumage[1];
- if(/^maushold-(?:four|three)$/.test(id))return 'maushold';
- if(/^dudunsparce-(?:two|three)-segment$/.test(id))return 'dudunsparce';
- return id;
-}
+export {formId} from './lamina-form-identity.mjs';
+import {formId} from './lamina-form-identity.mjs';
 function permanentBase(id){
  const match=id.match(/^(.+)-mega(?:-[xyz])?$/);
  if(match)return match[1];

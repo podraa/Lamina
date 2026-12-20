@@ -1,6 +1,7 @@
 // Read-only snapshot of public reference assets. All reads in an operation
 // pin the same manifest. Missing manifest permits D1 fallback; corrupt assets do not.
-import {ownershipKey} from './lamina-ownership.mjs';
+// Catalogue IDs and explicit snapshot aliases are not roster ownership keys.
+import {cataloguePokemonId} from './lamina-form-identity.mjs';
 import {FORM_SNAPSHOT,FORM_VERSION,FORM_PARENTS,FORM_ALIASES} from './lamina-catalogue-form-data.mjs';
 const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
 const id=x=>typeof x==='string'&&/^[a-z0-9]+$/.test(x);
@@ -52,14 +53,14 @@ export async function openStaticCatalogue(env,origin){
  async function profiles(names){
   const all=await read('profiles.json');
   if(!Array.isArray(all)||all.length!==m.counts.species)throw Error('Static species count mismatch');
-  const wanted=names===null?null:[...new Set(names.map(ownershipKey).filter(Boolean))],set=wanted===null?null:new Set(wanted);
+  const wanted=names===null?null:[...new Set(names.map(cataloguePokemonId).filter(Boolean))],set=wanted===null?null:new Set(wanted);
   const f=await forms();
   const result=set===null?[...f.available.values()]:wanted.flatMap(k=>{const p=f.available.get(f.canonical(k));return p?[k===p.id?p:{...p,id:k,canonicalId:p.id}]:[];});
   const present=new Set(result.map(p=>p.id));
   return {version:m.version,profiles:result,missing:(wanted||[]).filter(x=>!present.has(x)),learnsetsAvailable:true,aliases:Object.fromEntries(f.aliases)};
  }
  async function learnset(name){
-  const key=ownershipKey(name);
+  const key=cataloguePokemonId(name);
   const f=await forms(),source=f.learnsetSource(key);
   if(!source)return {version:m.version,id:key,available:false,moves:[]};
   const [rows,moves]=await Promise.all([read('learnsets/'+source+'.json'),read('moves.json')]);
@@ -68,7 +69,7 @@ export async function openStaticCatalogue(env,origin){
   return {version:m.version,id:key,available:true,learnsetSource:source,learnsetEvidence:source===f.canonical(key)?'exact':'inherited_form',moves:learned};
  }
  async function moveSearch(term){
-  const key=ownershipKey(term);if(!key)return {version:m.version,known:[],matches:[]};
+  const key=cataloguePokemonId(term);if(!key)return {version:m.version,known:[],matches:[]};
   const [index,f]=await Promise.all([read('move-index.json'),forms()]),matches=new Set();
   for(const [move,list] of Object.entries(index)){if(!id(move)||!Array.isArray(list))throw Error('Invalid static move index');if(move.includes(key))for(const mon of list)matches.add(mon);}
   for(const k of f.known)if(matches.has(f.learnsetSource(k)))matches.add(k);

@@ -111,3 +111,21 @@ test('setup rules, fixture and board writes verify stored revisions even with ze
  const board=await mutateSetup(f.db,A,U,{action:'save-board',seasonId:S,revision:fixtures.body.revision,board:'Mew\t4\nSlowbro\t3\nCorviknight\t2'});assert.equal(board.status,200,JSON.stringify(board));
  assert.equal(f.snapshot().setupBoard.mons.length,3);
 });
+
+test('legacy draft pool IDs and private queues survive canonical form alias changes',async()=>{
+ const f=fixture(),s=f.snapshot();
+ s.setupBoard.mons.push({name:'Squawkabilly-B',points:1},{name:'Flabébé',points:1});
+ f.d.prepare('UPDATE league_seasons SET data=? WHERE id=?').run(JSON.stringify(s),S);
+ await f.accepted('queue',{ids:['squawkabillyb','flabb'],previous:[]},V);
+ await f.start();
+ await f.accepted('pick',{team:'alpha',mon:'squawkabillyb'});
+ await f.accepted('pick',{team:'beta',mon:'flabb'});
+ assert.deepEqual((await f.read(V)).body.queue,['squawkabillyb','flabb']);
+ assert.deepEqual((await f.state()).picks.map(x=>x.poolId),['squawkabillyb','flabb']);
+ const stored=f.snapshot();assert.equal(stored.setupDraftRoom.events[0].mon,'squawkabillyb');
+ // A second row spelling the very same exact form would create duplicate
+ // inventory. Reject instead of giving the commissioner a second pick.
+ stored.setupBoard.mons.push({name:'Squawkabilly-Blue',points:1});
+ f.d.prepare('UPDATE league_seasons SET data=? WHERE id=?').run(JSON.stringify(stored),S);
+ assert.equal((await f.state()).available,false);
+});

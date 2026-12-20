@@ -3,7 +3,38 @@
 (()=>{
 'use strict';
 const numeric=x=>typeof x==='number'&&Number.isFinite(x)?x:0;
-const ident=x=>{let id=String(x??'').trim().toLowerCase().replace(/[’']/g,'').replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/[.:_]/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');const regional=id.match(/^(alolan|galarian|hisuian)-(.+)$/);if(regional){const suffix={alolan:'alola',galarian:'galar',hisuian:'hisui'}[regional[1]];if(!regional[2].endsWith('-'+suffix))id=regional[2]+'-'+suffix;}if(/^(?:squawkabilly-?b|squawkabilly-?blue(?:-?plumage)?)$/.test(id))return 'squawkabilly-blue';if(/^squawkabilly-?(?:green)(?:-?plumage)?$/.test(id))return 'squawkabilly';const plumage=id.match(/^squawkabilly-?(yellow|white)(?:-?plumage)?$/);if(plumage)return 'squawkabilly-'+plumage[1];if(/^maushold-(?:four|three)$/.test(id))return 'maushold';if(/^dudunsparce-(?:two|three)-segment$/.test(id))return 'dudunsparce';return id.replace(/^mega-(.+?)(?:-([xyz]))?$/,'$1-mega-$2').replace(/-$/,'').replace(/-mega([xyz])$/,'-mega-$1').replace(/^primal-(kyogre|groudon)$/,'$1-primal');};
+// Keep in sync with worker/lamina-form-identity.mjs (parity tested).
+// Exact, explicitly supported spelling aliases shared by league ownership,
+// replay facts and Discord. No fuzzy matching or learnset-based equivalence.
+const normalizeForm=x=>String(x??'').trim().normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
+function exactFormId(name){
+ let id=normalizeForm(name).replace(/[’']/g,'').replace(/♀/g,'-f').replace(/♂/g,'-m')
+   .replace(/[.:_]/g,'-').replace(/\s+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
+ const regional=id.match(/^(alolan|galarian|hisuian|paldean)-(.+)$/);
+ if(regional){const suffix={alolan:'alola',galarian:'galar',hisuian:'hisui',paldean:'paldea'}[regional[1]];if(!regional[2].endsWith('-'+suffix))id=regional[2]+'-'+suffix;}
+ const pre=id.match(/^mega-(.+?)(?:-([xyz]))?$/);
+ if(pre)id=pre[1]+'-mega'+(pre[2]?'-'+pre[2]:'');
+ const primal=id.match(/^primal-(kyogre|groudon)$/);
+ if(primal)id=primal[1]+'-primal';
+ const ending=id.match(/^(.+)-mega([xyz])$/);
+ if(ending)id=ending[1]+'-mega-'+ending[2];
+ // Whitelisted regional shorthand only, not arbitrary one-letter form names.
+ id=id.replace(/^(darmanitan|slowbro|slowking|weezing|rapidash|moltres|articuno|zapdos|corsola|farfetchd|meowth|stunfisk|yamask|mr-?mime|zigzagoon|linoone|darumaka|ponyta)-g$/,'$1-galar')
+ .replace(/^(qwilfish|samurott|typhlosion|decidueye|zoroark|zorua|braviary|lilligant|avalugg|goodra|sliggoo|growlithe|arcanine|voltorb|electrode|sneasel)-h$/,'$1-hisui')
+ .replace(/^(raichu|ninetales|vulpix|sandslash|sandshrew|muk|grimer|marowak|exeggutor|persian|meowth|geodude|graveler|golem|rattata|raticate|diglett|dugtrio)-a$/,'$1-alola');
+ if(/^(?:squawkabilly-?b|squawkabilly-?blue(?:-?plumage)?)$/.test(id))return 'squawkabilly-blue';
+ if(/^squawkabilly-?green(?:-?plumage)?$/.test(id))return 'squawkabilly';
+ const plumage=id.match(/^squawkabilly-?(yellow|white)(?:-?plumage)?$/);if(plumage)return 'squawkabilly-'+plumage[1];
+ return id;
+}
+function ident(name){
+ const id=exactFormId(name);
+ // Existing stats-only cosmetic grouping; retain distinct catalogue rows
+ // for the draft/FA board, and never merge competitive forms or Megas.
+ if(/^maushold-(?:four|three)$/.test(id))return 'maushold';
+ if(/^dudunsparce-(?:two|three)-segment$/.test(id))return 'dudunsparce';
+ return id;
+}
 const base=x=>x.replace(/-mega(?:-[xyz])?$/,'').replace(/^(kyogre|groudon)-primal$/,'$1');
 const columns=['games','sentInGames','sentOut','kills','deaths','assists','damageDealt','damageTaken','directDamage','indirectDamage','damageHealed','healingProvided'];
 // Use only recorded actual HP changes. Source and recipient rankings are
@@ -1129,5 +1160,5 @@ function render(root,data,u,{analysisOnly=false}={}){
  pageTabs(root,tabs,initial,(body,key)=>{if(key==='hub')hub(body);else if(key==='replays')replays(body);else leaderboardHub(body,key);});
  root.addEventListener('click',e=>{if(!e.target.closest('.section-tab,.stat-hub-link'))return;const bar=root.querySelector('.section-tabs');if(bar&&bar.getBoundingClientRect().top<140)bar.scrollIntoView({block:'start',behavior:'instant'});});
 }
-window.LaminaStatsUI={utilitySummary,utilityRanks,teamUtility,utilityDefinitions,referenceStatusRows,healthOverview,render,profileHistory,profileScouting,battleSourceGroups,rosterUtilisation,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
+window.LaminaStatsUI={formId:ident,utilitySummary,utilityRanks,teamUtility,utilityDefinitions,referenceStatusRows,healthOverview,render,profileHistory,profileScouting,battleSourceGroups,rosterUtilisation,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();

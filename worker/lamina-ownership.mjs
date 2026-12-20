@@ -1,4 +1,5 @@
 import {franchiseColour} from './lamina-colours.mjs';
+import {exactFormKey} from './lamina-form-identity.mjs';
 /**
  * One owner for current-season roster and Free Agency interpretation.
  * Canonical franchise identity comes from D1 league-scoped franchise rows;
@@ -7,16 +8,9 @@ import {franchiseColour} from './lamina-colours.mjs';
  */
 const own = (o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const text = (x,max=140)=> typeof x==='string' && x.trim() && x.trim().length<=max ? x.trim() : null;
-export const ownershipKey = value => {
-  let x=String(value||'').toLowerCase().replace(/♀/g,'-f').replace(/♂/g,'-m').replace(/^primal[ -]+(kyogre|groudon)$/,'$1-primal');
-  // Preserve distinct forms. Support common Showdown Mega spellings without
-  // treating base and Mega species as the same owned Pokémon.
-  x=x.replace(/^mega[ -]+(.+?)[ -]+([xyz])$/,'$1-mega-$2')
-    .replace(/^mega[ -]+(.+)$/,'$1-mega');
-  return x.replace(/[^a-z0-9]/g,'');
-};
+export const ownershipKey = exactFormKey;
 const key=ownershipKey;
-const num = x=>x===null||x===undefined||x===''?null:(Number.isFinite(Number(x)) && Number(x)>=0 && Number(x)<=999 ? Number(x):null);
+const num = x=>((typeof x==='number'||typeof x==='string'&&x.trim()!=='')&&Number.isFinite(Number(x))&&Number(x)>=0&&Number(x)<=999)?Number(x):null;
 
 export function readSeasonSnapshot(raw) {
   const data = typeof raw==='string' ? JSON.parse(raw) : raw;
@@ -117,10 +111,11 @@ export function reconcileOwnership(snapshot,directoryRows=[],{includePool=true}=
  const seenSpecies=new Map();
  for(const team of rosters.teams)for(const mon of team.pokemon){
    const monKey=key(mon.name);
-   if(seenSpecies.has(monKey)&&seenSpecies.get(monKey)!==team.franchiseName)contradictory=true;
+   if(!monKey||seenSpecies.has(monKey))contradictory=true;
    seenSpecies.set(monKey,team.franchiseName);
  }
  const publishedNames=new Set(rosters.teams.map(t=>normalName(t.franchiseName)));
+ if(publishedNames.size!==rosters.teams.length)contradictory=true;
  const missingParticipatingRosters=[...byName.entries()].filter(([n,d])=>d.participation==='participating'&&!publishedNames.has(n)).length;
  const verified=rosters.status==='published'&&unmatched.length===0&&!contradictory&&participationUnrecorded===0&&missingParticipatingRosters===0;
  const visible=rosters.teams.filter(t=>{
