@@ -671,6 +671,7 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
      for(const [k,p] of panels)p.hidden=k!==key;
      if(existed&&key==='discoveries')panel.dispatchEvent(new Event('lamina-discovery-reopen'));
      if(existed&&key==='achievements')panel.dispatchEvent(new Event('lamina-achievements-reopen'));
+     if(existed&&key==='achievement-analytics')panel.dispatchEvent(new Event('lamina-achievement-analytics-reopen'));
    };
    if(!root.isConnected||!panels.size){update();return;}
    void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));
@@ -2622,6 +2623,7 @@ function renderSiteAdmin(root,data){
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
+   else if(tab==='achievement-analytics')renderAchievementAnalytics(body);
    else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);}
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
@@ -2633,6 +2635,12 @@ function renderSiteAdmin(root,data){
    else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.SBL.laminaDesignPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'});}
    else renderSiteAdminOverview(body,data);
  },{navigation:window.LaminaAdminHub.navigation});
+}
+function renderAchievementAnalytics(root){
+ if(!canSiteAdmin())return;
+ const scope=currentScope(),league=s.leagueId,id=s.renderId;
+ const valid=()=>canSiteAdmin()&&currentScope()===scope&&s.renderId===id&&s.view==='site-admin'&&s.subview==='achievement-analytics'&&root.isConnected;
+ window.LaminaAchievementAnalytics.render(root,{league,leagueName:s.leagueName,valid,load:leagueId=>request('/api/pilot/admin/achievement-analytics'+(leagueId?'?league='+encodeURIComponent(leagueId):''))});
 }
 function renderUserAnalytics(root){
  if(!canSiteAdmin())return;

@@ -97,7 +97,7 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
 // The read path only exposes an award while its official stored replay
 // still exists unchanged. A deletion, week correction or reprocess hides
 // stale awards until a fresh verified evaluation replaces the entire set.
-const sourceGate=`(EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data=e.source_data)
+export const sourceGate=`(EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data=e.source_data)
  OR EXISTS(SELECT 1 FROM replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data=e.source_data))
  AND NOT EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data<>e.source_data)
  AND NOT EXISTS(SELECT 1 FROM replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data<>e.source_data)

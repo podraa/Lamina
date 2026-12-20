@@ -7,6 +7,9 @@ const rules=Object.freeze([
  {id:'X04',name:'An Unexpected Guest',description:'Recover the visitor’s calling card during the secret event.',requires:['visitor']},
  {id:'X05',name:'The Founding Collection',description:'Recover all four founding archive artifacts.',requires:['layer','lost-page','anomaly','visitor']}
 ]);
+// Full catalogue is used only by the privileged analytics reader. Public
+// collections continue to reveal definitions only for actually earned claims.
+export const DISCOVERY_ACHIEVEMENTS=Object.freeze(rules.map(({requires,...rule})=>({...rule,secret:true,source:'discovery'})));
 const known=new Set(rules.flatMap(r=>r.requires));
 const empty=()=>({definitions:[],awards:[]});
 export function projectDiscoveryAchievements(rows){
