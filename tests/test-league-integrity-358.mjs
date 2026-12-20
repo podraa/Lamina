@@ -93,3 +93,15 @@ test('setup board uses exact catalogue rows but rejects duplicate aliases',()=>{
  assert.equal(valid.rosters.Alpha[0].name,'Qwilfish-Hisui');assert.equal(valid.rosters.Beta[0].name,'Squawkabilly-B');
  assert.throws(()=>prepareInitialBoard('Qwilfish-H\t5\tAlpha\nHisuian Qwilfish\t5\tBeta',franchises,rules,catalogue),/duplicate/);
 });
+
+test('D1 catalogue fallback preserves literal requested catalogue IDs, not ownership aliases',async()=>{
+ const {catalogueProfiles}=await import('../worker/lamina-catalogue.mjs');
+ const requested=[];
+ const db={prepare(sql){return{bind(...args){return{
+  async first(){return sql.includes('pokemon_catalog_meta')?{version:'v1'}:{available:1};},
+  async all(){requested.push(...args.slice(1));return {results:args.slice(1).map(id=>({id,name:id,types:'["normal"]',stats:'{"hp":50,"atk":50,"def":50,"spa":50,"spd":50,"spe":50}',abilities:'{}',version:'v1'}))};}
+ };},async first(){return {version:'v1'};}};}};
+ const result=await catalogueProfiles(db,['squawkabillyb','squawkabillyblue']);
+ assert.deepEqual(requested,['squawkabillyb','squawkabillyblue']);
+ assert.deepEqual(result.profiles.map(x=>x.id),requested);assert.deepEqual(result.missing,[]);
+});
