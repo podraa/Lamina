@@ -1,11 +1,12 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.355';
+export const WORKSPACE_RELEASE='CP4.356';
 export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
     try{const {expirePresence}=await import('./lamina-presence.mjs');await expirePresence(env.AUTH_DB,event.scheduledTime);}catch{/* Presence cleanup must not interrupt roster activation. */}
     if(new Date(event.scheduledTime).getUTCMinutes()===5){try{const {expireUsage}=await import('./lamina-user-analytics.mjs');await expireUsage(env.AUTH_DB,event.scheduledTime);}catch{/* Optional analytics cleanup cannot interrupt roster activation. */}}
+    if(new Date(event.scheduledTime).getUTCMinutes()%5===0){ctx?.waitUntil?.(import('./lamina-discord-companion.mjs').then(m=>m.pollDiscordCompanion(env)).catch(()=>{}));}
     const {activateDueMovements,rosterWritesEnabled}=await import('./lamina-roster-write.mjs');
     if(!rosterWritesEnabled(env))return;
     const result=await activateDueMovements(env.AUTH_DB,event.scheduledTime);
@@ -194,6 +195,8 @@ export default {
     if(url.pathname==='/api/pilot/admin/infrastructure'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleInfrastructure}=await import('./lamina-infrastructure.mjs');return handleInfrastructure(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/parser-testing'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserTesting}=await import('./lamina-parser-testing.mjs');return handleParserTesting(request,env,ctx,getPilotSession);}
     if(url.pathname==='/api/pilot/admin/parsers'){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleParserAdmin}=await import('./lamina-parser-admin.mjs');return handleParserAdmin(request,env,ctx,getPilotSession);}
+    if(url.pathname==='/api/discord/interactions'){const {handleDiscordInteraction}=await import('./lamina-discord-companion.mjs');return handleDiscordInteraction(request,env,ctx);}
+    if(/^\/api\/pilot\/admin\/discord-companion\/[^/]+$/.test(url.pathname)){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleDiscordCompanion}=await import('./lamina-discord-companion.mjs');return handleDiscordCompanion(request,env,ctx,getPilotSession);}
     if(/^\/api\/pilot\/admin\/discord-mvp\/[^/]+$/.test(url.pathname)){const {getPilotSession}=await import('./lamina-auth.mjs');const {handleDiscordMvp}=await import('./lamina-discord-mvp.mjs');return handleDiscordMvp(request,env,ctx,getPilotSession);}
     if (url.pathname === '/api/pilot/admin/mvp-setup') {
       const { getPilotSession } = await import('./lamina-auth.mjs');
