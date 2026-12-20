@@ -27,7 +27,7 @@ function dashboard(data){
  function paint(){
   list.replaceChildren();
   const q=search.value.trim().toLocaleLowerCase(),matchesName=x=>String(x).toLocaleLowerCase().includes(q),matchesTier=a=>!rarity.value||tier(a)===rarity.value;
-  sort.disabled=mode.value==='member';
+  sort.disabled=mode.value==='member';sort.closest('label').hidden=sort.disabled;
   if(mode.value==='member'){
    for(const m of data.members){
     const awards=m.achievementIds.map(id=>byId.get(id)).filter(Boolean),visible=awards.filter(a=>matchesTier(a)&&(matchesName(m.name)||matchesName(a.name)));

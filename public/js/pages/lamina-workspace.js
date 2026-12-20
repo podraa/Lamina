@@ -495,13 +495,14 @@ function renderAchievementCelebrationPreview(root){
  if(!canSiteAdmin()||!window.LaminaAchievementCelebrations)return;
  const c=card('Achievement celebration preview','Preview each rarity without granting an award or changing a receipt.');
  const pick=el('select');pick.setAttribute('aria-label','Preview achievement rarity');
+ const field=el('label','collection-field');field.append(el('span','small muted','Rarity'),pick);
  for(const [id,name] of Object.entries(window.LaminaAchievementGallery.tiers))if(id!=='unrated')pick.append(new Option(name,id));
- c.panel.append(append(el('div','toolbar'),pick,btn('Preview unlock animation',()=>{if(canSiteAdmin())getCelebrationService().preview(pick.value);},'primary-action')));root.append(c.panel);
+ c.panel.append(append(el('div','collection-preview-controls'),field,btn('Preview unlock animation',()=>{if(canSiteAdmin())getCelebrationService().preview(pick.value);},'primary-action')));root.append(c.panel);
 }
 
 function appendDiscoveryMark(root,place){
  if(!discoveryAllowed())return;
- const scope=currentScope(),wrap=el('div','toolbar'),status=el('span','small muted');
+ const scope=currentScope(),wrap=el('div','archive-mark-row'),status=el('span','small muted');
  status.setAttribute('role','status');
  const mark=btn('◇',async()=>{
   if(mark.disabled||!discoveryAllowed()||currentScope()!==scope)return;
@@ -509,7 +510,7 @@ function appendDiscoveryMark(root,place){
   try{const x=await discoveryRequest(discoveryPath,{action:'inspect',place});if(wrap.isConnected&&currentScope()===scope){status.textContent=x.message||'Nothing unusual here.';if(x.message&&x.message!=='Nothing unusual here.')renderedViews.clear();}}
   catch{if(wrap.isConnected&&currentScope()===scope)status.textContent='Nothing unusual here.';}
   finally{mark.disabled=false;}
- },'small-button');
+ },'small-button archive-inspect-mark');
  mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
  wrap.append(mark,status);root.append(wrap);
 }
@@ -518,13 +519,14 @@ function renderDiscoveries(root){
  const scope=currentScope(),valid=()=>root.isConnected&&currentScope()===scope&&discoveryAllowed();
  const p=card('Discoveries','Follow traces across Lamina. Everything you recover is preserved in your personal museum.');
  const status=el('p','small muted','Opening the archive…');status.setAttribute('role','status');
- const content=el('div'),refresh=btn('Refresh collection',()=>void load());
- p.panel.append(status,content,refresh);root.append(p.panel);let busy=false;
+ const content=el('div','archive-content'),refresh=btn('Refresh collection',()=>void load(),'small-button');
+ p.panel.classList.add('archive-panel');p.panel.append(append(el('div','archive-collection-toolbar'),status,refresh),content);root.append(p.panel);let busy=false;
  function challenge(title,hint,id,endsAt){
-  const c=card(title,hint),input=el('input'),form=el('form','toolbar'),message=el('p','small muted');
+  const c=card(title,hint),input=el('input'),form=el('form','archive-answer'),message=el('p','small muted');
+  c.panel.classList.add('archive-trail');
   input.type='text';input.placeholder='Your answer';input.maxLength=80;input.autocomplete='off';input.setAttribute('aria-label','Answer for '+title);
   message.setAttribute('role','status');
-  const submit=btn('Try answer',()=>{});submit.type='submit';form.append(input,submit);
+  const submit=btn('Try answer',()=>{},'primary-action');submit.type='submit';form.append(input,submit);
   if(endsAt)c.panel.append(el('p','small muted','Closes '+new Date(endsAt).toLocaleString()));
   form.addEventListener('submit',async e=>{
    e.preventDefault();if(submit.disabled||busy||!valid()||!input.value.trim())return;
@@ -539,34 +541,37 @@ function renderDiscoveries(root){
   content.replaceChildren();
   if(!data.ready){status.textContent='The archive is not open yet.';return;}
   status.textContent=data.collection.length?data.collection.length+' '+(data.collection.length===1?'discovery':'discoveries')+' recorded':'Nothing has been recorded yet.';
-  const museum=card('Museum');
-  if(!data.collection.length)museum.panel.append(el('p','muted','Your museum is waiting for its first artifact.'));
-  const marks={layers:'▱ ▱ ▱',anomaly:'◇',page:'▤',visitor:'⋄'};
-  for(const [kind,label] of [['artifact','Archive artifacts'],['event artifact','Secret event artifacts']]){
-   const rewards=data.collection.filter(r=>r.kind===kind);
-   if(!rewards.length)continue;
-   museum.panel.append(el('h4','',label));
-   for(const reward of rewards){
-    const c=card(reward.name);
-    const row=el('div','team-line'),stamp=el('strong','',marks[reward.mark]||'◇');
-    stamp.setAttribute('aria-hidden','true');
-    row.append(stamp,el('span','small muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
-    c.panel.append(row,el('p','',reward.description));museum.panel.append(c.panel);
-   }
-  }
-  content.append(museum.panel);
-  function trace(title,hint){const c=card(title);c.panel.append(el('p','',hint));content.append(c.panel);}
+  const trails=el('div','archive-trails');
+  function trace(title,hint){const c=card(title);c.panel.classList.add('archive-trail');c.panel.append(el('p','',hint));trails.append(c.panel);}
   if(data.trail?.stage===1)trace('A fragment',data.trail.hint);
-  if(data.trail?.stage===2)content.append(challenge('The final fragment',data.trail.hint,'layer'));
-  if(data.event)content.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
+  if(data.trail?.stage===2)trails.append(challenge('The final fragment',data.trail.hint,'layer'));
+  if(data.event)trails.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
   if(data.lostTrail){
-   if(data.lostTrail.stage===3)content.append(challenge('The restored impressions',data.lostTrail.hint,'lost-page'));
+   if(data.lostTrail.stage===3)trails.append(challenge('The restored impressions',data.lostTrail.hint,'lost-page'));
    else trace('An erased reference',data.lostTrail.hint);
   }
   if(data.visitorEvent){
-   if(data.visitorEvent.stage===2)content.append(challenge('The visitor’s message',data.visitorEvent.hint,'visitor',data.visitorEvent.endsAt));
+   if(data.visitorEvent.stage===2)trails.append(challenge('The visitor’s message',data.visitorEvent.hint,'visitor',data.visitorEvent.endsAt));
    else trace('A visitor’s trace',data.visitorEvent.hint);
   }
+  if(trails.childElementCount)content.append(append(el('section','archive-section'),el('h3','','Active traces'),trails));
+  const museum=append(el('section','archive-section'),el('h3','','Museum'));
+  if(!data.collection.length){
+   const empty=el('div','archive-empty'),mark=el('div','archive-artifact-mark');mark.dataset.mark='layers';mark.setAttribute('aria-hidden','true');
+   empty.append(mark,append(el('div'),el('strong','','An empty collection'),el('p','muted','Your museum is waiting for its first artifact.')));museum.append(empty);
+  }
+  for(const [kind,label] of [['artifact','Archive artifacts'],['event artifact','Secret event artifacts']]){
+   const rewards=data.collection.filter(r=>r.kind===kind);
+   if(!rewards.length)continue;
+   const grid=el('div','archive-grid');museum.append(el('h4','archive-group-label',label),grid);
+   for(const reward of rewards){
+    const tile=el('article','archive-artifact'),mark=el('div','archive-artifact-mark'),copy=el('div','archive-artifact-copy');
+    mark.dataset.mark=['layers','anomaly','page','visitor'].includes(reward.mark)?reward.mark:'anomaly';mark.setAttribute('aria-hidden','true');
+    copy.append(el('h4','',reward.name),el('p','',reward.description),el('small','muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
+    tile.append(mark,copy);grid.append(tile);
+   }
+  }
+  content.append(museum);
  }
  async function load(internal=false){
   if((busy&&!internal)||!valid())return;
@@ -583,7 +588,8 @@ function renderDiscoveryEventAdmin(root){
  const p=card('Secret events','Open time-limited discoveries for all Lamina accounts. Events are not announced, and earned artifacts remain permanently owned.');
  const status=el('p','small muted','Checking event state…');status.setAttribute('role','status');
  const scope=currentScope(),valid=()=>canSiteAdmin()&&p.panel.isConnected&&currentScope()===scope&&s.view==='site-admin';
- const events=el('div'),reload=btn('Refresh',()=>void load());
+ const events=el('div','archive-event-grid'),reload=btn('Refresh',()=>void load(),'small-button');
+ p.panel.classList.add('archive-panel');
  let data=null,busy=false;
  function paint(){
   reload.disabled=busy;events.replaceChildren();
@@ -591,11 +597,12 @@ function renderDiscoveryEventAdmin(root){
   status.textContent=data.extendedReady?'':'The extended archive migration is not installed. The Anomaly remains available.';
   const list=data.events||[{id:'anomaly',title:'The Anomaly',hours:72,...data.event}];
   for(const event of list){
-   const item=card(event.title,event.hours+'-hour discovery window');
+   const item=card(event.title,event.hours+'-hour discovery window');item.panel.classList.add('archive-event');item.panel.dataset.active=String(!!event.active);
    const launch=btn('Launch secret event',()=>void change(event,'launch'),'primary-action');
    const stop=btn('Close event',()=>void change(event,'stop'));
    launch.disabled=busy||event.active;stop.disabled=busy||!event.active;
-   item.panel.append(append(el('div','toolbar'),launch,stop),el('p','small muted',event.active?'Active until '+new Date(event.endsAt).toLocaleString():'Inactive'));
+   const state=el('p','archive-event-state',event.active?'Active until '+new Date(event.endsAt).toLocaleString():'Inactive');
+   item.panel.append(state,append(el('div','archive-event-actions'),launch,stop));
    events.append(item.panel);
   }
  }

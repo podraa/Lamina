@@ -60,8 +60,9 @@ function trophyCabinet(data){
  const grid=n('div','lc-trophies');
  for(const trophy of data.trophies){
   const tile=n('article','lc-trophy'+(trophy.earned?' is-earned':''));
+  tile.dataset.kind=trophy.kind;
   const plinth=n('div','lc-trophy-mark');plinth.setAttribute('aria-hidden','true');
-  const badge=n('span','lc-trophy-symbol',trophy.kind==='championship'?'★':'◇');plinth.append(badge);
+  const badge=n('span','lc-trophy-symbol',trophy.kind==='championship'?'★':'◆');plinth.append(badge);
   const text=n('div','lc-trophy-copy');text.append(n('strong','',trophy.name),n('small','lc-muted',trophy.description));
   if(trophy.kind==='milestone'){const track=n('div','lc-progress'),fill=n('div','');fill.style.width=Math.min(100,trophy.value/trophy.target*100)+'%';track.setAttribute('aria-hidden','true');track.append(fill);text.append(track,n('small','lc-muted',fmt(Math.min(trophy.value,trophy.target))+' / '+fmt(trophy.target)));}
   else text.append(n('small','lc-champion','Confirmed title'));
