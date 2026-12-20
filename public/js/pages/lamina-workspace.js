@@ -671,6 +671,7 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
      for(const [k,p] of panels)p.hidden=k!==key;
      if(existed&&key==='discoveries')panel.dispatchEvent(new Event('lamina-discovery-reopen'));
      if(existed&&key==='achievements')panel.dispatchEvent(new Event('lamina-achievements-reopen'));
+     if(existed&&key==='career')panel.dispatchEvent(new Event('lamina-career-reopen'));
      if(existed&&key==='achievement-analytics')panel.dispatchEvent(new Event('lamina-achievement-analytics-reopen'));
    };
    if(!root.isConnected||!panels.size){update();return;}
@@ -737,14 +738,20 @@ function renderTeamPage(root,data){
  }
  if(!shown){childrenEmpty(root,'No participating franchise available','Publish a participating roster to preview a coach layout.');return;}
  const achievementsVisible=shown.achievements?.published===true||canSiteAdmin();
- pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),...(!shown.layoutPreview&&discoveryAllowed()?[['discoveries','Discoveries']]:[]),['mvp','MVP voting']],s.subview,(body,tab)=>{
+ pageTabs(root,[['overview','Roster'],...(achievementsVisible?[['achievements','Achievements']]:[]),...(!shown.layoutPreview?[['career','Career']]:[]),...(!shown.layoutPreview&&discoveryAllowed()?[['discoveries','Discoveries']]:[]),['mvp','MVP voting']],s.subview,(body,tab)=>{
    if(tab==='overview'){renderTeam(body,shown);if(!shown.layoutPreview)appendDiscoveryMark(body,'team');}
    else if(tab==='achievements')renderCoachAchievements(body,shown.achievements);
+   else if(tab==='career'&&!shown.layoutPreview)renderCareer(body);
    else if(tab==='discoveries'&&!shown.layoutPreview)renderDiscoveries(body);
    else if(shown.layoutPreview)childrenEmpty(body,tab==='mvp'?'MVP voting preview':'Account preview','Private ballots and account settings are not available in layout preview. No changes can be submitted.');
    else if(tab==='mvp'){if(shown.mvp)renderMvp(body,shown.mvp,{review:!shown.mvp.viewer?.participating&&shown.mvp.viewer?.leagueAdmin===true});else childrenEmpty(body,'MVP unavailable','Voting data could not be loaded.');}
    else renderSettings(body);
  });
+}
+function renderCareer(root){
+ const league=s.leagueId,scope=currentScope(),id=s.renderId;
+ const valid=()=>root.isConnected&&currentScope()===scope&&s.renderId===id&&s.view==='my-team'&&s.subview==='career'&&(!actualSiteAdmin()||!['coach','spectator'].includes(uiState('my-team').layoutPreview));
+ window.LaminaCareer.render(root,{league,valid,load:()=>request('/api/pilot/career/'+encodeURIComponent(league)),sprite:name=>icon('taken',name)});
 }
 function renderSeasonHistory(root){
  const league=s.leagueId,scope=currentScope(),valid=()=>root.isConnected&&s.leagueId===league&&scope===currentScope()&&s.view==='season';
