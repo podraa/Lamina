@@ -21,3 +21,18 @@ test('missing optional storage fails closed and site admin route rejects unautho
 test('client defaults to existing activity sharing and uses no additional sampling endpoint',()=>{const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');assert.match(js,/const sharingUsage=\(\)=>sharingPresence\(\)/);assert.match(js,/accountKey\('presence-sharing'\),'on'/);assert.doesNotMatch(js,/usageSharing/);assert.match(js,/JSON.stringify\(\{action:'heartbeat',share:true,section,usage,continuous\}\)/);assert.match(js,/sharingUsage\(\)&&!s.userPreview/);});
 
 test('registration discloses usage collection and existing workspace control',()=>{const html=readFileSync(new URL('../public/auth-pilot.html',import.meta.url),'utf8');assert.match(html,/records general page activity and estimated visible time/);assert.match(html,/Usage records are retained for 90 days/);assert.match(html,/turn off activity sharing in the workspace/);});
+
+test('member section breakdowns respect period, league, active membership and duplicate names without exposing identifiers',async()=>{const {db,sql}=fixture();try{
+ sql.exec("UPDATE profiles SET username='Same name' WHERE id='b'; UPDATE profiles SET username='Same name' WHERE id='a'");
+ const insert=sql.prepare("INSERT INTO lamina_usage_daily(league_id,user_id,day,section,samples,entries,seconds) VALUES(?,?,?,?,?,?,?)");
+ for(const row of [['L','a','2026-12-17','stats',3,2,90],['L','a','2026-12-16','stats',2,1,30],['L','a','2026-12-17','prep',2,1,45],['L','a','2026-12-01','season',2,1,60],['other','a','2026-12-17','draft',3,2,90],['L','b','2026-12-17','rosters',2,1,30],['L','b','2026-12-17','site-admin',1,1,0]])insert.run(...row);
+ const week=await readUserAnalytics(db,'L',7,now),month=await readUserAnalytics(db,'L',30,now);
+ assert.deepEqual(week.coaches.map(m=>m.name),['Same name','Same name']);
+ assert.deepEqual(week.coaches[0].sections,[{section:'stats',label:'Statistics',days:2,entries:3,seconds:120},{section:'prep',label:'Match Prep',days:1,entries:1,seconds:45}]);
+ assert.deepEqual(week.coaches[1].sections,[{section:'rosters',label:'Rosters',days:1,entries:1,seconds:30}]);
+ assert.equal(month.coaches[0].sections.find(x=>x.section==='season').seconds,60);
+ assert.deepEqual((await readUserAnalytics(db,'other',7,now)).coaches[0].sections.map(x=>x.section),['draft']);
+ assert.ok(!JSON.stringify(week.coaches).includes('user_id'));
+ sql.exec("UPDATE league_members SET status='removed' WHERE user_id='b' AND league_id='L'");
+ assert.equal((await readUserAnalytics(db,'L',7,now)).coaches.length,1);
+ }finally{sql.close();}});

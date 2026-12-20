@@ -4,6 +4,21 @@
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
 const num=n=>Number(n||0).toLocaleString();
 const duration=s=>{const m=Math.round(Number(s||0)/60);return m>=60?Math.floor(m/60)+'h '+m%60+'m':m+'m';};
+function memberDetail(r){
+ const item=node('details','ua-member-entry'),row=node('summary','ua-member');
+ row.append(node('strong','',r.name),node('span','',num(r.days)+' active days'),node('span','',num(r.entries)+' entries'),node('span','',duration(r.seconds)),node('span','ua-chevron',''));
+ const detail=node('div','ua-member-detail'),sections=Array.isArray(r.sections)?r.sections.slice().sort((a,b)=>Number(b.seconds)-Number(a.seconds)||Number(b.entries)-Number(a.entries)||a.label.localeCompare(b.label)):[];
+ detail.append(node('h4','','Estimated visible time by section'));
+ const total=sections.reduce((sum,x)=>sum+Math.max(0,Number(x.seconds)||0),0);
+ for(const x of sections){const entry=node('div','ua-member-section'),line=node('div','ua-member-section-line'),seconds=Math.max(0,Number(x.seconds)||0),share=total?seconds/total*100:0;
+  line.append(node('strong','',x.label),node('span','ua-member-section-time',(seconds>0&&seconds<60?seconds+'s':duration(seconds))+(total?' · '+Math.round(share)+'%':'')));
+  const track=node('div','ua-track'),fill=node('div','ua-fill');fill.style.width=share+'%';track.setAttribute('aria-hidden','true');track.append(fill);
+  entry.append(line,track,node('small','ua-note',num(x.entries)+' entries · '+num(x.days)+' active days'));detail.append(entry);
+ }
+ if(!sections.length)detail.append(node('p','ua-note','No section breakdown available. Refresh to retry.'));
+ else if(!total)detail.append(node('p','ua-note','Visits were recorded, but there was not enough continuous visible time to estimate durations.'));
+ item.append(row,detail);return item;
+}
 function dashboard(data){
  const root=node('div','ua-dashboard');
  const metrics=node('div','ua-metrics');
@@ -18,8 +33,8 @@ function dashboard(data){
  const pages=node('section','ua-panel');pages.append(node('h3','','Page usage'));const peak=Math.max(1,...data.pages.map(r=>r.entries));
  for(const r of data.pages){const row=node('div','ua-page'),line=node('div','ua-page-line');line.append(node('strong','',r.label),node('span','',num(r.entries)+' entries · '+num(r.users)+' users · '+duration(r.seconds)));const track=node('div','ua-track'),fill=node('div','ua-fill');fill.style.width=(r.entries/peak*100)+'%';track.append(fill);row.append(line,track);pages.append(row);}
  if(!data.pages.length)pages.append(node('p','ua-note','No shared usage recorded for this period.'));root.append(pages);
- const people=node('section','ua-panel');people.append(node('h3','','Member activity'));const list=node('div','ua-members');
- for(const r of data.coaches){const row=node('div','ua-member');row.append(node('strong','',r.name),node('span','',num(r.days)+' active days'),node('span','',num(r.entries)+' entries'),node('span','',duration(r.seconds)));list.append(row);}
+ const people=node('section','ua-panel');people.append(node('h3','','Member activity'),node('p','ua-note','Select a member to see their time by section.'));const list=node('div','ua-members');
+ for(const r of data.coaches)list.append(memberDetail(r));
  if(!data.coaches.length)list.append(node('p','ua-note','No participating members recorded.'));people.append(list);if(data.partial)people.append(node('p','ua-note','Showing the top 200 members by estimated visible time.'));root.append(people);
  return root;
 }
