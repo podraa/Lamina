@@ -1,0 +1,83 @@
+// Server-owned immutable discovery catalogue. Only earned items are serialized.
+const HOUR=3600000;
+const EVENT_DURATION=72*HOUR;
+const REWARDS=Object.freeze({
+ layer:Object.freeze({id:'layer',name:'The Hidden Layer',kind:'artifact',mark:'layers',description:'The first seal of the Lamina archive. Found, never purchased.'}),
+ anomaly:Object.freeze({id:'anomaly',name:'Anomaly imprint',kind:'event artifact',mark:'anomaly',description:'A trace of a fleeting disturbance in the Lamina archive.'})
+});
+const absent=e=>/no such table: lamina_discovery_(claims|progress|attempts|events)/i.test(String(e?.message));
+const first=(db,sql,...values)=>db.prepare(sql).bind(...values).first();
+const all=(db,sql,...values)=>db.prepare(sql).bind(...values).all();
+const run=(db,sql,...values)=>db.prepare(sql).bind(...values).run();
+const changed=r=>Number(r?.meta?.changes||0);
+const answerFor=Object.freeze({layer:'strata',anomaly:'echo'});
+const normalizeAnswer=x=>typeof x==='string'&&x.length<=80?x.trim().toLowerCase().replace(/\s+/g,' '):'';
+const eventRow=db=>first(db,"SELECT generation,starts_at AS startsAt,ends_at AS endsAt FROM lamina_discovery_events WHERE event_id='anomaly'");
+const isActive=(e,now)=>!!e&&e.startsAt<=now&&now<e.endsAt;
+const result=(status,body)=>({status,body});
+const owns=(db,userId,id)=>first(db,'SELECT claimed_at FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?',userId,id);
+
+export async function discoveryState(db,userId,{admin=false,now=Date.now()}={}){
+ try{
+  const [rows,progress,event]=await Promise.all([
+   all(db,'SELECT discovery_id,claimed_at FROM lamina_discovery_claims WHERE user_id=? ORDER BY claimed_at,discovery_id',userId),
+   first(db,'SELECT stage FROM lamina_discovery_progress WHERE user_id=?',userId),eventRow(db)
+  ]);
+  if(!event)return {ready:false,collection:[]};
+  const collection=(rows.results||[]).flatMap(r=>Object.hasOwn(REWARDS,r.discovery_id)?[{...REWARDS[r.discovery_id],claimedAt:r.claimed_at}]:[]);
+  const active=isActive(event,now);
+  if(admin)return {ready:true,event:{...event,active}};
+  const hasLayer=collection.some(r=>r.id==='layer'),hasAnomaly=collection.some(r=>r.id==='anomaly');
+  const stage=Number(progress?.stage||0);
+  return {ready:true,collection,trail:hasLayer?null:stage===2?{stage,hint:'The geological word for layers of rock (plural). Six letters.'}:stage===1?{stage,hint:'The archive remembers more than the score. Look where battles become records.'}:null,
+   event:active&&!hasAnomaly?{endsAt:event.endsAt,hint:'I return without moving, repeat without speaking, and exist only after something else. What am I?'}:null};
+ }catch(e){if(absent(e))return {ready:false,collection:[]};throw e;}
+}
+
+export async function discoveryAction(db,userId,p,now=Date.now()){
+ try{
+  // Migration readiness, even for early actions, fails closed.
+  if(!await eventRow(db))return result(503,{error:'Discovery storage is not installed'});
+  if(p?.action==='inspect'){
+   if(!['home','stats'].includes(p.place))return result(400,{error:'Unknown interaction'});
+   if(await owns(db,userId,'layer'))return result(200,{message:'The seal is already part of your collection.'});
+   if(p.place==='home'){
+    await run(db,'INSERT OR IGNORE INTO lamina_discovery_progress(user_id,stage) VALUES(?,1)',userId);
+    return result(200,{message:'A thin seam opens. The archive remembers more than the score. Look where battles become records.'});
+   }
+   // The second location cannot be collected before the first.
+   await run(db,'UPDATE lamina_discovery_progress SET stage=2 WHERE user_id=? AND stage=1',userId);
+   const stage=await first(db,'SELECT stage FROM lamina_discovery_progress WHERE user_id=?',userId);
+   return result(200,{message:stage?.stage===2?'A second fragment: the geological word for layers of rock (plural). Six letters. Return to your collection.':'Nothing unusual here.'});
+  }
+  if(p?.action!=='solve'||typeof p?.id!=='string'||!Object.hasOwn(answerFor,p.id)||!normalizeAnswer(p?.answer))return result(400,{error:'Invalid discovery action'});
+  const id=p.id;
+  if(await owns(db,userId,id))return result(200,{saved:true,alreadyOwned:true});
+  if(id==='layer'&&(await first(db,'SELECT stage FROM lamina_discovery_progress WHERE user_id=?',userId))?.stage!==2)return result(409,{error:'The trail is incomplete'});
+  if(id==='anomaly'&&!isActive(await eventRow(db),now))return result(409,{error:'The disturbance has passed'});
+  const hour=Math.floor(now/HOUR);
+  const limit=await run(db,`INSERT INTO lamina_discovery_attempts(user_id,discovery_id,hour,attempts) VALUES(?,?,?,1)
+   ON CONFLICT(user_id,discovery_id) DO UPDATE SET hour=excluded.hour,attempts=CASE WHEN hour=excluded.hour THEN attempts+1 ELSE 1 END
+   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5)`,userId,id,hour);
+  if(!changed(limit))return result(429,{error:'The archive is quiet for now. Try again later.'});
+  if(normalizeAnswer(p.answer)!==answerFor[id])return result(422,{error:'That does not seem to fit. Look at the clue again.'});
+  // Eligibility is checked again in the INSERT, atomically with ownership.
+  if(id==='layer')await run(db,`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
+   SELECT ?,'layer',? WHERE EXISTS(SELECT 1 FROM lamina_discovery_progress WHERE user_id=? AND stage=2)`,userId,now,userId);
+  else await run(db,`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
+   SELECT ?,'anomaly',? WHERE EXISTS(SELECT 1 FROM lamina_discovery_events WHERE event_id='anomaly' AND starts_at<=? AND ends_at>?)`,userId,now,now,now);
+  if(!await owns(db,userId,id))return result(409,{error:'The discovery is no longer available'});
+  return result(200,{saved:true});
+ }catch(e){if(absent(e))return result(503,{error:'Discovery storage is not installed'});throw e;}
+}
+
+export async function changeDiscoveryEvent(db,p,now=Date.now()){
+ if(!p||p.confirm!==true||!['launch','stop'].includes(p.action)||!Number.isSafeInteger(p.generation)||p.generation<0)return result(400,{error:'Explicit confirmation and current event generation required'});
+ try{
+  const sql=p.action==='launch'
+   ?"UPDATE lamina_discovery_events SET generation=generation+1,starts_at=?,ends_at=? WHERE event_id='anomaly' AND generation=? AND ends_at<=?"
+   :"UPDATE lamina_discovery_events SET ends_at=? WHERE event_id='anomaly' AND generation=? AND starts_at<=? AND ends_at>?";
+  const values=p.action==='launch'?[now,now+EVENT_DURATION,p.generation,now]:[now,p.generation,now,now];
+  return changed(await run(db,sql,...values))===1?result(200,{saved:true}):result(409,{error:'Event changed or is not eligible. Refresh and try again.'});
+ }catch(e){if(absent(e))return result(503,{error:'Discovery storage is not installed'});throw e;}
+}
