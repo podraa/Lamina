@@ -21,7 +21,7 @@
     trade.type='text';trade.inputMode='numeric';trade.placeholder='Discord channel ID';trade.value=c.tradeChannelId||'';trade.autocomplete='off';
     const label=el('label','Trade talks channel ID');label.append(trade);form.append(label);
     function toggle(text,on){const l=el('label',null,'discord-companion-toggle'),i=el('input');i.type='checkbox';i.checked=!!on;l.append(i,el('span',text));form.append(l);return i;}
-    const replays=toggle('Detect new Showdown replays',c.replayEnabled),trades=toggle('Detect trade and Free Agency requests',c.tradeEnabled),commands=toggle('Enable /stats and /coach in this Discord server',c.commandsEnabled);
+    const replays=toggle('Detect new Showdown replays',c.replayEnabled),trades=toggle('Detect trade and Free Agency requests',c.tradeEnabled),commands=toggle('Enable /stats, /coach and /team in this Discord server',c.commandsEnabled);
     const save=button('Save bot settings',async()=>{
      if(!confirm('Save these Discord automation settings for this league?'))return;
      save.disabled=true;status.textContent='Saving…';
