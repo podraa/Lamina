@@ -41,7 +41,7 @@ async function discordGet(env,path,stage,fetcher=nativeFetch){
 }
 export function parseMvpVote(text){
  if(typeof text!=='string'||text.length>400||/https?:\/\/|<@|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/i.test(text))return null;
- const s=text.trim().replace(/\r\n/g,'\n');
+ const s=text.trim().replace(/\r\n/g,'\n').replace(/\*\*([^*\n]{1,100})\*\*/g,'$1').replace(/^(?:MVP(?:s| votes?| voting)?|Votes?)\s*[:\-]?\s*\n/i,'').replace(/(^|\s)([321])\s+(?:points?|pts?)\b\s*[:.\-]?\s*/gi,'$1$2 ');
  // Strict 3/2/1 order. Preserve unrecognised names for human review.
  const match=s.match(/^3(?:\s*[.:-]\s*|\s+)([\s\S]+?)(?:\s+[-,;]?\s*|\s*[-,;]\s*)2(?:\s*[.:-]\s*|\s+)([\s\S]+?)(?:\s+[-,;]?\s*|\s*[-,;]\s*)1(?:\s*[.:-]\s*|\s+)([\s\S]+)$/);
  if(!match)return null;

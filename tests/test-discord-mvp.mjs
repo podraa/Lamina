@@ -18,6 +18,7 @@ test('all screenshot ballot formats parse without guessing aliases',()=>{
   ['3: Gren\n2: QuaQ\n1: Tapu Lele’s Psychic Terrain',['Gren','QuaQ','Tapu Lele’s Psychic Terrain']],
   ['3 Skele 2 Corv 1 Arctozolt',['Skele','Corv','Arctozolt']]
  ];
+ cases.push(['MVPs:\n**3** - Zapdos\n**2 points** - Charizard Y\n1 pt - Gastrodon',['Zapdos','Charizard Y','Gastrodon']]);
  for(const [text,picks] of cases)assert.deepEqual(parseMvpVote(text),picks,text);
  for(const text of ['agreed','3 Pikachu 2 Pikachu 1 Raichu','3 x 2 y','3 a 2 b 1 https://example.test','2 x 3 y 1 z'])assert.equal(parseMvpVote(text),null);
 });
@@ -206,6 +207,9 @@ test('Discord aliases resolve only unique coaches and canonical brought Pokémon
  assert.equal(suggestPokemon('Gren', ['Greninja','Greninja-Ash']),'');
  assert.equal(suggestPokemon('Charizard', ['Charizard-Mega-X','Charizard-Mega-Y']),'');
  assert.equal(suggestPokemon('SamG',match.candidates),'');
+ assert.equal(suggestPokemon('Quaq',['Quaquaval','Quagsire']),'Quaquaval');
+ assert.equal(suggestPokemon('Tapu Lele’s Psychic Terrain',['Tapu Lele','Tapu Fini']),'Tapu Lele');
+ assert.equal(suggestPokemon('Tapu Lele’s Psychic Terrain',['Tapu Fini']),'');
  const repeated=proposeBallot({...v,picks:['Zapdos','zap','Gastrodon']},match);
  assert.equal(repeated.complete,false);assert.deepEqual(repeated.picks,['','','Gastrodon']);
 });

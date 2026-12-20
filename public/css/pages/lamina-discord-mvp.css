@@ -30,7 +30,7 @@
 .discord-mvp-connection .discord-mvp-thread-review .mvp-private-slot{min-width:0;overflow-wrap:anywhere}
 @media(max-width:620px){.discord-mvp-connection .discord-mvp-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.discord-mvp-connection .discord-mvp-actions button:last-child{grid-column:auto}.discord-mvp-connection .discord-mvp-report-filters{grid-template-columns:minmax(0,1fr)}}
 .discord-mvp-connection .discord-mvp-report>summary{font-weight:700;cursor:pointer}
-.discord-mvp-connection .discord-mvp-report:not([open])>:not(summary){display:none}
+.discord-mvp-connection details.discord-mvp-report:not([open])>:not(summary){display:none}
 .mvp-discord-quick-action{margin:0 0 10px;display:flex;justify-content:flex-end}
 .mvp-discord-quick-action[hidden]{display:none}
 .discord-mvp-connection .discord-mvp-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
@@ -42,3 +42,33 @@
 .discord-mvp-connection .discord-mvp-followup-row[data-status=found],.discord-mvp-connection .discord-mvp-prepared-note{border-left:3px solid #279873}
 .discord-mvp-connection .discord-mvp-prepared-note{margin:0;padding:6px 10px;font-size:.82rem;font-weight:650;background:var(--surface-2)}
 @media(max-width:620px){.mvp-discord-quick-action>.primary-action{width:100%}.discord-mvp-connection .discord-mvp-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Action-first review queue. All pages keep the same review state. */
+.discord-mvp-connection [hidden],.mvp-admin-content>[hidden]{display:none!important}
+.discord-mvp-connection .discord-mvp-scan-summary,.discord-mvp-connection .discord-mvp-review-list{display:grid;gap:10px;min-width:0}
+.discord-mvp-connection .discord-mvp-review-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:5px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);min-width:0}
+.discord-mvp-connection .discord-mvp-review-nav button{min-width:0;white-space:normal;min-height:44px;padding:8px 5px;text-align:center;line-height:1.25}
+.discord-mvp-connection .discord-mvp-review-nav button[aria-pressed=true]{background:var(--ink);color:var(--surface);border-color:var(--ink);font-weight:700}
+.discord-mvp-connection .discord-mvp-connection-details{border:1px solid var(--line);border-radius:10px;padding:12px}
+.discord-mvp-connection .discord-mvp-connection-details>summary{font-weight:650;cursor:pointer}
+.discord-mvp-connection .discord-mvp-connection-details:not([open])>:not(summary){display:none}
+.discord-mvp-connection .discord-mvp-candidate{padding:14px;background:var(--surface);gap:10px}
+.discord-mvp-connection .discord-mvp-fixture-label{font-size:.87rem;letter-spacing:.015em;color:var(--muted)}
+.discord-mvp-connection .discord-mvp-candidate>.mvp-private-slot{padding:0;border:0;background:transparent;box-shadow:none}
+.discord-mvp-connection .discord-mvp-candidate .discord-mvp-ballot-fields{margin:8px 0 0}
+.discord-mvp-connection .discord-mvp-pick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
+.discord-mvp-connection .discord-mvp-pick-grid label{display:grid;gap:5px;min-width:0;font-size:.83rem;font-weight:650;align-content:start}
+.discord-mvp-connection .discord-mvp-ballot-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px}
+.discord-mvp-connection .discord-mvp-ballot-actions button{min-height:44px;white-space:normal;min-width:0}
+.discord-mvp-connection .discord-mvp-ballot-feedback,.discord-mvp-connection .discord-mvp-ballot-reason{margin:0;font-size:.85rem}
+.discord-mvp-connection .discord-mvp-ballot-feedback:empty,.discord-mvp-connection .discord-mvp-ballot-reason:empty{display:none}
+.discord-mvp-connection .discord-mvp-ballot-feedback:not(:empty){padding:8px;border-radius:8px;background:var(--surface-2)}
+.discord-mvp-connection .discord-mvp-candidate[data-saved=true]{border-left:3px solid var(--green)}
+.discord-mvp-connection .discord-mvp-candidate[data-saved=true] .discord-mvp-ballot-feedback{color:var(--green);font-weight:650}
+.discord-mvp-connection .discord-mvp-candidate>a{justify-self:start}
+.discord-mvp-connection .discord-mvp-blocked>section,.discord-mvp-connection .discord-mvp-blocked>.discord-mvp-error,.discord-mvp-connection .discord-mvp-blocked>p{margin:0 8px 8px}
+@media(max-width:620px){
+ .discord-mvp-connection .discord-mvp-review-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .discord-mvp-connection .discord-mvp-pick-grid{grid-template-columns:minmax(0,1fr)}
+ .discord-mvp-connection .discord-mvp-review-toolbar>button{width:100%}
+}

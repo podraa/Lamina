@@ -24,7 +24,7 @@ export function suggestCoach(vote,slots){
 // Explicit common form nicknames. Match the actual brought Pokémon list,
 // never assign a species absent from the replay.
 const formAliases={
- darmg:'Darmanitan-Galar',gdarm:'Darmanitan-Galar',galariandarmanitan:'Darmanitan-Galar',
+ quaq:'Quaquaval',incin:'Incineroar',skele:'Skeledirge',gouging:'Gouging Fire',darmg:'Darmanitan-Galar',gdarm:'Darmanitan-Galar',galariandarmanitan:'Darmanitan-Galar',
  landot:'Landorus-Therian',landoi:'Landorus-Incarnate',tornt:'Tornadus-Therian',
  thundyt:'Thundurus-Therian',rotomw:'Rotom-Wash',rotomh:'Rotom-Heat',
  samurotth:'Samurott-Hisui',hsamurott:'Samurott-Hisui',hisuiansamurott:'Samurott-Hisui'
@@ -35,6 +35,7 @@ export function suggestPokemon(raw,candidates){
  const unique=rows=>rows.length===1?rows[0]:'';
  const exact=candidates.filter(n=>normalizedCandidate(n)===key||normalizedCandidate(n).replace('mega','')===key);
  if(exact.length)return unique(exact);
+ const possessive=String(raw).match(/^(.+?)[’']s\s+Psychic Terrain$/i);if(possessive){const rows=candidates.filter(n=>norm(n)===norm(possessive[1])&&norm(n)==='tapulele');if(rows.length)return unique(rows);}
  if(formAliases[key]){const alias=norm(formAliases[key]);const rows=candidates.filter(n=>norm(n)===alias);return unique(rows);}
  if(key.length>=3){const rows=candidates.filter(n=>norm(n).startsWith(key));if(rows.length)return unique(rows);}
  return '';
