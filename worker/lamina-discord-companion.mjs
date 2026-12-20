@@ -237,7 +237,7 @@ async function commandText(db,c,p){
   return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,...(/^[a-z0-9-]{1,80}$/.test(sprite)?{thumbnail:{url:'https://play.pokemonshowdown.com/sprites/gen5/'+sprite+'.png'}}:{}),fields:[
    {name:'Appearances',value:String(games),inline:true},{name:'KOs',value:String(kills),inline:true},{name:'Deaths',value:String(deaths),inline:true},
    {name:'Assists',value:String(assists),inline:true}],
-   footer:{text:raw.partial||facts.status==='partial'||facts.truncated?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
+   footer:{text:facts.truncated||raw.limited?'Lamina · Limited results. See website for details.':'Lamina · Recorded season statistics'},url:'https://laminaapp.org'};
 
  }
  if(['coach','team','standings'].includes(p.data.name)){
@@ -261,7 +261,7 @@ async function commandText(db,c,p){
   const embedColour=typeof colour==='string'&&/^#[0-9a-f]{6}$/i.test(colour)?parseInt(colour.slice(1),16):0x648bc1;
   return {title:safeText(p.data.name==='team'?coach.franchiseName:coach.coachName||coach.franchiseName).slice(0,256),description:(header+'\n'+safeText(p.data.name==='team'?coach.coachName||coach.franchiseName:coach.franchiseName)).slice(0,4096),color:embedColour,fields:[
    {name:'Record',value:standing.wins+'–'+standing.losses,inline:true},...(p.data.name==='team'?[{name:'Conference standing',value:'#'+standing.rank,inline:true},{name:'Differential',value:String(standing.differential),inline:true}]:[{name:'Recent form',value:standing.recent?.join(' ')||'No completed games',inline:true}])],
-   footer:{text:raw.partial?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
+   footer:{text:'Lamina · Recorded season results'},url:'https://laminaapp.org'};
 
  }
  return 'Unknown command.';
