@@ -225,7 +225,13 @@ async function commandText(db,c,p){
   if(!hits.length)return header+'\nNo recorded statistics for that exact Pokémon form.';
   if(new Set(hits.map(r=>r.formId)).size!==1)return 'Several forms match. Enter the exact form name.';
   const sum=key=>hits.reduce((n,r)=>n+(Number(r[key])||0),0);
-  return header+'\n**'+safeText(hits[0].species)+'**\nAppearances: '+sum('games')+' | KOs: '+sum('kills')+' | Deaths: '+sum('deaths')+' | Assists: '+sum('assists')+'\n'+hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n')+(raw.partial||facts.status==='partial'||facts.truncated?'\nSome replay evidence is incomplete.':'');
+  const games=sum('games'),kills=sum('kills'),deaths=sum('deaths'),assists=sum('assists');
+  return {title:safeText(hits[0].species).slice(0,256),description:header.slice(0,4096),color:0x648bc1,fields:[
+   {name:'Appearances',value:String(games),inline:true},{name:'KOs',value:String(kills),inline:true},{name:'Deaths',value:String(deaths),inline:true},
+   {name:'Assists',value:String(assists),inline:true},{name:'KOs per game',value:games?(kills/games).toFixed(2):'—',inline:true},{name:'K/D ratio',value:deaths?(kills/deaths).toFixed(2):'—',inline:true},
+   {name:'Franchise breakdown',value:hits.slice(0,8).map(x=>safeText(x.franchiseName)+': '+x.games+' appearances, '+x.kills+'–'+x.deaths+' K/D').join('\n').slice(0,1024)}],
+   footer:{text:raw.partial||facts.status==='partial'||facts.truncated?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
+
  }
  if(p.data.name==='coach'){
   const [{projectLadder},{projectPublishedFixtures}]=await Promise.all([import('./lamina-ladder.mjs'),import('./lamina-fixtures.mjs')]);
@@ -240,7 +246,10 @@ async function commandText(db,c,p){
   const coach=matches[0],ladder=projectLadder(season.data,projectPublishedFixtures(season.data),people,rows,raw.aliases);
   const standing=ladder.groups.flatMap(g=>g.standings).find(t=>t.team===coach.franchiseName);
   if(!standing)return 'No verified standings for that coach.';
-  return header+'\n**'+safeText(coach.coachName||coach.franchiseName)+'** · '+safeText(coach.franchiseName)+'\nRecord: '+standing.wins+'–'+standing.losses+' | Win rate: '+(standing.winPercent==null?'—':standing.winPercent+'%')+' | Differential: '+standing.differential+(raw.partial?'\nSome replay evidence is incomplete.':'');
+  return {title:safeText(coach.coachName||coach.franchiseName).slice(0,256),description:(header+'\n'+safeText(coach.franchiseName)).slice(0,4096),color:0x648bc1,fields:[
+   {name:'Record',value:standing.wins+'–'+standing.losses,inline:true},{name:'Win rate',value:standing.winPercent==null?'—':standing.winPercent+'%',inline:true},{name:'Differential',value:String(standing.differential),inline:true}],
+   footer:{text:raw.partial?'Lamina · Some replay evidence is incomplete.':'Lamina · Current season'},url:'https://laminaapp.org'};
+
  }
  return 'Unknown command.';
 }
@@ -257,7 +266,7 @@ export async function handleDiscordInteraction(request,env,ctx){
  if(p.type!==2||!c||!['stats','coach'].includes(p.data?.name)||!snow.test(p.id)||!p.member?.user?.id||typeof p.token!=='string'||!/^[A-Za-z0-9._-]{10,300}$/.test(p.token))return json(200,{type:4,data:{content:'This command is not enabled for this server.',flags:64,allowed_mentions:{parse:[]}}});
  ctx.waitUntil((async()=>{
   let content;try{content=await commandText(env.AUTH_DB,c,p);}catch{content='Unable to calculate verified league statistics right now. Try again later.';}
-  try{await discord(env,'/webhooks/'+p.application_id+'/'+p.token+'/messages/@original',{method:'PATCH',auth:false,body:{content:content.slice(0,1900),allowed_mentions:{parse:[]}}});}catch{/* Do not log interaction tokens or private request details. */}
+  try{await discord(env,'/webhooks/'+p.application_id+'/'+p.token+'/messages/@original',{method:'PATCH',auth:false,body:{...(typeof content==='string'?{content:content.slice(0,1900)}:{content:'',embeds:[content]}),allowed_mentions:{parse:[]}}});}catch{/* Do not log interaction tokens or private request details. */}
  })());
  return json(200,{type:5});
 }
