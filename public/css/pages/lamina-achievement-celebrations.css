@@ -1,0 +1,50 @@
+/* A restrained, rarity-scaled unlock reveal using the active workspace theme. */
+.lamina-unlock{
+ --unlock-accent:#d34d56;--unlock-intro:380ms;--unlock-emblem:500ms;
+ position:fixed;z-index:850;top:88px;right:24px;width:min(420px,calc(100vw - 48px));
+ display:grid;grid-template-columns:78px minmax(0,1fr);gap:14px;padding:16px;
+ border:1px solid var(--line);border-top:3px solid var(--unlock-accent);border-radius:14px;
+ background:var(--surface);color:var(--ink);box-shadow:0 10px 35px #0003;
+ isolation:isolate;overflow:hidden;animation:unlock-arrive var(--unlock-intro) cubic-bezier(.16,.8,.25,1) both;
+}
+.lamina-unlock[data-tier=unrated]{--unlock-accent:#87909e}
+.lamina-unlock[data-tier=great]{--unlock-accent:#4c8ae0;--unlock-intro:480ms;--unlock-emblem:680ms}
+.lamina-unlock[data-tier=ultra]{--unlock-accent:#d8b54f;--unlock-intro:560ms;--unlock-emblem:900ms}
+.lamina-unlock[data-tier=master]{--unlock-accent:#9866ce;--unlock-intro:650ms;--unlock-emblem:1100ms}
+.lamina-unlock[data-tier=cherish]{--unlock-accent:#d54d67;--unlock-intro:650ms;--unlock-emblem:1100ms}
+.lamina-unlock-visual{position:relative;height:78px;display:grid;place-items:center;align-self:start;isolation:isolate}
+.lamina-unlock-visual .lag-ball{width:54px;height:54px;z-index:2;animation:unlock-stamp var(--unlock-emblem) cubic-bezier(.2,.85,.27,1) both}
+.lamina-unlock-ring{position:absolute;inset:5px;border:1px solid var(--unlock-accent);border-radius:50%;opacity:0;pointer-events:none}
+.lamina-unlock-ring.second{inset:0;display:none}
+.lamina-unlock[data-tier=great] .lamina-unlock-ring{animation:unlock-ripple 850ms 120ms ease-out both}
+.lamina-unlock[data-tier=ultra] .lamina-unlock-ring,.lamina-unlock[data-tier=master] .lamina-unlock-ring{animation:unlock-ripple 1150ms 150ms ease-out both}
+.lamina-unlock[data-tier=ultra] .lamina-unlock-ring.second,.lamina-unlock[data-tier=master] .lamina-unlock-ring.second{display:block;animation:unlock-ripple 1300ms 370ms ease-out both}
+.lamina-unlock[data-tier=master]::after,.lamina-unlock[data-tier=ultra]::after,.lamina-unlock[data-tier=cherish]::after{content:'';position:absolute;z-index:-1;inset:0;background:linear-gradient(116deg,transparent 25%,color-mix(in srgb,var(--unlock-accent) 17%,transparent) 50%,transparent 75%);transform:translateX(-120%);animation:unlock-sweep 1350ms 130ms ease-out both;pointer-events:none}
+.lamina-unlock[data-tier=master] .lamina-unlock-visual .lag-ball{animation:unlock-master var(--unlock-emblem) cubic-bezier(.12,.76,.22,1) both}
+.lamina-unlock[data-tier=cherish] .lamina-unlock-ring{border-radius:8px;animation:unlock-seal 1250ms 120ms ease-out both}
+.lamina-unlock[data-tier=cherish] .lamina-unlock-ring.second{display:block;animation:unlock-seal 1450ms 310ms ease-out both}
+.lamina-unlock-content,.lamina-unlock-live{min-width:0;display:grid;gap:5px}
+.lamina-unlock-kicker{margin:0;font-weight:750;color:var(--muted);font-size:.72rem;letter-spacing:.09em;text-transform:uppercase}
+.lamina-unlock-name{font-size:1.13rem;line-height:1.25;overflow-wrap:anywhere}
+.lamina-unlock-rarity{font-size:.78rem;font-weight:700;color:var(--ink)}
+.lamina-unlock-description,.lamina-unlock-extra{margin:2px 0;font-size:.83rem;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+.lamina-unlock-extra{border-top:1px solid var(--line);padding-top:6px}
+.lamina-unlock-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.lamina-unlock-actions button{font:inherit;font-size:.79rem;font-weight:650;padding:6px 10px;border:1px solid var(--line);border-radius:7px;color:var(--ink);background:var(--surface-2);cursor:pointer}
+.lamina-unlock-actions .lamina-unlock-open{border-color:var(--unlock-accent)}
+.lamina-unlock-actions button:focus-visible{outline:2px solid var(--unlock-accent);outline-offset:2px}
+@keyframes unlock-arrive{from{transform:translateY(-10px) scale(.97);opacity:0}to{transform:none;opacity:1}}
+@keyframes unlock-stamp{0%{transform:scale(.55) rotate(-18deg);opacity:0}65%{transform:scale(1.09) rotate(4deg);opacity:1}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes unlock-ripple{0%{transform:scale(.55);opacity:0}30%{opacity:.65}100%{transform:scale(1.24);opacity:0}}
+@keyframes unlock-sweep{0%{transform:translateX(-120%)}100%{transform:translateX(120%)}}
+@keyframes unlock-master{0%{transform:scale(.35) rotate(-70deg);opacity:0}58%{transform:scale(1.13) rotate(8deg);opacity:1}100%{transform:none;opacity:1}}
+@keyframes unlock-seal{0%{transform:scale(.48) rotate(15deg);opacity:0}35%{opacity:.7}100%{transform:scale(1.08) rotate(45deg);opacity:0}}
+@media(max-width:640px){
+ .lamina-unlock{top:auto;right:12px;left:12px;bottom:calc(82px + env(safe-area-inset-bottom,0px));width:auto;max-width:480px;margin-inline:auto;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:12px}
+ .lamina-unlock-visual{height:64px}
+ .lamina-unlock-visual .lag-ball{width:47px;height:47px}
+}
+@media(prefers-reduced-motion:reduce){
+ .lamina-unlock,.lamina-unlock-visual .lag-ball,.lamina-unlock .lamina-unlock-ring,.lamina-unlock::after{animation:none!important;transform:none!important}
+ .lamina-unlock .lamina-unlock-ring,.lamina-unlock::after{display:none!important}
+}

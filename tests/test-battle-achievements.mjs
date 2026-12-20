@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {deriveVerifiedDurationAwards,publicReplayId,readCoachAwards,readPlayerAchievementCollection} from '../worker/lamina-battle-achievements.mjs';
+import {deriveVerifiedDurationAwards,publicReplayId,readCoachAwards,readPlayerAchievementCollection,readCelebrationEligibility} from '../worker/lamina-battle-achievements.mjs';
 const parsed={players:{p1:'A',p2:'B'},winner:'A',teamRoster:{p2:['Pikachu']},mons:{x:{side:'p2',species:'Pikachu',deaths:1}}};
 const log='|gametype|singles\n|player|p1|A\n|player|p2|B\n|turn|1\n|faint|p2a: Pikachu\n|win|A';
 const input={leagueId:'league',id:'gen9-test-123',parsed,log,coaches:{p1:'account:old',p2:'account:new'}};
@@ -50,6 +50,10 @@ test('ledger reads are coach and league scoped; corrections and fixture deletion
   const projected=await readPlayerAchievementCollection(db,'league','old');
   assert.deepEqual(projected.awards.map(a=>a.achievementId),['G04']);
   assert.ok(!projected.definitions.some(r=>r.id==='S22'));
+  const original=await readCelebrationEligibility(db,'league','old');
+  assert.deepEqual(original.awards.map(a=>a.achievementId),['G04']);
+  assert.deepEqual(original.definitions.map(d=>d.id),['G04']);
+  assert.equal((await readCelebrationEligibility(db,'league','new')).awards.length,0);
   // The season in which live awards were introduced may eventually close.
   sqlite.exec("UPDATE league_seasons SET status='archived'");
   assert.equal((await readPlayerAchievementCollection(db,'league','old')).awards.length,1);
@@ -57,6 +61,7 @@ test('ledger reads are coach and league scoped; corrections and fixture deletion
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM historical_battle_achievement_evaluations').get().n,1);
   sqlite.exec("UPDATE league_replays SET replay_data='changed'");
   assert.equal(await count('league','old'),0);
+  assert.equal((await readCelebrationEligibility(db,'league','old')).awards.length,0);
   sqlite.exec("UPDATE league_replays SET replay_data='original'");
   assert.equal(await count('league','old'),1);
   sqlite.prepare('UPDATE league_seasons SET data=?').run(JSON.stringify({settings:{fixture:{rounds:[]}}}));
@@ -69,6 +74,9 @@ test('ledger reads are coach and league scoped; corrections and fixture deletion
   const archive=await readPlayerAchievementCollection(db,'league','old');
   assert.deepEqual(archive.awards.map(a=>a.achievementId),['X01']);
   assert.equal(archive.definitions.find(r=>r.id==='X01').source,'discovery');
+  const celebrations=await readCelebrationEligibility(db,'league','old');
+  assert.deepEqual(celebrations.awards.map(a=>a.achievementId),['X01']);
+  assert.equal(celebrations.definitions.find(d=>d.id==='X01').source,'discovery');
   assert.ok(!archive.definitions.some(r=>r.id==='X02'));
   assert.deepEqual((await readPlayerAchievementCollection(db,'other','old')).awards.map(a=>a.achievementId),['X01']);
   assert.equal((await readPlayerAchievementCollection(db,'league','new')).awards.length,0);

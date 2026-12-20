@@ -103,7 +103,7 @@ function updateAdminNav(){
 
 function toggleUserPreview(){
  if(!s.userPreview&&!actualSiteAdmin()&&!actualLeagueAdmin())return;
- transitions.cancel();s.userPreview=!s.userPreview;s.renderId++;s.data={};readCache.clear();renderedViews.clear();
+ transitions.cancel();celebrationService?.clear();s.userPreview=!s.userPreview;s.renderId++;s.data={};readCache.clear();renderedViews.clear();
  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
  const root=$('viewRoot');root.replaceChildren();root.dataset.view='';root.dataset.league='';updateAdminNav();
  setView('my-team');
@@ -322,6 +322,7 @@ function loading(root){
  const p=card('Loading current league data…');for(let i=0;i<4;i++)p.panel.append(el('div','loading-placeholder'));root.append(p.panel);
 }
 async function refreshView(force=false){
+ void checkAchievementCelebrations(force);
  transitions.cancel();
  const id=++s.renderId,view=s.view,root=$('viewRoot'),league=s.leagueId,owner=s.data;
  const valid=()=>id===s.renderId&&view===s.view&&league===s.leagueId&&owner===s.data;
@@ -454,6 +455,50 @@ async function discoveryRequest(path,payload){
  const data=await r.json();if(!r.ok)throw Error(data.error||'Discovery unavailable');return data;
 }
 function discoveryAllowed(){return !s.userPreview&&!!s.profile?.accountId;}
+// Poll only the signed-in, real workspace while visible. The server consumes
+// account/league receipts atomically; the client never invents an award.
+let celebrationService=null,celebrationBusy=false,celebrationPending=false,celebrationLast=new Map();
+function celebrationAllowed(){
+ return discoveryAllowed()&&!!s.leagueId&&document.visibilityState==='visible'&&s.view!=='draft-room'&&
+  !(s.view==='my-team'&&actualSiteAdmin()&&['coach','spectator'].includes(uiState('my-team').layoutPreview));
+}
+function getCelebrationService(){
+ if(!celebrationService)celebrationService=window.LaminaAchievementCelebrations.create({
+  rarity:window.LaminaAchievementGallery.rarity,tiers:window.LaminaAchievementGallery.tiers,
+  valid:()=>celebrationAllowed(),
+  onOpen:scope=>{
+   if(currentScope()!==scope||!celebrationAllowed())return;
+   const state=uiState('my-team');state.layoutPreview='actual';state.tab='achievements';setView('my-team');
+  }
+ });
+ return celebrationService;
+}
+async function checkAchievementCelebrations(force=false){
+ if(!celebrationAllowed()||!window.LaminaAchievementCelebrations)return;
+ if(celebrationBusy){if(force)celebrationPending=true;return;}
+ const scope=currentScope(),league=s.leagueId,now=Date.now();
+ if(!force&&now-(celebrationLast.get(scope)||0)<90000)return;
+ celebrationLast.set(scope,now);celebrationBusy=true;
+ try{
+  const r=await fetch('/api/pilot/achievement-celebrations/'+encodeURIComponent(league),{method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({action:'check'})});
+  if(!r.ok)return;const data=await r.json();
+  if(currentScope()!==scope||!celebrationAllowed()||data.leagueId!==league||!data.ready)return;
+  if(Array.isArray(data.notifications)&&data.notifications.length)getCelebrationService().push(data.notifications,scope);
+ }catch{/* Celebrations never block normal workspace navigation. */}
+ finally{celebrationBusy=false;if(celebrationPending){celebrationPending=false;void checkAchievementCelebrations(true);}}
+}
+function installAchievementCelebrations(){
+ setInterval(()=>void checkAchievementCelebrations(),30000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkAchievementCelebrations();});
+}
+function renderAchievementCelebrationPreview(root){
+ if(!canSiteAdmin()||!window.LaminaAchievementCelebrations)return;
+ const c=card('Achievement celebration preview','Preview each rarity without granting an award or changing a receipt.');
+ const pick=el('select');pick.setAttribute('aria-label','Preview achievement rarity');
+ for(const [id,name] of Object.entries(window.LaminaAchievementGallery.tiers))if(id!=='unrated')pick.append(new Option(name,id));
+ c.panel.append(append(el('div','toolbar'),pick,btn('Preview unlock animation',()=>{if(canSiteAdmin())getCelebrationService().preview(pick.value);},'primary-action')));root.append(c.panel);
+}
+
 function appendDiscoveryMark(root,place){
  if(!discoveryAllowed())return;
  const scope=currentScope(),wrap=el('div','toolbar'),status=el('span','small muted');
@@ -485,7 +530,7 @@ function renderDiscoveries(root){
    e.preventDefault();if(submit.disabled||busy||!valid()||!input.value.trim())return;
    busy=true;submit.disabled=true;refresh.disabled=true;message.textContent='Checking…';
    try{const x=await discoveryRequest(discoveryPath,{action:'solve',id,answer:input.value});
-    if(valid()&&x.saved){renderedViews.clear();status.textContent='Discovery recorded.';await load(true);}
+    if(valid()&&x.saved){renderedViews.clear();status.textContent='Discovery recorded.';await load(true);void checkAchievementCelebrations(true);}
    }catch(e){if(valid())message.textContent=safeMsg(e);}
    finally{busy=false;submit.disabled=false;refresh.disabled=false;}
   });c.panel.append(form,message);return c.panel;
@@ -2577,7 +2622,7 @@ function renderSiteAdmin(root,data){
    body.classList.add('site-admin-pane');
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
-   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);}
+   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);}
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
@@ -3074,7 +3119,7 @@ async function initialise(){
  setTheme('snowfall',false);window.SBL.pokemon.setSpriteStyle('3d',false);window.SBL.pokemon.setAnimatedSprites(false);
  window.matchMedia?.('(prefers-reduced-motion: reduce)')?.addEventListener?.('change',()=>{window.SBL.pokemon.setAnimatedSprites(window.SBL.pokemon.getAnimatedSprites());refreshWorkspaceSprites();});
  document.querySelectorAll('button[data-view]').forEach(button=>{button.addEventListener('click',()=>setView(button.dataset.view));let intent;button.addEventListener('pointerenter',()=>{intent=setTimeout(()=>prefetch(button.dataset.view),100);});button.addEventListener('pointerleave',()=>clearTimeout(intent));button.addEventListener('focus',()=>prefetch(button.dataset.view));});
- installMobileNavigation();installWorkspaceSearch();installPresence();
+ installMobileNavigation();installWorkspaceSearch();installPresence();installAchievementCelebrations();
  $('themePickerButton').addEventListener('click',()=>{const d=$('themePickerDialog'),body=$('themePickerBody');body.replaceChildren();renderPaletteLibrary(body);d.showModal();});
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
@@ -3096,7 +3141,7 @@ async function initialise(){
    const select=$('leagueSelect');select.replaceChildren();
    for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
    select.value=s.leagueId;
-   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set(accountKey('last-league'),s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void Promise.all([hydratePreferences(),refreshAdminAccess()]).then(()=>{if(s.leagueId===m.leagueId)setView('my-team');});});
+   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();celebrationService?.clear();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set(accountKey('last-league'),s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void Promise.all([hydratePreferences(),refreshAdminAccess()]).then(()=>{if(s.leagueId===m.leagueId)setView('my-team');});});
    store.set(accountKey('last-league'),s.leagueId);
    await hydratePreferences();
    await refreshAdminAccess();

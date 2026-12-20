@@ -127,6 +127,25 @@ export async function readPlayerAchievementCollection(db,leagueId,userId){
  return {...records,awards,definitions:[...records.definitions,...discoveries.definitions].filter(r=>!r.secret||earned.has(r.id))};
 }
 
+// Lightweight celebration projection: one row per verified lifetime unlock.
+// The same source/fixture gate is used by the full collection, but a notification
+// poll never needs to return hundreds of repeat battle award occurrences.
+export async function readCelebrationEligibility(db,leagueId,userId){
+ try{
+  const [result,discoveries]=await Promise.all([
+   db.prepare(`SELECT DISTINCT json_extract(a.value,'$.achievementId') AS achievementId
+   FROM battle_achievement_evaluations e JOIN league_seasons s ON s.id=e.season_id AND s.league_id=e.league_id
+   JOIN json_each(e.awards) a WHERE e.league_id=? AND json_extract(a.value,'$.coachId')=? AND ${sourceGate}
+   LIMIT 2601`).bind(leagueId,'account:'+userId).all(),
+   readDiscoveryAchievements(db,userId)
+  ]);
+  const rows=result.results||[],known=new Set(BATTLE_ACHIEVEMENTS.map(d=>d.id));
+  const awards=[...rows.filter(a=>known.has(a.achievementId)),...discoveries.awards];
+  const earned=new Set(awards.map(a=>a.achievementId));
+  return {ready:true,limited:rows.length>2600,definitions:[...BATTLE_ACHIEVEMENTS,...discoveries.definitions].filter(d=>earned.has(d.id)),awards};
+ }catch(e){if(missingTable(e))return {ready:false,definitions:[],awards:[]};throw e;}
+}
+
 // All identities are obtained from the official replay's league-scoped
 // account aliases, not caller-provided coach IDs or current franchise names.
 async function coachDirectory(db,leagueId){
