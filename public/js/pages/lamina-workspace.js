@@ -1612,17 +1612,17 @@ function renderPrivateMvp(root,data){
 function renderMvpManagement(root,data){
  if(!canLeagueAdmin()){childrenEmpty(root,'Administrative access unavailable.','');return;}
  if(!data||!Array.isArray(data.matches)){childrenEmpty(root,'MVP data unavailable','Refresh to retry.');return;}
- const state=uiState('admin'),nav=el('div','mvp-private-tabs'),body=el('div','mvp-admin-content'),quick=el('div','mvp-discord-quick-action');
+ const state=uiState('admin'),nav=el('div','mvp-private-tabs'),content=el('div','mvp-admin-content'),quick=el('div','mvp-discord-quick-action');
  const modes=[...(data.matches.some(m=>m.canCoachVote)?[['coach','My coach ballots']]:[]),['review','Independent reviews'],['private','Ballots'],['discord','Discord review'],['overview','Match status'],['settings','Settings']];
  let mode=modes.some(x=>x[0]===state.mvpAdminMode)?state.mvpAdminMode:'review';
  const scan=btn('Scan MVP votes',()=>{mode='discord';paint(true);},'primary-action');quick.append(scan);
- const discordPane=el('div'),otherPane=el('div');body.append(discordPane,otherPane);let discordLoaded=false;
+ const discordPane=el('div'),body=el('div');content.append(discordPane,body);let discordLoaded=false;
  function paint(autoScan=false){state.mvpAdminMode=mode;quick.hidden=mode==='discord';for(const b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
-  discordPane.hidden=mode!=='discord';otherPane.hidden=mode==='discord';
+  discordPane.hidden=mode!=='discord';body.hidden=mode==='discord';
   if(mode==='discord'){if(!discordLoaded){discordLoaded=true;renderDiscordMvp(discordPane,{leagueAdmin:true,autoScan});}else if(autoScan)discordPane.dispatchEvent(new Event('lamina-discord-start'));return;}
-  otherPane.replaceChildren();if(mode==='coach')renderMvp(otherPane,data);else if(mode==='review')renderMvp(otherPane,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(otherPane,data);}else renderMvpOverview(otherPane,data,{settings:mode==='settings'});
+  body.replaceChildren();if(mode==='coach')renderMvp(body,data);else if(mode==='review')renderMvp(body,data,{review:true});else if(mode==='private'){if(canLeagueAdmin())renderPrivateMvp(body,data);}else renderMvpOverview(body,data,{settings:mode==='settings'});
  }
- for(const [id,label] of modes){const b=btn(label,()=>{mode=id;paint();},'small-button');b.dataset.mode=id;nav.append(b);}root.append(quick,nav,body);paint();
+ for(const [id,label] of modes){const b=btn(label,()=>{mode=id;paint();},'small-button');b.dataset.mode=id;nav.append(b);}root.append(quick,nav,content);paint();
 }
 function renderMvpOverview(root,data,{settings=false}={}){
  const p=card(settings?'Voting settings':'Match status');
@@ -2950,7 +2950,7 @@ function renderDiscordMvp(root,{leagueAdmin=false,autoScan=false}={}){
   try{const x=await call({action:'check'});if(!valid())return;drawProof(x.proof);setStatus('Bot and channel access verified.');}catch(e){proof.replaceChildren();setStatus(e.message,true);}finally{if(valid())setBusy(false);}
  }
  async function refreshCoverage(){try{const x=await call({action:'coverage'});if(valid())coverage=x.coverage;}catch(e){if(valid())coverage={reason:e.message};}if(valid()){drawCoverage();syncReview();}}
- async function checkCoverage(){if(busy||!valid())return;setBusy(true);setStatus('Checking recorded season ballots…');try{await refreshCoverage();if(valid()){showReview('missing');setStatus(coverage?.reason||'Recorded ballot check complete.',!!coverage?.reason);}}finally{if(valid())setBusy(false);}}
+ async function checkCoverage(){if(busy||!valid())return;if(reviewMode==='thread'){if(!discardReview())return;renderBulk();}setBusy(true);setStatus('Checking recorded season ballots…');try{await refreshCoverage();if(valid()){showReview('missing');setStatus(coverage?.reason||'Recorded ballot check complete.',!!coverage?.reason);}}finally{if(valid())setBusy(false);}}
  function drawCoverage(){
   coverageBox.replaceChildren();summaryBox.replaceChildren();if(!coverage)return;
   const d=el('section','discord-mvp-report');d.append(el('h3','','MVP follow-up list'));coverageBox.append(d);
