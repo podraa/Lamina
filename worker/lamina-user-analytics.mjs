@@ -38,15 +38,19 @@ export async function readUserAnalytics(db,league,days=30,now=Date.now()){
  const scope="d.league_id=? AND d.day>=? AND d.day<=? AND EXISTS(SELECT 1 FROM league_members m WHERE m.user_id=d.user_id AND m.league_id=d.league_id AND m.status='active')";
  const sum="COALESCE(SUM(d.entries),0) AS entries,COALESCE(SUM(d.seconds),0) AS seconds";
  try{
-  const [summary,daily,pages,coaches]=await db.batch([
+  const [summary,daily,pages,coaches,memberSections]=await db.batch([
    db.prepare(`SELECT COUNT(DISTINCT CASE WHEN d.day=? THEN d.user_id END) AS dau,COUNT(DISTINCT d.user_id) AS mau,COUNT(DISTINCT CASE WHEN d.day>=? THEN d.user_id END) AS activeUsers,COALESCE(SUM(CASE WHEN d.day>=? THEN d.entries ELSE 0 END),0) AS entries,COALESCE(SUM(CASE WHEN d.day>=? THEN d.seconds ELSE 0 END),0) AS seconds FROM lamina_usage_daily d WHERE ${scope}`).bind(today,start,start,start,league,month,today),
    db.prepare(`SELECT d.day,COUNT(DISTINCT d.user_id) AS users,${sum} FROM lamina_usage_daily d WHERE ${scope} GROUP BY d.day ORDER BY d.day`).bind(league,start,today),
    db.prepare(`SELECT d.section,COUNT(DISTINCT d.user_id) AS users,${sum} FROM lamina_usage_daily d WHERE ${scope} GROUP BY d.section ORDER BY entries DESC,d.section`).bind(league,start,today),
-   db.prepare(`SELECT COALESCE(NULLIF(trim(p.username),''),'League member') AS name,COUNT(DISTINCT d.day) AS days,${sum} FROM lamina_usage_daily d LEFT JOIN profiles p ON p.id=d.user_id WHERE ${scope} GROUP BY d.user_id ORDER BY seconds DESC,entries DESC,d.user_id LIMIT 201`).bind(league,start,today)
+   db.prepare(`SELECT d.user_id,COALESCE(NULLIF(trim(p.username),''),'League member') AS name,COUNT(DISTINCT d.day) AS days,${sum} FROM lamina_usage_daily d LEFT JOIN profiles p ON p.id=d.user_id WHERE ${scope} GROUP BY d.user_id ORDER BY seconds DESC,entries DESC,d.user_id LIMIT 201`).bind(league,start,today),
+   // Limit breakdowns to the displayed members, using the same active league, period and ordering.
+   db.prepare(`SELECT d.user_id,d.section,COUNT(DISTINCT d.day) AS days,${sum} FROM lamina_usage_daily d WHERE ${scope} AND d.user_id IN (SELECT d.user_id FROM lamina_usage_daily d WHERE ${scope} GROUP BY d.user_id ORDER BY SUM(d.seconds) DESC,SUM(d.entries) DESC,d.user_id LIMIT 200) GROUP BY d.user_id,d.section ORDER BY d.user_id,seconds DESC,entries DESC,d.section`).bind(league,start,today,league,start,today)
   ]);
   const totals=summary.results?.[0]||{},byDay=new Map((daily.results||[]).map(r=>[r.day,r]));
   const trend=Array.from({length:days},(_,i)=>{const day=dayAt(now-(days-1-i)*DAY);return byDay.get(day)||{day,users:0,entries:0,seconds:0};});
-  return {leagueId:league,ready:true,days,start,today,timezone:'UTC',retentionDays:RETENTION_DAYS,summary:totals,trend,pages:(pages.results||[]).filter(r=>Object.hasOwn(USAGE_SECTIONS,r.section)).map(r=>({...r,label:USAGE_SECTIONS[r.section]})),coaches:(coaches.results||[]).slice(0,200),partial:(coaches.results||[]).length>200};
+  const sectionsByUser=new Map();
+  for(const {user_id,section,days,entries,seconds} of memberSections.results||[]){if(!Object.hasOwn(USAGE_SECTIONS,section))continue;if(!sectionsByUser.has(user_id))sectionsByUser.set(user_id,[]);sectionsByUser.get(user_id).push({section,label:USAGE_SECTIONS[section],days,entries,seconds});}
+  return {leagueId:league,ready:true,days,start,today,timezone:'UTC',retentionDays:RETENTION_DAYS,summary:totals,trend,pages:(pages.results||[]).filter(r=>Object.hasOwn(USAGE_SECTIONS,r.section)).map(r=>({...r,label:USAGE_SECTIONS[r.section]})),coaches:(coaches.results||[]).slice(0,200).map(({user_id,...member})=>({...member,sections:sectionsByUser.get(user_id)||[]})),partial:(coaches.results||[]).length>200};
  }catch(e){if(missing(e))return {leagueId:league,ready:false,days};throw e;}
 }
 export async function handleUserAnalytics(request,env,ctx,getSession){
