@@ -122,6 +122,11 @@ export default {
       const { handlePilotLeague } = await import('./lamina-league.mjs');
       return handlePilotLeague(request, env, ctx, getPilotSession);
     }
+    if (/^\/api\/pilot\/achievement-celebrations\/[^/]+$/.test(url.pathname)) {
+      const {getPilotSession}=await import('./lamina-auth.mjs');
+      const {handleAchievementCelebrations}=await import('./lamina-achievement-celebrations.mjs');
+      return handleAchievementCelebrations(request,env,ctx,getPilotSession);
+    }
     if (url.pathname === '/api/pilot/discoveries' || url.pathname === '/api/pilot/admin/discoveries') {
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handleDiscoveries}=await import('./lamina-discoveries.mjs');
