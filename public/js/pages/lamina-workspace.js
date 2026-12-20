@@ -625,6 +625,7 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
      if(custom)custom.sync(key);else for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===key));
      for(const [k,p] of panels)p.hidden=k!==key;
      if(existed&&key==='discoveries')panel.dispatchEvent(new Event('lamina-discovery-reopen'));
+     if(existed&&key==='achievements')panel.dispatchEvent(new Event('lamina-achievements-reopen'));
    };
    if(!root.isConnected||!panels.size){update();return;}
    void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));
@@ -640,7 +641,20 @@ function renderCoachAchievements(root,data){
   loadShowcase:async()=>{const p=await fetchPreferences(league);if(!valid()||!p)throw Error('Preference scope changed');return p.achievementShowcase??null;},
   saveShowcase:async ids=>{if(!valid())throw Error('Preference scope changed');return persistPreference({achievementShowcase:ids},league);}
  };
- window.LaminaAchievementGallery.render(root,data,options);
+ let current=data,loading=false;
+ window.LaminaAchievementGallery.render(root,current,options);
+ async function refresh(){
+  if(loading||current?.preview||!valid()||!discoveryAllowed())return;
+  loading=true;
+  try{
+   const fresh=await discoveryRequest('/api/pilot/achievements/'+encodeURIComponent(league));
+   if(!valid()||fresh?.league?.leagueId!==league||fresh.readOnly!==true)return;
+   if(JSON.stringify(fresh)!==JSON.stringify(current)){current=fresh;root.replaceChildren();window.LaminaAchievementGallery.render(root,current,options);}
+  }catch{/* Retain the last verified collection when refresh fails. */}
+  finally{loading=false;}
+ }
+ root.addEventListener('lamina-achievements-reopen',()=>void refresh());
+ queueMicrotask(()=>{if(valid())void refresh();});
 }
 // Layout-only simulation; real account and server permissions are unchanged.
 function myTeamPreviewData(data,mode,teamId){
