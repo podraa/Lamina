@@ -96,3 +96,83 @@ test('API uses authenticated identity, denies anonymous and ordinary members adm
  assert.equal((await (await call('b')).json()).collection.length,1);
  assert.equal((await (await call('a')).json()).collection.length,0);
 });
+
+const extensionMigration=readFileSync(new URL('../d1/014_lamina_archive_trails.sql',import.meta.url),'utf8');
+function expandedFixture(){const f=fixture();f.raw.exec(extensionMigration);f.raw.exec(extensionMigration);return f;}
+async function earnLayer(db,user='a'){await inspect(db,user,'home');await inspect(db,user,'stats');assert.equal((await solve(db,user,'layer','strata')).status,200);}
+const visitorAdmin=(db,action,generation,t=now)=>changeDiscoveryEvent(db,{action,eventId:'visitor',generation,confirm:true},t);
+const find=(db,u,place,t=now)=>discoveryAction(db,u,{action:'inspect',place},t);
+
+test('older migration still supports the original trail and event, extensions remain unavailable',async()=>{
+ const {db}=fixture();
+ assert.equal((await discoveryState(db,'a',{admin:true,now})).extendedReady,false);
+ assert.equal((await find(db,'a','history')).body.message,'Nothing unusual here.');
+ assert.equal((await visitorAdmin(db,'launch',0)).status,503);
+ assert.equal((await solve(db,'a','lost-page','palimpsest')).status,503);
+ await earnLayer(db);assert.equal((await admin(db,'launch',0)).status,200);
+});
+
+test('Lost Page requires the earned seal plus all three ordered impressions; reward is private and permanent',async()=>{
+ const {db}=expandedFixture();
+ assert.equal((await state(db,'a')).lostTrail,null);
+ assert.equal((await find(db,'a','history')).body.message,'Nothing unusual here.');
+ assert.equal((await solve(db,'a','lost-page','palimpsest')).status,409);
+ await earnLayer(db);assert.equal((await state(db,'a')).lostTrail.stage,0);
+ assert.equal((await find(db,'a','team')).body.message,'Nothing unusual here.');
+ assert.match((await find(db,'a','history')).body.message,/PALI/);
+ assert.equal((await state(db,'a')).lostTrail.stage,1);
+ assert.equal((await find(db,'a','team')).body.message,'Nothing unusual here.');
+ assert.match((await find(db,'a','rosters')).body.message,/Middle impression: MP/);
+ assert.match((await find(db,'a','team')).body.message,/Last impression: SEST/);
+ assert.equal((await state(db,'a')).lostTrail.stage,3);
+ assert.equal((await solve(db,'a','lost-page','wrong')).status,422);
+ assert.equal((await solve(db,'a','lost-page',' PALIMPSEST ')).status,200);
+ const owned=await state(db,'a');assert.equal(owned.lostTrail,null);
+ assert.deepEqual(owned.collection.map(x=>x.id),['layer','lost-page']);
+ assert.equal((await solve(db,'a','lost-page','palimpsest',now+1)).body.alreadyOwned,true);
+ assert.deepEqual((await state(db,'b')).collection,[]);
+});
+
+test('visitor event has an independent 48-hour window and two ordered clues; history mark can advance both trails',async()=>{
+ const {db}=expandedFixture();
+ assert.equal((await state(db,'a')).visitorEvent,null);
+ assert.equal((await find(db,'a','free-agency')).body.message,'Nothing unusual here.');
+ assert.equal((await visitorAdmin(db,'launch',0)).status,200);
+ assert.equal((await admin(db,'launch',0)).status,200);
+ const stateAdmin=await discoveryState(db,'a',{admin:true,now});
+ assert.equal(stateAdmin.events.length,2);
+ assert.equal(stateAdmin.events.find(x=>x.id==='visitor').hours,48);
+ assert.equal((await state(db,'a')).visitorEvent.endsAt,now+48*HOUR);
+ assert.equal((await find(db,'a','history')).body.message,'Nothing unusual here.');
+ assert.equal((await solve(db,'a','visitor','wanderer')).status,409);
+ await earnLayer(db);
+ assert.match((await find(db,'a','free-agency')).body.message,/Walk quietly/);
+ const combined=(await find(db,'a','history')).body.message;
+ assert.match(combined,/PALI/);assert.match(combined,/Read the first letter/);
+ const st=await state(db,'a');assert.equal(st.visitorEvent.stage,2);assert.equal(st.lostTrail.stage,1);
+ assert.doesNotMatch(JSON.stringify(st.collection),/calling card/i);
+ assert.equal((await solve(db,'a','visitor','wanderer')).status,200);
+ assert.equal((await state(db,'a')).visitorEvent,null);
+ assert.equal((await visitorAdmin(db,'stop',1,now+1)).status,200);
+ assert.equal((await state(db,'a',now+2)).collection.some(r=>r.id==='visitor'),true);
+ assert.equal((await state(db,'b',now+2)).visitorEvent,null);
+ assert.equal((await state(db,'b',now+2)).event!==null,true);
+});
+
+test('event generation invalidates stale progress and expiry denies new rewards',async()=>{
+ const {db}=expandedFixture();
+ await visitorAdmin(db,'launch',0);
+ await find(db,'a','free-agency');await find(db,'a','history');
+ assert.equal((await state(db,'a')).visitorEvent.stage,2);
+ await visitorAdmin(db,'stop',1,now+1);
+ assert.equal((await solve(db,'a','visitor','wanderer',now+2)).status,409);
+ await visitorAdmin(db,'launch',1,now+2);
+ assert.equal((await state(db,'a',now+3)).visitorEvent.stage,0);
+ assert.equal((await solve(db,'a','visitor','wanderer',now+3)).status,409);
+ assert.equal((await find(db,'a','history',now+3)).body.message,'Nothing unusual here.');
+ await find(db,'a','free-agency',now+3);await find(db,'a','history',now+3);
+ assert.equal((await solve(db,'a','visitor','wanderer',now+48*HOUR+2)).status,409);
+ assert.equal((await state(db,'a',now+48*HOUR+2)).visitorEvent,null);
+ assert.equal((await state(db,'a')).collection.length,0);
+ assert.equal((await changeDiscoveryEvent(db,{action:'launch',eventId:'unknown',generation:0,confirm:true},now)).status,400);
+});
