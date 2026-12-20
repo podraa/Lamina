@@ -1,4 +1,5 @@
 import {parseDiscordTrade,proposeTrade} from './lamina-discord-trades.mjs';
+import {focusedDiscordOption,buildDiscordChoices} from './lamina-discord-autocomplete.mjs';
 const snow=/^[1-9][0-9]{16,19}$/,uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const API='https://discord.com/api/v10',DAY=86400000;
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'private, no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});
@@ -307,6 +308,9 @@ const FORM_FILES={
     'silvally-steel':'silvally-steel','silvally-water':'silvally-water'
   };
 const EXTRA_FORM_FILES={
+    'qwilfish-h':'qwilfish-hisui',
+    'darmanitan-g':'darmanitan-galar',
+    'darmanitan-g-zen':'darmanitan-galarzen',
     'deoxys-attack':'deoxys-attack','deoxys-defense':'deoxys-defense','deoxys-speed':'deoxys-speed',
     'thundurus-incarnate':'thundurus','tornadus-incarnate':'tornadus','landorus-incarnate':'landorus','enamorus-incarnate':'enamorus',
     'thundurus-therian':'thundurus-therian','tornadus-therian':'tornadus-therian','landorus-therian':'landorus-therian','enamorus-therian':'enamorus-therian',
@@ -462,7 +466,7 @@ function megaParts(name){
     m=id.match(/^(.+?)-(mega[xyz]?)$/); if(m) return {base:m[1],suffix:m[2]};
     return null;
   }
-function discordSprite(name){
+export function discordSprite(name){
  const id=normalizeName(name),mega=megaParts(name);
  const file=mega?(MEGA_FORM_FILES[mega.base]||mega.base+'-'+mega.suffix):(EXTRA_FORM_FILES[id]||FORM_FILES[id]||id);
  if(!/^[a-z0-9-]{1,80}$/.test(file))return null;
@@ -475,8 +479,6 @@ async function commandText(db,c,p){
  const season=await activeSeason(db,c.league_id);if(!season)return 'There is no active season in this league.';
  if(p.data.name==='rules')return {title:'League rules',description:'Open your league on Lamina to view its rules and settings.',color:0x648bc1,url:'https://laminaapp.org'};
  const option=p.data?.options?.[0]?.value;if(p.data.name!=='standings'&&(typeof option!=='string'||!option.trim()||option.length>100))return 'Enter an exact name.';
- const {readSeasonReplayInputs,fixtureStatRows,projectReplayFacts,rosterAtWeek,formId}=await import('./lamina-replay-facts.mjs');
- const raw=await readSeasonReplayInputs(db,c.league_id,season.id,{coachNames:true}),rows=raw.rows.filter(r=>r.source==='league_replays');
  const header=safeText(c.league_name)+' · '+safeText(season.name);
  if(p.data.name==='roster'){
   const {projectRosters,readSeasonSnapshot}=await import('./lamina-ownership.mjs');
@@ -492,6 +494,8 @@ async function commandText(db,c,p){
   if(!round)return 'No published fixtures match that week.';
   return {title:safeText(round.week)+' · Schedule',description:header+'\n\n'+round.matches.slice(0,20).map(m=>safeText(m.home)+' vs '+safeText(m.away)).join('\n').slice(0,3500),color:0x648bc1,footer:{text:'Lamina · Published fixtures'}};
  }
+ const {readSeasonReplayInputs,fixtureStatRows,projectReplayFacts,rosterAtWeek,formId}=await import('./lamina-replay-facts.mjs');
+ const raw=await readSeasonReplayInputs(db,c.league_id,season.id,{coachNames:true}),rows=raw.rows.filter(r=>r.source==='league_replays');
  if(p.data.name==='stats'){
   const {tradeFormKey}=await import('./lamina-discord-trades.mjs');
   const filtered=fixtureStatRows(rows,raw.aliases,season.data);
@@ -541,36 +545,48 @@ async function commandText(db,c,p){
  }
  return 'Unknown command.';
 }
-async function discordChoices(db,c,p){
- const season=await activeSeason(db,c.league_id);if(!season)return [];
- const option=p.data?.options?.find(x=>x.focused===true),q=norm(option?.value);
- const {projectRosters,readSeasonSnapshot}=await import('./lamina-ownership.mjs');
- const data=readSeasonSnapshot(season.data),rosters=projectRosters(data);
- let names=[];
- if(p.data.name==='schedule'){
-  const {projectPublishedFixtures}=await import('./lamina-fixtures.mjs');names=projectPublishedFixtures(data).rounds.map(r=>r.week);
- }else if(p.data.name==='stats'){
-  names=rosters.status==='published'?rosters.teams.flatMap(t=>t.pokemon.map(m=>m.name)):[];
- }else if(['coach','team','fixture','roster'].includes(p.data.name)){
-  names=rosters.status==='published'?rosters.teams.map(t=>t.franchiseName):[];
-  if(p.data.name==='coach'){
-   const people=await all(db,"SELECT DISTINCT p.username AS name FROM league_season_memberships sm JOIN profiles p ON p.id=sm.user_id JOIN league_members m ON m.user_id=sm.user_id AND m.league_id=sm.league_id AND m.status='active' WHERE sm.league_id=? AND sm.season_id=? AND sm.status='participating' LIMIT 201",c.league_id,season.id);
-   names.push(...people.map(x=>x.name));
-  }
- }
- return [...new Set(names.filter(n=>typeof n==='string'&&n.length>0&&n.length<=100))].filter(n=>norm(n).includes(q)).sort((a,b)=>Number(norm(b).startsWith(q))-Number(norm(a).startsWith(q))||a.localeCompare(b)).slice(0,25).map(n=>({name:n,value:n}));
+// Signed guild scope and active season are resolved in a single D1 read for
+// autocomplete. Do not load replay history or call the Discord REST API here.
+async function autocompleteScope(db,appId,guildId,command){
+ const directory=['coach','team','fixture'].includes(command)?`(
+  SELECT json_group_array(json_object('franchise',x.franchise,'coach',x.coach,'aliases',x.aliases))
+  FROM (SELECT f.name AS franchise,p.username AS coach,
+   (SELECT json_group_array(a.showdown_username) FROM showdown_account_aliases a WHERE a.user_id=fa.user_id AND a.league_id=c.league_id) AS aliases
+   FROM franchise_assignments fa JOIN franchises f ON f.id=fa.franchise_id AND f.league_id=fa.league_id AND f.status='active'
+   JOIN league_members m ON m.user_id=fa.user_id AND m.league_id=fa.league_id AND m.status='active'
+   JOIN league_season_memberships sm ON sm.league_id=fa.league_id AND sm.user_id=fa.user_id AND sm.season_id=s.id AND sm.status='participating'
+   LEFT JOIN profiles p ON p.id=fa.user_id WHERE fa.league_id=c.league_id AND fa.status='active' ORDER BY f.name LIMIT 201) x
+ )`:'NULL';
+ const sql=scopedSQL.replace('SELECT c.*,l.name AS league_name,l.state','SELECT c.guild_id,c.application_id,c.verify_key,s.id AS season_id,s.data AS season_data,'+directory+' AS coach_directory')+
+  " LEFT JOIN league_seasons s ON s.league_id=c.league_id AND s.id=(SELECT id FROM league_seasons WHERE league_id=c.league_id AND status='active' ORDER BY created_at DESC,id DESC LIMIT 1) WHERE c.application_id=? AND c.guild_id=? AND c.commands_enabled=1";
+ return all(db,sql,appId,guildId);
 }
 export async function handleDiscordInteraction(request,env,ctx){
  if(request.method!=='POST'||env.AUTH_PILOT_ENABLED!=='true')return json(404,{error:'Not found'});
  const raw=await request.text();if(raw.length>32000)return json(413,{error:'Request too large'});
  let p;try{p=JSON.parse(raw);}catch{return json(401,{error:'Invalid signature'});}
  if(!snow.test(p?.application_id)&&p?.type!==1)return json(401,{error:'Invalid signature'});
- let keys;try{keys=snow.test(p?.application_id)?await all(env.AUTH_DB,scopedSQL+' WHERE c.application_id=? AND c.commands_enabled=1 LIMIT 100',p.application_id):await all(env.AUTH_DB,scopedSQL+' WHERE c.commands_enabled=1 LIMIT 100');}catch{return json(401,{error:'Invalid signature'});}
+ // Some interaction payloads also include a partial guild object. Reject
+ // conflicting identities instead of ever choosing a different league.
+ const guildId=snow.test(p?.guild_id)?p.guild_id:snow.test(p?.guild?.id)?p.guild.id:null;
+ if(p?.guild_id&&p?.guild?.id&&p.guild_id!==p.guild.id)return json(401,{error:'Invalid signature'});
+ const focus=p.type===4?focusedDiscordOption(p.data):null;
+ let keys;try{
+  keys=p.type===4&&guildId?await autocompleteScope(env.AUTH_DB,p.application_id,guildId,focus?.command):
+   snow.test(p?.application_id)?await all(env.AUTH_DB,scopedSQL+' WHERE c.application_id=? AND c.commands_enabled=1 LIMIT 100',p.application_id):
+   await all(env.AUTH_DB,scopedSQL+' WHERE c.commands_enabled=1 LIMIT 100');
+ }catch{if(p.type===4)console.warn('[Lamina Discord autocomplete] scope read failed');return json(401,{error:'Invalid signature'});}
  const key=[...new Set(keys.map(c=>c.verify_key))];
  if(key.length!==1||!await verifyDiscordSignature(key[0],request.headers.get('X-Signature-Ed25519'),request.headers.get('X-Signature-Timestamp'),raw))return json(401,{error:'Invalid signature'});
  if(p.type===1)return json(200,{type:1});
- const c=keys.find(x=>x.guild_id===p.guild_id);
- if(p.type===4){let choices=[];if(c&&p.member?.user?.id)try{choices=await discordChoices(env.AUTH_DB,c,p);}catch{}return json(200,{type:8,data:{choices}});}
+ const c=keys.find(x=>x.guild_id===guildId);
+ if(p.type===4){
+  let choices=[];
+  if(c&&focus&&snow.test(p.member?.user?.id||p.user?.id))try{
+   choices=buildDiscordChoices({...focus,snapshot:c.season_data,coachDirectory:c.coach_directory});
+  }catch{console.warn('[Lamina Discord autocomplete] published data unavailable');}
+  return json(200,{type:8,data:{choices}});
+ }
  if(p.type!==2||!c||!['stats','coach','team','rules','standings','schedule','roster','fixture'].includes(p.data?.name)||!snow.test(p.id)||!p.member?.user?.id||typeof p.token!=='string'||!/^[A-Za-z0-9._-]{10,300}$/.test(p.token))return json(200,{type:4,data:{content:'This command is not enabled for this server.',flags:64,allowed_mentions:{parse:[]}}});
  ctx.waitUntil((async()=>{
   let content;try{content=await commandText(env.AUTH_DB,c,p);}catch{content='Unable to calculate verified league statistics right now. Try again later.';}
