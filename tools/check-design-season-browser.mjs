@@ -22,7 +22,8 @@ const rounds=[
 ];
 const results=[...rounds[0].matches.map((m,i)=>({...m,week:'1',homeScore:2+i,awayScore:0,winner:m.home})),{...rounds[1].matches[1],week:'2',homeScore:0,awayScore:3,winner:names[4]}];
 const standings=names.map((team,i)=>{const games=results.filter(r=>r.home===team||r.away===team),wins=games.filter(r=>r.winner===team).length;return {team,rank:i%3+1,games:games.length,wins,losses:games.length-wins,differential:games.reduce((n,r)=>n+(r.home===team?r.homeScore-r.awayScore:r.awayScore-r.homeScore),0),damageDealt:400+i*32,winPercent:wins/games.length*100,recent:games.map(r=>r.winner===team?'W':'L')};});
-const groups=[{name:'Conference A',code:'a',standings:standings.slice(0,3)},{name:'Conference B',code:'b',standings:standings.slice(3)}];
+const ranked=rows=>rows.slice().sort((a,b)=>b.wins-a.wins||b.differential-a.differential).map((row,i)=>({...row,rank:i+1}));
+const groups=[{name:'Conference A',code:'a',standings:ranked(standings.slice(0,3))},{name:'Conference B',code:'b',standings:ranked(standings.slice(3))}];
 let fixture={page:'home',partial:false,theme:'snowfall'};
 const json=(res,body)=>{res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
 const checkScript=({page,partial})=>`<script>
