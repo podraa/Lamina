@@ -18,4 +18,14 @@ test('active roster list excludes sit-outs and sorts without conference grouping
  assert.doesNotMatch(s,/Conference A|Conference B|franchise\?\.conference/);assert.match(s,/kind:'roster'/);
 });
 
-test('hub avoids duplicated full fixtures and FA cards; fixture cards omit repeated pending labels',()=>{const js=read('public/js/pages/lamina-workspace.js'),home=js.slice(js.indexOf('function renderHome'),js.indexOf('function smallLine',js.indexOf('function renderHome'))),fixtures=js.slice(js.indexOf('function renderSeason(root,data)'),js.indexOf('function renderLadder'));assert.doesNotMatch(home,/card\('Free Agency'|for\(const m of week\.matches\)/);assert.match(home,/hub-summary-grid/);assert.doesNotMatch(fixtures,/Awaiting result|fixture-card-status/);});
+test('overview shows only current-round fixtures, verified recent results and no redundant Free Agency card',()=>{
+ const js=read('public/js/pages/lamina-workspace.js'),home=js.slice(js.indexOf('function renderHome'),js.indexOf('function smallLine',js.indexOf('function renderHome'))),fixtures=js.slice(js.indexOf('function renderSeason(root,data)'),js.indexOf('function renderLadder'));
+ assert.doesNotMatch(home,/card\('Free Agency'|section\('Free Agency'/);
+ assert.match(home,/currentRound\(rounds,verified\)/);
+ assert.match(home,/for\(const m of week\.matches\)if\(m!==own\)/);
+ assert.match(home,/recorded\.slice\(\)\.reverse\(\)\.slice\(0,5\)/);
+ assert.match(home,/!ladder\.partialReplayIndex&&Array\.isArray\(ladder\.matchResults\)/);
+ assert.match(home,/overview-grid/);
+ assert.match(home,/appendDiscoveryMark\(root,'home'\)/);
+ assert.doesNotMatch(fixtures,/Awaiting result|fixture-card-status/);
+});

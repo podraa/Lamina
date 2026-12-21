@@ -27,6 +27,26 @@ jobs:
           cache: 'npm'
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Design shell browser smoke and contrast matrix
+        run: |
+          node tools/design/contrast-matrix.mjs --fail
+          node tools/check-design-shell-browser.mjs
+      - name: Upload design shell preview frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lamina-design-shell-review
+          path: artifacts/design-shell/
+          if-no-files-found: ignore
+      - name: Season design browser smoke
+        run: node tools/check-design-season-browser.mjs
+      - name: Upload season design preview frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lamina-design-season-review
+          path: artifacts/design-season/
+          if-no-files-found: ignore
       - name: Run tests and Cloudflare dry run
         run: npm run check
       - name: Isolated Analytics preview dry run

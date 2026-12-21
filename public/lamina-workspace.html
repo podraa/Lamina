@@ -4,7 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#102a38"><title>Lamina | League workspace</title>
-<link rel="icon" href="/assets/lamina-mark.svg?v=CP4.241-placeholder" type="image/svg+xml">
+<link rel="icon" href="/assets/lamina-mark.svg?v=design-shell-1" type="image/svg+xml">
+<link rel="stylesheet" href="/css/lamina-tokens.css?v=phase0-1">
 <link rel="stylesheet" href="/css/pages/lamina-workspace.css?v=utility-stats-1">
 <link rel="stylesheet" href="/css/pages/lamina-presentation.css?v=palette-flat-1">
 <link rel="stylesheet" href="/css/pages/lamina-prep-pilot.css?v=shared-tabs-1">
@@ -51,7 +52,7 @@
 <script src="/js/services/lamina-career.js?v=history-1" defer></script>
 <script src="/js/services/lamina-career-history.js?v=1" defer></script>
 <script src="/js/services/lamina-discord-companion.js?v=2" defer></script>
-<script src="/js/pages/lamina-workspace.js?v=discord-bot-nav-1" defer></script>
+<script src="/js/pages/lamina-workspace.js?v=season-design-1" defer></script>
 <link rel="stylesheet" href="/css/lamina-discord-companion.css?v=1">
 <link rel="stylesheet" href="/css/pages/lamina-draft-room.css?v=1">
 <link rel="stylesheet" href="/css/pages/lamina-live-activity.css?v=CP4.346">
@@ -68,13 +69,14 @@
 <link rel="stylesheet" href="/css/pages/lamina-layout.css?v=season-rollover-1">
 <link rel="stylesheet" href="/css/pages/lamina-collection-polish.css?v=1">
 <link rel="stylesheet" href="/css/pages/lamina-career-history.css?v=1">
-<link rel="stylesheet" href="/css/pages/lamina-header.css?v=1">
+<link rel="stylesheet" href="/css/pages/lamina-header.css?v=design-shell-1">
+<link rel="stylesheet" href="/css/pages/lamina-season-design.css?v=season-design-1">
 </head>
 <body data-theme="trainer">
 <div class="app-shell">
   <header class="site-header" aria-label="Lamina navigation">
     <div class="header-inner">
-      <a class="brand" href="/lamina-workspace.html" aria-label="Lamina home"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="8" width="48" height="48" rx="8" fill="#8b929a"/></svg><span>LAMINA</span></a>
+      <a class="brand" href="/lamina-workspace.html" aria-label="Lamina home"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v20h17"/><path d="M11 8v11h12" opacity=".62"/><path d="M16 12v2.5h7" opacity=".34"/></svg><span>Lamina</span></a>
       <div class="league-switch"><label class="sr-only" for="leagueSelect">Select league</label><select id="leagueSelect" aria-label="Active league"><option>Loading leagues</option></select><span id="sideSeason" class="small-muted"></span></div>
       <div class="top-actions workspace-menu-sources">
         <label for="themeSelect" class="sr-only">Choose visual theme</label>
@@ -82,24 +84,24 @@
         <button type="button" id="themePickerButton" aria-haspopup="dialog" class="theme-picker-trigger">Theme</button>
         <button type="button" id="userPreviewToggle" hidden aria-pressed="false">View as user</button>
         <button type="button" id="quickRefresh" aria-label="Refresh league data" title="Refresh league data">↻</button>
-        <button type="button" data-view="home">League overview</button>
         <button type="button" data-view="draft-room">Draft room</button>
         <button type="button" data-view="settings" aria-label="Account preferences">Account</button>
         <button type="button" id="siteAdminNav" data-view="site-admin" hidden>Admin Hub</button>
       </div>
     <nav class="page-navigation" aria-label="Workspace">
       <div class="nav-inner">
-      <button type="button" data-view="my-team">My Team</button>
+      <button type="button" data-view="home">League<span class="sr-only"> overview</span></button>
       <button type="button" data-view="season">Season</button>
       <button type="button" data-view="rosters">Teams</button>
       <button type="button" data-view="stats">Stats</button>
       <button type="button" data-view="prep" hidden>Prep</button>
-      <button type="button" id="leagueAdminNav" data-view="admin" hidden>League Admin</button>
+      <button type="button" data-view="my-team">My Team</button>
+      <button type="button" id="leagueAdminNav" data-view="admin" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 21 7v5c0 5-4 8-9 10-5-2-9-5-9-10V7z"/><path d="m8 12 3 3 5-6"/></svg><span>League Admin</span></button>
       </div>
     </nav>
       <div class="header-utilities">
       <button type="button" id="workspaceSearch" class="workspace-search-trigger" aria-label="Search Lamina" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
-      <button type="button" id="mobileMore" class="workspace-menu-trigger" aria-label="Workspace and account menu" aria-haspopup="dialog" aria-controls="mobileWorkspaceMenu" aria-expanded="false">Menu</button>
+      <button type="button" id="mobileMore" class="workspace-menu-trigger" aria-label="Workspace and account menu" aria-haspopup="dialog" aria-controls="mobileWorkspaceMenu" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><span>Menu</span></button>
       </div>
     </div>
   </header>
