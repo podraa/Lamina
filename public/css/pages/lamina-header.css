@@ -1,43 +1,103 @@
-/* One aligned workspace shell; direct admin destination is permission-gated. */
+/* Design Phase 1: compact, flat workspace shell.
+   Colour uses the existing contrast-corrected workspace palette; no new themes.
+   Keep the native league select, real navigation IDs and permission-gated buttons. */
+body .app-shell .site-header {
+  background:var(--surface);border-bottom:1px solid var(--line);
+  box-shadow:none;backdrop-filter:none;
+}
 .site-header .header-inner {
-  display:grid;grid-template-columns:auto minmax(120px,178px) minmax(0,1fr) auto;
-  gap:18px;align-items:center;min-height:72px;padding-block:8px;
+  display:grid;grid-template-columns:auto minmax(128px,190px) minmax(0,1fr) auto;
+  align-items:center;gap:var(--dv-s3,12px);height:56px;min-height:56px;padding-block:0;
 }
-.site-header .header-inner .brand {display:flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;font-size:17px;letter-spacing:-.025em}
-.site-header .brand svg{width:26px;height:26px;flex:none}
-.site-header .league-switch {display:grid;gap:2px;min-width:0;align-content:center;justify-content:stretch}
-.site-header .league-switch select{max-width:100%;min-width:0;width:100%;min-height:33px;padding:5px 8px;font-size:13px;line-height:1.25;text-overflow:ellipsis}
-.site-header .league-switch #sideSeason{display:block;min-width:0;font-size:10px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.site-header .page-navigation {max-width:none;margin:0;padding:0;width:100%;min-width:0;overflow-x:auto;scrollbar-width:none}
-.site-header .nav-inner{display:flex;justify-content:center;gap:3px;width:max-content;min-width:100%;margin:0}
-.site-header .nav-inner button{padding:10px 11px;font-size:13px;min-height:40px;font-weight:650;white-space:nowrap;border-radius:8px}
-.site-header .nav-inner button[aria-current=page]{color:var(--ink);background:var(--surface-2);border-color:var(--line)}
-.site-header .nav-inner button[aria-current=page]::after{display:block;left:12px;right:12px;bottom:3px;height:2px}
+.site-header .header-inner .brand {
+  display:flex;align-items:center;gap:8px;padding:0;white-space:nowrap;min-width:0;
+  font-size:19px;font-weight:800;letter-spacing:-.04em;line-height:1;color:var(--ink);
+}
+.site-header .brand svg{width:28px;height:28px;flex:none;color:var(--accent)}
+.site-header .league-switch{display:grid;gap:1px;min-width:0;align-content:center;justify-content:stretch}
+.site-header .league-switch select {
+  width:100%;max-width:100%;min-width:0;height:31px;min-height:31px;padding:3px 8px;
+  font-size:13px;font-weight:650;line-height:1.25;text-overflow:ellipsis;
+  border:1px solid var(--control-line,var(--muted));border-radius:var(--dv-r-control,4px);
+  color:var(--ink);background:var(--surface);cursor:pointer;
+}
+.site-header .league-switch #sideSeason{
+  display:block;min-width:0;padding-inline:2px;font-size:12px;line-height:1.25;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);
+}
+.site-header .page-navigation {
+  max-width:none;margin:0;padding:0;width:100%;min-width:0;height:100%;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;isolation:isolate;
+}
+.site-header .nav-inner{
+  display:flex;align-items:center;justify-content:center;gap:2px;
+  width:max-content;min-width:100%;height:100%;margin:0;
+}
+.site-header .nav-inner button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;
+  height:100%;min-height:38px;padding:0 9px;font-size:14px;font-weight:650;
+  background:transparent;border:0;border-radius:0;color:var(--muted);position:relative;
+}
+.site-header .nav-inner button:hover{background:var(--surface-2);color:var(--ink)}
+.site-header .nav-inner button[aria-current=page]{color:var(--ink);background:transparent;border:0}
+.site-header .nav-inner button[aria-current=page]::after{left:9px;right:9px;bottom:0;height:2px;border-radius:0}
+.site-header .nav-inner button:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
+.site-header .nav-inner #leagueAdminNav{
+  height:36px;min-height:36px;margin-left:6px;padding:0 9px;font-size:13px;
+  color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface));
+  border:1px solid var(--control-line,var(--muted));border-radius:var(--dv-r-control,4px);
+}
+.site-header .nav-inner #leagueAdminNav[aria-current=page]{border-color:var(--accent);color:var(--accent)}
+.site-header .nav-inner #leagueAdminNav[aria-current=page]::after{display:none}
 .site-header .header-utilities{display:flex;justify-content:flex-end;align-items:center;gap:8px;min-width:0}
-.site-header .header-utilities button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;min-height:40px;padding:8px 11px;margin:0;border:1px solid var(--line);border-radius:8px;font-size:13px;font-weight:600;color:var(--ink);background:var(--surface)}
-.site-header .header-utilities #workspaceSearch{background:var(--surface-2)}
+.site-header .header-utilities button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;
+  height:36px;min-height:36px;padding:0 10px;margin:0;
+  border:1px solid var(--control-line,var(--muted));border-radius:var(--dv-r-control,4px);
+  font-size:13px;font-weight:600;color:var(--ink);background:var(--surface);
+}
+.site-header .header-utilities svg{flex:none}
 .site-header .header-utilities button:hover{background:var(--surface-2)}
-.site-header .header-utilities kbd{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:2px 4px}
-.site-header .header-utilities #mobileMore[aria-current=page]{background:var(--surface-2);border-color:var(--accent)}
+.site-header .header-utilities kbd{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:2px 4px}
+.site-header .header-utilities #mobileMore[aria-expanded=true]{border-color:var(--accent);background:var(--surface-2)}
 .site-header [hidden],.mobile-dock [hidden]{display:none!important}
-@media(min-width:781px) and (max-width:1210px){
-  .site-header .header-inner{grid-template-columns:auto minmax(130px,220px) minmax(0,1fr);gap:8px 16px;min-height:0;padding-block:8px}
+@media(max-width:1320px){
+  .site-header .header-utilities kbd{display:none}
+}
+@media(min-width:1024px) and (max-width:1180px){
+  .site-header .header-inner{grid-template-columns:auto minmax(122px,156px) minmax(0,1fr) auto;gap:8px;padding-inline:16px}
+  .site-header .nav-inner button{font-size:13px;padding-inline:7px}
+  .site-header .nav-inner #leagueAdminNav{margin-left:2px;padding-inline:6px;font-size:12px}
+  .site-header .header-utilities #workspaceSearch{width:36px;padding:0}
+  .site-header .header-utilities #workspaceSearch span{display:none}
+}
+@media(min-width:781px) and (max-width:1023px){
+  .site-header .header-inner{grid-template-columns:auto minmax(130px,220px) minmax(0,1fr);gap:0 12px;height:auto;min-height:0;padding-block:6px 0}
   .site-header .header-utilities{grid-column:3;grid-row:1}
-  .site-header .page-navigation{grid-column:1/-1;grid-row:2;border-top:1px solid var(--line);padding-top:5px}
-  .site-header .nav-inner{justify-content:flex-start;gap:5px}
+  .site-header .page-navigation{grid-column:1/-1;grid-row:2;height:44px;margin-top:4px;border-top:1px solid var(--line)}
+  .site-header .nav-inner{justify-content:flex-start;gap:3px}
 }
-@media(max-width:1400px){.site-header .header-utilities kbd{display:none}}
 @media(max-width:780px){
-  .site-header .header-inner{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;min-height:60px;padding:8px 12px}
-  .site-header .header-inner .brand{font-size:14px;gap:4px}
-  .site-header .brand svg{width:22px;height:22px}
+  .site-header .header-inner{grid-template-columns:auto minmax(0,1fr) auto;gap:8px;height:56px;min-height:56px;padding:0 12px}
+  .site-header .header-inner .brand{font-size:16px;gap:4px}
+  .site-header .brand svg{width:24px;height:24px}
   .site-header .league-switch #sideSeason{display:none}
-  .site-header .league-switch select{min-height:42px;font-size:13px}
+  .site-header .league-switch select{height:44px;min-height:44px;font-size:13px}
   .site-header .header-utilities{gap:5px}
-  .site-header .header-utilities button{min-height:42px;padding:8px 9px;font-size:12px}
-  .site-header .header-utilities #workspaceSearch{width:42px;padding:0}
-  .site-header .header-utilities #workspaceSearch span,.site-header .header-utilities #workspaceSearch kbd{display:none}
-  .mobile-dock,.mobile-dock.four-sections{display:flex}
-  .mobile-dock button{flex:1 1 0;min-width:0}
+  .site-header .header-utilities button{height:44px;min-height:44px;width:44px;padding:0}
+  .site-header .header-utilities button span,.site-header .header-utilities kbd{display:none}
+  .mobile-dock,.mobile-dock.four-sections{display:flex;padding-block:0 env(safe-area-inset-bottom,0px);box-shadow:none}
+  .mobile-dock button{flex:1 1 0;min-width:0;min-height:56px;gap:3px;padding:7px 1px 5px;border-radius:0;font-size:12px;position:relative}
+  .mobile-dock button[aria-current=page]{background:transparent;color:var(--accent)}
+  .mobile-dock button[aria-current=page]::before{content:"";position:absolute;top:-1px;left:29%;right:29%;height:2px;background:var(--accent)}
+  .mobile-dock svg{width:20px;height:20px}
 }
-@media(max-width:360px){.site-header .header-inner{gap:6px;padding-inline:8px}.site-header .header-inner .brand{font-size:12px}.site-header .brand svg{width:18px;height:18px}.site-header .header-utilities button{padding-inline:7px}.site-header .header-utilities #workspaceSearch{width:36px}}
+@media(max-width:360px){
+  .site-header .header-inner{gap:5px;padding-inline:7px}
+  .site-header .header-inner .brand{font-size:14px}
+  .site-header .brand svg{width:20px;height:20px}
+  .mobile-dock button{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){
+  .site-header .nav-inner button,.site-header .nav-inner button::after,.site-header .header-utilities button{transition:none!important}
+}
