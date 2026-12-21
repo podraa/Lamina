@@ -40,7 +40,7 @@ body .app-shell .site-header {
 }
 .site-header .nav-inner button:hover{background:var(--surface-2);color:var(--ink)}
 .site-header .nav-inner button[aria-current=page]{color:var(--ink);background:transparent;border:0}
-.site-header .nav-inner button[aria-current=page]::after{left:9px;right:9px;bottom:0;height:2px;border-radius:0}
+.site-header .nav-inner button[aria-current=page]::after{display:block;left:9px;right:9px;bottom:1px;height:2px;border-radius:0;background:var(--accent);transform:none;opacity:1}
 .site-header .nav-inner button:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
 .site-header .nav-inner #leagueAdminNav{
   height:36px;min-height:36px;margin-left:6px;padding:0 9px;font-size:13px;
