@@ -1,0 +1,18 @@
+/* Lamina design tokens, Phase 0: scales only.
+   Colour is NOT defined here. Colour roles come from SBLTheme.designPalette()
+   and are applied as --dv-* custom properties by lamina-workspace.js, so the
+   existing contrast correction stays the single source of truth.
+   This file adds only the non-colour scales, in the same --dv- namespace.
+   Nothing consumes them yet, so there is no visual change. */
+:root{
+  /* Type (Manrope stays; minimum 12px) */
+  --dv-fs-display:40px;--dv-fs-h1:30px;--dv-fs-h2:24px;--dv-fs-h3:20px;--dv-fs-h4:17px;
+  --dv-fs-body:15px;--dv-fs-dense:14px;--dv-fs-meta:13px;--dv-fs-caption:12px;
+  /* Space */
+  --dv-s1:4px;--dv-s2:8px;--dv-s3:12px;--dv-s4:16px;--dv-s5:24px;--dv-s6:32px;--dv-s7:48px;
+  /* Shape and motion */
+  --dv-r-control:4px;--dv-r-panel:8px;
+  --dv-dur-fast:120ms;--dv-dur:240ms;
+  --dv-shadow-overlay:0 8px 24px rgb(0 0 0 / .35);
+}
+@media (prefers-reduced-motion:reduce){:root{--dv-dur-fast:0ms;--dv-dur:0ms}}
