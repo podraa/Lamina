@@ -661,7 +661,7 @@ function renderHome(root,data){
  const resultIndex=new Map(verified.map(r=>[JSON.stringify([r.week,r.home,r.away]),r]));
  const recorded=schedule.map(m=>({...m,result:resultIndex.get(JSON.stringify([m.week,m.home,m.away]))})).filter(m=>m.result);
  const own=active&&my?.season?.myParticipationStatus!=='sitting_out'?week.matches.find(m=>[m.home,m.away].includes(active.franchiseName)):null;
- const crest=name=>franchiseCrest(byName.get(name),name);
+ const crest=name=>applyFranchiseColour(franchiseCrest(byName.get(name),name),byName.get(name)?.colour);
  const openFixtures=(w=null)=>{const state=uiState('season');state.manualWeek=w!==null;if(w!==null)state.week=w;state.tab='fixtures';setView('season');};
  const overview=el('section','league-overview-v2'),header=el('header','overview-heading');
  header.append(heading(s.leagueName||'League',seasonText()));
@@ -1231,7 +1231,7 @@ function renderSeason(root,data){
  const label=r=>/^week\b/i.test(r.week)?r.week:'Week '+r.week;
  const top=el('div','fixture-week-head'),title=el('div','fixture-week-title'),prev=btn('‹',()=>select(selected-1,true),'fixture-arrow'),next=btn('›',()=>select(selected+1,true),'fixture-arrow'),current=btn('Current week',()=>{state.manualWeek=false;select(firstPending<0?rounds.length-1:firstPending,false);},'small-button');
  prev.setAttribute('aria-label','Previous week');next.setAttribute('aria-label','Next week');top.append(title,append(el('div','fixture-week-arrows'),current,prev,next));
- const chooseTeam=(name,winner)=>{const node=el('div','fixture-team'+(winner?' fixture-winner':''));node.append(franchiseCrest(teamMap.get(name),name),el('strong','',name));return node;};
+ const chooseTeam=(name,winner)=>{const node=el('div','fixture-team'+(winner?' fixture-winner':''));node.append(applyFranchiseColour(franchiseCrest(teamMap.get(name),name),teamMap.get(name)?.colour),el('strong','',name));return node;};
  const weekName=el('h3'),progress=el('p','small muted'),crossoverSummary=el('span','fixture-crossover-summary');
  title.append(weekName,progress,crossoverSummary);title.setAttribute('aria-live','polite');
  const exportButton=btn('Export PNG',()=>window.LaminaRosterTools.fixtureDialog({league:data.league?.leagueName||s.leagueName,season:data.season?.name||seasonText(),week:label(rounds[selected]),matches:rounds[selected].matches.map(m=>({...m,result:resultFor(rounds[selected],m),inter:crossover(m),homeColour:teamMap.get(m.home)?.colour,awayColour:teamMap.get(m.away)?.colour})),active,resultsKnown:Array.isArray(data.results)}));
@@ -1273,7 +1273,7 @@ function renderLadder(root,data){
  if(data.unverifiedMatches||data.unreadableReplayCount||data.partialReplayIndex)root.append(el('div','alert','Some fixtures or replays cannot yet be verified. Missing results are not treated as losses or draws.'));
  if(data.manualCorrections)root.append(el('p','small muted',data.manualCorrections+' imported manual differential corrections applied.'));
  const diff=t=>(t.differential>0?'+':'')+fmt(t.differential),pct=t=>t.winPercent==null?'N/A':t.winPercent.toFixed(1)+'%';
- const identity=t=>{const wrap=el('div','ladder-identity'),copy=el('div','ladder-identity-copy');wrap.append(franchiseCrest(teams.get(t.team),t.team));copy.append(el('strong','ladder-team-label',t.team));if(t.finalsPlace){const status=el('div','ladder-status');status.append(tag(t.playIn?'Play-in':'Finals'),el('small','muted',t.finalsSeed?'Seed '+t.finalsSeed:''));copy.append(status);}wrap.append(copy);return wrap;};
+ const identity=t=>{const wrap=el('div','ladder-identity'),copy=el('div','ladder-identity-copy');wrap.append(applyFranchiseColour(franchiseCrest(teams.get(t.team),t.team),teams.get(t.team)?.colour));copy.append(el('strong','ladder-team-label',t.team));if(t.finalsPlace){const status=el('div','ladder-status');status.append(tag(t.playIn?'Play-in':'Finals'),el('small','muted',t.finalsSeed?'Seed '+t.finalsSeed:''));copy.append(status);}wrap.append(copy);return wrap;};
  const form=t=>{const row=el('span','ladder-form');for(const x of t.recent||[]){const value=String(x);row.append(el('span','ladder-form-mark '+(value.toUpperCase()==='W'?'win':value.toUpperCase()==='L'?'loss':''),value));}if(!row.children.length)row.append(el('span','muted','N/A'));return row;};
  const columns=[['rank','#'],['team','Franchise'],['played','P'],['wins','W'],['losses','L'],['diff','Diff'],['damage','Damage'],['rate','Win %'],['form','Last 4']];
  for(const g of groups){
