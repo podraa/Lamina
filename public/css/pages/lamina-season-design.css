@@ -93,3 +93,6 @@
  #viewRoot .fixture-week-head{align-items:center}
  #viewRoot .ladder-readable .ladder-phone-row{padding-block:12px}
 }
+
+/* Franchise colour is a secondary identity cue, never the only result indicator. */
+#viewRoot :is(.league-overview-v2,.fixture-stage,.ladder-readable) .franchise-crest{border-bottom:2px solid var(--team-color,var(--line))}
