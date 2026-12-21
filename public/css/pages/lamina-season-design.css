@@ -1,0 +1,95 @@
+/* Phase 2: season overview, fixtures and ladder. Scoped to these views.
+   Palette tokens are shared with the approved navigation; no artwork or score changes. */
+#viewRoot .league-overview-v2{min-width:0;display:grid;gap:24px}
+#viewRoot .overview-heading .view-header{margin:0}
+#viewRoot .overview-heading h2{font-size:clamp(1.6rem,3vw,2rem);letter-spacing:-.035em}
+#viewRoot .overview-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line);padding:16px 0}
+#viewRoot .overview-metric{display:grid;gap:4px;min-width:0;padding:0 18px;border-inline-start:1px solid var(--line)}
+#viewRoot .overview-metric:first-child{padding-inline-start:0;border:0}
+#viewRoot .overview-metric-label{font-size:var(--ui-caption);font-weight:600;color:var(--muted)}
+#viewRoot .overview-metric>strong{font-size:clamp(1.125rem,2vw,1.6rem);font-weight:700;line-height:1.25;letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#viewRoot .overview-metric small{font-size:var(--ui-caption);line-height:1.4}
+#viewRoot .overview-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;align-items:start}
+#viewRoot .overview-section{min-width:0;border-top:1px solid var(--line);padding-top:14px}
+#viewRoot .overview-section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+#viewRoot .overview-section-head h3{font-size:var(--ui-section-title);line-height:1.3;letter-spacing:-.02em;margin:0;font-weight:650}
+#viewRoot .overview-link{font:inherit;font-size:var(--ui-label);font-weight:650;color:var(--accent);border:0;background:none;text-align:right;min-height:44px;flex:none;padding:8px 0}
+#viewRoot .overview-link:hover{text-decoration:underline}
+#viewRoot .overview-section-sub{margin:0 0 8px;font-size:var(--ui-caption);color:var(--muted)}
+#viewRoot .overview-match{display:grid;grid-template-columns:minmax(0,1fr) 70px minmax(0,1fr);gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:13px 0;min-width:0}
+#viewRoot .overview-match-team{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--ui-label);line-height:1.35}
+#viewRoot .overview-match-team strong{min-width:0;overflow-wrap:anywhere;font-weight:550}
+#viewRoot .overview-match-team.overview-winner strong{font-weight:750}
+#viewRoot .overview-away{flex-direction:row-reverse;text-align:right}
+#viewRoot .overview-match-team .franchise-crest,#viewRoot .overview-standing-team .franchise-crest{width:36px;height:36px;flex:0 0 36px;margin:0}
+#viewRoot .overview-match-score{text-align:center;display:grid;gap:3px;line-height:1.3;font-variant-numeric:tabular-nums}
+#viewRoot .overview-match-score strong{font-size:1rem;white-space:nowrap}
+#viewRoot .overview-match-score small{font-size:.75rem}
+#viewRoot .overview-personal{border:1px solid var(--accent);border-inline-start-width:3px;padding:12px 12px 10px;background:color-mix(in srgb,var(--surface) 94%,var(--accent));border-radius:var(--ui-control-radius);margin-bottom:6px;min-width:0}
+#viewRoot .overview-own-label{color:var(--ink);font-weight:650;font-size:var(--ui-caption)}
+#viewRoot .overview-personal .overview-match{border:0;padding:10px 0}
+#viewRoot .overview-personal .primary-action{margin:0;min-height:44px}
+#viewRoot .overview-standings{margin:8px 0 16px}
+#viewRoot .overview-standings h4{font-size:var(--ui-label);margin:12px 0 3px;font-weight:650}
+#viewRoot .overview-standing-row{display:grid;grid-template-columns:23px minmax(0,1fr) 55px 45px;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#viewRoot .overview-standing-row>span:nth-last-child(-n+2){text-align:right;white-space:nowrap}
+#viewRoot .overview-standing-labels{font-size:var(--ui-caption);font-weight:600;color:var(--muted)}
+#viewRoot .overview-standing-team{display:flex;align-items:center;gap:8px;min-width:0}
+#viewRoot .overview-standing-team strong{font-size:var(--ui-label);font-weight:600;overflow-wrap:anywhere}
+#viewRoot .overview-movement{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);min-width:0}
+#viewRoot .overview-movement>div:first-child{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+#viewRoot .overview-movement-sprites{display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:50%;flex-shrink:0}
+#viewRoot .overview-movement-sprites :is(.mon-glyph,.workspace-sprite){width:30px;height:30px}
+/* Retain week switcher, matchup drawer, matchup prep and PNG exporter. */
+#viewRoot .fixture-weeks{border-bottom:1px solid var(--line);padding:0 0 10px;gap:8px}
+#viewRoot .fixture-week-button{min-height:44px;border-radius:var(--ui-control-radius);font-size:var(--ui-label);flex:none}
+#viewRoot .fixture-week-head{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0 18px}
+#viewRoot .fixture-week-title{flex:1 1 190px}
+#viewRoot .fixture-week-title .fixture-crossover-summary:empty{display:none}
+#viewRoot .fixture-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+#viewRoot .fixture-stage .fixture-card{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:6px;min-height:108px;width:100%;padding:14px;border-radius:var(--ui-control-radius);box-shadow:none;background:var(--surface);border-color:var(--line)}
+#viewRoot .fixture-stage .fixture-card.fixture-own{border-color:var(--accent);background:color-mix(in srgb,var(--surface) 96%,var(--accent))}
+#viewRoot .fixture-stage .fixture-card.fixture-interconference{border-color:var(--amber);background:var(--surface)}
+#viewRoot .fixture-stage .fixture-crossover-label{position:static;text-align:left;text-transform:none;font-size:var(--ui-caption);letter-spacing:0}
+#viewRoot .fixture-stage .fixture-teams{min-height:0;grid-template-columns:minmax(0,1fr) 65px minmax(0,1fr);gap:8px}
+#viewRoot .fixture-stage .fixture-team{flex-direction:row;justify-content:flex-start;text-align:left;gap:8px;font-size:var(--ui-label)}
+#viewRoot .fixture-stage .fixture-team:last-child{flex-direction:row-reverse;justify-content:flex-start;text-align:right}
+#viewRoot .fixture-stage .fixture-team strong{min-height:0;display:block;overflow-wrap:anywhere}
+#viewRoot .fixture-stage .fixture-team .franchise-crest{width:44px;height:44px;flex:0 0 44px;margin:0}
+#viewRoot .fixture-stage .fixture-score{min-height:0}
+#viewRoot .fixture-stage .fixture-score small{font-size:.75rem}
+#viewRoot .fixture-stage .fixture-view-hint{font-size:var(--ui-caption);position:static;text-align:right;color:var(--muted);display:block}
+#viewRoot .fixture-stage .fixture-prep-stack{display:grid;gap:6px;min-width:0}
+#viewRoot .fixture-stage .fixture-prepare{justify-self:start;min-height:44px}
+#viewRoot .ladder-readable{max-width:none;padding:0;margin:0 0 24px;border:0;border-radius:0;box-shadow:none;background:none}
+#viewRoot .ladder-readable>.panel-title{border-top:1px solid var(--line);padding-top:14px}
+#viewRoot .ladder-readable .ladder-table{background:var(--surface);border-block:1px solid var(--line)}
+#viewRoot .ladder-readable .ladder-table :is(th,td){padding:12px 10px}
+#viewRoot .ladder-readable .ladder-phone-numbers>div{background:transparent;border-radius:0;border-inline-start:1px solid var(--line)}
+#viewRoot .ladder-readable .ladder-phone-numbers>div:first-child{border:0}
+@media(max-width:1000px){
+ #viewRoot .overview-grid{gap:20px}
+ #viewRoot .overview-match-team .franchise-crest{width:28px;height:28px;flex-basis:28px}
+ #viewRoot .fixture-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:780px){
+ #viewRoot .league-overview-v2{gap:18px}
+ #viewRoot .overview-grid{grid-template-columns:minmax(0,1fr);gap:22px}
+ #viewRoot .overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+ #viewRoot .overview-metric{padding:0 12px}
+ #viewRoot .overview-metric:nth-child(odd){border:0;padding-inline-start:0}
+ #viewRoot .overview-section-head h3{font-size:1.15rem}
+ #viewRoot .overview-match{grid-template-columns:minmax(0,1fr) 57px minmax(0,1fr);gap:5px}
+ #viewRoot .overview-match-team{flex-direction:column;gap:4px;align-items:center;text-align:center}
+ #viewRoot .overview-match-team.overview-away{flex-direction:column;text-align:center}
+ #viewRoot .overview-match-team .franchise-crest{width:38px;height:38px;flex:0 0 38px}
+ #viewRoot .overview-personal .primary-action{width:100%}
+ #viewRoot .fixture-stage .fixture-card{padding:10px}
+ #viewRoot .fixture-stage .fixture-teams{grid-template-columns:minmax(0,1fr) 58px minmax(0,1fr);gap:5px}
+ #viewRoot .fixture-stage .fixture-team,#viewRoot .fixture-stage .fixture-team:last-child{flex-direction:column;text-align:center;align-items:center;gap:4px}
+ #viewRoot .fixture-stage .fixture-team .franchise-crest{width:44px;height:44px;flex:0 0 44px}
+ #viewRoot .fixture-stage .fixture-prepare{justify-self:stretch}
+ #viewRoot .fixture-week-title{flex-basis:100%}
+ #viewRoot .fixture-week-head{align-items:center}
+ #viewRoot .ladder-readable .ladder-phone-row{padding-block:12px}
+}
