@@ -36,8 +36,53 @@ function reveal({onClose=()=>{},preview=false}={}){
  body.append(el('small','spirit-banner-kicker','Covenant of Spirit'),crest(true),head,el('p','','Knowledge to understand. Emotion to connect. Willpower to endure.'),el('p','muted',preview?'Simulation complete. No actual reward or achievement has been recorded.':'Your exclusive titles, banner, crest and Threefold Spirit theme are available in your collection.'));
  const close=el('button','primary-action',preview?'Close preview':'View collection');close.type='button';close.addEventListener('click',()=>d.close());body.append(close);d.append(body);document.body.append(d);d.addEventListener('close',()=>{d.remove();onClose();},{once:true});d.showModal();close.focus();
 }
-const PLACES=Object.freeze([['home','League overview'],['stats','Stats'],['history','Season history'],['rosters','Rosters'],['team','My Team'],['free-agency','Free Agency']]);
+const PLACES=Object.freeze([['home','League overview'],['stats','Stats'],['history','Season history'],['rosters','Rosters'],['team','My Team'],['free-agency','Free Agency'],['stats-records','Records'],['stats-battles','Battles'],['career','Career'],['museum','Museum'],['social','Social hub'],['fixtures','Fixtures']]);
+function casebook(items=[]){
+ const book=el('details','spirit-casebook');book.append(el('summary','','Recovered casebook'));
+ for(const item of items){const entry=el('article','spirit-casebook-entry');entry.append(el('strong','',item.title),el('p','',item.text));book.append(entry);}
+ return book;
+}
+function archivePanel(archive,place,{valid,submit,onLinked}){
+ const records=archive?.records?.[place];if(!records?.length)return null;
+ const panel=el('details','spirit-record-register'),form=el('form','spirit-story-form'),message=el('p','small muted'),record=el('select'),proof=el('select');
+ panel.append(el('summary','','Archive register'),casebook(archive.casebook));message.setAttribute('role','status');
+ const rows=el('div','spirit-record-list');
+ for(const r of records){const label=el('label','spirit-record-item'),radio=el('input');radio.type='radio';radio.name='spirit-record';radio.value=r.id;label.append(radio,el('strong','',r.title),el('span','muted',r.mark));rows.append(label);}
+ proof.append(new Option('Attach recovered evidence',''));for(const p of archive.proofs)proof.append(new Option(p.title,p.id));proof.setAttribute('aria-label','Recovered evidence');
+ const go=el('button','primary-action','Link record');go.type='submit';go.disabled=true;let busy=false;
+ const selected=()=>rows.querySelector('input:checked')?.value;
+ function update(){go.disabled=busy||!selected()||!proof.value;}
+ form.addEventListener('change',update);form.append(rows,proof,go,message);panel.append(form);
+ form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||go.disabled)return;busy=true;update();message.textContent='Checking the connection…';try{const result=await submit({place,record:selected(),proof:proof.value});if(valid())onLinked(result);}catch(e){if(valid())message.textContent=e?.message||'These impressions cannot be linked.';}finally{busy=false;update();}});
+ return panel;
+}
+function boardPanel(q,{valid,submit,onSolved}){
+ const box=el('section','panel archive-trail spirit-story-puzzle'),form=el('form','spirit-story-form'),message=el('p','small muted');
+ box.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total+': '+q.title),el('p','spirit-story-narrative',q.story),el('p','',q.rules));
+ if(q.casebook?.length)box.append(casebook(q.casebook));
+ if(q.lines){const list=el('ul','spirit-evidence');for(const line of q.lines)list.append(el('li','',line));box.append(list);}
+ for(const t of q.tables||[]){const scroll=el('div','spirit-board-scroll'),table=el('table','spirit-board-table');if(t.caption)table.append(el('caption','',t.caption));const head=el('thead'),hr=el('tr');for(const h of t.headers)hr.append(el('th','',h));head.append(hr);table.append(head);const body=el('tbody');for(const row of t.rows){const tr=el('tr');for(const v of row)tr.append(el('td','',v));body.append(tr);}table.append(body);scroll.append(table);box.append(scroll);}
+ const state={},fields=el('div',q.ledger?'spirit-board-fields spirit-ledger':'spirit-board-fields'),go=el('button','primary-action','Commit reconstruction');go.type='submit';let busy=false;
+ const switchDisplay=q.switchBoard?el('p','spirit-signal-display'):null;
+ function update(){go.disabled=busy||q.fields.some(f=>f.type==='grid'?!state[f.id]?.includes('1'):!state[f.id]?.length);if(switchDisplay){const chosen=state.levers||[],n=[0,0,0,0,0];for(const row of q.tables[0].rows)if(chosen.includes(row[0]))for(let i=0;i<5;i++)n[i]^=row[i+1];switchDisplay.textContent='Current channels: '+n.join(' · ');}}
+ for(const f of q.fields){
+  const w=el('fieldset','spirit-board-field');w.append(el('legend','',f.label));
+  if(f.type==='select'){state[f.id]='';const sel=el('select');sel.setAttribute('aria-label',f.label);sel.append(new Option('Select…',''));for(const o of f.options)sel.append(new Option(o.label,o.value));sel.addEventListener('change',()=>{state[f.id]=sel.value;update();});w.append(sel);}
+  else if(f.type==='grid'){
+   state[f.id]='0'.repeat(25);const grid=el('div','spirit-ink-grid');grid.append(el('span'));for(const runs of f.cols)grid.append(el('span','spirit-ink-count',runs.join(' ')));
+   for(let y=0;y<5;y++){grid.append(el('span','spirit-ink-count',f.rows[y].join(' ')));for(let x=0;x<5;x++){const i=y*5+x,b=el('button','spirit-ink-cell');b.type='button';b.setAttribute('aria-label','Row '+(y+1)+' column '+(x+1));b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>{if(busy||!valid())return;const a=state[f.id].split('');a[i]=a[i]==='0'?'1':'0';state[f.id]=a.join('');b.setAttribute('aria-pressed',String(a[i]==='1'));update();});grid.append(b);}}w.append(grid);
+  }else{state[f.id]=[];const options=el('div','spirit-story-options'),summary=el('p','small muted'),buttons=[];
+   function sync(){const values=state[f.id];for(const [b,o] of buttons){const i=values.indexOf(o.value);b.setAttribute('aria-pressed',String(i>=0));b.textContent=(f.type==='sequence'&&i>=0?(i+1)+'. ':'')+o.label;b.disabled=busy||(f.type==='sequence'&&(i>=0||values.length>=f.max));}summary.textContent=f.type==='sequence'?values.map(v=>f.options.find(o=>o.value===v).label).join(' → '):values.length+' selected';update();}
+   for(const o of f.options){const b=el('button','spirit-story-choice',o.label);b.type='button';buttons.push([b,o]);b.addEventListener('click',()=>{if(busy||!valid())return;const a=state[f.id],i=a.indexOf(o.value);if(f.type==='multi'&&i>=0)a.splice(i,1);else if(i<0)a.push(o.value);sync();});options.append(b);}
+   w.append(options,summary);if(f.type==='sequence'){const undo=el('button','small-button','Remove last'),clear=el('button','small-button','Clear order');for(const [b,fn] of [[undo,()=>state[f.id].pop()],[clear,()=>state[f.id]=[]]]){b.type='button';b.addEventListener('click',()=>{if(!busy&&valid()){fn();sync();}});}w.append(undo,clear);}sync();}
+  fields.append(w);
+ }
+ form.append(fields);if(switchDisplay)form.append(switchDisplay);form.append(go);box.append(form,message);message.setAttribute('role','status');update();
+ form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||go.disabled)return;busy=true;update();fields.inert=true;message.textContent='Checking the reconstruction…';try{const result=await submit(JSON.parse(JSON.stringify(state)));if(valid())onSolved(result);}catch(e){if(valid())message.textContent=e?.message||'The reconstruction does not align.';}finally{busy=false;fields.inert=false;update();}});return box;
+}
+
 function puzzlePanel(q,{valid,submit,onSolved,simulation=false}){
+ if(q.kind==='board')return boardPanel(q,{valid,submit,onSolved});
  const box=el('section','panel archive-trail spirit-story-puzzle'),form=el('form','spirit-story-form'),message=el('p','small muted');
  box.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total+': '+q.title),el('p','spirit-story-narrative',q.story),el('p','',q.hint));
  message.setAttribute('role','status');let selection=[],busy=false;
@@ -76,8 +121,8 @@ function puzzlePanel(q,{valid,submit,onSolved,simulation=false}){
 }
 function storyClue(q){
  const c=el('section','panel archive-trail spirit-story-clue');
- c.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total),el('p','small muted','Follow the trace'),el('p','',q.locationHint));
- if(q.lesson)c.append(el('p','spirit-story-lesson',q.lesson));return c;
+ c.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total),el('p','spirit-story-narrative',q.locationHint));
+ if(q.casebook?.length)c.append(casebook(q.casebook));return c;
 }
 function openPuzzle(q,{valid,submit,onSolved,simulation=false}){
  if(!q?.found||!valid())return;
@@ -96,7 +141,7 @@ function openPuzzle(q,{valid,submit,onSolved,simulation=false}){
 function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  const panel=el('section','panel archive-panel spirit-admin-test');
  const heading=el('h3','','Covenant testing');
- const desc=el('p','muted','Private simulation. Follow the clues and find the sigils before solving each inscription. No season or actual awards are required.');
+ const desc=el('p','muted','Private simulation. Recover records and reconstruct each inscription. No season or actual awards are required.');
  const health=el('p','small muted','Checking migration and account eligibility…');health.setAttribute('role','status');
  const controls=el('div','spirit-test-controls'),body=el('div','spirit-test-body'),grant=el('div','spirit-reward-grid'),feedback=el('p','small muted');feedback.setAttribute('role','status');
  panel.append(heading,desc,health,controls,body,grant,feedback);root.append(panel);
@@ -132,11 +177,6 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
   if(!valid())return;
   session={...session,...data};if(data.reward)earned.push(data.reward);paint();if(session.state.completed)reveal({preview:true});
  });}
- async function locate(){return run(async()=>{
-  if(!session||session.state.completed)return;
-  const data=await call({action:'spirit-preview-locate',stage:session.state.stage,place:selectedPlace,snapshot:session.snapshot});
-  if(!valid())return;session={...session,...data};paint();
- });}
  function paint(){
   body.replaceChildren();const q=session?.state;if(!q)return;
   if(q.completed){body.append(el('h4','','All 13 stages complete'),el('p','spirit-story-lesson',q.lesson||''),el('p','muted','Simulation complete. Your real museum and achievement collection have not changed.'));}
@@ -147,10 +187,9 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
    else{
     const nav=el('nav','spirit-practice-nav');nav.setAttribute('aria-label','Practice archive sections');
     for(const [place,label] of PLACES){const b=button(label,()=>{selectedPlace=place;paint();});b.setAttribute('aria-pressed',String(selectedPlace===place));nav.append(b);}
-    const area=el('section','panel spirit-practice-area'),labels={home:['League overview','Season overview','Recent matches'],stats:['Stats','Battle records','Leaderboard'],history:['Season history','Archived seasons','Past champions'],rosters:['Rosters','Franchise directory','Published draft records'],team:['My Team','Roster','Coach collection'], 'free-agency':['Free Agency','Available Pokémon','Unassigned pool']};
-    const [title,...tiles]=labels[selectedPlace];area.append(el('h4','',title));for(const label of tiles)area.append(el('div','spirit-practice-record',label));
-    if(selectedPlace===session.place){const mark=button('◇',()=>locate(),'small-button spirit-hunt-mark');mark.setAttribute('aria-label','Inspect the lake sigil');area.append(mark);}
-    if(session.sampleDraft&&selectedPlace==='rosters'){const details=el('details','spirit-test-draft'),summary=el('summary','','Example draft record');details.append(summary);for(const a of session.sampleDraft)details.append(el('p','small','#'+a.number+' · '+a.name));area.append(details);}
+    const area=el('section','panel spirit-practice-area');area.append(el('h4','',PLACES.find(p=>p[0]===selectedPlace)?.[1]));
+    const register=archivePanel(session.archive,selectedPlace,{valid,submit:link=>call({action:'spirit-preview-locate',stage:q.stage,snapshot:session.snapshot,...link}),onLinked:data=>{session={...session,...data};paint();if(!session.state.found)feedback.textContent='Record linked. Continue investigation.';}});
+    if(register){register.open=true;area.append(register);}
     body.append(nav,area);
    }
    body.append(button('Skip this stage (test only)',()=>advance(true)));
@@ -174,5 +213,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle};
+global.LaminaSpiritUI={TITLES,PALETTE,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook};
 })(window);
