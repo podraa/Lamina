@@ -39,17 +39,17 @@ function reveal({onClose=()=>{},preview=false}={}){
 const PLACES=Object.freeze([['home','League overview'],['stats','Stats'],['history','Season history'],['rosters','Rosters'],['team','My Team'],['free-agency','Free Agency'],['stats-records','Records'],['stats-battles','Battles'],['career','Career'],['museum','Museum'],['social','Social hub'],['fixtures','Fixtures']]);
 function casebook(items=[]){
  const book=el('details','spirit-casebook');book.append(el('summary','','Recovered casebook'));
- for(const item of items){const entry=el('article','spirit-casebook-entry');entry.append(el('strong','',item.title),el('p','',item.text));book.append(entry);}
+ for(const item of items){const entry=el('article','spirit-casebook-entry');entry.append(el('strong','',item.title),el('p','',item.text));if(item.sources?.length){const refs=el('p','small muted','Research: ');for(const [i,source] of item.sources.entries()){if(i)refs.append(document.createTextNode(' · '));const a=el('a','',source.label);a.href=source.url;a.target='_blank';a.rel='noopener noreferrer';refs.append(a);}entry.append(refs);}book.append(entry);}
  return book;
 }
 function archivePanel(archive,place,{valid,submit,onLinked}){
  const records=archive?.records?.[place];if(!records?.length)return null;
  const panel=el('details','spirit-record-register'),form=el('form','spirit-story-form'),message=el('p','small muted'),record=el('select'),proof=el('select');
- panel.append(el('summary','','Archive register'),casebook(archive.casebook));message.setAttribute('role','status');
+ panel.append(el('summary','','Pokémon research notes'),casebook(archive.casebook));message.setAttribute('role','status');
  const rows=el('div','spirit-record-list');
  for(const r of records){const label=el('label','spirit-record-item'),radio=el('input');radio.type='radio';radio.name='spirit-record';radio.value=r.id;label.append(radio,el('strong','',r.title),el('span','muted',r.mark));rows.append(label);}
- proof.append(new Option('Attach recovered evidence',''));for(const p of archive.proofs)proof.append(new Option(p.title,p.id));proof.setAttribute('aria-label','Recovered evidence');
- const go=el('button','primary-action','Link record');go.type='submit';go.disabled=true;let busy=false;
+ proof.append(new Option('Connect a recovered account',''));for(const p of archive.proofs)proof.append(new Option(p.title,p.id));proof.setAttribute('aria-label','Recovered evidence');
+ const go=el('button','primary-action','Investigate connection');go.type='submit';go.disabled=true;let busy=false;
  const selected=()=>rows.querySelector('input:checked')?.value;
  function update(){go.disabled=busy||!selected()||!proof.value;}
  form.addEventListener('change',update);form.append(rows,proof,go,message);panel.append(form);
@@ -62,9 +62,9 @@ function boardPanel(q,{valid,submit,onSolved}){
  if(q.casebook?.length)box.append(casebook(q.casebook));
  if(q.lines){const list=el('ul','spirit-evidence');for(const line of q.lines)list.append(el('li','',line));box.append(list);}
  for(const t of q.tables||[]){const scroll=el('div','spirit-board-scroll'),table=el('table','spirit-board-table');if(t.caption)table.append(el('caption','',t.caption));const head=el('thead'),hr=el('tr');for(const h of t.headers)hr.append(el('th','',h));head.append(hr);table.append(head);const body=el('tbody');for(const row of t.rows){const tr=el('tr');for(const v of row)tr.append(el('td','',v));body.append(tr);}table.append(body);scroll.append(table);box.append(scroll);}
- const state={},fields=el('div',q.ledger?'spirit-board-fields spirit-ledger':'spirit-board-fields'),go=el('button','primary-action','Commit reconstruction');go.type='submit';let busy=false;
+ const state={},fields=el('div',q.ledger?'spirit-board-fields spirit-ledger':'spirit-board-fields'),go=el('button','primary-action','Submit research');go.type='submit';let busy=false;
  const switchDisplay=q.switchBoard?el('p','spirit-signal-display'):null;
- function update(){go.disabled=busy||q.fields.some(f=>f.type==='grid'?!state[f.id]?.includes('1'):!state[f.id]?.length);if(switchDisplay){const chosen=state.levers||[],n=[0,0,0,0,0];for(const row of q.tables[0].rows)if(chosen.includes(row[0]))for(let i=0;i<5;i++)n[i]^=row[i+1];switchDisplay.textContent='Current channels: '+n.join(' · ');}}
+ function update(){go.disabled=busy||q.fields.some(f=>f.type==='grid'?!state[f.id]?.includes('1'):f.type==='sequence'?state[f.id]?.length!==f.max:!state[f.id]?.length);if(switchDisplay){const chosen=state.levers||[],n=[0,0,0,0,0];for(const row of q.tables[0].rows)if(chosen.includes(row[0]))for(let i=0;i<5;i++)n[i]^=row[i+1];switchDisplay.textContent='Current channels: '+n.join(' · ');}}
  for(const f of q.fields){
   const w=el('fieldset','spirit-board-field');w.append(el('legend','',f.label));
   if(f.type==='select'){state[f.id]='';const sel=el('select');sel.setAttribute('aria-label',f.label);sel.append(new Option('Select…',''));for(const o of f.options)sel.append(new Option(o.label,o.value));sel.addEventListener('change',()=>{state[f.id]=sel.value;update();});w.append(sel);}
@@ -78,7 +78,7 @@ function boardPanel(q,{valid,submit,onSolved}){
   fields.append(w);
  }
  form.append(fields);if(switchDisplay)form.append(switchDisplay);form.append(go);box.append(form,message);message.setAttribute('role','status');update();
- form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||go.disabled)return;busy=true;update();fields.inert=true;message.textContent='Checking the reconstruction…';try{const result=await submit(JSON.parse(JSON.stringify(state)));if(valid())onSolved(result);}catch(e){if(valid())message.textContent=e?.message||'The reconstruction does not align.';}finally{busy=false;fields.inert=false;update();}});return box;
+ form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||go.disabled)return;busy=true;update();fields.inert=true;message.textContent='Checking the research…';try{const result=await submit(JSON.parse(JSON.stringify(state)));if(valid())onSolved(result);}catch(e){if(valid())message.textContent=e?.message||'The reconstruction does not align.';}finally{busy=false;fields.inert=false;update();}});return box;
 }
 
 function puzzlePanel(q,{valid,submit,onSolved,simulation=false}){
@@ -131,7 +131,7 @@ function openPuzzle(q,{valid,submit,onSolved,simulation=false}){
  head.append(el('h2','','A trace revealed'),close);d.setAttribute('aria-label','Covenant trace');d.append(head,body);
  body.append(puzzlePanel(q,{valid:()=>d.open&&valid(),submit,simulation,onSolved:result=>{
   if(!valid())return;onSolved(result);
-  const next=result.state;if(!next)return;body.replaceChildren(el('h3','',next.completed?'The three reflections unite':'Inscription restored'),el('p','spirit-story-lesson',next.lesson||''));
+  const next=result.state;if(!next)return;body.replaceChildren(el('h3','',next.completed?'The three reflections unite':'Research verified'),el('p','spirit-story-lesson',next.lesson||''));
   if(!next.completed)body.append(storyClue(next));
   const done=el('button','primary-action',next.completed?'View reward':'Continue exploration');done.type='button';done.addEventListener('click',()=>{d.close();if(next.completed)reveal({preview:simulation});});body.append(done);done.focus();
  }}));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();close.focus();
@@ -141,7 +141,7 @@ function openPuzzle(q,{valid,submit,onSolved,simulation=false}){
 function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  const panel=el('section','panel archive-panel spirit-admin-test');
  const heading=el('h3','','Covenant testing');
- const desc=el('p','muted','Private simulation. Recover records and reconstruct each inscription. No season or actual awards are required.');
+ const desc=el('p','muted','Private simulation. Investigate Pokémon lore and recover the guardian accounts. No season or actual awards are required.');
  const health=el('p','small muted','Checking migration and account eligibility…');health.setAttribute('role','status');
  const controls=el('div','spirit-test-controls'),body=el('div','spirit-test-body'),grant=el('div','spirit-reward-grid'),feedback=el('p','small muted');feedback.setAttribute('role','status');
  panel.append(heading,desc,health,controls,body,grant,feedback);root.append(panel);
