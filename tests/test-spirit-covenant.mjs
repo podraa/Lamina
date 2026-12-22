@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';
 import {discoveryAction,discoveryState,discoveryMarkState} from '../worker/lamina-discovery-state.mjs';
 import {spiritPuzzle,SPIRIT_ID,SPIRIT_SEALS,spiritOwnership} from '../worker/lamina-spirit-covenant.mjs';
-import {linkTargets,archiveState,validAnswer} from '../worker/lamina-spirit-puzzles.mjs';
+import {linkTargets,archiveState,validAnswer,publicBoard,casebook,SPIRIT_STORY_VERSION} from '../worker/lamina-spirit-puzzles.mjs';
 import {loadPreferences,savePreferences,loadSocialHub} from '../worker/lamina-preferences.mjs';
 const now=1800000000000,HOUR=3600000;
 function fixture(){
@@ -191,9 +191,11 @@ test('self-grant is super-admin-only, confirmed, account-bound, separate from ti
 test('existing in-progress snapshots keep earned stages and old throttles do not block the redesigned companion clue',async()=>{
  const {db,raw,eligible,start,solve,locate}=fixture();eligible('a');await start('a');
  const s=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot);
- raw.prepare('UPDATE lamina_spirit_quests SET stage=2 WHERE user_id=?').run('a');
+ raw.prepare('UPDATE lamina_spirit_quests SET stage=2,snapshot=? WHERE user_id=?').run(JSON.stringify({...s,storyVersion:3,foundStage:2,linkStage:2,linkParts:[0]}),'a');
+ assert.equal((await discoveryState(db,'a',{now})).spirit.found,false);
  raw.prepare('INSERT INTO lamina_discovery_attempts VALUES(?,?,?,?)').run('a',SPIRIT_ID+':2',Math.floor(now/HOUR),5);
  const q=spiritPuzzle(s,2);assert.equal(q.kind,'board');assert(q.fields.some(f=>f.options?.some(o=>o.label.includes(s.anchors[0].name))));
+ assert.equal((await solve('a',2,q.answer)).status,409);
  assert.equal((await locate('a',2,q.place)).status,200);
  assert.equal((await solve('a',2,q.answer)).status,200);
  assert.equal(raw.prepare('SELECT stage FROM lamina_spirit_quests WHERE user_id=?').get('a').stage,3);
@@ -217,4 +219,29 @@ test('social gallery includes sitting-out members, verifies equipped rewards and
  assert.deepEqual(group[1].showcase.map(x=>x.id),['X01','X07']);assert.equal(group[1].museumShared,true);assert(group[1].museum.some(x=>x.id===SPIRIT_ID));assert(group[1].museum.some(x=>x.id==='layer'));assert(group[1].museum.every(x=>Object.keys(x).every(k=>['id','name','kind','mark'].includes(k))));
  assert(!/a@test|b@test|not public|watchlist|snapshot|claimedAt|userId/.test(JSON.stringify(group)));
  assert.equal((await save('a',{shareMuseum:false})).status,200);group=await read();assert.equal(group[1].museumShared,false);assert.deepEqual(group[1].museum,[]);assert.equal(group[0].museumShared,true);assert.equal((await save('a',{shareMuseum:true})).status,200);assert((await read())[1].museum.some(x=>x.id===SPIRIT_ID));
+});
+
+test('all Pokémon research boards validate complete answers, preserve order and keep future sources and solutions private',()=>{
+ const variants=[{source:'draft',league:'SBL',season:'16',franchise:'Example'}, {source:'catalogue'}];
+ for(const variant of variants){
+  const anchors=[{name:'Lucario',number:448,letter:1},{name:'Milotic',number:350,letter:1},{name:'Shedinja',number:292,letter:1}].map(x=>({...x,...variant}));
+  for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
+   const snapshot={storyVersion:SPIRIT_STORY_VERSION,offset:3,anchors:order.map(i=>anchors[i])};
+   for(let stage=0;stage<13;stage++){
+    const q=spiritPuzzle(snapshot,stage),pub=publicBoard(q);
+    assert(!Object.hasOwn(pub,'answer'));assert(!Object.hasOwn(pub,'lesson'));
+    assert.equal(casebook(snapshot,stage).length,stage+1);
+    assert(validAnswer(snapshot,stage,q.answer));
+    assert(!validAnswer(snapshot,stage,{...q.answer,extra:true}));
+    for(const f of q.fields){
+     const answer=q.answer[f.id],values=f.options.map(o=>o.value);
+     assert(['select','multi','sequence'].includes(f.type));
+     assert((Array.isArray(answer)?answer:[answer]).every(v=>values.includes(v)));
+     const wrong=f.type==='select'?values.find(v=>v!==answer):f.type==='multi'?answer.slice(1):[...answer].reverse();
+     assert(!validAnswer(snapshot,stage,{...q.answer,[f.id]:wrong}));
+     if(f.type==='multi')assert(validAnswer(snapshot,stage,{...q.answer,[f.id]:[...answer].reverse()}));
+    }
+   }
+  }
+ }
 });
