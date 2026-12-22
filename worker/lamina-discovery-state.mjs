@@ -1,11 +1,11 @@
-import {SPIRIT_REWARDS,SPIRIT_ID,spiritState,startSpirit,answerSpirit} from './lamina-spirit-covenant.mjs';
+import {SPIRIT_REWARDS,SPIRIT_ID,spiritState,startSpirit,answerSpirit,spiritMarker,locateSpirit} from './lamina-spirit-covenant.mjs';
 import {EXTENDED_REWARDS,EXTENDED_ANSWERS,visitorHints,ARCHIVE_PLACES,extensionReady,extendedDiscoveryState,inspectArchiveTrail,extendedEligibility,claimExtended} from './lamina-discovery-trails.mjs';
 import {ORIGIN_REWARD,originCipherState,answerOriginCipher} from './lamina-origin-cipher.mjs';
 // Server-owned immutable discovery catalogue. Only earned items are serialized.
 const HOUR=3600000;
 const anomalyHint='I return without moving, repeat without speaking, and exist only after something else. What am I?';
 const EVENT_DURATION=72*HOUR;
-const REWARDS=Object.freeze({
+export const REWARDS=Object.freeze({
  ...EXTENDED_REWARDS,
  ...SPIRIT_REWARDS,
  'origin-cipher':ORIGIN_REWARD,
@@ -59,7 +59,8 @@ export async function discoveryMarkState(db,userId,{now=Date.now()}={}){
   const lost=extended?.lostTrail?.stage,visitor=extended?.visitorEvent?.stage;
   if(Number.isInteger(lost)&&lost>=0&&lost<3)places.add(['history','rosters','team'][lost]);
   if(Number.isInteger(visitor)&&visitor>=0&&visitor<2)places.add(['free-agency','history'][visitor]);
-  return {ready:true,places:[...places]};
+  const spirit=await spiritMarker(db,userId);
+  return {ready:true,places:[...places],...(spirit?{spirit}:{} )};
  }catch(e){if(absent(e))return {ready:false,places:[]};throw e;}
 }
 
@@ -90,6 +91,7 @@ export async function discoveryAction(db,userId,p,now=Date.now()){
   // Migration readiness, even for early actions, fails closed.
   if(!await eventRow(db))return result(503,{error:'Discovery storage is not installed'});
   if(p?.action==='spirit-start')return await startSpirit(db,userId,now);
+  if(p?.action==='spirit-inspect')return await locateSpirit(db,userId,p,now);
   if(p?.action==='spirit-answer')return await answerSpirit(db,userId,p,now);
   if(p?.action==='origin-answer')return await answerOriginCipher(db,userId,p,now);
   if(p?.action==='inspect'){

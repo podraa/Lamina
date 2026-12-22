@@ -3,8 +3,10 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
-const start=workspace.indexOf('let discoveryMarkRevision=0;'),end=workspace.indexOf('function renderHome(',start);
+const start=workspace.indexOf('let discoveryMarkRevision=0,'),end=workspace.indexOf('function renderHome(',start);
 if(start<0||end<=start)throw Error('archive rendering missing');
+const socialStart=workspace.indexOf('function renderSocialHub('),socialEnd=workspace.indexOf('function renderRosters(',socialStart);
+if(socialStart<0||socialEnd<=socialStart)throw Error('social rendering missing');
 const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish','lamina-career-history','lamina-spirit'];
 const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-career-history','lamina-spirit-ui'];
 const html='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(x=>'<link rel="stylesheet" href="/css/pages/'+x+'.css">').join('')+'<style>#root{width:min(calc(100% - 24px),1060px);margin:12px auto 40px;display:grid;gap:16px;min-width:0}#root>section{min-width:0}#root>section>h2{margin:0 0 12px;font-size:1.2rem}</style></head><body data-theme="trainer"><main id="root"></main>'+js.map(x=>'<script src="/js/services/'+x+'.js"></script>').join('')+'<script src="/archive.js"></script><script src="/fixture.js"></script></body></html>';
@@ -13,6 +15,8 @@ const el=(tag,cls,copy)=>{const n=document.createElement(tag);if(cls)n.className
 const append=(parent,...children)=>{parent.append(...children);return parent;};
 const btn=(copy,fn,cls='small-button')=>{const b=el('button',cls,copy);b.type='button';b.addEventListener('click',fn);return b;};
 const card=(title,body)=>{const panel=el('section','panel');panel.append(append(el('div','panel-title'),el('h3','',title)));if(body!==undefined)panel.append(el('p','subtitle',body));return {panel};};
+const heading=(title,subtitle)=>append(el('header','view-header'),el('h2','',title),el('p','',subtitle));
+let socialRefresh=0;const refreshView=()=>socialRefresh++;
 const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s={view:'site-admin',leagueId:'test'},safeMsg=e=>e.message,discoveryPath='/archive',discoveryAdminPath='/admin',renderedViews=new Map(),readCache=new Map(),checkAchievementCelebrations=()=>{};
 let lakeEquipped=false,fixtureSpirit=null;const spiritUI=window.LaminaSpiritUI,spiritThemeId='threefold-spirit',activeAssignment=()=>({franchiseName:'Example franchise'}),setTheme=value=>{s.theme=value;document.body.dataset.spiritTheme=String(value===spiritThemeId);};
 const fetchPreferences=async()=>({lakeGuardianUnlocked:true,lakeGuardian:lakeEquipped,spirit:fixtureSpirit,theme:s.theme}),persistPreference=async p=>{if(Object.hasOwn(p,'lakeGuardian'))lakeEquipped=p.lakeGuardian;if(fixtureSpirit){if(Object.hasOwn(p,'spiritCrest'))fixtureSpirit.crest=p.spiritCrest;if(Object.hasOwn(p,'spiritBanner'))fixtureSpirit.banner=p.spiritBanner;if(Object.hasOwn(p,'spiritTitle'))fixtureSpirit.title=p.spiritTitle;if(Object.hasOwn(p,'spiritShareAnchors'))fixtureSpirit.shareAnchors=p.spiritShareAnchors;if(p.theme)s.theme=p.theme;}return {saved:true};};
@@ -61,24 +65,38 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const img=pub.querySelector('.spirit-crest');check(img.complete&&img.naturalWidth>0,'crest image missing');
  }else if(screen==='spirit-admin'){
   const p=group('Covenant administration');let granted=false,changes=0,answers=0;window.confirm=()=>true;
-  const state=stage=>({started:true,stage,total:13,trial:'Knowledge',title:'Example puzzle',hint:'A test clue.'});
+  const state=(stage,found=false)=>({started:true,stage,total:13,trial:'Knowledge',locationHint:'Look where old seasons are kept.',found,...(found?{title:'Example inscription',story:'A memory was preserved.',hint:'A test clue.',kind:'text'}:{})});
   spiritUI.renderAdmin(p,{allowed:()=>true,onGrantChanged:async()=>{changes++},call:async x=>{
    if(x.action==='spirit-preview-status')return {migrationReady:true,eligible:false,earned:false,canGrant:true,adminGrant:granted};
-   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),sampleDraft:x.mode==='draft'?[{number:2,name:'Milotic'}]:null};
-   if(x.action==='spirit-preview-answer'){answers++;if(x.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1)};}
-   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1)};
+   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),place:'history',sampleDraft:x.mode==='draft'?[{number:2,name:'Milotic'}]:null};
+   if(x.action==='spirit-preview-locate')return {simulation:true,snapshot:{test:true,found:true},state:state(x.stage,true),place:null};
+   if(x.action==='spirit-preview-answer'){answers++;if(x.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1),place:'stats'};}
+   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1),place:'rosters'};
    if(x.action==='spirit-admin-grant'){granted=x.enabled;return {saved:true,adminGrant:granted};}
   }});
   const byText=t=>[...p.querySelectorAll('button')].find(b=>b.textContent===t);
   await wait();check(p.textContent.includes('Covenant migration detected')&&p.textContent.includes('not yet eligible'),'migration and eligibility checks missing');
-  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('Example draft record')&&p.textContent.includes('1 / 13'),'draft test did not start');
-  let input=p.querySelector('input[aria-label="Simulation answer"]');input.value='wrong';p.querySelector('form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
-  input.value='correct';p.querySelector('form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13'),'correct answer did not advance');
+  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('1 / 13')&&!p.querySelector('.spirit-hunt-mark')&&!p.querySelector('.spirit-story-form'),'puzzle revealed before finding marker');
+  byText('Rosters').click();await wait();check(p.textContent.includes('Example draft record')&&!p.querySelector('.spirit-hunt-mark'),'wrong location revealed marker');
+  byText('Season history').click();await wait();check(p.querySelector('.spirit-hunt-mark'),'correct location missing sigil');p.querySelector('.spirit-hunt-mark').click();await wait();
+  let input=p.querySelector('input[aria-label="Simulation answer"]');check(input,'puzzle not revealed after finding sigil');input.value='wrong';input.dispatchEvent(new Event('input'));p.querySelector('form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
+  input.value='correct';input.dispatchEvent(new Event('input'));p.querySelector('form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13')&&!p.querySelector('.spirit-story-form'),'correct answer did not return to exploration');
   byText('Skip this stage (test only)').click();await wait();check(p.textContent.includes('3 / 13'),'skip failed');
+  const orderPane=el('section');root.append(orderPane);let orderedAnswer='';
+  orderPane.append(spiritUI.puzzlePanel({found:true,stage:3,total:13,trial:'Knowledge',title:'Order example',story:'Restore the memory.',hint:'Choose second then first.',kind:'order',options:['First','Second']},{valid:()=>true,submit:async a=>{orderedAnswer=a;return {};},onSolved:()=>{}}));
+  const tablets=orderPane.querySelectorAll('.spirit-story-choice');check(orderPane.querySelector('button[type=submit]').disabled,'incomplete order can submit');tablets[1].click();tablets[0].click();orderPane.querySelector('form').requestSubmit();await wait();check(orderedAnswer==='Second|First','ordered puzzle submission failed');orderPane.remove();
   byText('Grant myself cosmetics').click();await wait();check(granted&&changes===1&&byText('Revoke my cosmetic grant'),'grant flow failed');
   byText('Revoke my cosmetic grant').click();await wait();check(!granted&&changes===2,'revoke flow failed');
   byText('Preview final reward').click();await wait();check(document.querySelector('dialog.spirit-reveal[open]')&&p.querySelector('.spirit-preview-theme'),'admin preview failed');document.querySelector('dialog.spirit-reveal button').click();await wait();
   check(!document.body.hasAttribute('data-spirit-theme'),'simulation changed actual theme');
+ }else if(screen==='social'){
+  s.view='social';
+  const p=group('League social profiles');
+  renderSocialHub(p,{profiles:[{name:'Example coach',franchise:'A longer team name',own:true,spirit:{crest:true,banner:true,title:'guardian-title'},museumShared:true,museum:[{id:'layer',name:'The Hidden Layer',mark:'layers',kind:'artifact'},{id:'spirit-acuity',name:'Seal of Acuity',mark:'acuity',kind:'spirit seal'}],showcase:[{id:'X01',name:'Curiosity Rewarded',secret:true}]},{name:'Other coach',franchise:'Other franchise',own:false,museumShared:false,museum:[],showcase:[]}]});
+  check(p.querySelectorAll('.social-profile-card').length===2&&p.querySelector('.spirit-banner')&&p.querySelector('.social-pin')&&p.querySelectorAll('.social-artifact').length===2,'social profile collection missing');
+  const search=p.querySelector('input[type=search]');search.value='Other';search.dispatchEvent(new Event('input'));check(p.querySelectorAll('.social-profile-card').length===1&&!p.querySelector('.social-artifact'),'coach search or private museum failed');
+  search.value='';search.dispatchEvent(new Event('input'));check(p.querySelectorAll('.social-profile-card').length===2,'coach search reset failed');
+  [...p.querySelectorAll('button')].find(x=>x.textContent==='Hide my museum').click();await wait();check(socialRefresh===1,'museum visibility save failed');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
   const dex=group('Personal Pokédex');dex.append(LaminaCareer.dashboard(career,{initial:'pokedex',sprite:name=>el('span','mon-glyph',name.slice(0,1))}));dex.querySelector('summary').click();
@@ -111,14 +129,14 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const service=LaminaAchievementCelebrations.create({rarity:LaminaAchievementGallery.rarity,tiers:LaminaAchievementGallery.tiers});service.preview('master');await new Promise(r=>setTimeout(r,1500));const toast=document.querySelector('.lamina-unlock');check(toast&&toast.dataset.tier==='master','reveal missing');check(toast.querySelector('button').getBoundingClientRect().height>=44,'reveal tap target too small');check(toast.getBoundingClientRect().bottom<=innerHeight,'reveal offscreen');
  }
  await wait();check(root.scrollWidth<=root.clientWidth+1,'collection horizontal overflow: '+screen);
- for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.spirit-banner','.spirit-reward-row','.spirit-admin-test','.spirit-preview-theme','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
+ for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.spirit-banner','.spirit-reward-row','.spirit-admin-test','.social-profile-card','.social-artifact','.spirit-preview-theme','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
  document.documentElement.dataset.collectionDesign='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(html);}
- if(url.pathname==='/archive.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(workspace.slice(start,end));}
+ if(url.pathname==='/archive.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(workspace.slice(start,end)+'\n'+workspace.slice(socialStart,socialEnd));}
  if(url.pathname==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(fixture);}
  const permitted=css.some(x=>url.pathname==='/css/pages/'+x+'.css')||js.some(x=>url.pathname==='/js/services/'+x+'.js');
  if(/^\/assets\/cosmetics\/covenant\/v2\/[a-z-]+\.webp$/.test(url.pathname)){res.writeHead(200,{'content-type':'image/webp'});return res.end(await readFile('public'+url.pathname));}
@@ -128,7 +146,7 @@ const server=createServer(async(req,res)=>{try{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
  for(const [size,theme] of [['390,844','trainer'],['1440,900','clubhouse']]){
-  for(const screen of ['archive','spirit','spirit-admin','career','analytics','reveal','history']){
+  for(const screen of ['archive','spirit','spirit-admin','social','career','analytics','reveal','history']){
    await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/?screen='+screen+'&theme='+theme,size,markers:['data-collection-design="passed"'],screenshotPath:'artifacts/broadcast-grid/collection-review/'+screen+'-'+size.split(',')[0]+'.png'});
    console.log('Collection design fixture passed:',screen,size,theme);
   }

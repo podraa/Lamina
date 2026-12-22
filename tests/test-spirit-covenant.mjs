@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';
-import {discoveryAction,discoveryState} from '../worker/lamina-discovery-state.mjs';
+import {discoveryAction,discoveryState,discoveryMarkState} from '../worker/lamina-discovery-state.mjs';
 import {spiritPuzzle,SPIRIT_ID,SPIRIT_SEALS,spiritOwnership} from '../worker/lamina-spirit-covenant.mjs';
-import {loadPreferences,savePreferences} from '../worker/lamina-preferences.mjs';
+import {loadPreferences,savePreferences,loadSocialHub} from '../worker/lamina-preferences.mjs';
 const now=1800000000000,HOUR=3600000;
 function fixture(){
  const raw=new DatabaseSync(':memory:');raw.exec(`CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY,email TEXT);
@@ -34,12 +34,13 @@ function fixture(){
  function eligible(u){claim(u,'layer');claim(u,'lost-page');['A04','A02','F02','A01'].forEach((id,i)=>award(u,id,i));}
  const start=u=>discoveryAction(db,u,{action:'spirit-start'},now);
  const solve=(u,stage,answer,t=now)=>discoveryAction(db,u,{action:'spirit-answer',stage,answer},t);
+ const locate=(u,stage,place,t=now)=>discoveryAction(db,u,{action:'spirit-inspect',stage,place},t);
  const load=(u,l='l1')=>loadPreferences(db,u,u+'@test',l);
  const save=(u,p,l='l1')=>savePreferences(db,u,u+'@test',l,p);
- return {db,raw,claim,award,eligible,start,solve,load,save};
+ return {db,raw,claim,award,eligible,start,solve,locate,load,save};
 }
 test('13 ordered stages freeze only the coach’s own published picks; claims are account scoped and permanent',async()=>{
- const {db,raw,eligible,start,solve,load,save}=fixture();
+ const {db,raw,eligible,start,solve,locate,load,save}=fixture();
  assert.equal((await start('a')).status,409);assert.equal((await save('a',{theme:'threefold-spirit'})).status,403);
  eligible('a');eligible('b');
  assert.equal((await discoveryState(db,'a',{now})).spirit.available,true);
@@ -51,11 +52,11 @@ test('13 ordered stages freeze only the coach’s own published picks; claims ar
  assert.equal((await start('a')).body.alreadyStarted,true);
  raw.exec("UPDATE draft_picks SET mon_name='Ditto' WHERE team='A'");
  assert.deepEqual(JSON.parse(row('a').snapshot),a);
- const first=await discoveryState(db,'a',{now});assert.equal(first.spirit.stage,0);assert(!Object.hasOwn(first.spirit,'answer'));assert(!first.spirit.hint.includes(a.anchors[0].name));
+ const first=await discoveryState(db,'a',{now});assert.equal(first.spirit.stage,0);assert(!Object.hasOwn(first.spirit,'answer'));assert(!Object.hasOwn(first.spirit,'hint'));assert.equal(first.spirit.found,false);assert.equal((await discoveryMarkState(db,'a',{now})).spirit.place,spiritPuzzle(a,0).place);
  assert.equal((await solve('a',1,'480')).status,409);
- assert.equal((await solve('a',0,'wrong')).status,422);
+ assert.equal((await solve('a',0,'wrong')).status,409);assert.equal((await locate('a',0,'home')).status,409);assert.equal((await locate('a',0,spiritPuzzle(a,0).place)).status,200);assert.equal((await solve('a',0,'wrong')).status,422);
  for(let i=0;i<13;i++){
-  const p=spiritPuzzle(a,i);const r=await solve('a',i,p.answer,now+i);assert.equal(r.status,200,JSON.stringify(r));assert.equal(row('a').stage,i+1);
+  const p=spiritPuzzle(a,i);assert.equal((await locate('a',i,p.place,now+i)).status,200);const found=(await discoveryState(db,'a',{now})).spirit;assert.equal(found.found,true);assert.equal(found.title,p.title);assert.equal(Object.hasOwn(found,'answer'),false);assert.equal(Object.hasOwn((await discoveryMarkState(db,'a',{now})),'spirit'),false);const r=await solve('a',i,p.answer,now+i);assert.equal(r.status,200,JSON.stringify(r));assert.equal(row('a').stage,i+1);
   if(i===3){assert.deepEqual((await spiritOwnership(db,'a')).titles,['acuity-title']);assert.equal((await save('a',{spiritTitle:'acuity-title'})).status,200);assert.equal((await save('a',{spiritCrest:true})).status,403);}
  }
  assert.equal((await solve('a',12,spiritPuzzle(a,12).answer)).body.alreadyOwned,true);
@@ -77,7 +78,7 @@ test('13 ordered stages freeze only the coach’s own published picks; claims ar
  assert.equal((await discoveryState(db,'a',{now})).spirit.completed,true);
 });
 test('eligibility, throttling and account mismatch are enforced without affecting legacy claims',async()=>{
- const {db,raw,claim,award,start,solve,save,load}=fixture();
+ const {db,raw,claim,award,start,solve,locate,save,load}=fixture();
  claim('a','layer');claim('a','lost-page');claim('a','origin-cipher');
  ['A04','A02','F02'].forEach((id,i)=>award('a',id,i));award('a','A01',3,false);
  assert.equal((await start('a')).status,409);
@@ -86,9 +87,10 @@ test('eligibility, throttling and account mismatch are enforced without affectin
  assert.equal((await save('a',{themeFavorites:['threefold-spirit']})).status,403);
  raw.prepare('INSERT INTO league_replays VALUES(?,?,?,?)').run('l1','s1','a3','original');
  assert.equal((await start('a')).status,200);
+ assert.equal((await locate('a',0,'history')).status,200);
  for(let i=0;i<5;i++)assert.equal((await solve('a',0,'wrong')).status,422);
- assert.equal((await solve('a',0,'Uxie')).status,429);
- assert.equal((await solve('a',0,'Uxie',now+HOUR)).status,200);
+ const limited=await solve('a',0,'Uxie');assert.equal(limited.status,429);assert.match(limited.body.error,/minute/);
+ assert.equal((await solve('a',0,'Uxie',now+300000)).status,200);
  raw.exec("DELETE FROM league_replays WHERE replay_id='a3'");
  assert.equal((await solve('a',1,'480',now+HOUR)).status,409);
  raw.exec("INSERT INTO match_prep_layouts VALUES('b','{\"laminaPreferences\":{\"theme\":\"threefold-spirit\",\"spiritCrest\":true,\"spiritBanner\":true,\"spiritTitle\":\"guardian-title\",\"themeFavorites\":[\"threefold-spirit\"]}}','1')");
@@ -108,9 +110,9 @@ test('administrator sandbox verifies every real puzzle rule in both scenarios an
   assert.equal(start.status,200);const {snapshot,state,sampleDraft}=start.body;
   assert.equal(state.stage,0);assert.equal(Object.hasOwn(state,'answer'),false);
   assert(snapshot.anchors.every(a=>a.source===mode));assert.equal(!!sampleDraft,mode==='draft');
-  assert.equal(spiritPreview({action:'spirit-preview-answer',snapshot,stage:0,answer:'wrong'}).status,422);
+  assert.equal(spiritPreview({action:'spirit-preview-answer',snapshot,stage:0,answer:'wrong'}).status,409);
   for(let stage=0;stage<13;stage++){
-   const response=spiritPreview({action:'spirit-preview-answer',snapshot,stage,answer:spiritPuzzle(snapshot,stage).answer});
+   const rule=spiritPuzzle(snapshot,stage);assert.equal(spiritPreview({action:'spirit-preview-locate',snapshot,stage,place:'not-a-place'}).status,409);const found=spiritPreview({action:'spirit-preview-locate',snapshot,stage,place:rule.place});assert.equal(found.body.state.found,true);assert.equal(Object.hasOwn(found.body.state,'answer'),false);const response=spiritPreview({action:'spirit-preview-answer',snapshot:found.body.snapshot,stage,answer:rule.answer});
    assert.equal(response.status,200);
    if(stage===12)assert.equal(response.body.state.completed,true);
    else assert.equal(response.body.state.stage,stage+1);
@@ -127,7 +129,7 @@ test('self-grant is super-admin-only, confirmed, account-bound, separate from ti
  const {handleDiscoveries}=await import('../worker/lamina-discoveries.mjs');
  const {readDiscoveryAchievements}=await import('../worker/lamina-discovery-achievements.mjs');
  const {SPIRIT_ADMIN_GRANT}=await import('../worker/lamina-spirit-covenant.mjs');
- const {db,raw,eligible,start,solve}=fixture();
+ const {db,raw,eligible,start,solve,locate}=fixture();
  const load=(u,l='l1')=>loadPreferences(db,u,u+'@lamina.test',l);
  const save=(u,p,l='l1')=>savePreferences(db,u,u+'@lamina.test',l,p);
  raw.exec(`UPDATE legacy_auth_users SET email=id||'@lamina.test';
@@ -172,10 +174,41 @@ test('self-grant is super-admin-only, confirmed, account-bound, separate from ti
  assert.equal((await call('a',action)).status,200);
  eligible('a');assert.equal((await start('a')).status,200);
  const snapshot=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot);
- for(let stage=0;stage<13;stage++)assert.equal((await solve('a',stage,spiritPuzzle(snapshot,stage).answer)).status,200);
+ for(let stage=0;stage<13;stage++){const q=spiritPuzzle(snapshot,stage);assert.equal((await locate('a',stage,q.place)).status,200);assert.equal((await solve('a',stage,q.answer)).status,200);}
  assert.equal((await call('a',{...action,enabled:false})).status,200);
  assert.equal((await load('a')).body.spirit.unlocked,true);
  assert.equal((await load('a')).body.spirit.adminGranted,undefined);
  assert((await readDiscoveryAchievements(db,'a')).awards.some(a=>a.achievementId==='X07'));
  assert.equal((await load('a')).body.theme,'threefold-spirit');
+});
+
+test('existing in-progress snapshots keep earned stages and old throttles do not block the redesigned companion clue',async()=>{
+ const {db,raw,eligible,start,solve,locate}=fixture();eligible('a');await start('a');
+ const s=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot);
+ raw.prepare('UPDATE lamina_spirit_quests SET stage=2 WHERE user_id=?').run('a');
+ raw.prepare('INSERT INTO lamina_discovery_attempts VALUES(?,?,?,?)').run('a',SPIRIT_ID+':2',Math.floor(now/HOUR),5);
+ const q=spiritPuzzle(s,2);assert.equal(q.kind,'choice');assert(q.options.some(o=>o.value===s.anchors[0].name));
+ assert.equal((await locate('a',2,q.place)).status,200);
+ assert.equal((await solve('a',2,q.answer)).status,200);
+ assert.equal(raw.prepare('SELECT stage FROM lamina_spirit_quests WHERE user_id=?').get('a').stage,3);
+});
+
+test('social gallery includes sitting-out members, verifies equipped rewards and pins, and keeps private state within the account',async()=>{
+ const {db,raw,claim,save}=fixture();
+ raw.exec("CREATE TABLE profiles(id TEXT PRIMARY KEY,username TEXT); INSERT INTO profiles VALUES ('a','Alpha'),('b','Beta'),('c','Gamma'); CREATE TABLE lamina_release_spotlight(singleton INTEGER,generation INTEGER); INSERT INTO lamina_release_spotlight VALUES (1,1); UPDATE league_season_memberships SET status='sitting_out' WHERE user_id='a';");
+ claim('a','layer');claim('a',SPIRIT_ID);claim('a','origin-cipher');claim('c','anomaly');
+ for(const patch of [{spiritCrest:true},{spiritBanner:true},{spiritTitle:'guardian-title'},{lakeGuardian:true}])assert.equal((await save('a',patch)).status,200);
+ const read=async()=>{const r=await loadSocialHub(db,'b','b@test','l1');assert.equal(r.status,200);assert.equal(r.body.readOnly,true);return r.body.profiles;};
+ let group=await read();assert.deepEqual(group.map(p=>p.name),['Beta','Alpha']);
+ assert.equal(group[1].spirit.crest,true);assert.equal(group[1].spirit.banner,true);assert.equal(group[1].spirit.anchors,undefined);assert.equal(group[1].museumShared,false);assert.deepEqual(group[1].museum,[]);
+ assert.equal((await loadSocialHub(db,'c','c@test','l1')).status,404);
+ const p=JSON.parse(raw.prepare("SELECT layout FROM match_prep_layouts WHERE user_id='a'").get().layout);
+ p.laminaPreferences.leagues={l1:{achievementShowcase:['X01','X03','X07'],watchlist:['not public']}};
+ raw.prepare("UPDATE match_prep_layouts SET layout=? WHERE user_id='a'").run(JSON.stringify(p));
+ raw.prepare("INSERT INTO match_prep_layouts VALUES('b',?,'1')").run(JSON.stringify({laminaPreferences:{spiritCrest:true,spiritBanner:true,spiritTitle:'guardian-title',lakeGuardian:true,leagues:{l1:{achievementShowcase:['X07'],shareMuseum:true}}}}));
+ assert.equal((await save('a',{shareMuseum:true})).status,200);
+ group=await read();assert.equal(group[0].spirit,null);assert.equal(group[0].lakeGuardian,false);assert.deepEqual(group[0].showcase,[]);
+ assert.deepEqual(group[1].showcase.map(x=>x.id),['X01','X07']);assert.equal(group[1].museumShared,true);assert(group[1].museum.some(x=>x.id===SPIRIT_ID));assert(group[1].museum.some(x=>x.id==='layer'));assert(group[1].museum.every(x=>Object.keys(x).every(k=>['id','name','kind','mark'].includes(k))));
+ assert(!/a@test|b@test|not public|watchlist|snapshot|claimedAt|userId/.test(JSON.stringify(group)));
+ assert.equal((await save('a',{shareMuseum:false})).status,200);assert.deepEqual((await read())[1].museum,[]);
 });

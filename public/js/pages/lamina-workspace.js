@@ -5,7 +5,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
-const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters',draft:'Draft','draft-room':'Draft room','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
+const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters',social:'Social hub',draft:'Draft','draft-room':'Draft room','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
 const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,adminAccess:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
 const htmlText=x=>x==null?'':String(x);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=htmlText(text);return n;};
@@ -241,7 +241,7 @@ function animateIn(node){
  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!node.animate)return;
  node.animate([{opacity:.88},{opacity:1}],{duration:130,easing:'ease-out'});
 }
-const primaryView=view=>['rosters','free-agency','trades'].includes(view)?'rosters':view;
+const primaryView=view=>['rosters','free-agency','trades','social'].includes(view)?'rosters':view;
 function syncPrepNavigation(){
  const allowed=!!(activeAssignment()||canSiteAdmin());
  for(const b of document.querySelectorAll('[data-view="prep"],[data-mobile-view="prep"]'))b.hidden=!allowed;
@@ -396,6 +396,10 @@ async function refreshView(force=false){
      const [team,performance,rules,mvp,achievements,previewRosters]=await Promise.all([myTeam(force),replayPerformance(force).catch(()=>null),leagueRules(force).catch(()=>null),request('/api/pilot/mvp/'+encodeURIComponent(league)).catch(()=>null),scopedRead('/api/pilot/achievements/').catch(()=>null),actualSiteAdmin()?readSection('rosters',force).catch(()=>null):null]);
      data={...team,performance,achievements,previewRosters:previewRosters?.season?.id===team.season?.id?previewRosters:null,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
    }
+   else if(view==='social'){
+     data=await discoveryRequest('/api/pilot/preferences/'+encodeURIComponent(league)+'?view=social');
+     if(data.readOnly!==true||data.leagueId!==league||!Array.isArray(data.profiles))throw Error('Social gallery scope check failed');
+   }
    else if(view==='stats'){
      const [performance,rosters,ladder]=await Promise.all([detailedStats().catch(()=>null),readSection('rosters',force).catch(()=>null),request('/api/pilot/ladder/'+encodeURIComponent(league)).catch(()=>null)]);
      if(!performance&&!rosters&&!ladder)throw Error('League statistics could not be loaded');
@@ -459,7 +463,7 @@ async function refreshView(force=false){
    if(id!==s.renderId||view!==s.view||league!==s.leagueId||owner!==s.data)return;
    const next=el('div','view-content');
    if(primaryView(view)==='rosters')renderTeamsNavigation(next,view);
-   ({home:renderHome,'my-team':renderTeamPage,rosters:renderRosters,draft:renderDraftHistory,'free-agency':renderAgency,season:renderSeasonPage,ladder:renderLadder,stats:renderStats,replays:renderReplays,trades:renderTrades,prep:renderPrep,mvp:renderMvp,admin:renderAdminPage,'site-admin':renderSiteAdmin})[view](next,data);
+   ({home:renderHome,'my-team':renderTeamPage,rosters:renderRosters,social:renderSocialHub,draft:renderDraftHistory,'free-agency':renderAgency,season:renderSeasonPage,ladder:renderLadder,stats:renderStats,replays:renderReplays,trades:renderTrades,prep:renderPrep,mvp:renderMvp,admin:renderAdminPage,'site-admin':renderSiteAdmin})[view](next,data);
    await transitions.swap(()=>{
      root.replaceChildren(next);root.dataset.league=league;root.dataset.view=view;
      if(cacheable(view))renderedViews.put(view,next);
@@ -526,22 +530,56 @@ function renderAchievementCelebrationPreview(root){
 
 // On each view or tab mount, hide irrelevant marks until the account's
 // current next steps have been checked. Cached panels cannot display old marks.
-let discoveryMarkRevision=0;
+let discoveryMarkRevision=0,spiritPractice=null;
+function activeSpiritPractice(){
+ if(spiritPractice&&(!canSiteAdmin()||!discoveryAllowed()||spiritPractice.scope!==currentScope()))spiritPractice=null;
+ return spiritPractice;
+}
+function launchSpiritPractice(session){
+ if(!canSiteAdmin()||!discoveryAllowed())return;
+ spiritPractice={...session,scope:currentScope()};renderedViews.clear();setView('home');void refreshDiscoveryMarks();
+}
+function stopSpiritPractice(){
+ spiritPractice=null;renderedViews.clear();void refreshDiscoveryMarks();
+}
+function openSpiritTrace(q,simulation){
+ const scope=currentScope(),valid=()=>scope===currentScope()&&discoveryAllowed()&&(!simulation||!!activeSpiritPractice());
+ spiritUI.openPuzzle(q,{valid,simulation,submit:answer=>{
+  if(!valid())throw Error('Account or preview changed.');
+  const practice=simulation?activeSpiritPractice():null;
+  return discoveryRequest(simulation?discoveryAdminPath:discoveryPath,{action:simulation?'spirit-preview-answer':'spirit-answer',stage:q.stage,answer,...(practice?{snapshot:practice.snapshot}:{})});
+ },onSolved:result=>{
+  if(simulation){const practice=activeSpiritPractice();if(practice)spiritPractice={...practice,...result};}
+  renderedViews.clear();void refreshDiscoveryMarks();
+ }});
+}
+function paintSpiritPracticeDock(){
+ const root=$('viewRoot');root.querySelector('.spirit-practice-dock')?.remove();
+ const p=activeSpiritPractice();if(!p)return;
+ const q=p.state,bar=el('section','panel spirit-practice-dock'),controls=el('div','spirit-test-controls');
+ bar.append(el('h3','','Private Covenant exploration'),el('p','small muted','Simulation only. Real discoveries and achievements are untouched.'));
+ if(q.completed)bar.append(el('p','','All 13 stages complete.'),el('p','spirit-story-lesson',q.lesson||''));
+ else{bar.append(el('p','',q.trial+' · '+(q.stage+1)+' / '+q.total+' — '+(q.found?'Trace found. Resume its inscription.':q.locationHint)));if(q.lesson)bar.append(el('p','small muted',q.lesson));if(q.found)controls.append(btn('Resume inscription',()=>openSpiritTrace(q,true),'primary-action'));}
+ controls.append(btn('End rehearsal',()=>stopSpiritPractice(),'small-button'));bar.append(controls);root.prepend(bar);
+}
 async function refreshDiscoveryMarks(preserve=null){
  const scope=currentScope(),revision=++discoveryMarkRevision;
+ paintSpiritPracticeDock();
  const rows=[...$('viewRoot').querySelectorAll('[data-discovery-place]')].filter(row=>!row.closest('.section-pane[hidden]'));
  for(const row of rows){
-  const mark=row.querySelector('.archive-inspect-mark');mark.hidden=true;mark.disabled=true;
+  for(const mark of row.querySelectorAll('.archive-inspect-mark,.spirit-hunt-mark')){mark.hidden=true;mark.disabled=true;}
   if(row!==preserve){row.hidden=true;row.querySelector('[role="status"]').textContent='';row.querySelector('.archive-open-collection')?.remove();}
  }
  if(!discoveryAllowed()||!rows.length)return;
  try{
-  const data=await discoveryRequest(discoveryPath+'?view=marks');
+  const practice=activeSpiritPractice();
+  const data=practice?{ready:true,places:[],spirit:practice.place?{place:practice.place,stage:practice.state.stage}:null}:await discoveryRequest(discoveryPath+'?view=marks');
   if(revision!==discoveryMarkRevision||scope!==currentScope()||!discoveryAllowed()||data.ready!==true||!Array.isArray(data.places))return;
   for(const row of rows){
    if(!row.isConnected||row.closest('.section-pane[hidden]'))continue;
-   const eligible=data.places.includes(row.dataset.discoveryPlace),mark=row.querySelector('.archive-inspect-mark');
-   row.hidden=!eligible&&row!==preserve;mark.hidden=!eligible;mark.disabled=!eligible;
+   const eligible=data.places.includes(row.dataset.discoveryPlace),lakeEligible=data.spirit?.place===row.dataset.discoveryPlace,mark=row.querySelector('.archive-inspect-mark'),lake=row.querySelector('.spirit-hunt-mark');
+   row.hidden=!eligible&&!lakeEligible&&row!==preserve;mark.hidden=!eligible;mark.disabled=!eligible;
+   lake.hidden=!lakeEligible;lake.disabled=!lakeEligible;if(lakeEligible)lake.dataset.stage=String(data.spirit.stage);
   }
  }catch{/* Fail closed. Ordinary workspace pages remain usable; revisit to retry. */}
 }
@@ -568,7 +606,19 @@ function appendDiscoveryMark(root,place){
   }catch(e){if(valid()){status.className='small alert';status.textContent='Could not inspect this mark. '+(e?.name==='TimeoutError'||e?.name==='AbortError'?'Request timed out.':safeMsg(e).replace(/[.!?]+$/,''))+'. Try again.';mark.disabled=false;}}
  },'small-button archive-inspect-mark');
  mark.hidden=true;mark.disabled=true;mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
- wrap.append(mark,status);root.append(wrap);
+ const lake=btn('◇',async()=>{
+  if(lake.disabled||lake.hidden||wrap.hidden||!discoveryAllowed()||currentScope()!==scope)return;
+  lake.disabled=true;status.textContent='Inspecting the reflection…';
+  try{
+   const practice=activeSpiritPractice(),stage=Number(lake.dataset.stage);
+   const result=practice?await discoveryRequest(discoveryAdminPath,{action:'spirit-preview-locate',stage,place,snapshot:practice.snapshot}):await discoveryRequest(discoveryPath,{action:'spirit-inspect',stage,place});
+   if(!wrap.isConnected||scope!==currentScope()||!discoveryAllowed()||(practice&&activeSpiritPractice()!==practice))return;
+   if(practice)spiritPractice={...practice,...result};
+   renderedViews.clear();void refreshDiscoveryMarks();openSpiritTrace(result.state,!!practice);
+  }catch(e){if(wrap.isConnected&&scope===currentScope()){status.textContent=safeMsg(e);lake.disabled=false;}}
+ },'small-button spirit-hunt-mark');
+ lake.hidden=true;lake.disabled=true;lake.setAttribute('aria-label','Inspect the lake sigil');lake.title='Inspect the lake sigil';
+ wrap.append(mark,lake,status);root.append(wrap);
 }
 function lakeCovenantBanner(){
  const banner=el('div','lake-covenant-banner'),seals=el('div','lake-covenant-seals'),copy=el('div','lake-covenant-copy');
@@ -603,6 +653,7 @@ function renderSpiritAppearance(root,{scope=currentScope(),anchors=null}={}){
  void fetchPreferences(s.leagueId).then(render).catch(e=>{if(valid())feedback.textContent=safeMsg(e);});
 }
 function renderDiscoveries(root){
+ if(activeSpiritPractice()){childrenEmpty(root,'Covenant rehearsal','Follow the practice clue in the workspace. End rehearsal before opening your real discoveries.');return;}
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','Discoveries belong to your real account.');return;}
  const scope=currentScope(),valid=()=>root.isConnected&&currentScope()===scope&&discoveryAllowed();
  const p=card('Discoveries','Follow traces across Lamina. Everything you recover is preserved in your personal museum.');
@@ -644,11 +695,17 @@ function renderDiscoveries(root){
    else trace('A visitor’s trace',data.visitorEvent.hint,events);
   }
   if(data.spirit?.available&&!data.spirit.started&&!data.originCipher){
-   const c=card('A resonance beneath the lakes','The two restored traces and the full spectrum of battle honours have opened a path. Three trials await.');
+   const c=card('A resonance beneath the lakes','The two restored traces and the full spectrum of battle honours have opened a path. Three trails await. Follow each location clue to discover its hidden sigil; the inscription is revealed only when you find it.');
    const begin=btn('Begin the covenant',async()=>{if(busy||!valid())return;busy=true;begin.disabled=true;try{await discoveryRequest(discoveryPath,{action:'spirit-start'});if(valid())await load(true);}catch(e){if(valid())status.textContent=safeMsg(e);}finally{busy=false;begin.disabled=false;}},'primary-action');
    c.panel.append(begin);trails.append(c.panel);
   }
-  if(data.spirit?.started&&!data.spirit.completed){const q=data.spirit;trails.append(challenge(q.trial+' · '+(q.stage+1)+' / '+q.total+': '+q.title,q.hint,'covenant-of-spirit-v2',null,q.stage));}
+  if(data.spirit?.started&&!data.spirit.completed){
+   const q=data.spirit;
+   if(!q.found)trails.append(spiritUI.storyClue(q));
+   else trails.append(spiritUI.puzzlePanel(q,{valid,submit:answer=>discoveryRequest(discoveryPath,{action:'spirit-answer',stage:q.stage,answer}),onSolved:async x=>{
+    if(!valid()||!x.saved)return;renderedViews.clear();await load(true);if(x.completed&&!x.alreadyOwned&&valid())spiritUI.reveal({onClose:()=>{if(valid())void checkAchievementCelebrations(true);}});else void refreshDiscoveryMarks();
+   }}));
+  }
   if(data.originCipher&&(!data.spirit?.started||data.spirit.completed)){
    const o=data.originCipher;
    trails.append(challenge('Trial of the Lake Guardians · '+(o.stage+1)+' / '+o.total+': '+o.title,o.hint,'origin-cipher',null,o.stage));
@@ -1098,10 +1155,63 @@ function franchiseCard(t,onClick){
 }
 function renderTeamsNavigation(root,active){
  const bar=el('nav','section-tabs teams-route-tabs');bar.setAttribute('aria-label','Teams sections');
- for(const [view,label] of [['rosters','Rosters'],['free-agency','Free Agency'],['trades','Transactions']]){
+ for(const [view,label] of [['rosters','Rosters'],['free-agency','Free Agency'],['trades','Transactions'],['social','Social hub']]){
   const b=btn(label,()=>setView(view),'section-tab');b.setAttribute('aria-pressed',String(active===view));if(active===view)b.setAttribute('aria-current','page');bar.append(b);
  }
  root.append(bar);
+}
+function renderSocialHub(root,data){
+ root.append(heading('Social hub','League profiles and public collections'));
+ if(!discoveryAllowed()){childrenEmpty(root,'Account preview','The social gallery reflects your real league account.');return;}
+ const scope=currentScope(),league=s.leagueId,valid=()=>root.isConnected&&currentScope()===scope&&s.view==='social'&&discoveryAllowed();
+ const mine=data.profiles.find(p=>p.own),toolbar=el('div','social-toolbar'),search=el('input','roster-search'),status=el('p','small muted');status.setAttribute('role','status');
+ search.type='search';search.placeholder='Find a coach or franchise';search.setAttribute('aria-label','Find a coach or franchise');
+ toolbar.append(search);
+ if(mine){
+  const share=btn(mine.museumShared?'Hide my museum':'Display my museum',async()=>{
+   if(!valid()||share.disabled)return;share.disabled=true;status.textContent='Saving…';
+   try{await persistPreference({shareMuseum:!mine.museumShared},league);if(valid()){readCache.clear();renderedViews.clear();void refreshView(true);}}
+   catch(e){if(valid()){status.textContent=safeMsg(e);share.disabled=false;}}
+  },'primary-action');
+  toolbar.append(share,btn('Edit my achievement showcase',()=>{if(!valid())return;const state=uiState('my-team');state.tab='achievements';state.layoutPreview='actual';setView('my-team');},'small-button'),btn('Manage my cosmetics',()=>{if(!valid())return;setView('settings');},'small-button'));
+  root.append(el('p','small muted',mine.museumShared?'Your recovered artifacts are visible to members of this league. Your private clues remain hidden.':'Equipped cosmetics and selected achievements are visible here. Display your museum to share only earned artifacts with this league.'));
+ }
+ const grid=el('div','social-profile-grid');root.append(toolbar,status,grid);
+ function artifact(item){
+  const tile=el('div','social-artifact'),mark=el('span','archive-artifact-mark');mark.setAttribute('aria-hidden','true');
+  if(['spirit','acuity','verity','valor'].includes(item.mark)){
+   mark.className='social-seal';if(item.mark==='spirit')mark.append(spiritUI.crest());else{const img=el('img','spirit-seal');img.src='/assets/cosmetics/covenant/v2/'+item.mark+'.webp';img.alt='';mark.append(img);}
+  }else mark.dataset.mark=['layers','anomaly','page','visitor','origin'].includes(item.mark)?item.mark:'anomaly';
+  tile.append(mark,el('span','',item.name));return tile;
+ }
+ function paint(){
+  grid.replaceChildren();const query=search.value.trim().toLowerCase();
+  const profiles=data.profiles.filter(p=>(p.name+' '+(p.franchise||'')).toLowerCase().includes(query));
+  for(const p of profiles){
+   const card=el('article','panel social-profile-card'),identity=el('div','social-profile-identity');
+   const title=el('h3','',p.name+(p.own?' (you)':''));if(p.spirit?.crest)spiritUI.appendMark(title,p.spirit);
+   identity.append(title);if(p.franchise&&p.franchise!==p.name)identity.append(el('p','muted small',p.franchise));
+   if(p.spirit?.title)identity.append(el('p','social-profile-title',spiritUI.TITLES[p.spirit.title]||''));
+   if(p.lakeGuardian&&!p.spirit?.title)identity.append(el('p','social-profile-title','Keeper of the Three Lakes'));
+   card.append(identity);
+   if(p.spirit?.banner){const banner=spiritUI.banner(p.franchise||p.name,p.spirit);if(banner)card.append(banner);}
+   else if(p.lakeGuardian)card.append(lakeCovenantBanner());
+   if(p.showcase?.length){
+    const cabinet=el('div','social-cabinet');cabinet.append(el('h4','','Achievement showcase'));
+    for(const a of p.showcase){const r=window.LaminaAchievementGallery.rarity(a),item=el('div','social-pin');item.dataset.rarity=r;item.append(el('span','',a.name),el('small','muted',window.LaminaAchievementGallery.tiers[r]||r));cabinet.append(item);}
+    card.append(cabinet);
+   }
+   if(p.museumShared){
+    const museum=el('div','social-cabinet');museum.append(el('h4','','Museum'));
+    const items=el('div','social-artifacts');for(const item of p.museum||[])items.append(artifact(item));
+    museum.append(items);if(!p.museum?.length)museum.append(el('p','small muted','No artifacts collected yet.'));card.append(museum);
+   }
+   if(!p.spirit&&!p.lakeGuardian&&!p.showcase?.length&&!p.museumShared)card.append(el('p','small muted','No public showcase equipped.'));
+   grid.append(card);
+  }
+  if(!profiles.length)grid.append(el('p','muted','No matching league profiles.'));
+ }
+ search.addEventListener('input',paint);paint();
 }
 function renderRosters(root,data){
  const teams=window.LaminaSeasonHub.visibleRosters(data.teams);root.append(heading('Rosters'));appendDiscoveryMark(root,'rosters');
@@ -2832,7 +2942,7 @@ function renderSiteAdmin(root,data){
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
    else if(tab==='achievement-analytics')renderAchievementAnalytics(body);
-   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);if(window.LaminaSpiritUI?.renderAdmin){const scope=currentScope(),valid=()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'&&s.subview==='release-spotlight';window.LaminaSpiritUI.renderAdmin(body,{call:p=>discoveryRequest(discoveryAdminPath,p),allowed:valid,onGrantChanged:async()=>{await fetchPreferences(s.leagueId);readCache.clear();renderedViews.clear();}});}}
+   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);if(window.LaminaSpiritUI?.renderAdmin){const scope=currentScope(),valid=()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'&&s.subview==='release-spotlight';window.LaminaSpiritUI.renderAdmin(body,{call:p=>discoveryRequest(discoveryAdminPath,p),allowed:valid,onGrantChanged:async()=>{await fetchPreferences(s.leagueId);readCache.clear();renderedViews.clear();},onExplore:launchSpiritPractice});}}
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);
