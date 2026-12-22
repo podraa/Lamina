@@ -1,0 +1,100 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';
+import {discoveryAction,discoveryState} from '../worker/lamina-discovery-state.mjs';
+import {spiritPuzzle,SPIRIT_ID,SPIRIT_SEALS,spiritOwnership} from '../worker/lamina-spirit-covenant.mjs';
+import {loadPreferences,savePreferences} from '../worker/lamina-preferences.mjs';
+const now=1800000000000,HOUR=3600000;
+function fixture(){
+ const raw=new DatabaseSync(':memory:');raw.exec(`CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY,email TEXT);
+ INSERT INTO legacy_auth_users VALUES ('a','a@test'),('b','b@test'),('c','c@test');
+ CREATE TABLE leagues(id TEXT PRIMARY KEY,name TEXT,status TEXT);
+ INSERT INTO leagues VALUES ('l1','One','active'),('l2','Two','active');
+ CREATE TABLE league_members(user_id TEXT,league_id TEXT,role TEXT,status TEXT,member_type TEXT);
+ INSERT INTO league_members VALUES ('a','l1','player','active','player'),('b','l1','player','active','player'),('c','l2','player','active','player');
+ CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);
+ INSERT INTO franchises VALUES ('f1','l1','A','active'),('f2','l1','B','active'),('f3','l2','C','active');
+ CREATE TABLE franchise_assignments(user_id TEXT,league_id TEXT,franchise_id TEXT,status TEXT,assigned_at TEXT);
+ INSERT INTO franchise_assignments VALUES ('a','l1','f1','active','1'),('b','l1','f2','active','1'),('c','l2','f3','active','1');
+ CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,status TEXT,data TEXT,created_at TEXT,updated_at TEXT,season_key TEXT);
+ CREATE TABLE league_season_memberships(user_id TEXT,league_id TEXT,season_id TEXT,status TEXT);
+ INSERT INTO league_season_memberships VALUES ('a','l1','s1','participating'),('b','l1','s1','participating'),('c','l2','s2','participating');
+ CREATE TABLE league_member_preferences(league_id TEXT,user_id TEXT,signature_pokemon TEXT);
+ CREATE TABLE match_prep_layouts(user_id TEXT PRIMARY KEY,layout TEXT,updated_at TEXT);
+ CREATE TABLE battle_achievement_evaluations(league_id TEXT,season_id TEXT,source_id TEXT,source_data TEXT,fixture_week TEXT,fixture_home TEXT,fixture_away TEXT,awards TEXT);
+ CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);
+ CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);
+ CREATE TABLE draft_picks(league_id TEXT,season_id TEXT,pick_number INTEGER,team TEXT,mon_name TEXT,reverted_at TEXT);
+ INSERT INTO draft_picks VALUES ('l1','s1',1,'A','Milotic',NULL),('l1','s1',3,'A','Lucario',NULL),('l1','s1',5,'A','Alakazam',NULL),('l1','s1',2,'B','Gengar',NULL),('l2','s2',1,'C','Magikarp',NULL);`);
+ const snapshot=JSON.stringify({settings:{rosters:{A:['Milotic','Lucario','Alakazam'],B:['Gengar']},fixture:{rounds:[{week:'1',matches:[{home:'A',away:'B'}]}]}}});
+ raw.prepare("INSERT INTO league_seasons VALUES('s1','l1','Season 1','active',?,'1','1','1')").run(snapshot);
+ raw.prepare("INSERT INTO league_seasons VALUES('s2','l2','Season 2','active',?,'1','1','2')").run(JSON.stringify({settings:{rosters:{C:[]}}}));
+ for(const f of ['013_lamina_discovery_progression.sql','014_lamina_archive_trails.sql','015_lamina_spirit_covenant.sql'])raw.exec(readFileSync(new URL('../d1/'+f,import.meta.url),'utf8'));
+ const db={async batch(statements){raw.exec('BEGIN');try{const results=[];for(const st of statements)results.push(await st.all());raw.exec('COMMIT');return results;}catch(e){raw.exec('ROLLBACK');throw e;}},prepare(sql){return {bind(...args){const st=raw.prepare(sql);return {first:async()=>st.get(...args)||null,all:async()=>({results:st.all(...args)})};}};}};
+ const claim=(u,id)=>raw.prepare('INSERT INTO lamina_discovery_claims VALUES(?,?,?)').run(u,id,now);
+ function award(u,id,i,verified=true){const replay=u+i;raw.prepare('INSERT INTO battle_achievement_evaluations VALUES(?,?,?,?,?,?,?,?)').run('l1','s1',replay,'original','1','A','B',JSON.stringify([{coachId:'account:'+u,achievementId:id}]));if(verified)raw.prepare('INSERT INTO league_replays VALUES(?,?,?,?)').run('l1','s1',replay,'original');}
+ function eligible(u){claim(u,'layer');claim(u,'lost-page');['A04','A02','F02','A01'].forEach((id,i)=>award(u,id,i));}
+ const start=u=>discoveryAction(db,u,{action:'spirit-start'},now);
+ const solve=(u,stage,answer,t=now)=>discoveryAction(db,u,{action:'spirit-answer',stage,answer},t);
+ const load=(u,l='l1')=>loadPreferences(db,u,u+'@test',l);
+ const save=(u,p,l='l1')=>savePreferences(db,u,u+'@test',l,p);
+ return {db,raw,claim,award,eligible,start,solve,load,save};
+}
+test('13 ordered stages freeze only the coach’s own published picks; claims are account scoped and permanent',async()=>{
+ const {db,raw,eligible,start,solve,load,save}=fixture();
+ assert.equal((await start('a')).status,409);assert.equal((await save('a',{theme:'threefold-spirit'})).status,403);
+ eligible('a');eligible('b');
+ assert.equal((await discoveryState(db,'a',{now})).spirit.available,true);
+ assert.equal((await start('a')).status,200);assert.equal((await start('b')).status,200);
+ const row=u=>raw.prepare('SELECT stage,snapshot FROM lamina_spirit_quests WHERE user_id=?').get(u);
+ const a=JSON.parse(row('a').snapshot),b=JSON.parse(row('b').snapshot);
+ assert.deepEqual(new Set(a.anchors.map(x=>x.name)),new Set(['Milotic','Lucario','Alakazam']));assert(a.anchors.every(x=>x.source==='draft'));
+ assert(b.anchors.every(x=>x.source==='catalogue'));assert.notDeepEqual(a,b);
+ assert.equal((await start('a')).body.alreadyStarted,true);
+ raw.exec("UPDATE draft_picks SET mon_name='Ditto' WHERE team='A'");
+ assert.deepEqual(JSON.parse(row('a').snapshot),a);
+ const first=await discoveryState(db,'a',{now});assert.equal(first.spirit.stage,0);assert(!Object.hasOwn(first.spirit,'answer'));assert(!first.spirit.hint.includes(a.anchors[0].name));
+ assert.equal((await solve('a',1,'480')).status,409);
+ assert.equal((await solve('a',0,'wrong')).status,422);
+ for(let i=0;i<13;i++){
+  const p=spiritPuzzle(a,i);const r=await solve('a',i,p.answer,now+i);assert.equal(r.status,200,JSON.stringify(r));assert.equal(row('a').stage,i+1);
+  if(i===3){assert.deepEqual((await spiritOwnership(db,'a')).titles,['acuity-title']);assert.equal((await save('a',{spiritTitle:'acuity-title'})).status,200);assert.equal((await save('a',{spiritCrest:true})).status,403);}
+ }
+ assert.equal((await solve('a',12,spiritPuzzle(a,12).answer)).body.alreadyOwned,true);
+ assert.equal(raw.prepare("SELECT COUNT(*) n FROM lamina_discovery_claims WHERE user_id='a' AND discovery_id=?").get(SPIRIT_ID).n,1);
+ const completed=await discoveryState(db,'a',{now});assert.equal(completed.spirit.completed,true);assert.deepEqual(completed.spirit.anchors,a.anchors.map(x=>x.name));assert(SPIRIT_SEALS.every(id=>completed.collection.some(c=>c.id===id)));
+ assert.equal((await spiritOwnership(db,'b')).final,false);
+ assert.equal((await load('a')).body.spirit.unlocked,true);
+ for(const p of [{theme:'threefold-spirit'},{spiritCrest:true},{spiritBanner:true},{spiritTitle:'guardian-title'}])assert.equal((await save('a',p)).status,200);
+ const publicBefore=(await load('b')).body.spiritPublic;assert.deepEqual(publicBefore,[{franchiseId:'f1',title:'guardian-title',crest:true,banner:true}]);
+ assert.equal((await load('c','l2')).body.spiritPublic,undefined);
+ assert.equal((await save('a',{spiritShareAnchors:true})).status,200);
+ assert.deepEqual((await load('b')).body.spiritPublic[0].anchors,a.anchors.map(x=>x.name));
+ assert.equal((await save('a',{spiritCrest:false})).status,200);
+ assert.equal((await load('b')).body.spiritPublic[0].crest,false);
+ assert.equal((await load('a')).body.theme,'threefold-spirit');
+ raw.exec("UPDATE league_season_memberships SET status='sitting_out' WHERE user_id='a'");
+ assert.equal((await load('b')).body.spiritPublic,undefined);
+ raw.exec("DELETE FROM league_replays WHERE replay_id='a3'");
+ assert.equal((await discoveryState(db,'a',{now})).spirit.completed,true);
+});
+test('eligibility, throttling and account mismatch are enforced without affecting legacy claims',async()=>{
+ const {db,raw,claim,award,start,solve,save,load}=fixture();
+ claim('a','layer');claim('a','lost-page');claim('a','origin-cipher');
+ ['A04','A02','F02'].forEach((id,i)=>award('a',id,i));award('a','A01',3,false);
+ assert.equal((await start('a')).status,409);
+ assert.equal((await load('a')).body.lakeGuardianUnlocked,true);
+ assert.equal((await save('a',{spiritTitle:'guardian-title'})).status,403);
+ assert.equal((await save('a',{themeFavorites:['threefold-spirit']})).status,403);
+ raw.prepare('INSERT INTO league_replays VALUES(?,?,?,?)').run('l1','s1','a3','original');
+ assert.equal((await start('a')).status,200);
+ for(let i=0;i<5;i++)assert.equal((await solve('a',0,'wrong')).status,422);
+ assert.equal((await solve('a',0,'Uxie')).status,429);
+ assert.equal((await solve('a',0,'Uxie',now+HOUR)).status,200);
+ raw.exec("DELETE FROM league_replays WHERE replay_id='a3'");
+ assert.equal((await solve('a',1,'480',now+HOUR)).status,409);
+ raw.exec("INSERT INTO match_prep_layouts VALUES('b','{\"laminaPreferences\":{\"theme\":\"threefold-spirit\",\"spiritCrest\":true,\"spiritBanner\":true,\"spiritTitle\":\"guardian-title\",\"themeFavorites\":[\"threefold-spirit\"]}}','1')");
+ const b=(await load('b')).body;assert.equal(b.theme,null);assert.deepEqual(b.themeFavorites,[]);assert.equal(b.spirit,undefined);assert.equal(b.spiritPublic,undefined);
+});
+test('optional migration not installed preserves the legacy discovery system',async()=>{
+ const {db,raw,eligible,start}=fixture();eligible('a');raw.exec('DROP TABLE lamina_spirit_quests');
+ const s=await discoveryState(db,'a',{now});assert.equal(s.spirit,undefined);assert.equal(s.originCipher.stage,0);assert.equal((await start('a')).status,503);
+});

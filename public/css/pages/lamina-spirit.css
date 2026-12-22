@@ -1,0 +1,49 @@
+/* Public rewards are viewer-theme-independent. No reward styling on unearned accounts. */
+.spirit-crest{width:24px;height:24px;object-fit:contain;vertical-align:middle;flex:none;filter:drop-shadow(0 1px 1px #0005)}
+.spirit-crest-large{width:116px;height:116px}
+.spirit-identity,.spirit-identity-inline{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-width:0;vertical-align:middle}
+.spirit-identity-name{min-width:0;overflow-wrap:anywhere}
+.spirit-banner{position:relative;min-height:176px;display:flex;align-items:center;isolation:isolate;overflow:hidden;border:1px solid #b69b71;border-radius:7px;background:#0b1117;color:#f2f0e9;box-shadow:0 10px 28px #0003;clip-path:polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,0 calc(100% - 12px),0 12px)}
+.spirit-banner::before{content:"";position:absolute;inset:0;z-index:-2;background:url('/assets/cosmetics/covenant/v2/lake.webp') center 50%/cover no-repeat}
+.spirit-banner::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#090f16f5 0%,#090f16bc 33%,#090f1620 78%),linear-gradient(0deg,#090f16b0,transparent 60%);pointer-events:none}
+.spirit-banner-body{position:relative;display:flex;align-items:center;gap:22px;padding:23px 30px;width:100%;min-width:0}
+.spirit-banner-body::before{content:"";position:absolute;inset:7px;border:1px solid #e7cda52b;pointer-events:none}
+.spirit-banner-copy{display:grid;gap:5px;min-width:0}
+.spirit-banner-body>.spirit-crest+.spirit-banner-copy{border-inline-start:1px solid #bfa77f65;padding-inline-start:22px}
+.spirit-banner-kicker{color:#e7cda5;font-weight:700;text-transform:uppercase;letter-spacing:.14em;font-size:.68rem}
+.spirit-banner-name{font-family:Georgia,"Times New Roman",serif;color:#f5f1e6;font-weight:400;font-size:clamp(1.55rem,3vw,2.8rem);line-height:1.12;overflow-wrap:anywhere}
+.spirit-banner-title{color:#e1d4c1;font-size:.92rem;overflow-wrap:anywhere}
+.spirit-banner-anchors{color:#e1d4c1;font-size:.72rem;overflow-wrap:anywhere}
+.spirit-triad{display:flex;gap:4px;margin-block:3px;pointer-events:none}
+.spirit-triad i{width:28px;height:2px;background:#e7cda5}.spirit-triad i:nth-child(2){background:#d99ea9}.spirit-triad i:nth-child(3){background:#95c8d8}
+.spirit-title-label{font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:6px}
+.spirit-reward-grid{display:grid;gap:10px;margin-top:12px}.spirit-reward-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:10px 0}.spirit-reward-row:last-child{border:0}.spirit-reward-row select{max-width:100%}
+.spirit-museum-mark{display:flex;align-items:center;justify-content:center;min-height:100px;background:#101820;border-radius:6px}
+.spirit-museum-mark .spirit-crest{width:84px;height:84px}
+.spirit-seal{width:64px;height:64px;object-fit:contain}
+.spirit-reveal{max-width:min(540px,calc(100vw - 24px));border:1px solid #b69b71;border-radius:10px;background:#101820;color:#f2f0e9;box-shadow:0 20px 80px #000a}
+.spirit-reveal::backdrop{background:#080d14d9}.spirit-reveal-body{display:grid;justify-items:center;gap:15px;padding:30px;text-align:center}.spirit-reveal-body h2{font-family:Georgia,serif;font-weight:400;font-size:1.8rem;color:#f5f1e6}.spirit-reveal-body .muted{color:#c0c9cf}.spirit-reveal-body .spirit-crest{animation:spirit-reveal .85s ease-out;width:152px;height:152px}.spirit-reveal-body .primary-action{background:#e7cda5;color:#0b1117;border:1px solid #e7cda5}
+@keyframes spirit-reveal{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:scale(1)}}
+body[data-spirit-theme="true"] .site-header{
+ border-bottom-color:#9f8864;background-color:#0e151c;
+ background-image:linear-gradient(90deg,#0b1116f2,#0b1116ba 60%,#0b1116eb),url('/assets/cosmetics/covenant/v2/lake-mobile.webp');
+ background-position:center,center 34%;background-size:cover;background-repeat:no-repeat;
+}
+body[data-spirit-theme="true"] .page-navigation{background:transparent}
+body[data-spirit-theme="true"] .nav-inner button[aria-current="page"],body[data-spirit-theme="true"] .mobile-dock button[aria-current="page"]{color:#e7cda5;border-bottom-color:#e7cda5;box-shadow:inset 0 -2px #e7cda5}
+body[data-spirit-theme="true"] .site-header::after{content:"";display:block;height:2px;width:94px;margin-inline:auto;pointer-events:none;background:linear-gradient(90deg,#e7cda5 0 32%,transparent 32% 34%,#d99ea9 34% 66%,transparent 66% 68%,#95c8d8 68%)}
+body[data-spirit-theme="true"] .panel{border-color:#75694f;border-top-color:#ad9470;border-radius:7px;box-shadow:inset 0 1px #bfa77f20}
+body[data-spirit-theme="true"] #viewRoot>h1,body[data-spirit-theme="true"] #viewRoot>.page-heading h1,body[data-spirit-theme="true"] .view-header h2,body[data-spirit-theme="true"] .page-title{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.026em}
+body[data-spirit-theme="true"] .theme-picker-trigger{border-color:#ad9470;color:#e7cda5}
+body[data-spirit-theme="true"] .panel>h2,body[data-spirit-theme="true"] .panel>h3,body[data-spirit-theme="true"] .panel-title>h3{color:#e7cda5}
+@media(max-width:600px){
+ .spirit-banner{min-height:144px}
+ .spirit-banner::before{background-image:url('/assets/cosmetics/covenant/v2/lake-mobile.webp');background-position:63% center}
+ .spirit-banner::after{background:linear-gradient(90deg,#090f16f2,#090f16aa 60%,#090f1630)}
+ .spirit-banner-body{gap:10px;padding:18px}
+ .spirit-banner-body>.spirit-crest+.spirit-banner-copy{padding-inline-start:12px}
+ .spirit-banner-body .spirit-crest-large{width:62px;height:62px}
+ .spirit-crest{width:20px;height:20px}.spirit-crest-large{width:62px;height:62px}
+ .spirit-banner-title{font-size:.77rem}.spirit-banner-kicker{letter-spacing:.08em;font-size:.62rem}
+}
+@media(prefers-reduced-motion:reduce){.spirit-reveal-body .spirit-crest{animation:none}}

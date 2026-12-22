@@ -10,6 +10,8 @@ export async function handleDiscoveries(request,env,ctx,getSession){
  try{
   const session=await getSession(request,env,ctx),u=session?.user;
   if(!session?.session?.id||!u?.id||!u.email)return reply(401,{error:'Sign in first'});
+  const expected=request.headers.get('x-lamina-expected-account');
+  if(expected!==null&&expected!==u.id)return reply(409,{error:'Account changed; refresh the workspace'});
   if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Outside pilot'});
   const db=env.AUTH_DB,admin=new URL(request.url).pathname==='/api/pilot/admin/discoveries';
   if(admin&&!(await siteAdminFor(db,u.id)).isSiteAdmin)return reply(403,{error:'Site administrator required'});

@@ -5,7 +5,8 @@ const el=(tag,cls='',text)=>{const n=document.createElement(tag);if(cls)n.classN
 const button=(label,fn,cls='small-button')=>{const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b;};
 const showPoints=n=>Number.isFinite(n)?String(Math.round(n*100)/100):'—';
 const limit=36;
-function render(root,{league,valid,preview=()=>false,icon,onHistory=()=>{},onSetup=()=>{},onSaved=()=>{}}){
+function render(root,{league,valid,preview=()=>false,icon,spiritFor=()=>null,onHistory=()=>{},onSetup=()=>{},onSaved=()=>{}}){
+ const spiritMark=(node,id)=>global.LaminaSpiritUI?.appendMark(node,spiritFor(id))||node;
  const panel=el('div','lamina-draft-room'),head=el('header','draft-room-header'),heading=el('div'),title=el('h1','','Draft room'),subtitle=el('p','muted','Loading…'),tools=el('div','draft-room-tools');
  heading.append(title,subtitle);head.append(heading,tools);const status=el('p','draft-room-status');status.setAttribute('role','status');const body=el('div','draft-room-content');panel.append(head,status,body);root.append(panel);
  const endpoint='/api/pilot/draft-room/'+encodeURIComponent(league);
@@ -73,10 +74,10 @@ function render(root,{league,valid,preview=()=>false,icon,onHistory=()=>{},onSet
   function paintDetail(){
    detail.replaceChildren();const t=data.teams.find(x=>x.id===selectedTeam);if(!t)return;
    for(const b of grid.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.team===t.id));
-   detail.append(el('h3','',t.name+' roster'));const rows=el('div','draft-roster-list');for(const m of t.roster){const r=el('div','draft-roster-row');if(icon)r.append(icon('taken',m.name));r.append(el('strong','',m.name),el('span','muted',showPoints(m.points)+' pts'));rows.append(r);}detail.append(rows);if(!t.roster.length)detail.append(el('p','muted','No Pokémon yet.'));
+   detail.append(spiritMark(el('h3','',t.name+' roster'),t.id));const rows=el('div','draft-roster-list');for(const m of t.roster){const r=el('div','draft-roster-row');if(icon)r.append(icon('taken',m.name));r.append(el('strong','',m.name),el('span','muted',showPoints(m.points)+' pts'));rows.append(r);}detail.append(rows);if(!t.roster.length)detail.append(el('p','muted','No Pokémon yet.'));
   }
   for(const t of data.teams){const b=button('',()=>{selectedTeam=t.id;paintDetail();},'draft-team-tile');b.dataset.team=t.id;b.classList.toggle('on-clock',t.id===data.current);
-   b.append(el('strong','',t.name),el('span','draft-team-money',showPoints(t.remaining)+' pts left'),el('small','muted',t.roster.length+' / '+data.rules.max+' · '+(t.finished?'Finished':t.id===data.current?'On the clock':'Roster')));grid.append(b);}
+   b.append(spiritMark(el('strong','',t.name),t.id),el('span','draft-team-money',showPoints(t.remaining)+' pts left'),el('small','muted',t.roster.length+' / '+data.rules.max+' · '+(t.finished?'Finished':t.id===data.current?'On the clock':'Roster')));grid.append(b);}
   section.append(grid,detail);paintDetail();parent.append(section);
  }
  function recent(parent){
@@ -114,7 +115,7 @@ function render(root,{league,valid,preview=()=>false,icon,onHistory=()=>{},onSet
   if(!data.available){body.append(el('section','panel',data.reason||'No pre-season draft available.'),button(data.canManage?'Open league setup':'View season',data.canManage?onSetup:onHistory));return;}
   const banner=el('section','draft-current panel');const current=data.teams.find(t=>t.id===data.current);
   banner.append(el('div','draft-clock-label',data.status==='live'?'Live draft':data.status==='completed'?'Completed draft':data.status==='configured'?'Ready to start':'Pre-draft setup'));
-  banner.append(el('h2','',current?current.name+' is on the clock':data.status==='completed'?'Draft completed':data.status==='live'?'All scheduled turns used':'Draft has not started'));
+  banner.append(spiritMark(el('h2','',current?current.name+' is on the clock':data.status==='completed'?'Draft completed':data.status==='live'?'All scheduled turns used':'Draft has not started'),current?.id));
   if(current)banner.append(el('p','muted','Pick '+data.pickNumber+' · '+showPoints(current.remaining)+' points remaining · '+current.roster.length+' Pokémon'));
   if(data.status==='live'&&!data.assignedReady)banner.append(el('p','alert','A franchise assignment changed. Resolve active coach assignments before making picks.'));
   if(manage()&&data.status==='live'){
