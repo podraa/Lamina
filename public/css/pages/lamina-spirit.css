@@ -125,4 +125,4 @@ body[data-spirit-theme="true"] .panel>h2,body[data-spirit-theme="true"] .panel>h
 .spirit-ledger legend{font-size:.75rem}
 .spirit-story-dialog{width:min(920px,calc(100% - 24px))}
 .archive-mark-row:has(.spirit-record-register){flex-wrap:wrap}
-@media(max-width:780px){.spirit-ledger{grid-template-columns:repeat(3,minmax(0,1fr))}.spirit-ledger .spirit-board-field{padding:5px}.spirit-ledger select{font-size:.75rem}.mobile-dock,.mobile-dock.four-sections{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(55px,1fr);overflow-x:auto;justify-content:start}}
+@media(max-width:780px){.spirit-ledger{grid-template-columns:repeat(3,minmax(0,1fr))}.spirit-ledger .spirit-board-field{padding:5px}.spirit-ledger select{font-size:.75rem}.mobile-dock,.mobile-dock.four-sections{overflow-x:auto;justify-content:start;scrollbar-width:none}.mobile-dock button{flex:1 0 44px;min-width:44px}.mobile-dock button span{font-size:clamp(9px,2.5vw,11px);white-space:nowrap}}
