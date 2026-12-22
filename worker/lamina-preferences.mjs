@@ -1,3 +1,4 @@
+import {SPIRIT_ID,SPIRIT_THEME,SPIRIT_TITLES,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
@@ -85,8 +86,10 @@ export async function loadPreferences(db,userId,email,leagueId){
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- const [lakeUnlocked,lakeGuardians]=await Promise.all([lakeGuardianOwnership(db,userId),equippedLakeGuardians(db,leagueId,participants)]);
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{})});
+ const [lakeUnlocked,lakeGuardians,spiritOwned,spiritPublic]=await Promise.all([lakeGuardianOwnership(db,userId),equippedLakeGuardians(db,leagueId,participants),spiritOwnership(db,userId),publicSpiritCosmetics(db,leagueId,participants)]);
+ const cosmetics=spiritAppearance(p,spiritOwned);if(spiritOwned.final){const anchors=await ownSpiritAnchors(db,userId);if(anchors)cosmetics.anchors=anchors;}
+ const allowedPalette=id=>id!==SPIRIT_THEME||spiritOwned.final;
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(spiritOwned.final||spiritOwned.titles.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{})});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -109,8 +112,13 @@ export async function savePreferences(db,userId,email,leagueId,p){
    ON CONFLICT(league_id,user_id) DO UPDATE SET signature_pokemon=excluded.signature_pokemon,updated_at=CURRENT_TIMESTAMP RETURNING signature_pokemon`).bind(userId,name,season.id,leagueId,season.data,userId,userId,userId,own.franchiseId,userId,own.franchiseId).all();
    return r.results?.length===1?res(200,{saved:true,signaturePokemon:name}):res(409,{error:'Roster or membership changed'});
  }
- let patch;
- if(field==='theme'&&typeof v==='string'&&/^[a-z0-9-]{1,60}$/.test(v)&&v!=='custom')patch={theme:v};
+ let patch,requiredClaim=null;
+ if((field==='theme'&&v===SPIRIT_THEME)||(['themeFavorites','themeRecent'].includes(field)&&Array.isArray(v)&&v.includes(SPIRIT_THEME))||(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&v===true))requiredClaim=SPIRIT_ID;
+ if(field==='spiritTitle'&&typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))requiredClaim=SPIRIT_TITLES[v].claim;
+ if(requiredClaim){const owned=await spiritOwnership(db,userId);if(requiredClaim===SPIRIT_ID?!owned.final:!owned.titles.includes(v))return res(403,{error:'This cosmetic has not been earned'});}
+ if(field==='spiritTitle'&&(v===null||(typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))))patch={spiritTitle:v};
+ else if(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&typeof v==='boolean')patch={[field]:v};
+ else if(field==='theme'&&typeof v==='string'&&/^[a-z0-9-]{1,60}$/.test(v)&&v!=='custom')patch={theme:v};
  else if(field==='themeFavorites'&&paletteIds(v,200))patch={themeFavorites:[...new Set(v)]};
  else if(field==='themeRecent'&&paletteIds(v,12))patch={themeRecent:[...new Set(v)]};
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
@@ -138,9 +146,10 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepLayout:cleanPrepLayout(v)};
  else return res(400,{error:'Invalid preference value'});
  // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
- const claimGuard=field==='lakeGuardian'&&v?" AND EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='origin-cipher')":"";
+ if(field==='lakeGuardian'&&v)requiredClaim='origin-cipher';
+ const claimGuard=requiredClaim?" AND EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?)":"";
  const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')${claimGuard}
- ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:patch}),userId,leagueId,...(claimGuard?[userId]:[])).all();
+ ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:patch}),userId,leagueId,...(claimGuard?[userId,requiredClaim]:[])).all();
  return r.results?.length===1?res(200,{saved:true}):res(409,{error:'Membership changed'});
 }
 export async function handlePreferences(req,env,ctx,getSession){

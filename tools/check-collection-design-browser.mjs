@@ -5,8 +5,8 @@ import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
 const start=workspace.indexOf('function appendDiscoveryMark(root,place)'),end=workspace.indexOf('function renderHome(',start);
 if(start<0||end<=start)throw Error('archive rendering missing');
-const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish','lamina-career-history'];
-const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-career-history'];
+const css=['lamina-workspace','lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-collection-polish','lamina-career-history','lamina-spirit'];
+const js=['lamina-achievement-gallery','lamina-career','lamina-achievement-analytics','lamina-user-analytics','lamina-achievement-celebrations','lamina-career-history','lamina-spirit-ui'];
 const html='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(x=>'<link rel="stylesheet" href="/css/pages/'+x+'.css">').join('')+'<style>#root{width:min(calc(100% - 24px),1060px);margin:12px auto 40px;display:grid;gap:16px;min-width:0}#root>section{min-width:0}#root>section>h2{margin:0 0 12px;font-size:1.2rem}</style></head><body data-theme="trainer"><main id="root"></main>'+js.map(x=>'<script src="/js/services/'+x+'.js"></script>').join('')+'<script src="/archive.js"></script><script src="/fixture.js"></script></body></html>';
 const fixture=String.raw`
 const el=(tag,cls,copy)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(copy!==undefined)n.textContent=copy;return n;};
@@ -14,7 +14,8 @@ const append=(parent,...children)=>{parent.append(...children);return parent;};
 const btn=(copy,fn,cls='small-button')=>{const b=el('button',cls,copy);b.type='button';b.addEventListener('click',fn);return b;};
 const card=(title,body)=>{const panel=el('section','panel');panel.append(append(el('div','panel-title'),el('h3','',title)));if(body!==undefined)panel.append(el('p','subtitle',body));return {panel};};
 const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s={view:'site-admin',leagueId:'test'},safeMsg=e=>e.message,discoveryPath='/archive',discoveryAdminPath='/admin',renderedViews=new Map(),readCache=new Map(),checkAchievementCelebrations=()=>{};
-let lakeEquipped=false;const fetchPreferences=async()=>({lakeGuardianUnlocked:true,lakeGuardian:lakeEquipped}),persistPreference=async p=>{lakeEquipped=p.lakeGuardian;return {saved:true};};
+let lakeEquipped=false,fixtureSpirit=null;const spiritUI=window.LaminaSpiritUI,spiritThemeId='threefold-spirit',activeAssignment=()=>({franchiseName:'Example franchise'}),setTheme=value=>{s.theme=value;document.body.dataset.spiritTheme=String(value===spiritThemeId);};
+const fetchPreferences=async()=>({lakeGuardianUnlocked:true,lakeGuardian:lakeEquipped,spirit:fixtureSpirit,theme:s.theme}),persistPreference=async p=>{if(Object.hasOwn(p,'lakeGuardian'))lakeEquipped=p.lakeGuardian;if(fixtureSpirit){if(Object.hasOwn(p,'spiritCrest'))fixtureSpirit.crest=p.spiritCrest;if(Object.hasOwn(p,'spiritBanner'))fixtureSpirit.banner=p.spiritBanner;if(Object.hasOwn(p,'spiritTitle'))fixtureSpirit.title=p.spiritTitle;if(Object.hasOwn(p,'spiritShareAnchors'))fixtureSpirit.shareAnchors=p.spiritShareAnchors;if(p.theme)s.theme=p.theme;}return {saved:true};};
 let archive={ready:true,collection:[{mark:'layers',kind:'artifact',name:'Sample layered artifact',description:'An example recovered from an archive trail.',claimedAt:'2026-12-15T00:00:00Z'},{mark:'page',kind:'artifact',name:'Sample restored page',description:'A second example for longer text and responsive spacing.',claimedAt:'2026-12-16T00:00:00Z'},{mark:'visitor',kind:'event artifact',name:'Sample visitor artifact',description:'A recovered artifact from a limited discovery window.',claimedAt:'2026-12-17T00:00:00Z'}],trail:{stage:1,hint:'A sample clue; this fixture contains no actual answers.'},event:{hint:'A sample time-limited puzzle.',endsAt:'2026-12-24T12:00:00Z'}};
 const childrenEmpty=()=>{};
 let markFails=true,opened=false;const uiState=()=>({}),setView=v=>{opened=v==='my-team'};
@@ -37,6 +38,16 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   check(reward.querySelectorAll('.lake-covenant-seal').length===3&&reward.textContent.includes('Keeper of the Three Lakes'),'prestige reward missing');
   const equip=[...reward.querySelectorAll('button')].find(x=>x.textContent==='Equip title and banner');check(equip&&!equip.disabled,'equip unavailable');equip.click();await wait();check(lakeEquipped&&equip.textContent==='Unequip title and banner','equip failed');equip.click();await wait();check(!lakeEquipped&&equip.textContent==='Equip title and banner','unequip failed');
   const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');check(events.textContent.includes('Excludes your own account')&&events.textContent.includes('6 started · 4 reached answer · 3 collected'),'other-account progress missing');
+ }else if(screen==='spirit'){
+  document.body.dataset.spiritTheme='true';s.theme=spiritThemeId;
+  const p=group('Covenant collection');fixtureSpirit={unlocked:true,titles:['acuity-title','verity-title','valor-title','guardian-title'],title:'guardian-title',crest:true,banner:true,shareAnchors:false,anchors:['Milotic','Alakazam','Lucario']};
+  archive={ready:true,collection:[{id:'spirit-acuity',name:'Seal of Acuity',mark:'acuity',kind:'spirit seal',description:'Knowledge recognised.',claimedAt:'2026-12-21T00:00:00Z'},{id:'covenant-of-spirit-v2',name:'Covenant of Spirit',mark:'spirit',kind:'artifact',description:'The seals united.',claimedAt:'2026-12-21T00:00:00Z'}],spirit:{completed:true,anchors:fixtureSpirit.anchors}};
+  renderDiscoveries(p);await wait();check(p.querySelector('.spirit-banner')&&p.querySelector('.spirit-crest')&&p.textContent.includes('Guardian of the Three Lakes'),'covenant display missing');
+  const crestRow=[...p.querySelectorAll('.spirit-reward-row')].find(r=>r.textContent.includes('Spirit Crest'));check(crestRow,'crest control missing');crestRow.querySelector('button').click();await wait();check(!fixtureSpirit.crest&&fixtureSpirit.banner,'independent crest toggle failed');
+  p.querySelector('select[aria-label="Equipped covenant title"]').value='acuity-title';p.querySelector('select[aria-label="Equipped covenant title"]').dispatchEvent(new Event('change'));await wait();check(fixtureSpirit.title==='acuity-title','title select failed');
+  const pub=group('Another coach’s public profile');pub.append(spiritUI.banner('A longer franchise name', {banner:true,crest:true,title:'guardian-title'}));check(pub.textContent.includes('Guardian of the Three Lakes'),'public banner missing');check(!pub.textContent.includes('Milotic'),'private anchors leaked');
+  spiritUI.reveal();await wait();check(document.querySelector('dialog.spirit-reveal[open]'),'unlock reveal missing');document.querySelector('dialog.spirit-reveal button').click();await wait();check(!document.querySelector('dialog.spirit-reveal'),'reveal did not close');
+  const img=pub.querySelector('.spirit-crest');check(img.complete&&img.naturalWidth>0,'crest image missing');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
   const dex=group('Personal Pokédex');dex.append(LaminaCareer.dashboard(career,{initial:'pokedex',sprite:name=>el('span','mon-glyph',name.slice(0,1))}));dex.querySelector('summary').click();
@@ -69,7 +80,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const service=LaminaAchievementCelebrations.create({rarity:LaminaAchievementGallery.rarity,tiers:LaminaAchievementGallery.tiers});service.preview('master');await new Promise(r=>setTimeout(r,1500));const toast=document.querySelector('.lamina-unlock');check(toast&&toast.dataset.tier==='master','reveal missing');check(toast.querySelector('button').getBoundingClientRect().height>=44,'reveal tap target too small');check(toast.getBoundingClientRect().bottom<=innerHeight,'reveal offscreen');
  }
  await wait();check(root.scrollWidth<=root.clientWidth+1,'collection horizontal overflow: '+screen);
- for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
+ for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.spirit-banner','.spirit-reward-row','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
  document.documentElement.dataset.collectionDesign='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;
@@ -79,13 +90,14 @@ const server=createServer(async(req,res)=>{try{
  if(url.pathname==='/archive.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(workspace.slice(start,end));}
  if(url.pathname==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(fixture);}
  const permitted=css.some(x=>url.pathname==='/css/pages/'+x+'.css')||js.some(x=>url.pathname==='/js/services/'+x+'.js');
+ if(/^\/assets\/cosmetics\/covenant\/v2\/[a-z-]+\.webp$/.test(url.pathname)){res.writeHead(200,{'content-type':'image/webp'});return res.end(await readFile('public'+url.pathname));}
  if(!permitted){res.writeHead(404);return res.end();}
  res.writeHead(200,{'content-type':url.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});res.end(await readFile('public'+url.pathname));
 }catch{res.writeHead(500);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
  for(const [size,theme] of [['390,844','trainer'],['1440,900','clubhouse']]){
-  for(const screen of ['archive','career','analytics','reveal','history']){
+  for(const screen of ['archive','spirit','career','analytics','reveal','history']){
    await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/?screen='+screen+'&theme='+theme,size,markers:['data-collection-design="passed"'],screenshotPath:'artifacts/broadcast-grid/collection-review/'+screen+'-'+size.split(',')[0]+'.png'});
    console.log('Collection design fixture passed:',screen,size,theme);
   }

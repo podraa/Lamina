@@ -366,6 +366,7 @@ function render(root,data,u,{analysisOnly=false}={}){
  const {el,append,heading,btn,link,icon,childrenEmpty,pageTabs,uiState,card}=u;
  if(!analysisOnly)root.classList.add('stat-page','stat-readable');
  const p=data.performance,detail=p?.detail,games=detail?.games||[],rosters=data.rosters?.teams||[],state=uiState('stats');
+ const spiritMark=(node,team)=>window.LaminaSpiritUI?.appendMark(node,rosters.find(t=>t.franchiseName===team)?.spirit)||node;
  const diagnostics=()=>p?.diagnosticsAvailable===true&&u.canSiteAdmin?.()===true;
  const colours=new Map(rosters.filter(t=>/^#[0-9a-f]{6}$/i.test(t.colour||'')).map(t=>[t.franchiseName,t.colour]));
  const tint=(node,teams)=>{if(teams?.length===1&&colours.has(teams[0]))node.style.setProperty('--team-color',colours.get(teams[0]));else node.style.removeProperty('--team-color');return node;};
@@ -745,7 +746,7 @@ function render(root,data,u,{analysisOnly=false}={}){
  const roster=teams.get(t.team),mons=stats.filter(m=>m.teams.includes(t.team)&&m.games>0).sort((a,b)=>b.games-a.games||b.sentInGames-a.sentInGames||b.damageDealt-a.damageDealt);
  const top=mons[0],featured=top?.species||roster?.pokemon?.slice().sort((a,b)=>(b.points??-1)-(a.points??-1))[0]?.name;
  const node=btn('',()=>teamPanel(t.team),'stat-team-card overview-franchise');tint(node,[t.team]);
- const header=el('div','overview-franchise-head'),copy=el('div');copy.append(el('small','muted',t.games>0?'Rank '+t.rank:'Franchise'),el('h3','',t.team),el('strong','stat-record',t.games>0?t.wins+' – '+t.losses:'No results'));header.append(copy);if(featured)header.append(icon('taken',featured));node.append(header);
+ const header=el('div','overview-franchise-head'),copy=el('div');copy.append(el('small','muted',t.games>0?'Rank '+t.rank:'Franchise'),spiritMark(el('h3','',t.team),t.team),el('strong','stat-record',t.games>0?t.wins+' – '+t.losses:'No results'));header.append(copy);if(featured)header.append(icon('taken',featured));node.append(header);
  const strip=el('div','overview-roster-strip');for(const mon of (roster?.pokemon||[]).slice().sort((a,b)=>(b.points??-1)-(a.points??-1)).slice(0,5))strip.append(icon('taken',mon.name));node.append(strip);
  const foot=el('div','overview-card-foot');foot.append(el('span','',top?'Most brought: '+top.species:roster?roster.pokemonCount+' Pokémon · '+roster.knownPoints+' pts':'No recorded roster'),el('span','','›'));node.append(foot);grid.append(node);
  }parent.append(section);}
@@ -978,7 +979,7 @@ function render(root,data,u,{analysisOnly=false}={}){
        return {species:mon.name,formId:row?.formId||id,teams:[selected.franchiseName],points:mon.points,stats:row};
      });
      const value=(m,k,d=0)=>m.stats?format(m.stats[k],d):'N/A';
-     result.append(el('h3','',selected.franchiseName));utilisation(result,selected,selection);
+     result.append(spiritMark(el('h3','',selected.franchiseName),selected.franchiseName));utilisation(result,selected,selection);
      table(result,['#','Pokémon','Points','Damage inflicted','Own HP lost','Kills','Kills/game','Assists','Fallen','Apps','Sent in','Entries'],rows.map((m,i)=>[i+1,monLabel(m,()=>profile(m,selection)),m.points??'N/A',value(m,'damageDealt',1),value(m,'damageTaken',1),value(m,'kills'),value(m,'kpg',2),value(m,'assists'),value(m,'deaths'),value(m,'games'),value(m,'sentInGames'),value(m,'sentOut')]));
      const historical=actual.filter(m=>!claimed.has(m.formId));if(historical.length){result.append(el('h3','','Other recorded Pokémon'));table(result,['Pokémon','Kills','Assists','Fallen','Apps'],historical.map(m=>[monLabel(m,()=>profile(m,selection)),m.kills,m.assists,m.deaths,m.games]));}
      const exportButton=btn('Export CSV',()=>{
@@ -1008,6 +1009,7 @@ function render(root,data,u,{analysisOnly=false}={}){
      const selected=games.filter(g=>g.teams.includes(team)),mons=aggregate(selected,true).filter(m=>m.teams.includes(team));
      metrics(body,[['Battles',selected.length],['Wins',selected.filter(g=>g.winner===team).length],['Kills',mons.reduce((n,m)=>n+m.kills,0)],['Damage',format(mons.reduce((n,m)=>n+m.damageDealt,0),1)+'%']]);
      const roster=rosters.find(r=>r.franchiseName===team);
+     if(roster?.spirit?.banner){const banner=window.LaminaSpiritUI?.banner(team,roster.spirit);if(banner)body.prepend(banner);}
      const list=[...mons].sort((a,b)=>b.damageDealt-a.damageDealt);
      body.append(el('h3','','Pokémon performance'));
      rankRows(body,list,'damageDealt',selected,m=>format(m.damageDealt,1)+'%');
@@ -1101,7 +1103,7 @@ function render(root,data,u,{analysisOnly=false}={}){
      const top=el('div','fixture-detail-hero'),left=el('div','fixture-detail-side'),right=el('div','fixture-detail-side');
      for(const [name,node] of [[home,left],[away,right]]){
        const roster=rosters.find(t=>t.franchiseName===name);const mon=crestNames(roster)[0];
-       tint(node,[name]);if(mon)node.append(icon('taken',mon));node.append(el('strong','',name));
+       tint(node,[name]);if(mon)node.append(icon('taken',mon));node.append(spiritMark(el('strong','',name),name));
        const coach=battle?coachFor(battle,name):null;if(coach)node.append(el('small','muted',coach));
      }
      const center=el('div','fixture-detail-score');center.append(el('small','muted',weekName(week)),el('strong','',result?result.homeScore+' : '+result.awayScore:'VS'),el('small','muted',result?'Final':resultsKnown?'Awaiting result':'Result not verified'));

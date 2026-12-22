@@ -18,11 +18,11 @@ const normalize=s=>typeof s==='string'&&s.length<=80?s.normalize('NFKD').toLower
 // is suppressed by the same predicate used in the regular achievement collection.
 const tierCase='CASE '+Object.entries(rarityGroups).map(([tier,ids])=>"WHEN json_extract(a.value,'$.achievementId') IN ("+ids.map(id=>"'"+id+"'").join(',')+") THEN '"+tier+"'").join(' ')+' END';
 const basics="(SELECT COUNT(*) FROM lamina_discovery_claims WHERE user_id=? AND discovery_id IN ('layer','lost-page'))=2";
-const gate=basics+` AND (SELECT COUNT(DISTINCT ${tierCase})
+export const originEligibilitySql=basics+` AND (SELECT COUNT(DISTINCT ${tierCase})
  FROM battle_achievement_evaluations e JOIN league_seasons s ON s.id=e.season_id AND s.league_id=e.league_id
  JOIN json_each(e.awards) a WHERE json_extract(a.value,'$.coachId')='account:'||? AND ${sourceGate})=4`;
-async function eligible(db,u){
- try{return Number((await first(db,'SELECT CASE WHEN '+gate+' THEN 1 ELSE 0 END AS allowed',u,u))?.allowed)===1;}
+export async function originEligible(db,u){
+ try{return Number((await first(db,'SELECT CASE WHEN '+originEligibilitySql+' THEN 1 ELSE 0 END AS allowed',u,u))?.allowed)===1;}
  catch(e){if(missing(e))return false;throw e;}
 }
 const progress=(db,u)=>first(db,"SELECT stage FROM lamina_discovery_trails WHERE user_id=? AND trail_id=? AND generation=0",u,ID);
@@ -31,7 +31,7 @@ const owned=(db,u)=>first(db,'SELECT 1 AS owned FROM lamina_discovery_claims WHE
 export async function originCipherState(db,u,collection){
  if(collection.some(c=>c.id===ID))return null;
  if(!collection.some(c=>c.id==='layer')||!collection.some(c=>c.id==='lost-page'))return null;
- if(!await eligible(db,u))return null;
+ if(!await originEligible(db,u))return null;
  const stage=Number((await progress(db,u))?.stage||0),p=puzzles[stage];
  if(!p)return null;
  return {stage,total:puzzles.length,title:p.title,hint:p.hint};
@@ -41,7 +41,7 @@ export async function answerOriginCipher(db,u,p,now){
  if(!Number.isInteger(p?.stage)||p.stage<0||p.stage>=puzzles.length||!normalize(p.answer))return result(400,{error:'Invalid cipher response'});
  try{
   if(await owned(db,u))return result(200,{saved:true,completed:true,alreadyOwned:true});
-  if(!await eligible(db,u))return result(409,{error:'The cipher remains sealed.'});
+  if(!await originEligible(db,u))return result(409,{error:'The cipher remains sealed.'});
   const stage=Number((await progress(db,u))?.stage||0);
   if(p.stage!==stage)return result(409,{error:'The cipher has changed. Refresh your discoveries.'});
   const limit=await first(db,`INSERT INTO lamina_discovery_attempts(user_id,discovery_id,hour,attempts) VALUES(?,?,?,1)
@@ -52,13 +52,13 @@ export async function answerOriginCipher(db,u,p,now){
   if(answer!==expected)return result(422,{error:'The inscription does not align. Check your answer.'});
   if(stage===3){
    const write=db.prepare(`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
-    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id=? AND generation=0 AND stage=3) AND ${gate}`).bind(u,ID,now,u,ID,u,u);
+    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id=? AND generation=0 AND stage=3) AND ${originEligibilitySql}`).bind(u,ID,now,u,ID,u,u);
    const [,read]=await db.batch([write,db.prepare('SELECT claimed_at FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?').bind(u,ID)]);
    return read.results?.length?result(200,{saved:true,completed:true}):result(409,{error:'The cipher could not be verified. Refresh and retry.'});
   }
   const write=stage===0?db.prepare(`INSERT OR IGNORE INTO lamina_discovery_trails(user_id,trail_id,generation,stage)
-    SELECT ?,?,0,1 WHERE ${gate}`).bind(u,ID,u,u)
-   :db.prepare(`UPDATE lamina_discovery_trails SET stage=? WHERE user_id=? AND trail_id=? AND generation=0 AND stage=? AND ${gate}`).bind(stage+1,u,ID,stage,u,u);
+    SELECT ?,?,0,1 WHERE ${originEligibilitySql}`).bind(u,ID,u,u)
+   :db.prepare(`UPDATE lamina_discovery_trails SET stage=? WHERE user_id=? AND trail_id=? AND generation=0 AND stage=? AND ${originEligibilitySql}`).bind(stage+1,u,ID,stage,u,u);
   const [,read]=await db.batch([write,db.prepare('SELECT stage FROM lamina_discovery_trails WHERE user_id=? AND trail_id=? AND generation=0').bind(u,ID)]);
   return Number(read.results?.[0]?.stage||0)>=stage+1?result(200,{saved:true,completed:false}):result(409,{error:'The cipher could not be verified. Refresh and retry.'});
  }catch(e){if(missing(e))return result(503,{error:'The cipher is unavailable. Try again later.'});throw e;}
