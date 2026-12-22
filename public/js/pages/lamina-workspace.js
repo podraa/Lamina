@@ -397,7 +397,7 @@ async function refreshView(force=false){
      data={...team,performance,achievements,previewRosters:previewRosters?.season?.id===team.season?.id?previewRosters:null,leagueRules:rules,mvp:mvp?.league?.leagueId===league?mvp:null};
    }
    else if(view==='social'){
-     data=await discoveryRequest('/api/pilot/preferences/'+encodeURIComponent(league)+'?view=social');
+     data=await discoveryRequest('/api/pilot/personal/preferences/'+encodeURIComponent(league)+'?view=social');
      if(data.readOnly!==true||data.leagueId!==league||!Array.isArray(data.profiles))throw Error('Social gallery scope check failed');
    }
    else if(view==='stats'){
