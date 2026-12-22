@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
 const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
 const order=['home','my-team','season','rosters','stats','prep','social','admin'];
@@ -25,3 +26,34 @@ test('League Admin is directly accessible but hidden by default; Site Admin and 
  assert.match(js,/if\(view==='settings'\)\{root.replaceChildren\(\);renderSettings\(root\)/);
 });
 
+
+test('Social hub requests the registered personal preferences read endpoint, with a read-only compatibility path for cached clients',()=>{
+ const worker=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
+ const social=js.match(/else if\(view==='social'\)\{([\s\S]*?)\n   \}/)?.[1];
+ assert.ok(social,'Missing Social hub view');
+ assert.ok(social.includes("preferenceService.loadSocial(league)"));
+ assert.doesNotMatch(social,/\/api\/pilot\/(?:personal\/)?preferences\//);
+ const dispatch=worker.match(/if \(url\.pathname\.startsWith\('\/api\/pilot\/personal\/preferences\/'\)[\s\S]*?\) \{\n[\s\S]*?return handlePreferences\(request,env,ctx,getPilotSession\);/);
+ assert.ok(dispatch,'Social preferences handler is not registered');
+ assert.ok(dispatch[0].includes("request.method==='GET' && url.searchParams.get('view')==='social'"));
+ assert.ok(dispatch[0].includes('getPilotSession'));
+ assert.match(html,/lamina-workspace\.js\?v=social-route-1/);
+});
+
+test('Social preferences service uses the registered read path and drops stale account or league responses',async()=>{
+ const source=readFileSync(new URL('../public/js/services/lamina-preferences.js',import.meta.url),'utf8');
+ const ctx={window:{},fetch:()=>{throw Error('unexpected fetch')}};
+ vm.runInNewContext(source,ctx);
+ let account='a',league='league-1',url,options,finish;
+ const transport=(u,o)=>{url=u;options=o;return new Promise(resolve=>{finish=resolve;});};
+ const service=ctx.window.SBL.laminaPreferences.create({account:()=>account,league:()=>league,transport});
+ const load=service.loadSocial();await Promise.resolve();
+ assert.equal(url,'/api/pilot/personal/preferences/league-1?view=social');
+ assert.equal(options.method,'GET');assert.equal(options.credentials,'same-origin');
+ assert.equal(options.headers['x-lamina-expected-account'],'a');
+ const data={leagueId:'league-1',readOnly:true,profiles:[]};
+ finish({ok:true,json:async()=>data});assert.equal(await load,data);
+ const stale=service.loadSocial();await Promise.resolve();account='b';
+ finish({ok:true,json:async()=>data});assert.equal(await stale,null);
+ const wrong=service.loadSocial('league-2');assert.equal(await wrong,null);
+});

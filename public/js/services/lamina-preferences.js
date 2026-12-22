@@ -22,15 +22,17 @@
    const next=queue.then(job,job);queue=next.catch(()=>{});
    return next.catch(e=>{if(current(a,id))onError(e);throw e;});
   }
-  async function load(id=league()){
+  async function read(id,social=false){
    const a=account(),v=revision;if(!a||!id||!current(a,id))return null;
    await queue;
    if(!current(a,id)||revision!==v)return null;
-   const r=await transport(endpoint(id),{method:'GET',credentials:'same-origin',cache:'no-store',headers:headers(a)});
+   const r=await transport(endpoint(id)+(social?'?view=social':''),{method:'GET',credentials:'same-origin',cache:'no-store',headers:headers(a)});
    const x=await decode(r);
    return current(a,id)&&revision===v&&x.leagueId===id?x:null;
   }
-  return {save,load};
+  const load=(id=league())=>read(id);
+  const loadSocial=(id=league())=>read(id,true);
+  return {save,load,loadSocial};
  }
  SBL.laminaPreferences={create};
 })();
