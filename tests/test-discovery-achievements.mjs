@@ -27,6 +27,12 @@ test('the founding collection is unlocked only on the fourth artifact, dated to 
  assert.equal(r.definitions.every(d=>d.secret&&d.source==='discovery'),true);
  assert.equal(r.awards.every(a=>!a.replayId&&!a.seasonId),true);
 });
+test('Origin Cipher is a distinct secret award, not part of the founding collection',()=>{
+ const r=projectDiscoveryAchievements([row('origin-cipher')]);
+ assert.equal(r.awards.length,1);assert.equal(r.awards[0].achievementId,'X06');
+ assert.equal(r.definitions[0].secret,true);
+ assert.equal(projectDiscoveryAchievements([row('layer'),row('lost-page')]).awards.some(a=>a.achievementId==='X06'),false);
+});
 test('real migrations, existing claims, closed events and account isolation',async()=>{
  const {raw,db}=fixture();
  assert.deepEqual(await readDiscoveryAchievements(db,'a'),{definitions:[],awards:[]});

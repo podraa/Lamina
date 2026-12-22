@@ -30,7 +30,8 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const p=el('div');root.append(p);renderDiscoveries(p);await wait();
   check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');
   check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
-  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');empty.remove();
+  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');check(empty.textContent.includes('spectrum of honours')&&!empty.textContent.includes('The Origin Cipher'),'locked puzzle should only hint at its existence');empty.remove();
+  const cipher=el('div');root.append(cipher);archive={ready:true,collection:[],originCipher:{stage:1,total:4,title:'Sample reflection',hint:'A sample cipher clue.'}};renderDiscoveries(cipher);await wait();check(cipher.textContent.includes('The Origin Cipher · 2 / 4')&&cipher.querySelector('.archive-answer input'),'eligible cipher clue missing');cipher.remove();
   const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');check(events.textContent.includes('Excludes your own account')&&events.textContent.includes('6 started · 4 reached answer · 3 collected'),'other-account progress missing');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));

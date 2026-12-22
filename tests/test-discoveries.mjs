@@ -222,7 +222,7 @@ test('site-admin diagnostics exclude the viewing account, reveal no identities, 
  const report=(await discoveryState(db,'a',{admin:true,now})).otherAccountProgress;
  assert.deepEqual(report,{
   layer:{started:1,ready:1,claimed:1},anomaly:{attempted:1,claimed:1},
-  lostPage:{started:1,ready:0,claimed:0},visitor:{started:1,ready:0,claimed:0}
+  lostPage:{started:1,ready:0,claimed:0},visitor:{started:1,ready:0,claimed:0},originCipher:{started:0,ready:0,claimed:0}
  });
  assert.equal(Object.hasOwn(await state(db,'b'),'otherAccountProgress'),false);
  await find(db,'b','rosters');await find(db,'b','team');
@@ -253,4 +253,60 @@ test('all four discovery paths work without D1 change metadata; retry limit rema
  await find(db,'b','free-agency');await find(db,'b','history');
  assert.equal((await solve(db,'b','visitor','wanderer')).status,200);
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM lamina_discovery_claims WHERE user_id=?').get('b').n,4);
+});
+
+test('Origin Cipher requires both basic seals and one verified achievement of every ordinary rarity; all four stages are isolated and ordered',async()=>{
+ const {db,raw}=expandedFixture();
+ raw.exec(`CREATE TABLE battle_achievement_evaluations(league_id TEXT,season_id TEXT,source_id TEXT,source_data TEXT,fixture_week TEXT,fixture_home TEXT,fixture_away TEXT,awards TEXT);
+ CREATE TABLE league_seasons(id TEXT,league_id TEXT,data TEXT);
+ CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);
+ CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);`);
+ const fixtureData=JSON.stringify({settings:{fixture:{rounds:[{week:'1',matches:[{home:'One',away:'Two'}]}]}}});
+ raw.prepare('INSERT INTO league_seasons VALUES(?,?,?)').run('s1','l1',fixtureData);
+ raw.prepare('INSERT INTO league_seasons VALUES(?,?,?)').run('s2','l2',fixtureData);
+ const award=(id,user,achievementId,league='l1',season='s1',verified=true)=>{
+  const json=JSON.stringify([{coachId:'account:'+user,achievementId}]);
+  raw.prepare('INSERT INTO battle_achievement_evaluations VALUES(?,?,?,?,?,?,?,?)').run(league,season,id,'original','1','One','Two',json);
+  if(verified)raw.prepare('INSERT INTO league_replays VALUES(?,?,?,?)').run(league,season,id,'original');
+ };
+ const answer=(u,stage,answer,t=now)=>discoveryAction(db,u,{action:'origin-answer',stage,answer},t);
+ for(const [id,tier] of [['r1','A04'],['r2','A02'],['r3','F02']])award(id,'a',tier);
+ award('other','b','A01');award('fake','a','A01','l1','s1',false);
+ assert.equal((await answer('a',0,'rotom')).status,409);
+ await earnLayer(db,'a');for(const place of ['history','rosters','team'])await find(db,'a',place);
+ await solve(db,'a','lost-page','palimpsest');
+ assert.equal(Object.hasOwn(await state(db,'a'),'originCipher'),false);
+ award('real','a','A01','l2','s2');
+ const opened=await state(db,'a');assert.equal(opened.originCipher.stage,0);
+ assert.doesNotMatch(JSON.stringify(opened),/rotom|cetoddle|snivy|contraryleafstorm/i);
+ assert.equal((await answer('b',0,'rotom')).status,409);
+ assert.equal((await answer('a',1,'cetoddle')).status,409);
+ assert.equal((await answer('a',0,'wrong')).status,422);
+ assert.deepEqual((await answer('a',0,'Rotom')).body,{saved:true,completed:false});
+ assert.equal((await state(db,'a')).originCipher.stage,1);
+ raw.exec("UPDATE league_replays SET replay_data='replacement' WHERE replay_id='real'");
+ assert.equal(Object.hasOwn(await state(db,'a'),'originCipher'),false);
+ assert.equal((await answer('a',1,'cetoddle')).status,409);
+ raw.exec("UPDATE league_replays SET replay_data='original' WHERE replay_id='real'");
+ assert.equal((await answer('a',1,'Cetoddle')).status,200);
+ assert.equal((await answer('a',2,'Snivy')).status,200);
+ assert.equal((await answer('a',3,'Contrary, Leaf Storm, +2')).status,422);
+ assert.deepEqual((await answer('a',3,'Contrary, Leaf Storm, +4')).body,{saved:true,completed:true});
+ assert.equal((await answer('a',3,'Contrary, Leaf Storm, +4')).body.alreadyOwned,true);
+ assert.equal((await state(db,'a')).collection.at(-1).id,'origin-cipher');
+ assert.equal(Object.hasOwn(await state(db,'a'),'originCipher'),false);
+ assert.deepEqual((await state(db,'b')).collection,[]);
+ const report=(await discoveryState(db,'b',{admin:true,now})).otherAccountProgress;
+ assert.deepEqual(report.originCipher,{started:1,ready:1,claimed:1});
+});
+
+test('server gate rarities match the presentation catalogue',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const {rarityGroups}=await import('../worker/lamina-achievement-rarity.mjs');
+ const sandbox={};runInNewContext(readFileSync(new URL('../public/js/services/lamina-achievement-gallery.js',import.meta.url),'utf8'),sandbox);
+ const gallery=sandbox.LaminaAchievementGallery;
+ const source=readFileSync(new URL('../public/js/services/lamina-achievement-gallery.js',import.meta.url),'utf8');
+ const displayGroups=JSON.parse(source.match(/const rarityGroups=Object.freeze\((\{[\s\S]*?\})\);/)[1]);
+ assert.deepEqual(rarityGroups,displayGroups);
+ for(const [tier,ids] of Object.entries(rarityGroups))for(const id of ids)assert.equal(gallery.rarity({id}),tier);
 });

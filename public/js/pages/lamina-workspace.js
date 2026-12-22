@@ -529,7 +529,7 @@ function renderDiscoveries(root){
  const status=el('p','small muted','Opening the archive…');status.setAttribute('role','status');
  const content=el('div','archive-content'),refresh=btn('Refresh collection',()=>void load(),'small-button');
  p.panel.classList.add('archive-panel');p.panel.append(append(el('div','archive-collection-toolbar'),status,refresh),content);root.append(p.panel);let busy=false;
- function challenge(title,hint,id,endsAt){
+ function challenge(title,hint,id,endsAt,originStage=null){
   const c=card(title,hint),input=el('input'),form=el('form','archive-answer'),message=el('p','small muted');
   c.panel.classList.add('archive-trail');
   input.type='text';input.placeholder='Your answer';input.maxLength=80;input.autocomplete='off';input.setAttribute('aria-label','Answer for '+title);
@@ -539,8 +539,8 @@ function renderDiscoveries(root){
   form.addEventListener('submit',async e=>{
    e.preventDefault();if(submit.disabled||busy||!valid()||!input.value.trim())return;
    busy=true;submit.disabled=true;refresh.disabled=true;message.textContent='Checking…';
-   try{const x=await discoveryRequest(discoveryPath,{action:'solve',id,answer:input.value});
-    if(valid()&&x.saved){renderedViews.clear();status.textContent='Discovery recorded.';await load(true);void checkAchievementCelebrations(true);}
+   try{const x=await discoveryRequest(discoveryPath,originStage===null?{action:'solve',id,answer:input.value}:{action:'origin-answer',stage:originStage,answer:input.value});
+    if(valid()&&x.saved){renderedViews.clear();status.textContent=x.completed===false?'Cipher fragment verified.':'Discovery recorded.';await load(true);if(x.completed!==false)void checkAchievementCelebrations(true);}
    }catch(e){if(valid())message.textContent=safeMsg(e);}
    finally{busy=false;submit.disabled=false;refresh.disabled=false;}
   });c.panel.append(form,message);return c.panel;
@@ -563,6 +563,10 @@ function renderDiscoveries(root){
    if(data.visitorEvent.stage===2)trails.append(challenge('The visitor’s message',data.visitorEvent.hint,'visitor',data.visitorEvent.endsAt));
    else trace('A visitor’s trace',data.visitorEvent.hint);
   }
+  if(data.originCipher){
+   const o=data.originCipher;
+   trails.append(challenge('The Origin Cipher · '+(o.stage+1)+' / '+o.total+': '+o.title,o.hint,'origin-cipher',null,o.stage));
+  }
   if(trails.childElementCount)content.append(append(el('section','archive-section'),el('h3','','Active traces'),trails));
   const museum=append(el('section','archive-section'),el('h3','','Museum'));
   if(!data.collection.length){
@@ -575,10 +579,14 @@ function renderDiscoveries(root){
    const grid=el('div','archive-grid');museum.append(el('h4','archive-group-label',label),grid);
    for(const reward of rewards){
     const tile=el('article','archive-artifact'),mark=el('div','archive-artifact-mark'),copy=el('div','archive-artifact-copy');
-    mark.dataset.mark=['layers','anomaly','page','visitor'].includes(reward.mark)?reward.mark:'anomaly';mark.setAttribute('aria-hidden','true');
+    mark.dataset.mark=['layers','anomaly','page','visitor','origin'].includes(reward.mark)?reward.mark:'anomaly';mark.setAttribute('aria-hidden','true');
     copy.append(el('h4','',reward.name),el('p','',reward.description),el('small','muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
     tile.append(mark,copy);grid.append(tile);
    }
+  }
+  if(!data.originCipher&&!data.collection.some(r=>r.id==='origin-cipher')){
+   const inscription=data.collection.some(r=>r.id==='lost-page')?'A faint inscription: two restored seals. A spectrum of battle honours. Every colour must be present.':'Beyond the two seals, an unreadable inscription mentions a spectrum of honours.';
+   museum.append(el('p','small muted',inscription));
   }
   content.append(museum);
  }
@@ -631,6 +639,7 @@ function renderDiscoveryEventAdmin(root){
    const trail=(name,value)=>{if(value)line(name,value.started+' started · '+value.ready+' reached answer · '+value.claimed+' collected');};
    trail('The Hidden Layer',progress.layer);
    trail('The Lost Page',progress.lostPage);
+   trail('The Origin Cipher',progress.originCipher);
    if(progress.anomaly)line('The Anomaly',progress.anomaly.attempted+' attempted · '+progress.anomaly.claimed+' collected');
    if(progress.visitor){trail('The Visitor',progress.visitor);summary.panel.append(el('p','small muted','Visitor progress is for its current event generation; collected is lifetime.'));}
    health.append(summary.panel);
