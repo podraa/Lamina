@@ -1,5 +1,5 @@
 import {originEligible,originEligibilitySql} from './lamina-origin-cipher.mjs';
-import {spiritPuzzle,SPIRIT_PLACES,publicBoard,validAnswer,archiveState,casebook,linkRecord} from './lamina-spirit-puzzles.mjs';
+import {SPIRIT_STORY_VERSION,spiritPuzzle,SPIRIT_PLACES,publicBoard,validAnswer,archiveState,casebook,linkRecord} from './lamina-spirit-puzzles.mjs';
 export {spiritPuzzle,SPIRIT_PLACES} from './lamina-spirit-puzzles.mjs';
 
 export const SPIRIT_ID='covenant-of-spirit-v2';
@@ -56,7 +56,7 @@ async function draftAnchors(db,u){
  }catch(e){if(noDraft(e))return null;throw e;}
 }
 const catalogueAnchors=()=>shuffle(catalogue).slice(0,3).map(([number,name])=>({source:'catalogue',name,number}));
-const makeSnapshot=anchors=>({storyVersion:3,anchors:anchors.map(a=>({...a,letter:1+randInt(normalize(a.name).length)})),offset:1+randInt(8)});
+const makeSnapshot=anchors=>({storyVersion:SPIRIT_STORY_VERSION,anchors:anchors.map(a=>({...a,letter:1+randInt(normalize(a.name).length)})),offset:1+randInt(8)});
 async function snapshot(db,u){return makeSnapshot(await draftAnchors(db,u)||catalogueAnchors());}
 const rowFor=(db,u)=>first(db,'SELECT stage,snapshot,created_at,updated_at FROM lamina_spirit_quests WHERE user_id=? AND version=2',u);
 function parseSnapshot(row){
@@ -68,7 +68,7 @@ const trials=['Knowledge','Emotion','Willpower','Convergence'];
 function privateState(row){
  const s=parseSnapshot(row),stage=Number(row.stage);
  if(stage>=13)return {completed:true,anchors:s.anchors.map(a=>a.name),lesson:spiritPuzzle(s,12).lesson};
- const q=spiritPuzzle(s,stage),found=s.storyVersion===3&&s.foundStage===stage;
+ const q=spiritPuzzle(s,stage),found=s.storyVersion===SPIRIT_STORY_VERSION&&s.foundStage===stage;
  return {started:true,stage,total:13,trial:trials[Math.floor(stage/4)],found,locationHint:q.locationHint,
   ...(stage>0?{lesson:spiritPuzzle(s,stage-1).lesson}:{}),casebook:casebook(s,stage),...(found?publicBoard(q):{}),
   anchors:s.anchors.slice(0,Math.floor(stage/4)).map(a=>a.name)};
@@ -118,10 +118,10 @@ export async function answerSpirit(db,u,p,now){
   if(row.stage===13&&await first(db,'SELECT 1 AS owned FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?',u,SPIRIT_ID))return res(200,{saved:true,completed:true,alreadyOwned:true});
   if(!await originEligible(db,u))return res(409,{error:'The covenant remains sealed.'});
   if(row.stage!==p.stage)return res(409,{error:'The covenant has changed. Refresh your collection.'});
-  const frozen=parseSnapshot(row);if(frozen.storyVersion!==3||frozen.foundStage!==p.stage)return res(409,{error:'Find this trace before answering.'});
+  const frozen=parseSnapshot(row);if(frozen.storyVersion!==SPIRIT_STORY_VERSION||frozen.foundStage!==p.stage)return res(409,{error:'Find this trace before answering.'});
   const limit=await first(db,`INSERT INTO lamina_discovery_attempts(user_id,discovery_id,hour,attempts) VALUES(?,?,?,1)
    ON CONFLICT(user_id,discovery_id) DO UPDATE SET hour=excluded.hour,attempts=CASE WHEN hour=excluded.hour THEN attempts+1 ELSE 1 END
-   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,SPIRIT_ID+':unwritten:'+p.stage,Math.floor(now/300000));
+   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,SPIRIT_ID+':lore:'+p.stage,Math.floor(now/300000));
   if(!limit){const minutes=Math.ceil((300000-now%300000)/60000);return res(429,{error:'Too many attempts at this trace. Try again in '+minutes+' minute'+(minutes===1?'':'s')+'.'});}
   if(!validAnswer(frozen,p.stage,p.answer))return res(422,{error:'The reconstruction does not align.'});
   const next=p.stage+1,claim=next===13?SPIRIT_ID:next%4===0?SPIRIT_SEALS[next/4-1]:null;
@@ -155,7 +155,7 @@ export function spiritPreview(p){
   return session(next,p.stage);
  }
  if(p.action==='spirit-preview-answer'){
-  if(s.storyVersion!==3||s.foundStage!==p.stage)return res(409,{error:'Link the record first.'});
+  if(s.storyVersion!==SPIRIT_STORY_VERSION||s.foundStage!==p.stage)return res(409,{error:'Link the record first.'});
   if(!validAnswer(s,p.stage,p.answer))return res(422,{error:'The reconstruction does not align.'});
  }
  const next=p.stage+1,claim=next===13?SPIRIT_ID:next%4===0?SPIRIT_SEALS[next/4-1]:null;
