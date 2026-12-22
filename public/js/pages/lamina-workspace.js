@@ -182,8 +182,8 @@ async function readSection(section,force=false){
  const league=s.leagueId;
  const [data,prefs]=await Promise.all([scopedRead('/api/pilot/read/'+encodeURIComponent(section)+'/',section),section==='rosters'?fetchPreferences(league).catch(()=>null):null]);
  if(section!=='rosters'||!prefs||prefs.seasonId!==data.season?.id||league!==s.leagueId)return data;
- const byId=new Map((prefs.signatures||[]).map(t=>[t.franchiseId,t.signaturePokemon]));
- return {...data,teams:(data.teams||[]).map(t=>({...t,signaturePokemon:byId.get(t.franchise?.franchiseId)||null}))};
+ const byId=new Map((prefs.signatures||[]).map(t=>[t.franchiseId,t.signaturePokemon])),lakeGuardians=new Set(prefs.lakeGuardians||[]);
+ return {...data,teams:(data.teams||[]).map(t=>({...t,signaturePokemon:byId.get(t.franchise?.franchiseId)||null,lakeGuardian:lakeGuardians.has(t.franchise?.franchiseId)}))};
 }
 async function myTeam(force=false){
  const league=s.leagueId;
@@ -522,6 +522,13 @@ function appendDiscoveryMark(root,place){
  mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
  wrap.append(mark,status);root.append(wrap);
 }
+function lakeCovenantBanner(){
+ const banner=el('div','lake-covenant-banner'),seals=el('div','lake-covenant-seals'),copy=el('div','lake-covenant-copy');
+ seals.setAttribute('aria-hidden','true');
+ for(const seal of ['knowledge','emotion','willpower']){const gem=el('span','lake-covenant-seal');gem.dataset.seal=seal;seals.append(gem);}
+ copy.append(el('small','','Covenant of the Lakes'),el('strong','','Keeper of the Three Lakes'));
+ banner.append(seals,copy);return banner;
+}
 function renderDiscoveries(root){
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','Discoveries belong to your real account.');return;}
  const scope=currentScope(),valid=()=>root.isConnected&&currentScope()===scope&&discoveryAllowed();
@@ -565,7 +572,7 @@ function renderDiscoveries(root){
   }
   if(data.originCipher){
    const o=data.originCipher;
-   trails.append(challenge('The Origin Cipher · '+(o.stage+1)+' / '+o.total+': '+o.title,o.hint,'origin-cipher',null,o.stage));
+   trails.append(challenge('Trial of the Lake Guardians · '+(o.stage+1)+' / '+o.total+': '+o.title,o.hint,'origin-cipher',null,o.stage));
   }
   if(trails.childElementCount)content.append(append(el('section','archive-section'),el('h3','','Active traces'),trails));
   const museum=append(el('section','archive-section'),el('h3','','Museum'));
@@ -583,6 +590,22 @@ function renderDiscoveries(root){
     copy.append(el('h4','',reward.name),el('p','',reward.description),el('small','muted','Discovered '+new Date(reward.claimedAt).toLocaleDateString()));
     tile.append(mark,copy);grid.append(tile);
    }
+  }
+  if(data.collection.some(r=>r.id==='origin-cipher')){
+   const reward=card('Your covenant','An exclusive title and banner. Equip it to display on My Team and on your franchise’s roster in leagues where you participate.');
+   const action=btn('Checking reward…',()=>void change(),'primary-action'),feedback=el('p','small muted');
+   action.disabled=true;feedback.setAttribute('role','status');
+   let equipped=false;
+   const rewardValid=()=>valid()&&reward.panel.isConnected;
+   function sync(p){if(!rewardValid())return;if(!p?.lakeGuardianUnlocked)throw Error('Reward ownership could not be verified');equipped=p.lakeGuardian===true;action.textContent=equipped?'Unequip title and banner':'Equip title and banner';action.disabled=false;}
+   async function change(){
+    if(action.disabled||!rewardValid())return;
+    action.disabled=true;feedback.textContent='Saving…';
+    try{await persistPreference({lakeGuardian:!equipped},s.leagueId);if(!rewardValid())return;const p=await fetchPreferences(s.leagueId);sync(p);readCache.clear();renderedViews.clear();feedback.textContent=equipped?'Title and banner equipped.':'Title and banner unequipped.';}
+    catch(e){if(rewardValid()){feedback.textContent=safeMsg(e);action.disabled=false;}}
+   }
+   reward.panel.append(lakeCovenantBanner(),action,feedback);museum.append(reward.panel);
+   void fetchPreferences(s.leagueId).then(sync).catch(e=>{if(rewardValid())feedback.textContent=safeMsg(e);});
   }
   if(!data.originCipher&&!data.collection.some(r=>r.id==='origin-cipher')){
    const inscription=data.collection.some(r=>r.id==='lost-page')?'A faint inscription: two restored seals. A spectrum of battle honours. Every colour must be present.':'Beyond the two seals, an unreadable inscription mentions a spectrum of honours.';
@@ -639,7 +662,7 @@ function renderDiscoveryEventAdmin(root){
    const trail=(name,value)=>{if(value)line(name,value.started+' started · '+value.ready+' reached answer · '+value.claimed+' collected');};
    trail('The Hidden Layer',progress.layer);
    trail('The Lost Page',progress.lostPage);
-   trail('The Origin Cipher',progress.originCipher);
+   trail('Covenant of the Lakes',progress.originCipher);
    if(progress.anomaly)line('The Anomaly',progress.anomaly.attempted+' attempted · '+progress.anomaly.claimed+' collected');
    if(progress.visitor){trail('The Visitor',progress.visitor);summary.panel.append(el('p','small muted','Visitor progress is for its current event generation; collected is lifetime.'));}
    health.append(summary.panel);
@@ -775,6 +798,7 @@ function renderTeamPage(root,data){
  const teamId=teams.some(t=>t.franchise.franchiseId===state.layoutTeamId)?state.layoutTeamId:teams[0]?.franchise.franchiseId;
  const shown=myTeamPreviewData(data,mode,teamId);
  root.append(heading('My Team',shown?.activeFranchise?.franchiseName||seasonText()));
+ if(!shown?.layoutPreview&&shown?.preferences?.lakeGuardian===true)root.append(lakeCovenantBanner());
  if(allowed){
   const p=card('My Team preview','Super admin only. Inspect the layout without changing your real membership or franchise assignment.');
   const controls=el('div','toolbar'),select=el('select');select.setAttribute('aria-label','My Team preview mode');
@@ -1009,6 +1033,7 @@ function renderRosters(root,data){
    for(const b of picker.querySelectorAll('button[data-franchise]'))b.setAttribute('aria-pressed',String(b.dataset.franchise===t.franchiseName));
    detail.replaceChildren();applyFranchiseColour(detail,t.colour);
    const header=el('div','selected-roster-header');header.append(el('h3','',t.franchiseName),el('p','muted',t.pokemonCount+' Pokémon · '+fmt(t.knownPoints)+' pts'));detail.append(header);
+   if(t.lakeGuardian)detail.append(lakeCovenantBanner());
    const grid=el('div','selected-roster-grid');
    for(const mon of [...t.pokemon].sort((a,b)=>(b.points??-1)-(a.points??-1)||a.name.localeCompare(b.name))){
      const tile=btn('',()=>void openWorkspaceAnalysis(data,a=>a.profile(mon,t.franchiseName)),'selected-mon roster-profile-trigger');tile.setAttribute('aria-label','View '+mon.name+' profile for '+t.franchiseName);tile.append(icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));grid.append(tile);

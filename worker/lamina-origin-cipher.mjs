@@ -2,12 +2,12 @@ import {sourceGate} from './lamina-achievement-source-gate.mjs';
 import {rarityGroups} from './lamina-achievement-rarity.mjs';
 
 const ID='origin-cipher',HOUR=3600000;
-export const ORIGIN_REWARD=Object.freeze({id:ID,name:'The Origin Cipher',kind:'artifact',mark:'origin',description:'A recovered cipher linking the Pokédex, evolution and the mechanics of battle.'});
+export const ORIGIN_REWARD=Object.freeze({id:ID,name:'Covenant of the Lakes',kind:'artifact',mark:'origin',description:'The three lake seals, united. Unlocks the Keeper of the Three Lakes title and exclusive profile banner.'});
 const puzzles=Object.freeze([
- {title:'The impossible inhabitant',hint:'One index, six shapes. In its native shape it is a ghost born of electricity; when it inhabits five common household machines, each machine replaces its Ghost type with another. Identify the species in its native form.',answer:'rotom'},
- {title:'The reflection',hint:'Find the National Pokédex index of your first answer. Read its digits in reverse. The reflected index belongs to a Pokémon that can evolve with an Ice Stone. Name that Pokémon, not its evolution.',answer:'cetoddle'},
- {title:'The difference',hint:'Subtract the first species’ National Pokédex number from the second species’ number. The resulting index is the next species. Name it. Keep its hidden ability in mind.',answer:'snivy'},
- {title:'The inversion',hint:'For the third species, identify its hidden ability and the 130-base-power special Grass move that normally lowers the user’s Special Attack by two stages. If the species uses that move successfully twice, beginning at a neutral stat stage with its hidden ability active and no other modifiers, what is its resulting Special Attack stage? Enter ability, move, then stage (for example: Ability, Move, +2).',answer:'contraryleafstorm+4'}
+ {title:'Trial of knowledge',hint:'The guardian of knowledge has the highest equal base Defense and Special Defense among the three. Add its base HP to its base Speed. Find the Pokémon whose National Pokédex number equals that sum. Record its species name.',answer:'chinchou'},
+ {title:'Trial of emotion',hint:'Find the guardian of emotion: four of its base stats are identical and its other two are equal. Subtract the National Pokédex number of your first answer from this guardian’s index. Name the Pokémon at the resulting index.',answer:'plusle'},
+ {title:'Trial of willpower',hint:'The swiftest lake guardian is the final guide. Subtract the National Pokédex number of your second answer from that guardian’s index. Name the Pokémon at the resulting number. It should be the evolved form of your first answer.',answer:'lanturn'},
+ {title:'The covenant',hint:'Three abilities bind the seals. First find the ability all three guardians share. Next name the ability of your third answer that turns incoming Electric-type attacks into HP recovery. Finally name the hidden ability of your second answer that makes it immune to Electric-type attacks and raises its Special Attack. Enter all three ability names in that order, separated by commas.',answer:'levitatevoltabsorblightningrod'}
 ]);
 const first=(db,sql,...args)=>db.prepare(sql).bind(...args).first();
 const result=(status,body)=>({status,body});
@@ -49,7 +49,7 @@ export async function answerOriginCipher(db,u,p,now){
    WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,ID+':'+stage,Math.floor(now/HOUR));
   if(!limit)return result(429,{error:'The cipher is quiet for now. Try again later.'});
   const answer=normalize(p.answer),expected=puzzles[stage].answer;
-  if(answer!==expected&&!(stage===3&&answer===expected.replace('+','')))return result(422,{error:'The inscription does not align. Check your answer.'});
+  if(answer!==expected)return result(422,{error:'The inscription does not align. Check your answer.'});
   if(stage===3){
    const write=db.prepare(`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
     SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id=? AND generation=0 AND stage=3) AND ${gate}`).bind(u,ID,now,u,ID,u,u);
