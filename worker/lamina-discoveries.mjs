@@ -25,7 +25,7 @@ export async function handleDiscoveries(request,env,ctx,getSession){
   const text=await request.text();if(text.length>1024)return reply(400,{error:'Request too large'});
   let p;try{p=JSON.parse(text);}catch{return reply(400,{error:'Invalid request'});}
   if(admin&&p?.action==='spirit-preview-status')return reply(200,{...await spiritAdminStatus(db,u.id),canGrant:access.isSuperAdmin});
-  if(admin&&['spirit-preview-start','spirit-preview-answer','spirit-preview-skip'].includes(p?.action)){const r=spiritPreview(p);return reply(r.status,r.body);}
+  if(admin&&['spirit-preview-start','spirit-preview-locate','spirit-preview-answer','spirit-preview-skip'].includes(p?.action)){const r=spiritPreview(p);return reply(r.status,r.body);}
   if(admin&&p?.action==='spirit-admin-grant'){if(!access.isSuperAdmin)return reply(403,{error:'Super administrator required'});const r=await changeSpiritAdminGrant(db,u.id,p);return reply(r.status,r.body);}
   const r=admin?await changeDiscoveryEvent(db,p):await discoveryAction(db,u.id,p);
   return reply(r.status,r.body);
