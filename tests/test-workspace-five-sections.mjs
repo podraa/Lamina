@@ -9,7 +9,8 @@ test('desktop and mobile expose the same destinations, with League Admin gated b
  const mobile=html.match(/<nav class="mobile-dock"[^>]*>([\s\S]*?)<\/nav>/)[1];
  assert.deepEqual([...desktop.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),order);
  assert.deepEqual([...mobile.matchAll(/data-mobile-view="([^"]+)"/g)].map(x=>x[1]),order);
- assert.match(js,/\['rosters','free-agency','trades'\].includes\(view\)/);
+ assert.match(js,/\['rosters','free-agency','trades','social'\].includes\(view\)/);
+ assert.match(js,/\['social','Social hub'\]/);
  assert.match(js,/if\(s.view==='prep'&&!activeAssignment\(\)&&!canSiteAdmin\(\)\)s.view='stats'/);
 });
 test('League Admin is directly accessible but hidden by default; Site Admin and account remain in the menu',()=>{
