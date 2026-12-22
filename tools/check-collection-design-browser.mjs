@@ -43,6 +43,12 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   row('home').querySelector('.archive-open-collection').click();check(opened,'discovery shortcut opens own collection');
   await refreshDiscoveryMarks();check(!shown('home')&&row('home').hidden&&shown('stats')&&!shown('history'),'cached panel must hide consumed marks');
   nextPlaces=[];await refreshDiscoveryMarks();check(!shown('home')&&!shown('stats')&&!shown('history'),'answer-ready stage must not show unrelated marks');marks.remove();
+  const slot=el('section');root.append(slot);
+  showCovenantFieldwork({stage:1,trial:'Knowledge',total:13,locationHint:'A synthetic field clue.',notes:[{place:'stats-records',slot:'record-longest',record:'sample-record',proof:'case-0',title:'Sample margin',text:'A synthetic field account.'}],casebook:[]},{scope:'test',revision:discoveryMarkRevision,practice:null});
+  check(!root.querySelector('[data-covenant-embedded]'),'field note appeared before the right content was opened');
+  slot.dataset.covenantAnchor='record-longest';await wait();check(slot.querySelector('[data-covenant-embedded]')&&!root.querySelector('.spirit-record-register'),'field note not embedded in matching site content');
+  delete slot.dataset.covenantAnchor;await wait();check(!slot.querySelector('[data-covenant-embedded]'),'field note remained after leaving its content');
+  clearCovenantFieldwork();slot.remove();
   const p=el('div');root.append(p);renderDiscoveries(p);await wait();
   check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');check(p.textContent.includes('Current trace')&&p.textContent.includes('Time-limited traces'),'permanent and timed clues should be separated');
   check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
@@ -85,6 +91,11 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   let input=p.querySelector('select[aria-label="Restored record"]');check(input,'puzzle not revealed after linking');input.value='wrong';input.dispatchEvent(new Event('change'));p.querySelector('.spirit-story-puzzle form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
   input.value='correct';input.dispatchEvent(new Event('change'));p.querySelector('.spirit-story-puzzle form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13')&&!p.querySelector('.spirit-story-puzzle'),'correct answer did not return to exploration');
   byText('Skip this stage (test only)').click();await wait();check(p.textContent.includes('3 / 13'),'skip failed');
+  const typed=el('section');root.append(typed);let typedAnswer=null;
+  typed.append(spiritUI.puzzlePanel({found:true,stage:3,total:13,trial:'Knowledge',title:'Written answer',story:'An account.',rules:'Identify the species.',kind:'board',fields:[{id:'species',label:'Species',type:'text',format:'Type your answer'}]},{valid:()=>true,submit:async a=>{typedAnswer=a;return {};},onSolved:()=>{}}));
+  check(!typed.querySelector('select')&&typed.querySelector('button[type=submit]').disabled,'typed board must not present answer options');const textInput=typed.querySelector('input');textInput.value='Shedinja';textInput.dispatchEvent(new Event('input'));typed.querySelector('form').requestSubmit();await wait();check(typedAnswer?.species==='Shedinja','written response not submitted');typed.remove();
+  const notePane=el('section');root.append(notePane);let noteLink=null;
+  notePane.append(spiritUI.fieldNote({record:'synthetic',place:'history',proof:'opening',title:'Field note',text:'A historical inscription.'},{valid:()=>true,submit:async link=>{noteLink=link;return {};},onLinked:()=>{}}));notePane.querySelector('summary').click();notePane.querySelector('button').click();await wait();check(noteLink?.record==='synthetic'&&!notePane.querySelector('select'),'field note still requires artificial linking');notePane.remove();
   const orderPane=el('section');root.append(orderPane);let orderedAnswer='';
   orderPane.append(spiritUI.puzzlePanel({found:true,stage:3,total:13,trial:'Knowledge',title:'Order example',story:'Restore the memory.',hint:'Choose second then first.',kind:'order',options:['First','Second']},{valid:()=>true,submit:async a=>{orderedAnswer=a;return {};},onSolved:()=>{}}));
   const tablets=orderPane.querySelectorAll('.spirit-story-choice');check(orderPane.querySelector('button[type=submit]').disabled,'incomplete order can submit');tablets[1].click();tablets[0].click();orderPane.querySelector('form').requestSubmit();await wait();check(orderedAnswer==='Second|First','ordered puzzle submission failed');orderPane.remove();
@@ -95,10 +106,12 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
  }else if(screen==='social'){
   s.view='social';
   const p=group('League social profiles');
-  renderSocialHub(p,{profiles:[{name:'Example coach',franchise:'A longer team name',own:true,spirit:{crest:true,banner:true,title:'guardian-title'},museumShared:true,museum:[{id:'layer',name:'The Hidden Layer',mark:'layers',kind:'artifact'},{id:'spirit-acuity',name:'Seal of Acuity',mark:'acuity',kind:'spirit seal'}],showcase:[{id:'X01',name:'Curiosity Rewarded',secret:true}]},{name:'Other coach',franchise:'Other franchise',own:false,museumShared:false,museum:[],showcase:[]}]});
+  renderSocialHub(p,{profiles:[{name:'Example coach',franchise:'A longer team name',own:true,profile:{headline:'League explorer',bio:'The lakes await.',accent:'violet'},championships:[{season:'Season 5',franchise:'Historic team',imported:true}],spirit:{crest:true,banner:true,title:'guardian-title'},museumShared:true,museum:[{id:'layer',name:'The Hidden Layer',mark:'layers',kind:'artifact'},{id:'spirit-acuity',name:'Seal of Acuity',mark:'acuity',kind:'spirit seal'}],showcase:[{id:'X01',name:'Curiosity Rewarded',secret:true}]},{name:'Other coach',franchise:'Other franchise',own:false,museumShared:false,museum:[],showcase:[]}]});
   check(p.querySelectorAll('.social-profile-card').length===2&&p.querySelector('.spirit-banner')&&p.querySelector('.social-pin')&&p.querySelectorAll('.social-artifact').length===2,'social profile collection missing');
   const search=p.querySelector('input[type=search]');search.value='Other';search.dispatchEvent(new Event('input'));check(p.querySelectorAll('.social-profile-card').length===1&&!p.querySelector('.social-artifact'),'coach search or private museum failed');
   search.value='';search.dispatchEvent(new Event('input'));check(p.querySelectorAll('.social-profile-card').length===2,'coach search reset failed');
+  p.querySelector('.social-profile-open').click();await wait();const profile=document.querySelector('.social-profile-dialog[open]');check(profile&&profile.textContent.includes('Season 5')&&profile.textContent.includes('League explorer')&&profile.textContent.includes('Achievement showcase'),'full profile missing');
+  [...profile.querySelectorAll('button')].find(x=>x.textContent==='Edit profile').click();const h=profile.querySelector('input');h.value='Lore researcher';profile.querySelector('form').requestSubmit();await wait();check(profile.textContent.includes('Lore researcher'),'profile customization not rendered');profile.close();await wait();
   [...p.querySelectorAll('button')].find(x=>x.textContent==='Hide my museum').click();await wait();check(socialRefresh===1,'museum visibility save failed');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
@@ -155,3 +168,4 @@ try{
   }
  }
 }finally{await new Promise(r=>server.close(r));}
+

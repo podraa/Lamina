@@ -70,6 +70,16 @@ test('13 ordered stages freeze only the coach’s own published picks; claims ar
  const completed=await discoveryState(db,'a',{now});assert.equal(completed.spirit.completed,true);assert.deepEqual(completed.spirit.anchors,a.anchors.map(x=>x.name));assert(SPIRIT_SEALS.every(id=>completed.collection.some(c=>c.id===id)));
  assert.equal((await spiritOwnership(db,'b')).final,false);
  assert.equal((await load('a')).body.spirit.unlocked,true);
+ assert.equal((await load('a')).body.spirit.themeChoiceRequired,true);
+ assert.equal((await save('a',{theme:'threefold-spirit'})).status,403);
+ assert.equal((await save('b',{spiritThemeChoice:'threefold-spirit'})).status,403);
+ assert.equal((await save('a',{spiritThemeChoice:'threefold-spirit'})).status,200);
+ assert.equal((await save('a',{spiritThemeChoice:'threefold-spirit-jade'})).status,409);
+ assert.equal((await save('a',{theme:'threefold-spirit-jade'})).status,403);
+ assert.equal((await save('a',{themeFavorites:['threefold-spirit-amethyst']})).status,403);
+ assert.equal((await save('a',{themeRecent:['threefold-spirit-jade']})).status,403);
+ assert.equal((await save('a',{theme:'snowfall'})).status,200);
+ assert.deepEqual((await load('a')).body.spirit.allowedThemes,['threefold-spirit']);
  for(const p of [{theme:'threefold-spirit'},{spiritCrest:true},{spiritBanner:true},{spiritTitle:'guardian-title'}])assert.equal((await save('a',p)).status,200);
  const publicBefore=(await load('b')).body.spiritPublic;assert.deepEqual(publicBefore,[{franchiseId:'f1',title:'guardian-title',crest:true,banner:true}]);
  assert.equal((await load('c','l2')).body.spiritPublic,undefined);
@@ -160,6 +170,9 @@ test('self-grant is super-admin-only, confirmed, account-bound, separate from ti
  assert.equal((await call('a',action)).status,200);
  assert.equal(raw.prepare('SELECT COUNT(*) n FROM lamina_discovery_claims WHERE discovery_id=?').get(SPIRIT_ADMIN_GRANT).n,1);
  assert.equal((await load('a')).body.spirit.adminGranted,true);
+ assert.equal((await save('a',{spiritThemeChoice:'threefold-spirit-jade'})).status,403);
+ assert.equal((await save('a',{theme:'threefold-spirit-amethyst'})).status,200);
+ assert.equal((await save('a',{theme:'threefold-spirit-jade'})).status,200);
  assert.deepEqual((await load('a')).body.spirit.titles,[]);
  assert.equal((await load('b')).body.spirit,undefined);
  assert.equal((await save('a',{theme:'threefold-spirit'})).status,200);
@@ -185,13 +198,16 @@ test('self-grant is super-admin-only, confirmed, account-bound, separate from ti
  assert.equal((await load('a')).body.spirit.unlocked,true);
  assert.equal((await load('a')).body.spirit.adminGranted,undefined);
  assert((await readDiscoveryAchievements(db,'a')).awards.some(a=>a.achievementId==='X07'));
- assert.equal((await load('a')).body.theme,'threefold-spirit');
+ assert.equal((await load('a')).body.theme,null);
+ assert.equal((await load('a')).body.spirit.themeChoiceRequired,true);
+ assert.equal((await save('a',{spiritThemeChoice:'threefold-spirit-jade'})).status,200);
+ assert.equal((await load('a')).body.theme,'threefold-spirit-jade');
 });
 
 test('existing in-progress snapshots keep earned stages and old throttles do not block the redesigned companion clue',async()=>{
  const {db,raw,eligible,start,solve,locate}=fixture();eligible('a');await start('a');
  const s=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot);
- raw.prepare('UPDATE lamina_spirit_quests SET stage=2,snapshot=? WHERE user_id=?').run(JSON.stringify({...s,storyVersion:3,foundStage:2,linkStage:2,linkParts:[0]}),'a');
+ raw.prepare('UPDATE lamina_spirit_quests SET stage=2,snapshot=? WHERE user_id=?').run(JSON.stringify({...s,storyVersion:4,foundStage:2,linkStage:2,linkParts:[0]}),'a');
  assert.equal((await discoveryState(db,'a',{now})).spirit.found,false);
  raw.prepare('INSERT INTO lamina_discovery_attempts VALUES(?,?,?,?)').run('a',SPIRIT_ID+':2',Math.floor(now/HOUR),5);
  const q=spiritPuzzle(s,2);assert.equal(q.kind,'board');assert(q.fields.some(f=>f.options?.some(o=>o.label.includes(s.anchors[0].name))));
@@ -229,7 +245,7 @@ test('all Pokémon research boards validate complete answers, preserve order and
    const snapshot={storyVersion:SPIRIT_STORY_VERSION,offset:3,anchors:order.map(i=>anchors[i])};
    for(let stage=0;stage<13;stage++){
     const q=spiritPuzzle(snapshot,stage),pub=publicBoard(q);
-    assert(!Object.hasOwn(pub,'answer'));assert(!Object.hasOwn(pub,'lesson'));
+    assert(!Object.hasOwn(pub,'answer'));assert(!Object.hasOwn(pub,'lesson'));assert(pub.fields.every(f=>f.type==='text'&&!Object.hasOwn(f,'options')));
     assert.equal(casebook(snapshot,stage).length,stage+1);
     assert(validAnswer(snapshot,stage,q.answer));
     assert(!validAnswer(snapshot,stage,{...q.answer,extra:true}));
@@ -244,4 +260,34 @@ test('all Pokémon research boards validate complete answers, preserve order and
    }
   }
  }
+});
+
+test('public coach profiles allow only safe customization and automatically display imported championships',async()=>{
+ const {db,raw,save}=fixture();
+ raw.exec(`CREATE TABLE profiles(id TEXT PRIMARY KEY,username TEXT); INSERT INTO profiles VALUES ('a','Alpha'),('b','Beta'),('c','Gamma');
+ CREATE TABLE lamina_release_spotlight(singleton INTEGER,generation INTEGER); INSERT INTO lamina_release_spotlight VALUES (1,1);
+ CREATE TABLE sbl_legacy_seasons(id TEXT,league_id TEXT,name TEXT,season_label TEXT,status TEXT);
+ CREATE TABLE sbl_season_frozen_snapshots(season_id TEXT,league_id TEXT,frozen_at TEXT,season_state TEXT,franchise_definitions TEXT,ownership_assignments TEXT);
+ CREATE TABLE lamina_career_history_imports(league_id TEXT,season_ref TEXT,season_name TEXT,records TEXT,updated_at TEXT);
+ `);
+ raw.prepare('INSERT INTO lamina_career_history_imports VALUES(?,?,?,?,?)').run('l1','manual:season5','Season 5',JSON.stringify([{type:'champion',userId:'a',team:'Historic A'}]),'1');
+ assert.equal((await save('a',{publicProfile:{headline:'Strategist',bio:'Welcome to my profile.',accent:'violet'}})).status,200);
+ assert.equal((await save('a',{publicProfile:{headline:'x',bio:'x',accent:'bad'}})).status,400);
+ assert.equal((await save('a',{publicProfile:{headline:'x',bio:'x',accent:'gold',championships:99}})).status,400);
+ const data=(await loadSocialHub(db,'b','b@test','l1')).body.profiles;
+ const a=data.find(p=>p.name==='Alpha'),b=data.find(p=>p.name==='Beta');
+ assert.deepEqual(a.profile,{headline:'Strategist',bio:'Welcome to my profile.',accent:'violet'});
+ assert.deepEqual(a.championships,[{season:'Season 5',franchise:'Historic A',imported:true}]);assert.deepEqual(b.championships,[]);
+ assert.equal((await loadSocialHub(db,'c','c@test','l1')).status,404);
+});
+
+test('written answers accept capitalization, punctuation, and ordered lore events without exposing choices',()=>{
+ const snapshot={storyVersion:SPIRIT_STORY_VERSION,offset:2,anchors:[{name:'Shedinja',number:292,source:'catalogue',letter:1},{name:'Lucario',number:448,source:'catalogue',letter:1},{name:'Milotic',number:350,source:'catalogue',letter:1}]};
+ const first=spiritPuzzle(snapshot,0);assert(validAnswer(snapshot,0,{...first.answer,acuity:' U X I E '}));
+ const companion=spiritPuzzle(snapshot,2);assert(validAnswer(snapshot,2,{...companion.answer,partner:'shedinja'}));
+ const battle=spiritPuzzle(snapshot,9);assert(validAnswer(snapshot,9,{...battle.answer,lake:'Dark, Bug and Ghost',shell:'rock ghost flying dark fire'}));
+ const chain=spiritPuzzle(snapshot,11),field=chain.fields.find(x=>x.type==='sequence');const letters=chain.answer.history.map(x=>String.fromCharCode(65+field.options.findIndex(o=>o.value===x))).join(', ');
+ assert(validAnswer(snapshot,11,{...chain.answer,history:letters}));
+ const archive=archiveState(snapshot,6);assert.equal(archive.notes.length,3);assert(!Object.hasOwn(archive,'records'));assert(archive.notes.every(n=>n.slot&&n.text&&n.stage===undefined));
+ const a=linkTargets(snapshot,6)[0];const updated={...snapshot,linkStage:6,linkParts:[a.part]};assert.equal(archiveState(updated,6).notes.length,2);
 });

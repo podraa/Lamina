@@ -1,8 +1,16 @@
-import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,SPIRIT_THEME,SPIRIT_TITLES,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
+import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,isSpiritTheme,SPIRIT_TITLES,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
 const res=(status,body)=>({status,body});
+const profileAccents=new Set(['slate','gold','blue','green','rose','violet']);
+const cleanProfileText=(x,max)=>typeof x==='string'&&x.length<=max?x.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim():null;
+function cleanPublicProfile(v){
+ if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['headline','bio','accent'].includes(k)))return null;
+ const headline=cleanProfileText(v.headline,60),bio=cleanProfileText(v.bio,280);
+ return headline!==null&&bio!==null&&profileAccents.has(v.accent)?{headline,bio,accent:v.accent}:null;
+}
+const defaultPublicProfile={headline:'',bio:'',accent:'slate'};
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export const widgets=['overview','threats','typechart','coverage','switch','speed','damage','notebook','checklist'];
@@ -88,7 +96,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
  const [lakeUnlocked,lakeGuardians,spiritOwned,spiritPublic]=await Promise.all([lakeGuardianOwnership(db,userId),equippedLakeGuardians(db,leagueId,participants),spiritOwnership(db,userId),publicSpiritCosmetics(db,leagueId,participants)]);
  const cosmetics=spiritAppearance(p,spiritOwned);if(spiritOwned.final){const anchors=await ownSpiritAnchors(db,userId);if(anchors)cosmetics.anchors=anchors;}
- const allowedPalette=id=>id!==SPIRIT_THEME||cosmetics.unlocked;
+ const allowedPalette=id=>!isSpiritTheme(id)||cosmetics.allowedThemes.includes(id);
  return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(cosmetics.unlocked||spiritOwned.titles.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{})});
 }
 // The social gallery is a deliberately separate, league-authorized projection.
@@ -110,6 +118,8 @@ export async function loadSocialHub(db,userId,email,leagueId){
  const {projectDiscoveryAchievements}=await import('./lamina-discovery-achievements.mjs');
  const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
  const published=await achievementReleasePublished(db),byUser=new Map();
+ const {publicChampionships}=await import('./lamina-career.mjs');
+ const championships=await publicChampionships(db,leagueId,rows.map(r=>r.userId));
  for(const c of claims){if(!byUser.has(c.userId))byUser.set(c.userId,[]);byUser.get(c.userId).push(c);}
  const entries=[];
  // Only a coach who deliberately pins an ordinary battle achievement requires
@@ -132,7 +142,7 @@ export async function loadSocialHub(db,userId,email,leagueId){
    // Default to a league-visible cabinet; an explicit opt-out always wins.
    const shared=l.shareMuseum!==false,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
    const label=x=>typeof x==='string'?x.trim().slice(0,100):'';
-   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase};
+   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile:cleanPublicProfile(l.publicProfile)||defaultPublicProfile,championships:championships.get(row.userId)||[]};
   }));entries.push(...group);
  }
  entries.sort((a,b)=>Number(b.own)-Number(a.own)||a.name.localeCompare(b.name));
@@ -159,8 +169,25 @@ export async function savePreferences(db,userId,email,leagueId,p){
    ON CONFLICT(league_id,user_id) DO UPDATE SET signature_pokemon=excluded.signature_pokemon,updated_at=CURRENT_TIMESTAMP RETURNING signature_pokemon`).bind(userId,name,season.id,leagueId,season.data,userId,userId,userId,own.franchiseId,userId,own.franchiseId).all();
    return r.results?.length===1?res(200,{saved:true,signaturePokemon:name}):res(409,{error:'Roster or membership changed'});
  }
+ if(field==='spiritThemeChoice'){
+   if(!isSpiritTheme(v))return res(400,{error:'Choose one of the three Covenant themes'});
+   if(!(await spiritOwnership(db,userId)).final)return res(403,{error:'Complete the Covenant first'});
+   const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout)
+   SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')
+   AND EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?)
+   ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP
+   WHERE json_extract(match_prep_layouts.layout,'$.laminaPreferences.spiritThemeChoice') IS NULL OR json_extract(match_prep_layouts.layout,'$.laminaPreferences.spiritThemeChoice')=?
+   RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:{spiritThemeChoice:v,theme:v}}),userId,leagueId,userId,SPIRIT_ID,v).all();
+   return r.results?.length===1?res(200,{saved:true,themeChoice:v}):res(409,{error:'Your permanent theme choice has already been recorded or membership changed'});
+ }
+ const requestedThemes=field==='theme'?[v]:['themeFavorites','themeRecent'].includes(field)&&Array.isArray(v)?v:[];
+ if(requestedThemes.some(isSpiritTheme)){
+   const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
+   const appearance=spiritAppearance(decode(row?.layout).laminaPreferences||{},await spiritOwnership(db,userId));
+   if(requestedThemes.some(id=>isSpiritTheme(id)&&!appearance.allowedThemes.includes(id)))return res(403,{error:'This Covenant theme is not yours to equip'});
+ }
  let patch,requiredClaim=null,allowAdminGrant=false;
- if((field==='theme'&&v===SPIRIT_THEME)||(['themeFavorites','themeRecent'].includes(field)&&Array.isArray(v)&&v.includes(SPIRIT_THEME))||(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&v===true))requiredClaim=SPIRIT_ID;
+ if(requestedThemes.some(isSpiritTheme)||(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&v===true))requiredClaim=SPIRIT_ID;
  if(requiredClaim===SPIRIT_ID&&field!=='spiritShareAnchors')allowAdminGrant=true;
  if(field==='spiritTitle'&&typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))requiredClaim=SPIRIT_TITLES[v].claim;
  if(requiredClaim){const owned=await spiritOwnership(db,userId);if(requiredClaim===SPIRIT_ID?!(owned.final||(allowAdminGrant&&owned.adminGrant)):!owned.titles.includes(v))return res(403,{error:'This cosmetic has not been earned'});}
@@ -176,6 +203,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
    patch={lakeGuardian:v};
  }
  else if(field==='shareMuseum'&&typeof v==='boolean')patch={leagues:{[leagueId]:{shareMuseum:v}}};
+ else if(field==='publicProfile'&&cleanPublicProfile(v))patch={leagues:{[leagueId]:{publicProfile:cleanPublicProfile(v)}}};
  else if(field==='achievementShowcase'){
    const ids=cleanAchievementShowcase(v);if(!ids)return res(400,{error:'Choose up to five distinct achievements'});
    const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');

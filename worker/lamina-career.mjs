@@ -183,15 +183,40 @@ async function importedHistory(db,leagueId,userId){
   LEFT JOIN league_seasons s ON h.season_ref='season:'||s.id AND s.league_id=h.league_id
   LEFT JOIN sbl_legacy_seasons l ON h.season_ref='legacy:'||l.id AND l.league_id=h.league_id
   LEFT JOIN sbl_season_frozen_snapshots f ON f.season_id=s.id AND f.league_id=h.league_id
-  WHERE h.league_id=? AND EXISTS(SELECT 1 FROM json_each(h.records) a WHERE json_extract(a.value,'$.userId')=?)
+  WHERE h.league_id=? ${userId===null?'':"AND EXISTS(SELECT 1 FROM json_each(h.records) a WHERE json_extract(a.value,'$.userId')=?)"}
   AND ((s.id IS NOT NULL AND s.status NOT IN ('active','draft')) OR (l.id IS NOT NULL AND l.status NOT IN ('active','draft')) OR h.season_ref LIKE 'manual:%')
-  ORDER BY h.updated_at DESC LIMIT 100`).bind(leagueId,userId).all()).results||[];
+  ORDER BY h.updated_at DESC LIMIT 100`).bind(leagueId,...(userId===null?[]:[userId])).all()).results||[];
  // Suppress a manual/legacy duplicate when a native season of that name
  // is subsequently registered. Do not silently reattribute to a new season.
  const seasons=(await db.prepare("SELECT name,season_key AS seasonKey FROM league_seasons WHERE league_id=?").bind(leagueId).all()).results||[];
  const legacy=(await db.prepare("SELECT name,season_label AS seasonKey FROM sbl_legacy_seasons WHERE league_id=?").bind(leagueId).all()).results||[];
  const norm=x=>key(x).replace(/[^a-z0-9]/g,''),nativeKeys=new Set(seasons.flatMap(s=>[norm(s.name),norm(s.seasonKey)]).filter(Boolean)),allKeys=new Set([...nativeKeys,...legacy.flatMap(s=>[norm(s.name),norm(s.seasonKey)]).filter(Boolean)]);
  return list.filter(x=>x.ref.startsWith('season:')||x.ref.startsWith('legacy:')&&!nativeKeys.has(norm(x.name))||x.ref.startsWith('manual:')&&!allKeys.has(x.ref.slice(7)));
+}
+// League-public honours: no replay/personal notebook data and no current-team attribution.
+// Use the same frozen ownership and accepted history imports as Career.
+export async function publicChampionships(db,leagueId,memberIds){
+ const permitted=new Set(memberIds),out=new Map(),seen=new Set();
+ function add(userId,seasonRef,name,team,imported){if(!permitted.has(userId)||!text(name)||!text(team)||seen.has(seasonRef))return;seen.add(seasonRef);const list=out.get(userId)||[];list.push({season:name,franchise:team,imported});out.set(userId,list);}
+ try{
+  const rows=(await db.prepare(`SELECT s.id AS seasonId,s.name,s.created_at AS seasonStart,f.frozen_at AS frozenAt,f.season_state AS snapshot,f.franchise_definitions AS franchises,f.ownership_assignments AS assignments
+   FROM league_seasons s JOIN sbl_season_frozen_snapshots f ON f.season_id=s.id AND f.league_id=s.league_id
+   WHERE s.league_id=? AND s.status NOT IN ('active','draft') ORDER BY f.frozen_at DESC LIMIT 100`).bind(leagueId).all()).results||[];
+  for(const row of rows){
+   const a=read(row.assignments),f=read(row.franchises);if(!Array.isArray(a)||!Array.isArray(f)||a.length>assignmentLimit||f.length>assignmentLimit)continue;
+   const directory=careerDirectory({assignments:a,franchises:f,aliases:[],seasonStart:row.seasonStart,seasonEnd:row.frozenAt});
+   const summary=read(row.snapshot)?.laminaArchiveSummary,userId=ownerAt(directory,summary?.champion,date(row.frozenAt));
+   if(userId&&championFor(row,directory,userId))add(userId,'season:'+row.seasonId,row.name,summary.champion,false);
+  }
+ }catch(e){if(!/no such table: sbl_season_frozen_snapshots/i.test(String(e?.message)))throw e;}
+ try{
+  for(const row of await importedHistory(db,leagueId,null)){
+   if(row.officialChampion)continue;const records=read(row.records);
+   if(!Array.isArray(records)||records.length>800)continue;const champions=records.filter(x=>x?.type==='champion');
+   if(champions.length===1)add(champions[0].userId,row.ref,row.name,champions[0].team,true);
+  }
+ }catch(e){if(!/no such table: (lamina_career_history_imports|sbl_legacy_seasons|sbl_season_frozen_snapshots)/i.test(String(e?.message)))throw e;}
+ return out;
 }
 export async function loadCareer(db,userId,email,leagueId){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
@@ -251,3 +276,4 @@ export async function handleCareer(request,env,ctx,getSession){
   return send(r);
  }catch(e){console.warn('[Lamina career]',e?.message||'unknown');return send(result(503,{error:'Career records unavailable'}));}
 }
+

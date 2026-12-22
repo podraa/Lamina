@@ -617,6 +617,7 @@ function render(root,data,u,{analysisOnly=false}={}){
    });
  }
  function battleTimeline(parent,g){
+ parent.dataset.covenantAnchor='battle-timeline';
  parent.append(el('h3','','Battle timeline'),el('p','muted','Recorded KOs, faints and assists, grouped by turn. Not a full move-by-move replay.'));
  const turns=timelineTurns(g.events),nav=el('div','stat-story-controls'),list=el('div','stat-story-list');let filter='all';const buttons=[];
  function describe(e,assist=false){
@@ -879,7 +880,7 @@ function render(root,data,u,{analysisOnly=false}={}){
  function miscBoard(parent){
    const result=section(parent,'Misc','Battle records and unusual events from the original parser.');
    const controls=fields(parent,[['stat','Statistic',definitions.map((d,i)=>[String(i),d[0]+' · '+d[1]])],['sort','Order',[['desc','Highest first'],['asc','Lowest first']]]],'misc');parent.append(result);
-   watch(controls,()=>{const d=definitions[Number(controls.stat.value)]||definitions[0],rows=rankMisc(games,d);if(controls.sort.value==='asc')rows.reverse();result.replaceChildren();result.append(el('h3','',d[1]),el('p','muted small',d[4]));
+   watch(controls,()=>{const d=definitions[Number(controls.stat.value)]||definitions[0],rows=rankMisc(games,d);if(d[1]==='Longest Battle (Turns)')result.dataset.covenantAnchor='record-longest';else delete result.dataset.covenantAnchor;if(controls.sort.value==='asc')rows.reverse();result.replaceChildren();result.append(el('h3','',d[1]),el('p','muted small',d[4]));
      table(result,['#','Record','Value'],rows.map((m,i)=>[i+1,m.id?btn(m.label,()=>{const g=games.find(x=>x.id===m.id);if(g)summary(g);}):m.species?append(monLabel({species:m.species,teams:m.team?[m.team]:[]},()=>profile({species:m.species,formId:m.formId||ident(m.species),teams:m.team?[m.team]:[]},games)),el('small','muted',m.team?' · '+m.team:'')):m.label,m.display??format(m.value,Number.isInteger(m.value)?0:1)]));
    });
  }
@@ -990,7 +991,7 @@ function render(root,data,u,{analysisOnly=false}={}){
    });
  }
  function replays(parent){
-   const result=section(parent,'Battle history','Browse completed games and open the match summary.');
+   const result=section(parent,'Battle history','Browse completed games and open the match summary.');if(!games.length)result.dataset.covenantAnchor='battle-timeline';
    const teams=[...new Set(games.flatMap(g=>g.teams))].sort();
    const controls=fields(parent,[['query','Search battles'],['week','Week',weekOptions],['team','Franchise',[['all','All franchises'],...teams.map(t=>[t,t])]],['result','Result',[['all','All results'],['known','Completed'],['unknown','Unknown']]]],'replays');parent.append(result);
    watch(controls,()=>{const q=controls.query.value.toLowerCase(),rows=scoped(controls.week.value).filter(g=>(controls.team.value==='all'||g.teams.includes(controls.team.value))&&(controls.result.value==='all'||(controls.result.value==='known')===!!g.winner)&&[g.id,g.format,...g.teams,...(g.coaches||[]),...(g.battleView?.pokemon||g.pokemon).map(m=>m.species)].join(' ').toLowerCase().includes(q)).reverse();result.replaceChildren();
@@ -1164,3 +1165,4 @@ function render(root,data,u,{analysisOnly=false}={}){
 }
 window.LaminaStatsUI={formId:ident,utilitySummary,utilityRanks,teamUtility,utilityDefinitions,referenceStatusRows,healthOverview,render,profileHistory,profileScouting,battleSourceGroups,rosterUtilisation,aggregate,aggregateLuck,rankMisc,definitions,observedMoves,relatedFlow,rankedPerformance,incompletePerformance,metricKnown,metricRecorded,luckComponents,healingBreakdown,luckGroups,comparableSeasonLuck,luckBattleSides,fixtureGame,crestNames,fixtureOdds,timelineTurns,battleHealthGroups,observedRecovery,createAnalysis:(data,u)=>render(null,data,u,{analysisOnly:true})};
 })();
+
