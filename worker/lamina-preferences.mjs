@@ -129,7 +129,8 @@ export async function loadSocialHub(db,userId,email,leagueId){
    }
    const verified=new Set(earned.awards.map(a=>a.achievementId)),definitions=new Map(earned.definitions.map(d=>[d.id,d]));
    const showcase=pins.flatMap(id=>{const d=definitions.get(id);return d&&verified.has(id)&&(battleReady||id.startsWith('X'))?[{id,name:d.name,secret:d.secret===true}]:[];});
-   const shared=l.shareMuseum===true,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
+   // Default to a league-visible cabinet; an explicit opt-out always wins.
+   const shared=l.shareMuseum!==false,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
    const label=x=>typeof x==='string'?x.trim().slice(0,100):'';
    return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase};
   }));entries.push(...group);
