@@ -91,6 +91,52 @@ export async function loadPreferences(db,userId,email,leagueId){
  const allowedPalette=id=>id!==SPIRIT_THEME||cosmetics.unlocked;
  return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(cosmetics.unlocked||spiritOwned.titles.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{})});
 }
+// The social gallery is a deliberately separate, league-authorized projection.
+ // Nothing from a coach's private notes, quest progress, email, or preferences
+ // is returned; only equipped cosmetics, verified pins and opted-in museum items.
+export async function loadSocialHub(db,userId,email,leagueId){
+ const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
+ if(!await db.prepare("SELECT 1 AS active FROM leagues WHERE id=? AND status='active'").bind(leagueId).first())return res(404,{error:'League not available'});
+ const rows=(await db.prepare(`SELECT m.user_id AS userId,p.username AS coachName,l.layout,
+   (SELECT CASE WHEN COUNT(DISTINCT f.id)=1 THEN MAX(f.name) ELSE NULL END FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE a.league_id=m.league_id AND a.user_id=m.user_id AND a.status='active') AS franchiseName
+   FROM league_members m LEFT JOIN profiles p ON p.id=m.user_id LEFT JOIN match_prep_layouts l ON l.user_id=m.user_id
+   WHERE m.league_id=? AND m.status='active' AND EXISTS(SELECT 1 FROM league_members viewer WHERE viewer.league_id=m.league_id AND viewer.user_id=? AND viewer.status='active')
+   ORDER BY COALESCE(p.username,''),m.user_id LIMIT 401`).bind(leagueId,userId).all()).results||[];
+ if(rows.length>400)return res(409,{error:'League directory exceeds the supported size'});
+ let claims=[];
+ try{claims=(await db.prepare(`SELECT d.user_id AS userId,d.discovery_id AS discoveryId,d.claimed_at AS claimedAt FROM lamina_discovery_claims d JOIN league_members m ON m.user_id=d.user_id AND m.league_id=? AND m.status='active' WHERE EXISTS(SELECT 1 FROM league_members viewer WHERE viewer.league_id=m.league_id AND viewer.user_id=? AND viewer.status='active')`).bind(leagueId,userId).all()).results||[];}
+ catch(e){if(!/no such table: lamina_discovery_claims/i.test(String(e?.message)))throw e;}
+ const {REWARDS}=await import('./lamina-discovery-state.mjs');
+ const {projectDiscoveryAchievements}=await import('./lamina-discovery-achievements.mjs');
+ const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
+ const published=await achievementReleasePublished(db),byUser=new Map();
+ for(const c of claims){if(!byUser.has(c.userId))byUser.set(c.userId,[]);byUser.get(c.userId).push(c);}
+ const entries=[];
+ // Only a coach who deliberately pins an ordinary battle achievement requires
+ // a replay-verified award read; bound concurrency in larger leagues.
+ for(let i=0;i<rows.length;i+=8){
+  const group=await Promise.all(rows.slice(i,i+8).map(async row=>{
+   const p=decode(row.layout)?.laminaPreferences||{},l=p.leagues?.[leagueId]||{},mine=byUser.get(row.userId)||[],ids=new Set(mine.map(c=>c.discoveryId));
+   const appearance=spiritAppearance(p,{final:ids.has(SPIRIT_ID),adminGrant:ids.has(SPIRIT_ADMIN_GRANT),titles:Object.keys(SPIRIT_TITLES).filter(id=>ids.has(SPIRIT_TITLES[id].claim))});
+   const {crest,banner,title,adminGranted,shareAnchors}=appearance;
+   const spirit=crest||banner||title?{crest,banner,title,...(adminGranted?{adminGranted:true}:{}),...(shareAnchors&&banner?{anchors:await ownSpiritAnchors(db,row.userId)}:{})}:null;
+   const pins=published?(cleanAchievementShowcase(l.achievementShowcase)||[]):[];
+   let earned=projectDiscoveryAchievements(mine),battleReady=true;
+   if(pins.some(id=>!id.startsWith('X'))){
+    const {readCelebrationEligibility}=await import('./lamina-battle-achievements.mjs');
+    const battle=await readCelebrationEligibility(db,leagueId,row.userId);battleReady=battle.ready;
+    if(battle.ready)earned={definitions:[...earned.definitions,...battle.definitions],awards:[...earned.awards,...battle.awards]};
+   }
+   const verified=new Set(earned.awards.map(a=>a.achievementId)),definitions=new Map(earned.definitions.map(d=>[d.id,d]));
+   const showcase=pins.flatMap(id=>{const d=definitions.get(id);return d&&verified.has(id)&&(battleReady||id.startsWith('X'))?[{id,name:d.name,secret:d.secret===true}]:[];});
+   const shared=l.shareMuseum===true,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
+   const label=x=>typeof x==='string'?x.trim().slice(0,100):'';
+   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase};
+  }));entries.push(...group);
+ }
+ entries.sort((a,b)=>Number(b.own)-Number(a.own)||a.name.localeCompare(b.name));
+ return res(200,{readOnly:true,leagueId,profiles:entries});
+}
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  if(!p||typeof p!=='object'||Array.isArray(p))return res(400,{error:'Invalid preference'});
@@ -128,6 +174,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
    if(v&&!await lakeGuardianOwnership(db,userId))return res(403,{error:'Complete the Lake Guardians’ trial first'});
    patch={lakeGuardian:v};
  }
+ else if(field==='shareMuseum'&&typeof v==='boolean')patch={leagues:{[leagueId]:{shareMuseum:v}}};
  else if(field==='achievementShowcase'){
    const ids=cleanAchievementShowcase(v);if(!ids)return res(400,{error:'Choose up to five distinct achievements'});
    const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
@@ -164,7 +211,7 @@ export async function handlePreferences(req,env,ctx,getSession){
  const expected=req.headers.get('x-lamina-expected-account');
  if(expected!==null&&expected!==u.id)return reply(409,{error:'Account changed; refresh the workspace'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
- let r;if(req.method==='GET')r=await loadPreferences(env.AUTH_DB,u.id,u.email,leagueId);
+ let r;if(req.method==='GET')r=url.searchParams.get('view')==='social'?await loadSocialHub(env.AUTH_DB,u.id,u.email,leagueId):await loadPreferences(env.AUTH_DB,u.id,u.email,leagueId);
  else{const raw=await req.text();if(raw.length>30000)return reply(413,{error:'Preference too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}r=await savePreferences(env.AUTH_DB,u.id,u.email,leagueId,p);}
  return reply(r.status,r.body);
  }catch{console.warn('[Lamina preferences] REQUEST_FAILED');return reply(503,{error:'Preferences unavailable'});}
