@@ -47,6 +47,7 @@
 .archive-event[data-active=true] .archive-event-state{border-inline-start-color:var(--green)}
 .collection-field{display:grid;gap:4px;flex:1 1 140px;min-width:0;max-width:280px}
 .archive-mark-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.archive-mark-row[hidden],.archive-mark-row .archive-inspect-mark[hidden]{display:none!important}
 .archive-mark-row .archive-inspect-mark{background:transparent;border-color:transparent;min-width:44px;min-height:44px;color:var(--muted);font-size:1.15rem}
 .archive-mark-row .archive-inspect-mark:hover{border-color:var(--line);color:var(--ink)}
 /* Career records, trophies and Pokédex */

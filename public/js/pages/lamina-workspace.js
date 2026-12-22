@@ -332,7 +332,7 @@ function setView(which,updateURL=true){
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
  if(which==='site-admin'&&!canSiteAdmin())which='home';
  if(which==='prep'&&!activeAssignment()&&!canSiteAdmin())which='stats';
- if(s.view===which&&$('viewRoot').dataset.view===which&&$('viewRoot').dataset.league===s.leagueId&&!$('viewRoot').inert){const existing=[...$('viewRoot').querySelectorAll('.section-tab')].find(b=>b.dataset.section===s.subview);if(existing){existing.click();return;}if(!tab)return;}
+ if(s.view===which&&$('viewRoot').dataset.view===which&&$('viewRoot').dataset.league===s.leagueId&&!$('viewRoot').inert){const existing=[...$('viewRoot').querySelectorAll('.section-tab')].find(b=>b.dataset.section===s.subview);if(existing){existing.click();return;}if(!tab){void refreshDiscoveryMarks();return;}}
  renderedViews.sync(currentScope(),s.data);
  const root=$('viewRoot');if(root.dataset.league===s.leagueId&&cacheable(root.dataset.view))renderedViews.scroll(root.dataset.view,window.scrollY);
  document.querySelectorAll('dialog.stat-dialog[open],dialog.lamina-mon-picker[open]').forEach(d=>d.close());
@@ -364,7 +364,7 @@ async function refreshView(force=false){
      root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');
      if(view==='stats')s.subview=uiState(view).tab||null;
      if(window.scrollY!==cached.scroll)window.scrollTo({top:cached.scroll,behavior:'instant'});
-     note('');
+     note('');void refreshDiscoveryMarks();
    },{valid,animate:sameLeague&&previousView!==view,target:()=>root.firstElementChild});
    return;
  }
@@ -464,7 +464,7 @@ async function refreshView(force=false){
      root.replaceChildren(next);root.dataset.league=league;root.dataset.view=view;
      if(cacheable(view))renderedViews.put(view,next);
      if(previousView!==view||!sameLeague){if(window.scrollY!==0)window.scrollTo({top:0,behavior:'instant'});}
-     $('sideSeason').textContent=seasonText();$('sideSeason').title=seasonText();note('');
+     $('sideSeason').textContent=seasonText();$('sideSeason').title=seasonText();note('');void refreshDiscoveryMarks();
    },{valid,animate:!force&&sameLeague&&previousView!==view&&!!previousView,target:()=>next});
  }catch(e){
    if(id!==s.renderId)return;
@@ -524,26 +524,50 @@ function renderAchievementCelebrationPreview(root){
  c.panel.append(append(el('div','collection-preview-controls'),field,btn('Preview unlock animation',()=>{if(canSiteAdmin())getCelebrationService().preview(pick.value);},'primary-action')));root.append(c.panel);
 }
 
+// On each view or tab mount, hide irrelevant marks until the account's
+// current next steps have been checked. Cached panels cannot display old marks.
+let discoveryMarkRevision=0;
+async function refreshDiscoveryMarks(preserve=null){
+ const scope=currentScope(),revision=++discoveryMarkRevision;
+ const rows=[...$('viewRoot').querySelectorAll('[data-discovery-place]')].filter(row=>!row.closest('.section-pane[hidden]'));
+ for(const row of rows){
+  const mark=row.querySelector('.archive-inspect-mark');mark.hidden=true;mark.disabled=true;
+  if(row!==preserve){row.hidden=true;row.querySelector('[role="status"]').textContent='';row.querySelector('.archive-open-collection')?.remove();}
+ }
+ if(!discoveryAllowed()||!rows.length)return;
+ try{
+  const data=await discoveryRequest(discoveryPath+'?view=marks');
+  if(revision!==discoveryMarkRevision||scope!==currentScope()||!discoveryAllowed()||data.ready!==true||!Array.isArray(data.places))return;
+  for(const row of rows){
+   if(!row.isConnected||row.closest('.section-pane[hidden]'))continue;
+   const eligible=data.places.includes(row.dataset.discoveryPlace),mark=row.querySelector('.archive-inspect-mark');
+   row.hidden=!eligible&&row!==preserve;mark.hidden=!eligible;mark.disabled=!eligible;
+  }
+ }catch{/* Fail closed. Ordinary workspace pages remain usable; revisit to retry. */}
+}
 function appendDiscoveryMark(root,place){
  if(!discoveryAllowed())return;
  const scope=currentScope(),wrap=el('div','archive-mark-row'),status=el('span','small muted');
+ wrap.dataset.discoveryPlace=place;wrap.hidden=true;
  status.setAttribute('role','status');
- const open=btn('Open discoveries',()=>{if(discoveryAllowed()&&currentScope()===scope){const state=uiState('my-team');state.layoutPreview='actual';state.tab='discoveries';setView('my-team');}},'small-button');
+ const open=btn('Open discoveries',()=>{if(discoveryAllowed()&&currentScope()===scope){const state=uiState('my-team');state.layoutPreview='actual';state.tab='discoveries';setView('my-team');}},'small-button archive-open-collection');
  const mark=btn('◇',async()=>{
-  if(mark.disabled||!discoveryAllowed()||currentScope()!==scope)return;
+  if(mark.disabled||mark.hidden||wrap.hidden||!discoveryAllowed()||currentScope()!==scope)return;
   const valid=()=>wrap.isConnected&&currentScope()===scope&&discoveryAllowed();
   mark.disabled=true;open.remove();status.className='small muted';status.textContent='Inspecting…';
   try{
    const x=await discoveryRequest(discoveryPath,{action:'inspect',place});
    if(valid()){
     if(typeof x.message!=='string')throw Error('Archive returned an unexpected response');
-    status.textContent=x.message;
+    status.textContent=x.message==='Nothing unusual here.'?'This trace is no longer available.':x.message;
     if(x.message!=='Nothing unusual here.'){renderedViews.clear();wrap.append(open);}
+    // Keep the clue readable, but remove its consumed button. The server
+    // decides whether a second independent trail still needs the location.
+    mark.hidden=true;void refreshDiscoveryMarks(wrap);
    }
-  }catch(e){if(valid()){status.className='small alert';status.textContent='Could not inspect this mark. '+(e?.name==='TimeoutError'||e?.name==='AbortError'?'Request timed out.':safeMsg(e).replace(/[.!?]+$/,''))+'. Try again.';}}
-  finally{mark.disabled=false;}
+  }catch(e){if(valid()){status.className='small alert';status.textContent='Could not inspect this mark. '+(e?.name==='TimeoutError'||e?.name==='AbortError'?'Request timed out.':safeMsg(e).replace(/[.!?]+$/,''))+'. Try again.';mark.disabled=false;}}
  },'small-button archive-inspect-mark');
- mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
+ mark.hidden=true;mark.disabled=true;mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
  wrap.append(mark,status);root.append(wrap);
 }
 function lakeCovenantBanner(){
@@ -605,31 +629,32 @@ function renderDiscoveries(root){
   content.replaceChildren();
   if(!data.ready){status.textContent='The archive is not open yet.';return;}
   status.textContent=data.collection.length?data.collection.length+' '+(data.collection.length===1?'discovery':'discoveries')+' recorded':'Nothing has been recorded yet.';
-  const trails=el('div','archive-trails');
-  function trace(title,hint){const c=card(title);c.panel.classList.add('archive-trail');c.panel.append(el('p','',hint));trails.append(c.panel);}
+  const trails=el('div','archive-trails'),events=el('div','archive-trails');
+  function trace(title,hint,target=trails){const c=card(title);c.panel.classList.add('archive-trail');c.panel.append(el('p','',hint));target.append(c.panel);}
   if(data.trail?.stage===1)trace('A fragment',data.trail.hint);
   if(data.trail?.stage===2)trails.append(challenge('The final fragment',data.trail.hint,'layer'));
-  if(data.event)trails.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
+  if(data.event)events.append(challenge('An unfamiliar disturbance',data.event.hint,'anomaly',data.event.endsAt));
   if(data.extensionUnavailable)trails.append(el('p','alert','The next archive trail is temporarily unavailable. Your existing discoveries are safe. Contact a site administrator.'));
   if(data.lostTrail){
    if(data.lostTrail.stage===3)trails.append(challenge('The restored impressions',data.lostTrail.hint,'lost-page'));
    else trace('An erased reference',data.lostTrail.hint);
   }
   if(data.visitorEvent){
-   if(data.visitorEvent.stage===2)trails.append(challenge('The visitor’s message',data.visitorEvent.hint,'visitor',data.visitorEvent.endsAt));
-   else trace('A visitor’s trace',data.visitorEvent.hint);
+   if(data.visitorEvent.stage===2)events.append(challenge('The visitor’s message',data.visitorEvent.hint,'visitor',data.visitorEvent.endsAt));
+   else trace('A visitor’s trace',data.visitorEvent.hint,events);
   }
-  if(data.spirit?.available&&!data.spirit.started){
+  if(data.spirit?.available&&!data.spirit.started&&!data.originCipher){
    const c=card('A resonance beneath the lakes','The two restored traces and the full spectrum of battle honours have opened a path. Three trials await.');
    const begin=btn('Begin the covenant',async()=>{if(busy||!valid())return;busy=true;begin.disabled=true;try{await discoveryRequest(discoveryPath,{action:'spirit-start'});if(valid())await load(true);}catch(e){if(valid())status.textContent=safeMsg(e);}finally{busy=false;begin.disabled=false;}},'primary-action');
    c.panel.append(begin);trails.append(c.panel);
   }
   if(data.spirit?.started&&!data.spirit.completed){const q=data.spirit;trails.append(challenge(q.trial+' · '+(q.stage+1)+' / '+q.total+': '+q.title,q.hint,'covenant-of-spirit-v2',null,q.stage));}
-  if(data.originCipher){
+  if(data.originCipher&&(!data.spirit?.started||data.spirit.completed)){
    const o=data.originCipher;
    trails.append(challenge('Trial of the Lake Guardians · '+(o.stage+1)+' / '+o.total+': '+o.title,o.hint,'origin-cipher',null,o.stage));
   }
-  if(trails.childElementCount)content.append(append(el('section','archive-section'),el('h3','','Active traces'),trails));
+  if(trails.childElementCount)content.append(append(el('section','archive-section'),el('h3','','Current trace'),trails));
+  if(events.childElementCount)content.append(append(el('section','archive-section'),el('h3','','Time-limited traces'),events));
   const museum=append(el('section','archive-section'),el('h3','','Museum'));
   if(!data.collection.length){
    const empty=el('div','archive-empty'),mark=el('div','archive-artifact-mark');mark.dataset.mark='layers';mark.setAttribute('aria-hidden','true');
@@ -799,7 +824,7 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
  const tabs=el('div','section-tabs'),body=el('div','section-body'),panels=new Map();let custom=null;
  const select=key=>{
    if(!items.some(x=>x[0]===key))return;
-   if(panels.has(key)&&!panels.get(key).hidden){transitions.cancel();rememberTab(key);updateLocation();return;}
+   if(panels.has(key)&&!panels.get(key).hidden){transitions.cancel();rememberTab(key);updateLocation();if(root.isConnected)void refreshDiscoveryMarks();return;}
    const scope=currentScope(),id=s.renderId;
    const update=()=>{
      let panel=panels.get(key);const existed=!!panel;
@@ -812,6 +837,7 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
      if(existed&&key==='career')panel.dispatchEvent(new Event('lamina-career-reopen'));
      if(existed&&key==='achievement-analytics')panel.dispatchEvent(new Event('lamina-achievement-analytics-reopen'));
      if(existed&&key==='release-spotlight')panel.dispatchEvent(new Event('lamina-spirit-admin-reopen'));
+     if(root.isConnected)void refreshDiscoveryMarks();
    };
    if(!root.isConnected||!panels.size){update();return;}
    void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));

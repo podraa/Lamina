@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {discoveryState,discoveryAction,changeDiscoveryEvent} from '../worker/lamina-discovery-state.mjs';
+import {discoveryState,discoveryMarkState,discoveryAction,changeDiscoveryEvent} from '../worker/lamina-discovery-state.mjs';
 const migration=readFileSync(new URL('../d1/013_lamina_discovery_progression.sql',import.meta.url),'utf8');
 const now=1800000000000,HOUR=3600000;
 function fixture(install=true){
@@ -82,12 +82,16 @@ test('API uses authenticated identity, denies anonymous and ordinary members adm
  CREATE TABLE site_admins(user_id TEXT,role TEXT,status TEXT);
  INSERT INTO site_admins VALUES ('a','super_admin','active');`);
  const env={AUTH_DB:db,AUTH_PILOT_ENABLED:'true',LAMINA_MULTI_ACCOUNT_ENABLED:'true'};
- const call=(id,admin=false,body=null,origin='https://lamina.test')=>{
-  const path=admin?'/api/pilot/admin/discoveries':'/api/pilot/discoveries';
+ const call=(id,admin=false,body=null,origin='https://lamina.test',query='')=>{
+  const path=(admin?'/api/pilot/admin/discoveries':'/api/pilot/discoveries')+query;
   const req=new Request('https://lamina.test'+path,body?{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}:{});
   return handleDiscoveries(req,env,null,async()=>id?{session:{id:'session'},user:{id,email:id+'@lamina.test'}}:null);
  };
  assert.equal((await call(null)).status,401);
+ const markQuery='?view=marks';
+ assert.equal((await call(null,false,null,undefined,markQuery)).status,401);
+ assert.deepEqual(await (await call('a',false,null,undefined,markQuery)).json(),{ready:true,places:['home']});
+ assert.equal((await call('b',true,null,undefined,markQuery)).status,403);
  assert.equal((await call('b',true)).status,403);
  assert.equal((await call('b',true,{action:'launch',generation:0,confirm:true})).status,403);
  assert.equal((await call('a',true,{action:'launch',generation:0,confirm:true},'https://other.test')).status,403);
@@ -309,4 +313,35 @@ test('server gate rarities match the presentation catalogue',async()=>{
  const displayGroups=JSON.parse(source.match(/const rarityGroups=Object.freeze\((\{[\s\S]*?\})\);/)[1]);
  assert.deepEqual(rarityGroups,displayGroups);
  for(const [tier,ids] of Object.entries(rarityGroups))for(const id of ids)assert.equal(gallery.rarity({id}),tier);
+});
+
+test('only the next permanent marker is available; consumed/future markers stay hidden across independent accounts',async()=>{
+ const {db}=expandedFixture();
+ const marks=(u='a',t=now)=>discoveryMarkState(db,u,{now:t});
+ assert.deepEqual(await marks(),{ready:true,places:['home']});
+ await inspect(db,'a','stats');assert.deepEqual((await marks()).places,['home']);
+ await inspect(db,'a','home');assert.deepEqual((await marks()).places,['stats']);
+ assert.deepEqual((await marks('b')).places,['home']);
+ await inspect(db,'a','stats');assert.deepEqual((await marks()).places,[]);
+ assert.equal((await solve(db,'a','layer','wrong')).status,422);assert.deepEqual((await marks()).places,[]);
+ await solve(db,'a','layer','strata');assert.deepEqual((await marks()).places,['history']);
+ await find(db,'a','team');assert.deepEqual((await marks()).places,['history']);
+ await find(db,'a','history');assert.deepEqual((await marks()).places,['rosters']);
+ await find(db,'a','rosters');assert.deepEqual((await marks()).places,['team']);
+ await find(db,'a','team');assert.deepEqual((await marks()).places,[]);
+ await solve(db,'a','lost-page','palimpsest');assert.deepEqual((await marks()).places,[]);
+ assert.deepEqual((await marks('b')).places,['home']);
+});
+
+test('timed Visitor markers remain independent, ordered, de-duplicated and disappear at expiry',async()=>{
+ const {db}=expandedFixture(),marks=(t=now)=>discoveryMarkState(db,'a',{now:t});
+ await visitorAdmin(db,'launch',0);assert.deepEqual((await marks()).places,['home','free-agency']);
+ await find(db,'a','free-agency');assert.deepEqual((await marks()).places,['home','history']);
+ await earnLayer(db);assert.deepEqual((await marks()).places,['history']);
+ await find(db,'a','history');assert.deepEqual((await marks()).places,['rosters']);
+ await visitorAdmin(db,'stop',1,now+1);await visitorAdmin(db,'launch',1,now+2);
+ assert.deepEqual((await marks(now+3)).places,['rosters','free-agency']);
+ assert.deepEqual((await marks(now+48*HOUR+3)).places,['rosters']);
+ assert.deepEqual(await discoveryMarkState(fixture(false).db,'a',{now}),{ready:false,places:[]});
+ const old=fixture();await earnLayer(old.db);assert.deepEqual(await discoveryMarkState(old.db,'a',{now}),{ready:true,places:[]});
 });
