@@ -98,3 +98,31 @@ body[data-spirit-theme="true"] .panel>h2,body[data-spirit-theme="true"] .panel>h
 .social-artifact{justify-content:flex-start}
 .social-artifact .archive-artifact-mark,.social-seal{flex:none;width:32px;height:32px;min-width:32px}
 .social-seal img{max-width:32px;max-height:32px;object-fit:contain}
+/* Unwritten Covenant: consistent neutral evidence registers and reconstruction boards. */
+.spirit-record-register{flex:1 1 100%;min-width:0;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.spirit-record-register>summary,.spirit-casebook>summary{cursor:pointer;font-weight:600}
+.spirit-record-register[open]>summary,.spirit-casebook[open]>summary{margin-bottom:10px}
+.spirit-casebook{border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:0}
+.spirit-casebook-entry{padding:8px 0;border-top:1px solid var(--line)}
+.spirit-casebook-entry p{margin:4px 0;overflow-wrap:anywhere}
+.spirit-record-list,.spirit-board-fields{display:grid;gap:8px}
+.spirit-record-item{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;border:1px solid var(--line);border-radius:6px;padding:10px;cursor:pointer}
+.spirit-record-item>span{grid-column:2;overflow-wrap:anywhere}
+.spirit-record-item:has(input:checked){border-color:var(--accent)}
+.spirit-board-field{border:1px solid var(--line);border-radius:6px;padding:10px;min-width:0;display:grid;gap:8px}
+.spirit-board-field legend{padding:0 5px;font-weight:600}
+.spirit-board-field select,.spirit-record-register select{width:100%;min-width:0}
+.spirit-board-scroll{overflow-x:auto;max-width:100%}
+.spirit-board-table{border-collapse:collapse;width:100%;font-size:.88rem}
+.spirit-board-table th,.spirit-board-table td{padding:8px;border:1px solid var(--line);text-align:left}
+.spirit-board-table caption{text-align:left;padding:6px;font-weight:600}
+.spirit-evidence{padding-left:22px;line-height:1.65}
+.spirit-ink-grid{display:grid;grid-template-columns:repeat(6,minmax(32px,48px));gap:4px;align-items:center;justify-content:center}
+.spirit-ink-count{text-align:center;font-variant-numeric:tabular-nums}
+.spirit-ink-cell{aspect-ratio:1;border:1px solid var(--line);background:var(--panel);border-radius:3px}
+.spirit-ink-cell[aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
+.spirit-ledger{grid-template-columns:repeat(3,minmax(0,1fr))}
+.spirit-ledger legend{font-size:.75rem}
+.spirit-story-dialog{width:min(920px,calc(100% - 24px))}
+.archive-mark-row:has(.spirit-record-register){flex-wrap:wrap}
+@media(max-width:780px){.spirit-ledger{grid-template-columns:repeat(3,minmax(0,1fr))}.spirit-ledger .spirit-board-field{padding:5px}.spirit-ledger select{font-size:.75rem}.mobile-dock,.mobile-dock.four-sections{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(55px,1fr);overflow-x:auto;justify-content:start}}
