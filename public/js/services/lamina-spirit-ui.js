@@ -2,7 +2,12 @@
 (function(global){
 'use strict';
 const TITLES=Object.freeze({'acuity-title':'Sage of Acuity','verity-title':'Heart of Verity','valor-title':'Will of Valor','guardian-title':'Guardian of the Three Lakes'});
-const PALETTE=Object.freeze({id:'threefold-spirit',name:'Threefold Spirit',group:'Earned',bg:'#0a111c',panel:'#131e2c',panelAlt:'#1d2b3d',border:'#3c4a5d',text:'#f6f1e6',textDim:'#b5c1cb',accent:'#efcf96',accentText:'#141b25',accent2:'#9bcfdf'});
+const PALETTES=Object.freeze([
+ Object.freeze({id:'threefold-spirit',variant:'obsidian',name:'Acuity · Obsidian',description:'Moonlit charcoal, silver inlay and icy blue.',group:'Earned',bg:'#10151e',panel:'#1a2330',panelAlt:'#273445',border:'#56677c',text:'#eef4fb',textDim:'#b1bed0',accent:'#cbd8e8',accentText:'#15202e',accent2:'#8abdf2'}),
+ Object.freeze({id:'threefold-spirit-amethyst',variant:'amethyst',name:'Verity · Amethyst',description:'Deep violet, champagne metal and rose-lit glass.',group:'Earned',bg:'#1b1125',panel:'#291c36',panelAlt:'#3b294a',border:'#69527e',text:'#f6edf9',textDim:'#cebcd9',accent:'#e7c4a0',accentText:'#281a35',accent2:'#d09bf0'}),
+ Object.freeze({id:'threefold-spirit-jade',variant:'jade',name:'Valor · Imperial Jade',description:'Emerald depths, brushed gold and pale jade.',group:'Earned',bg:'#0b211c',panel:'#15312a',panelAlt:'#214438',border:'#537866',text:'#f0f5e9',textDim:'#bad0c1',accent:'#e7c77b',accentText:'#18271b',accent2:'#86d5b4'})
+]);
+const PALETTE=PALETTES[0];
 const ASSET='/assets/cosmetics/covenant/v2/';
 const el=(tag,cls='',text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
 function crest(large=false,adminGranted=false){
@@ -228,7 +233,7 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
   select.addEventListener('change',()=>{appearance.title=select.value||null;draw();});
   function toggle(field,label){const w=el('label','spirit-test-option'),input=el('input');input.type='checkbox';input.checked=appearance[field];input.addEventListener('change',()=>{appearance[field]=input.checked;draw();});w.append(input,document.createTextNode(label));return w;}
   function draw(){sample.replaceChildren();const art=banner('Example franchise',appearance,{anchors:session?.state.completed?session.state.anchors:undefined});if(art)sample.append(art);const row=el('div','spirit-test-identity');row.append(name('Example coach',appearance));if(appearance.title)row.append(el('span','muted',TITLES[appearance.title]));sample.append(row);const title=el('header','view-header');title.append(el('h2','','Season overview'));const tabs=el('div','spirit-preview-tabs');tabs.append(el('span','selected','Overview'),el('span','','Results'),el('span','','Records'));const tile=el('section','panel');tile.append(el('h4','','Season record'));const metrics=el('div','spirit-preview-metrics');for(const [label,value] of [['Wins','8'],['Losses','2'],['Differential','+24']]){const item=el('div','metric');item.append(el('small','muted',label),el('strong','number',value));metrics.append(item);}tile.append(metrics);sample.append(title,tabs,tile);}
-  switches.append(select,toggle('crest','Crest'),toggle('banner','Banner'));shell.append(el('div','spirit-preview-header','Lamina · Threefold Spirit'),sample);wrap.append(title,switches,shell,button('Replay unlock animation',()=>reveal({preview:true})));body.append(wrap);draw();if(showReveal)reveal({preview:true});
+  const palette=el('select');palette.setAttribute('aria-label','Preview Covenant theme');for(const t of PALETTES)palette.append(new Option(t.name,t.id));const header=el('div','spirit-preview-header');const choosePreview=()=>{const t=PALETTES.find(x=>x.id===palette.value)||PALETTE;shell.dataset.spiritVariant=t.variant;header.textContent='Lamina · '+t.name;};palette.addEventListener('change',choosePreview);choosePreview();switches.append(palette,select,toggle('crest','Crest'),toggle('banner','Banner'));shell.append(header,sample);wrap.append(title,switches,shell,button('Replay unlock animation',()=>reveal({preview:true})));body.append(wrap);draw();if(showReveal)reveal({preview:true});
  }
  // The workspace can render this pane before mounting it. Wait briefly for
  // the first attachment, and refresh when the admin reopens the tab.
@@ -236,5 +241,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
