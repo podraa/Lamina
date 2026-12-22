@@ -61,20 +61,26 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const img=pub.querySelector('.spirit-crest');check(img.complete&&img.naturalWidth>0,'crest image missing');
  }else if(screen==='spirit-admin'){
   const p=group('Covenant administration');let granted=false,changes=0,answers=0;window.confirm=()=>true;
-  const state=stage=>({started:true,stage,total:13,trial:'Knowledge',title:'Example puzzle',hint:'A test clue.'});
+  const state=(stage,found=false)=>({started:true,stage,total:13,trial:'Knowledge',locationHint:'Look where old seasons are kept.',found,...(found?{title:'Example inscription',story:'A memory was preserved.',hint:'A test clue.',kind:'text'}:{})});
   spiritUI.renderAdmin(p,{allowed:()=>true,onGrantChanged:async()=>{changes++},call:async x=>{
    if(x.action==='spirit-preview-status')return {migrationReady:true,eligible:false,earned:false,canGrant:true,adminGrant:granted};
-   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),sampleDraft:x.mode==='draft'?[{number:2,name:'Milotic'}]:null};
-   if(x.action==='spirit-preview-answer'){answers++;if(x.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1)};}
-   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1)};
+   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),place:'history',sampleDraft:x.mode==='draft'?[{number:2,name:'Milotic'}]:null};
+   if(x.action==='spirit-preview-locate')return {simulation:true,snapshot:{test:true,found:true},state:state(x.stage,true),place:null};
+   if(x.action==='spirit-preview-answer'){answers++;if(x.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1),place:'stats'};}
+   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1),place:'rosters'};
    if(x.action==='spirit-admin-grant'){granted=x.enabled;return {saved:true,adminGrant:granted};}
   }});
   const byText=t=>[...p.querySelectorAll('button')].find(b=>b.textContent===t);
   await wait();check(p.textContent.includes('Covenant migration detected')&&p.textContent.includes('not yet eligible'),'migration and eligibility checks missing');
-  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('Example draft record')&&p.textContent.includes('1 / 13'),'draft test did not start');
-  let input=p.querySelector('input[aria-label="Simulation answer"]');input.value='wrong';p.querySelector('form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
-  input.value='correct';p.querySelector('form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13'),'correct answer did not advance');
+  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('1 / 13')&&!p.querySelector('.spirit-hunt-mark')&&!p.querySelector('.spirit-story-form'),'puzzle revealed before finding marker');
+  byText('Rosters').click();await wait();check(p.textContent.includes('Example draft record')&&!p.querySelector('.spirit-hunt-mark'),'wrong location revealed marker');
+  byText('Season history').click();await wait();check(p.querySelector('.spirit-hunt-mark'),'correct location missing sigil');p.querySelector('.spirit-hunt-mark').click();await wait();
+  let input=p.querySelector('input[aria-label="Simulation answer"]');check(input,'puzzle not revealed after finding sigil');input.value='wrong';input.dispatchEvent(new Event('input'));p.querySelector('form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
+  input.value='correct';input.dispatchEvent(new Event('input'));p.querySelector('form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13')&&!p.querySelector('.spirit-story-form'),'correct answer did not return to exploration');
   byText('Skip this stage (test only)').click();await wait();check(p.textContent.includes('3 / 13'),'skip failed');
+  const orderPane=el('section');root.append(orderPane);let orderedAnswer='';
+  orderPane.append(spiritUI.puzzlePanel({found:true,stage:3,total:13,trial:'Knowledge',title:'Order example',story:'Restore the memory.',hint:'Choose second then first.',kind:'order',options:['First','Second']},{valid:()=>true,submit:async a=>{orderedAnswer=a;return {};},onSolved:()=>{}}));
+  const tablets=orderPane.querySelectorAll('.spirit-story-choice');check(orderPane.querySelector('button[type=submit]').disabled,'incomplete order can submit');tablets[1].click();tablets[0].click();orderPane.querySelector('form').requestSubmit();await wait();check(orderedAnswer==='Second|First','ordered puzzle submission failed');orderPane.remove();
   byText('Grant myself cosmetics').click();await wait();check(granted&&changes===1&&byText('Revoke my cosmetic grant'),'grant flow failed');
   byText('Revoke my cosmetic grant').click();await wait();check(!granted&&changes===2,'revoke flow failed');
   byText('Preview final reward').click();await wait();check(document.querySelector('dialog.spirit-reveal[open]')&&p.querySelector('.spirit-preview-theme'),'admin preview failed');document.querySelector('dialog.spirit-reveal button').click();await wait();
