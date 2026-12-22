@@ -36,21 +36,77 @@ function reveal({onClose=()=>{},preview=false}={}){
  body.append(el('small','spirit-banner-kicker','Covenant of Spirit'),crest(true),head,el('p','','Knowledge to understand. Emotion to connect. Willpower to endure.'),el('p','muted',preview?'Simulation complete. No actual reward or achievement has been recorded.':'Your exclusive titles, banner, crest and Threefold Spirit theme are available in your collection.'));
  const close=el('button','primary-action',preview?'Close preview':'View collection');close.type='button';close.addEventListener('click',()=>d.close());body.append(close);d.append(body);document.body.append(d);d.addEventListener('close',()=>{d.remove();onClose();},{once:true});d.showModal();close.focus();
 }
+const PLACES=Object.freeze([['home','League overview'],['stats','Stats'],['history','Season history'],['rosters','Rosters'],['team','My Team'],['free-agency','Free Agency']]);
+function puzzlePanel(q,{valid,submit,onSolved,simulation=false}){
+ const box=el('section','panel archive-trail spirit-story-puzzle'),form=el('form','spirit-story-form'),message=el('p','small muted');
+ box.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total+': '+q.title),el('p','spirit-story-narrative',q.story),el('p','',q.hint));
+ message.setAttribute('role','status');let selection=[],busy=false;
+ const answer=el('button','primary-action','Verify inscription');answer.type='submit';answer.disabled=true;
+ const choices=el('div','spirit-story-options'),selectionStatus=el('p','small muted');selectionStatus.setAttribute('aria-live','polite');
+ let input=null,reset=null;
+ const asOption=x=>typeof x==='string'?{value:x,label:x}:x;
+ const options=(q.options||[]).map(asOption);
+ function update(){
+  const total=q.kind==='order'?options.length:1;
+  answer.disabled=busy||(input?!input.value.trim():selection.length!==total);
+  for(const b of choices.querySelectorAll('button')){
+   const i=selection.indexOf(b.dataset.value);b.disabled=busy||(q.kind==='order'&&i>=0);b.setAttribute('aria-pressed',String(i>=0));b.textContent=(q.kind==='order'&&i>=0?(i+1)+'. ':'')+b.dataset.label;
+  }
+  if(reset)reset.disabled=busy||!selection.length;
+  selectionStatus.textContent=q.kind==='order'?(selection.length?selection.map(v=>options.find(x=>x.value===v)?.label||v).join(' → '):'Select each tablet in order.'):'';
+ }
+ if(q.kind==='choice'||q.kind==='order'){
+  for(const option of options){
+   const b=el('button','spirit-story-choice',option.label);b.type='button';b.dataset.value=option.value;b.dataset.label=option.label;
+   b.addEventListener('click',()=>{if(!valid()||busy)return;if(q.kind==='order'){if(!selection.includes(option.value))selection.push(option.value);}else selection=[option.value];update();});choices.append(b);
+  }
+  form.append(choices);
+  if(q.kind==='order'){reset=el('button','small-button','Clear order');reset.type='button';reset.addEventListener('click',()=>{selection=[];update();});form.append(selectionStatus,reset);}
+ }else{
+  input=el('input');input.type='text';input.maxLength=120;input.placeholder='Your answer';input.autocomplete='off';input.required=true;input.setAttribute('aria-label',simulation?'Simulation answer':'Answer for '+q.title);input.addEventListener('input',update);form.append(input);
+ }
+ form.append(answer);box.append(form,message);update();
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(!valid()||busy||answer.disabled)return;
+  busy=true;update();if(input)input.disabled=true;message.textContent='Checking the inscription…';
+  try{const result=await submit(input?input.value.trim():selection.join('|'));if(valid())onSolved(result);}
+  catch(e){if(valid())message.textContent=String(e?.message||'The inscription could not be verified.');}
+  finally{busy=false;if(input)input.disabled=false;update();}
+ });return box;
+}
+function storyClue(q){
+ const c=el('section','panel archive-trail spirit-story-clue');
+ c.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total),el('p','small muted','Follow the trace'),el('p','',q.locationHint));
+ if(q.lesson)c.append(el('p','spirit-story-lesson',q.lesson));return c;
+}
+function openPuzzle(q,{valid,submit,onSolved,simulation=false}){
+ if(!q?.found||!valid())return;
+ const d=el('dialog','stat-dialog spirit-story-dialog'),body=el('div','stat-dialog-body'),head=el('div','stat-dialog-head');
+ const close=el('button','small-button','Close');close.type='button';close.addEventListener('click',()=>d.close());
+ head.append(el('h2','','A trace revealed'),close);d.setAttribute('aria-label','Covenant trace');d.append(head,body);
+ body.append(puzzlePanel(q,{valid:()=>d.open&&valid(),submit,simulation,onSolved:result=>{
+  if(!valid())return;onSolved(result);
+  const next=result.state;if(!next)return;body.replaceChildren(el('h3','',next.completed?'The three reflections unite':'Inscription restored'),el('p','spirit-story-lesson',next.lesson||''));
+  if(!next.completed)body.append(storyClue(next));
+  const done=el('button','primary-action',next.completed?'View reward':'Continue exploration');done.type='button';done.addEventListener('click',()=>{d.close();if(next.completed)reveal({preview:simulation});});body.append(done);done.focus();
+ }}));document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();close.focus();
+}
 // Local-only test session. Every puzzle check uses the same server puzzle engine,
  // but the preview endpoint cannot write to any actual progress/attempt/award tables.
-function renderAdmin(root,{call,allowed,onGrantChanged}){
+function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  const panel=el('section','panel archive-panel spirit-admin-test');
  const heading=el('h3','','Covenant testing');
- const desc=el('p','muted','Private simulation. Play either puzzle path without a season, discoveries or battle awards.');
+ const desc=el('p','muted','Private simulation. Follow the clues and find the sigils before solving each inscription. No season or actual awards are required.');
  const health=el('p','small muted','Checking migration and account eligibility…');health.setAttribute('role','status');
  const controls=el('div','spirit-test-controls'),body=el('div','spirit-test-body'),grant=el('div','spirit-reward-grid'),feedback=el('p','small muted');feedback.setAttribute('role','status');
  panel.append(heading,desc,health,controls,body,grant,feedback);root.append(panel);
  const valid=()=>panel.isConnected&&allowed();
  const button=(label,fn,cls='small-button')=>{const b=el('button',cls,label);b.type='button';b.addEventListener('click',()=>{if(valid()&&!busy)void fn();});return b;};
- let busy=false,info=null,session=null,earned=[],appearance={crest:true,banner:true,title:'guardian-title'};
+ let busy=false,info=null,session=null,earned=[],selectedPlace='home',appearance={crest:true,banner:true,title:'guardian-title'};
  const mode=el('select');mode.setAttribute('aria-label','Covenant testing scenario');mode.append(new Option('No draft / catalogue','catalogue'),new Option('Example draft','draft'));
  controls.append(mode,button('Start / reset simulation',()=>start(),'primary-action'),button('Check deployment',()=>status()),button('Preview final reward',()=>{preview(true);}));
- function block(v){busy=v;for(const c of panel.querySelectorAll('button,select,input'))c.disabled=v;}
+ let blocked=[];
+ function block(v){busy=v;if(v){blocked=[...panel.querySelectorAll('button,select,input')].map(c=>[c,c.disabled]);for(const [c] of blocked)c.disabled=true;}else{for(const [c,disabled] of blocked)if(c.isConnected)c.disabled=disabled;blocked=[];}}
  async function run(work){if(!valid()||busy)return;block(true);feedback.textContent='';try{await work();}catch(e){if(valid())feedback.textContent=String(e?.message||'Request failed');}finally{block(false);}}
  async function status(){return run(async()=>{info=await call({action:'spirit-preview-status'});if(valid())paintHealth();});}
  function paintHealth(){
@@ -69,23 +125,35 @@ function renderAdmin(root,{call,allowed,onGrantChanged}){
    if(valid())feedback.textContent=info.adminGrant?'Cosmetics unlocked. Open Appearance to equip them.':'Administrator cosmetic grant revoked.';
   }),'primary-action');grant.append(h,msg,action);
  }
- async function start(){return run(async()=>{const data=await call({action:'spirit-preview-start',mode:mode.value});if(!valid())return;session=data;earned=[];paint();});}
+ async function start(){return run(async()=>{const data=await call({action:'spirit-preview-start',mode:mode.value});if(!valid())return;session=data;earned=[];selectedPlace='home';paint();});}
  async function advance(skip,input){return run(async()=>{
   if(!session||session.state.completed)return;
   const data=await call({action:skip?'spirit-preview-skip':'spirit-preview-answer',stage:session.state.stage,snapshot:session.snapshot,...(skip?{}:{answer:input})});
   if(!valid())return;
-  session.state=data.state;if(data.reward)earned.push(data.reward);paint();if(session.state.completed)reveal({preview:true});
+  session={...session,...data};if(data.reward)earned.push(data.reward);paint();if(session.state.completed)reveal({preview:true});
+ });}
+ async function locate(){return run(async()=>{
+  if(!session||session.state.completed)return;
+  const data=await call({action:'spirit-preview-locate',stage:session.state.stage,place:selectedPlace,snapshot:session.snapshot});
+  if(!valid())return;session={...session,...data};paint();
  });}
  function paint(){
   body.replaceChildren();const q=session?.state;if(!q)return;
-  if(session.sampleDraft){const details=el('details','spirit-test-draft'),summary=el('summary','','Example draft record');details.append(summary);for(const a of session.sampleDraft)details.append(el('p','small','#'+a.number+' · '+a.name));body.append(details);}
-  if(q.completed){body.append(el('h4','','All 13 stages complete'),el('p','muted','Simulation complete. Your real museum and achievement collection have not changed.'));}
+  if(q.completed){body.append(el('h4','','All 13 stages complete'),el('p','spirit-story-lesson',q.lesson||''),el('p','muted','Simulation complete. Your real museum and achievement collection have not changed.'));}
   else{
-   const trial=el('section','panel archive-trail');trial.append(el('h4','',q.trial+' · '+(q.stage+1)+' / '+q.total+': '+q.title),el('p','',q.hint));
-   const form=el('form','archive-answer'),input=el('input');input.type='text';input.maxLength=80;input.placeholder='Your answer';input.autocomplete='off';input.required=true;input.setAttribute('aria-label','Simulation answer');
-   const submit=el('button','primary-action','Try answer');submit.type='submit';form.append(input,submit);
-   form.addEventListener('submit',e=>{e.preventDefault();if(valid()&&!busy&&input.value.trim())void advance(false,input.value);});
-   trial.append(form,button('Skip this stage (test only)',()=>advance(true)));body.append(trial);
+   if(onExplore)body.append(button('Explore the real workspace',()=>onExplore(session),'primary-action'));
+   body.append(storyClue(q));
+   if(q.found)body.append(puzzlePanel(q,{valid,simulation:true,submit:async answer=>{const data=await call({action:'spirit-preview-answer',stage:q.stage,snapshot:session.snapshot,answer});return data;},onSolved:data=>{session={...session,...data};if(data.reward)earned.push(data.reward);paint();if(session.state.completed)reveal({preview:true});}}));
+   else{
+    const nav=el('nav','spirit-practice-nav');nav.setAttribute('aria-label','Practice archive sections');
+    for(const [place,label] of PLACES){const b=button(label,()=>{selectedPlace=place;paint();});b.setAttribute('aria-pressed',String(selectedPlace===place));nav.append(b);}
+    const area=el('section','panel spirit-practice-area'),labels={home:['League overview','Season overview','Recent matches'],stats:['Stats','Battle records','Leaderboard'],history:['Season history','Archived seasons','Past champions'],rosters:['Rosters','Franchise directory','Published draft records'],team:['My Team','Roster','Coach collection'], 'free-agency':['Free Agency','Available Pokémon','Unassigned pool']};
+    const [title,...tiles]=labels[selectedPlace];area.append(el('h4','',title));for(const label of tiles)area.append(el('div','spirit-practice-record',label));
+    if(selectedPlace===session.place){const mark=button('◇',()=>locate(),'small-button spirit-hunt-mark');mark.setAttribute('aria-label','Inspect the lake sigil');area.append(mark);}
+    if(session.sampleDraft&&selectedPlace==='rosters'){const details=el('details','spirit-test-draft'),summary=el('summary','','Example draft record');details.append(summary);for(const a of session.sampleDraft)details.append(el('p','small','#'+a.number+' · '+a.name));area.append(details);}
+    body.append(nav,area);
+   }
+   body.append(button('Skip this stage (test only)',()=>advance(true)));
   }
   if(earned.length){const grid=el('div','archive-grid');for(const r of earned){const item=el('article','archive-artifact'),mark=el('div','spirit-museum-mark'),copy=el('div','archive-artifact-copy');if(r.mark==='spirit')mark.append(crest(true));else{const img=el('img','spirit-seal');img.src=ASSET+r.mark+'.webp';img.alt='';mark.append(img);}copy.append(el('h4','',r.name),el('p','',r.description),el('small','muted','Simulated reward'));item.append(mark,copy);grid.append(item);}body.append(grid);}
   if(q.completed)preview(false);
@@ -106,5 +174,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,crest,name,appendMark,banner,reveal,renderAdmin};
+global.LaminaSpiritUI={TITLES,PALETTE,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle};
 })(window);
