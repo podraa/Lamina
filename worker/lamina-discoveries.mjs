@@ -1,7 +1,7 @@
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {spiritPreview,spiritAdminStatus,changeSpiritAdminGrant} from './lamina-spirit-covenant.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
-import {discoveryState,discoveryAction,changeDiscoveryEvent} from './lamina-discovery-state.mjs';
+import {discoveryState,discoveryMarkState,discoveryAction,changeDiscoveryEvent} from './lamina-discovery-state.mjs';
 
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','x-content-type-options':'nosniff'}});
 export async function handleDiscoveries(request,env,ctx,getSession){
@@ -17,7 +17,10 @@ export async function handleDiscoveries(request,env,ctx,getSession){
   const db=env.AUTH_DB,admin=new URL(request.url).pathname==='/api/pilot/admin/discoveries';
   const access=admin?await siteAdminFor(db,u.id):null;
   if(admin&&!access.isSiteAdmin)return reply(403,{error:'Site administrator required'});
-  if(request.method==='GET')return reply(200,await discoveryState(db,u.id,{admin}));
+  if(request.method==='GET'){
+   if(!admin&&new URL(request.url).searchParams.get('view')==='marks')return reply(200,await discoveryMarkState(db,u.id));
+   return reply(200,await discoveryState(db,u.id,{admin}));
+  }
   if(Number(request.headers.get('content-length')||0)>1024)return reply(400,{error:'Request too large'});
   const text=await request.text();if(text.length>1024)return reply(400,{error:'Request too large'});
   let p;try{p=JSON.parse(text);}catch{return reply(400,{error:'Invalid request'});}
