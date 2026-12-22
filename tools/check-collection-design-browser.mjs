@@ -55,6 +55,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');check(events.textContent.includes('Excludes your own account')&&events.textContent.includes('6 started · 4 reached answer · 3 collected'),'other-account progress missing');
  }else if(screen==='spirit'){
   document.body.dataset.spiritTheme='true';s.theme=spiritThemeId;
+  const themed=el('div','view-content'),mast=heading('Season overview','Example season');themed.append(mast);root.append(themed);check(getComputedStyle(mast).backgroundImage.includes('lake.webp'),'earned theme scenic masthead missing');check(getComputedStyle(mast).borderLeftWidth==='3px','earned theme gold inlay missing');document.body.removeAttribute('data-spirit-theme');check(!getComputedStyle(mast).backgroundImage.includes('lake.webp'),'theme skin leaked into ordinary palettes');document.body.dataset.spiritTheme='true';
   const p=group('Covenant collection');fixtureSpirit={unlocked:true,titles:['acuity-title','verity-title','valor-title','guardian-title'],title:'guardian-title',crest:true,banner:true,shareAnchors:false,anchors:['Milotic','Alakazam','Lucario']};
   archive={ready:true,collection:[{id:'spirit-acuity',name:'Seal of Acuity',mark:'acuity',kind:'spirit seal',description:'Knowledge recognised.',claimedAt:'2026-12-21T00:00:00Z'},{id:'covenant-of-spirit-v2',name:'Covenant of Spirit',mark:'spirit',kind:'artifact',description:'The seals united.',claimedAt:'2026-12-21T00:00:00Z'}],spirit:{completed:true,anchors:fixtureSpirit.anchors}};
   renderDiscoveries(p);await wait();check(p.querySelector('.spirit-banner')&&p.querySelector('.spirit-crest')&&p.textContent.includes('Guardian of the Three Lakes'),'covenant display missing');
@@ -89,7 +90,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const tablets=orderPane.querySelectorAll('.spirit-story-choice');check(orderPane.querySelector('button[type=submit]').disabled,'incomplete order can submit');tablets[1].click();tablets[0].click();orderPane.querySelector('form').requestSubmit();await wait();check(orderedAnswer==='Second|First','ordered puzzle submission failed');orderPane.remove();
   byText('Grant myself cosmetics').click();await wait();check(granted&&changes===1&&byText('Revoke my cosmetic grant'),'grant flow failed');
   byText('Revoke my cosmetic grant').click();await wait();check(!granted&&changes===2,'revoke flow failed');
-  byText('Preview final reward').click();await wait();check(document.querySelector('dialog.spirit-reveal[open]')&&p.querySelector('.spirit-preview-theme'),'admin preview failed');document.querySelector('dialog.spirit-reveal button').click();await wait();
+  byText('Preview final reward').click();await wait();check(document.querySelector('dialog.spirit-reveal[open]')&&p.querySelector('.spirit-preview-theme')&&p.querySelector('.spirit-preview-metrics')&&getComputedStyle(p.querySelector('.spirit-preview-theme .view-header')).backgroundImage.includes('lake.webp'),'admin preview failed');document.querySelector('dialog.spirit-reveal button').click();await wait();
   check(!document.body.hasAttribute('data-spirit-theme'),'simulation changed actual theme');
  }else if(screen==='social'){
   s.view='social';

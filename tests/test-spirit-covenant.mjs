@@ -206,7 +206,7 @@ test('social gallery includes sitting-out members, verifies equipped rewards and
  for(const patch of [{spiritCrest:true},{spiritBanner:true},{spiritTitle:'guardian-title'},{lakeGuardian:true}])assert.equal((await save('a',patch)).status,200);
  const read=async()=>{const r=await loadSocialHub(db,'b','b@test','l1');assert.equal(r.status,200);assert.equal(r.body.readOnly,true);return r.body.profiles;};
  let group=await read();assert.deepEqual(group.map(p=>p.name),['Beta','Alpha']);
- assert.equal(group[1].spirit.crest,true);assert.equal(group[1].spirit.banner,true);assert.equal(group[1].spirit.anchors,undefined);assert.equal(group[1].museumShared,false);assert.deepEqual(group[1].museum,[]);
+ assert.equal(group[1].spirit.crest,true);assert.equal(group[1].spirit.banner,true);assert.equal(group[1].spirit.anchors,undefined);assert.equal(group[1].museumShared,true);assert(group[1].museum.some(x=>x.id===SPIRIT_ID));assert(group[1].museum.some(x=>x.id==='layer'));assert.equal(group[0].museumShared,true);assert.deepEqual(group[0].museum,[]);
  assert.equal((await loadSocialHub(db,'c','c@test','l1')).status,404);
  const p=JSON.parse(raw.prepare("SELECT layout FROM match_prep_layouts WHERE user_id='a'").get().layout);
  p.laminaPreferences.leagues={l1:{achievementShowcase:['X01','X03','X07'],watchlist:['not public']}};
@@ -216,5 +216,5 @@ test('social gallery includes sitting-out members, verifies equipped rewards and
  group=await read();assert.equal(group[0].spirit,null);assert.equal(group[0].lakeGuardian,false);assert.deepEqual(group[0].showcase,[]);
  assert.deepEqual(group[1].showcase.map(x=>x.id),['X01','X07']);assert.equal(group[1].museumShared,true);assert(group[1].museum.some(x=>x.id===SPIRIT_ID));assert(group[1].museum.some(x=>x.id==='layer'));assert(group[1].museum.every(x=>Object.keys(x).every(k=>['id','name','kind','mark'].includes(k))));
  assert(!/a@test|b@test|not public|watchlist|snapshot|claimedAt|userId/.test(JSON.stringify(group)));
- assert.equal((await save('a',{shareMuseum:false})).status,200);assert.deepEqual((await read())[1].museum,[]);
+ assert.equal((await save('a',{shareMuseum:false})).status,200);group=await read();assert.equal(group[1].museumShared,false);assert.deepEqual(group[1].museum,[]);assert.equal(group[0].museumShared,true);assert.equal((await save('a',{shareMuseum:true})).status,200);assert((await read())[1].museum.some(x=>x.id===SPIRIT_ID));
 });
