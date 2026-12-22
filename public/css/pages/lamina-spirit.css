@@ -126,3 +126,81 @@ body[data-spirit-theme="true"] .panel>h2,body[data-spirit-theme="true"] .panel>h
 .spirit-story-dialog{width:min(920px,calc(100% - 24px))}
 .archive-mark-row:has(.spirit-record-register){flex-wrap:wrap}
 @media(max-width:780px){.spirit-ledger{grid-template-columns:repeat(3,minmax(0,1fr))}.spirit-ledger .spirit-board-field{padding:5px}.spirit-ledger select{font-size:.75rem}.mobile-dock,.mobile-dock.four-sections{overflow-x:auto;justify-content:start;scrollbar-width:none}.mobile-dock button{flex:1 0 44px;min-width:44px}.mobile-dock button span{font-size:clamp(9px,2.5vw,11px);white-space:nowrap}}
+
+/* Threefold Spirit II: earned ceremonial skin. All workspace rules are scoped
+   to the verified equipped-theme flag; public banners and crest are unchanged.
+   Scene art is the existing approved lake asset, not a new entitlement. */
+body[data-spirit-theme="true"],.spirit-preview-theme{
+ --spirit-gold:#efcf96;--spirit-rose:#dca0b0;--spirit-blue:#9bcfdf;
+ --spirit-ink:#0a111c;--spirit-slate:#131e2c;--spirit-inlay:#756342;
+ --spirit-pale:#f6f1e6;--spirit-muted:#b5c1cb;
+}
+body[data-spirit-theme="true"] .site-header{
+ background-color:var(--spirit-ink);
+ background-image:linear-gradient(90deg,#0a111cfa 0%,#0a111cc7 34%,#0a111c69 63%,#0a111cf2 100%),url('/assets/cosmetics/covenant/v2/lake.webp');
+ background-position:center,center 43%;background-size:cover;
+ border-bottom:1px solid #bfa174;box-shadow:0 4px 18px #03070d70,inset 0 -1px #f1d39939;
+}
+body[data-spirit-theme="true"] .site-header::after{
+ width:100%;height:2px;background:linear-gradient(90deg,transparent 0%,#d8b783 23%,#d8b783 39%,#dca0b0 49%,#9bcfdf 60%,#d8b783 77%,transparent 100%);
+}
+body[data-spirit-theme="true"] .site-header .brand{color:#f6e3bc;letter-spacing:.105em;font-family:Georgia,serif;font-weight:600}
+body[data-spirit-theme="true"] .site-header .brand svg{filter:sepia(.8) saturate(1.4) brightness(1.2)}
+body[data-spirit-theme="true"] .site-header .nav-inner button{color:#c6d0da}
+body[data-spirit-theme="true"] .site-header .nav-inner button[aria-current="page"],body[data-spirit-theme="true"] .mobile-dock button[aria-current="page"]{
+ color:var(--spirit-gold);background:#223047;border:1px solid #b69b65;box-shadow:inset 0 -2px #efcf96,inset 0 1px #ffffff12;
+}
+body[data-spirit-theme="true"] .main-shell{
+ background-color:var(--bg);
+ background-image:linear-gradient(180deg,#0a111c88 0,#0a111cf0 270px,#0a111c 440px),url('/assets/cosmetics/covenant/v2/lake.webp');
+ background-repeat:no-repeat;background-position:center top;background-size:100% 440px,100% auto;
+}
+body[data-spirit-theme="true"] .view-content>.view-header,body[data-spirit-theme="true"] #viewRoot>.view-header,.spirit-preview-theme .view-header{
+ position:relative;isolation:isolate;min-height:104px;padding:20px 24px;margin-bottom:20px;box-sizing:border-box;
+ border:1px solid #8a7653;border-left:3px solid var(--spirit-gold);border-radius:8px;
+ background:linear-gradient(90deg,#101b2bf7 0%,#101b2be8 40%,#101b2b42 86%,#101b2b99 100%),url('/assets/cosmetics/covenant/v2/lake.webp') center 48%/cover;
+ box-shadow:0 8px 26px #03070d49,inset 0 0 0 4px #d6b77913;
+}
+body[data-spirit-theme="true"] .view-content>.view-header::after,body[data-spirit-theme="true"] #viewRoot>.view-header::after,.spirit-preview-theme .view-header::after{
+ content:"";position:absolute;bottom:9px;left:24px;width:78px;height:2px;pointer-events:none;
+ background:linear-gradient(90deg,var(--spirit-gold) 0 30%,transparent 30% 35%,var(--spirit-rose) 35% 65%,transparent 65% 70%,var(--spirit-blue) 70% 100%);
+}
+body[data-spirit-theme="true"] .view-content>.view-header h2,body[data-spirit-theme="true"] #viewRoot>.view-header h2,.spirit-preview-theme .view-header h2{
+ color:var(--spirit-pale);font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(1.75rem,3vw,2.5rem);line-height:1.13;text-shadow:0 2px 7px #04080e;
+}
+body[data-spirit-theme="true"] .view-content>.view-header p,body[data-spirit-theme="true"] #viewRoot>.view-header p{color:#d1d9e1}
+body[data-spirit-theme="true"] .panel,.spirit-preview-theme .panel{
+ border-color:#465269;border-top-color:#a99163;border-radius:8px;box-shadow:inset 0 1px #efcf961a,0 5px 18px #02060c28;
+}
+body[data-spirit-theme="true"] .panel-title h3,body[data-spirit-theme="true"] .panel>h3,.spirit-preview-theme .panel h4{
+ color:var(--spirit-gold);font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:.005em;
+}
+body[data-spirit-theme="true"] .metric,.spirit-preview-theme .metric{background:#192638;border-color:#526076;border-bottom:2px solid #ae9366;color:var(--spirit-pale);box-shadow:0 4px 12px #03070d30}
+body[data-spirit-theme="true"] .metric:nth-child(3n+2),.spirit-preview-theme .metric:nth-child(3n+2){border-bottom-color:#b67f93}
+body[data-spirit-theme="true"] .metric:nth-child(3n+3),.spirit-preview-theme .metric:nth-child(3n+3){border-bottom-color:#78a9bd}
+body[data-spirit-theme="true"] .section-tab[aria-pressed="true"],body[data-spirit-theme="true"] .section-tab[aria-current="page"]{
+ color:var(--spirit-gold);background:#273448;border-color:#bba06c;box-shadow:inset 0 -2px #efcf965a;
+}
+body[data-spirit-theme="true"] .primary-action{background:linear-gradient(180deg,#f3dbad,#d5ae71);color:#141b25;border:1px solid #e5c28c;box-shadow:inset 0 1px #fff0d4,0 2px 6px #02060d50}
+body[data-spirit-theme="true"] .small-button:hover,body[data-spirit-theme="true"] .link-action:hover{border-color:#bfa174;color:#f6e3bc}
+body[data-spirit-theme="true"] .stat-dialog{border-color:#a18a62;box-shadow:0 22px 70px #03070dc9}
+body[data-spirit-theme="true"] .stat-dialog-head{border-bottom-color:#8c7854}
+body[data-spirit-theme="true"] .mobile-dock{background:#101b2bf5;border-top:1px solid #bda16e}
+[data-palette-id="threefold-spirit"] .palette-preview{background-image:linear-gradient(90deg,#0a111ccd,#0a111c43),url('/assets/cosmetics/covenant/v2/lake-mobile.webp');background-position:center;background-size:cover;border-color:#d5b67d!important}
+[data-palette-id="threefold-spirit"] .palette-nav{background:linear-gradient(90deg,#efcf96 0 33%,#dca0b0 33% 66%,#9bcfdf 66%)!important}
+.spirit-preview-theme{--bg:#0a111c;--surface:#131e2c;--surface-2:#1d2b3d;--panel:#131e2c;--ink:#f6f1e6;--line:#3c4a5d;--muted:#b5c1cb;--accent:#efcf96;background:#0a111c;color:#f6f1e6}
+.spirit-preview-header{padding:16px;background:linear-gradient(90deg,#0a111cf2,#0a111c5c),url('/assets/cosmetics/covenant/v2/lake.webp') center 43%/cover;border-bottom:2px solid #d5b67d;color:#efcf96;letter-spacing:.06em}
+.spirit-preview-theme .view-header{min-height:88px;margin:0}
+.spirit-preview-theme .view-header h2{font-size:1.7rem}
+.spirit-preview-theme .panel{background:var(--spirit-slate);color:var(--spirit-pale)}
+.spirit-preview-tabs{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #526076;color:var(--spirit-muted);font-size:.8rem}
+.spirit-preview-tabs span{padding:7px 10px}.spirit-preview-tabs .selected{color:var(--spirit-gold);background:#273448;border-bottom:2px solid var(--spirit-gold)}
+.spirit-preview-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.spirit-preview-metrics .metric{padding:8px;min-height:0}.spirit-preview-metrics .number{display:block;font-size:1.2rem}
+@media(max-width:780px){
+ body[data-spirit-theme="true"] .site-header{background-image:linear-gradient(90deg,#0a111cef,#0a111c90,#0a111ce8),url('/assets/cosmetics/covenant/v2/lake-mobile.webp')}
+ body[data-spirit-theme="true"] .main-shell{background-size:100% 440px,auto 440px}
+ body[data-spirit-theme="true"] .view-content>.view-header,body[data-spirit-theme="true"] #viewRoot>.view-header{min-height:92px;padding:15px 16px 21px;background-position:center,66% 45%}
+ body[data-spirit-theme="true"] .view-content>.view-header::after,body[data-spirit-theme="true"] #viewRoot>.view-header::after{left:16px}
+ body[data-spirit-theme="true"] .site-header .brand{letter-spacing:.04em}
+}
