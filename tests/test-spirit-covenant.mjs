@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';
 import {discoveryAction,discoveryState,discoveryMarkState} from '../worker/lamina-discovery-state.mjs';
 import {spiritPuzzle,SPIRIT_ID,SPIRIT_SEALS,spiritOwnership} from '../worker/lamina-spirit-covenant.mjs';
+import {linkTargets,archiveState,validAnswer} from '../worker/lamina-spirit-puzzles.mjs';
 import {loadPreferences,savePreferences,loadSocialHub} from '../worker/lamina-preferences.mjs';
 const now=1800000000000,HOUR=3600000;
 function fixture(){
@@ -34,14 +35,19 @@ function fixture(){
  function eligible(u){claim(u,'layer');claim(u,'lost-page');['A04','A02','F02','A01'].forEach((id,i)=>award(u,id,i));}
  const start=u=>discoveryAction(db,u,{action:'spirit-start'},now);
  const solve=(u,stage,answer,t=now)=>discoveryAction(db,u,{action:'spirit-answer',stage,answer},t);
- const locate=(u,stage,place,t=now)=>discoveryAction(db,u,{action:'spirit-inspect',stage,place},t);
+ const locate=async(u,stage,place,t=now)=>{
+  const snapshot=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get(u).snapshot);
+  const targets=linkTargets(snapshot,stage);
+  if(place!==spiritPuzzle(snapshot,stage).place)return discoveryAction(db,u,{action:'spirit-inspect',stage,place,record:'wrong',proof:'opening'},t);
+  let result;for(const x of targets){result=await discoveryAction(db,u,{action:'spirit-inspect',stage,...x},t);if(result.status!==200)return result;}return result;
+ };
  const load=(u,l='l1')=>loadPreferences(db,u,u+'@test',l);
  const save=(u,p,l='l1')=>savePreferences(db,u,u+'@test',l,p);
  return {db,raw,claim,award,eligible,start,solve,locate,load,save};
 }
 test('13 ordered stages freeze only the coach’s own published picks; claims are account scoped and permanent',async()=>{
  const {db,raw,eligible,start,solve,locate,load,save}=fixture();
- assert.equal((await start('a')).status,409);assert.equal((await save('a',{theme:'threefold-spirit'})).status,403);
+ assert.equal((await start('a')).status,409);assert.equal((await discoveryMarkState(db,'a',{now})).spirit,undefined);assert.equal((await discoveryState(db,'a',{now})).spirit,undefined);assert.equal((await save('a',{theme:'threefold-spirit'})).status,403);
  eligible('a');eligible('b');
  assert.equal((await discoveryState(db,'a',{now})).spirit.available,true);
  assert.equal((await start('a')).status,200);assert.equal((await start('b')).status,200);
@@ -52,9 +58,9 @@ test('13 ordered stages freeze only the coach’s own published picks; claims ar
  assert.equal((await start('a')).body.alreadyStarted,true);
  raw.exec("UPDATE draft_picks SET mon_name='Ditto' WHERE team='A'");
  assert.deepEqual(JSON.parse(row('a').snapshot),a);
- const first=await discoveryState(db,'a',{now});assert.equal(first.spirit.stage,0);assert(!Object.hasOwn(first.spirit,'answer'));assert(!Object.hasOwn(first.spirit,'hint'));assert.equal(first.spirit.found,false);assert.equal((await discoveryMarkState(db,'a',{now})).spirit.place,spiritPuzzle(a,0).place);
- assert.equal((await solve('a',1,'480')).status,409);
- assert.equal((await solve('a',0,'wrong')).status,409);assert.equal((await locate('a',0,'home')).status,409);assert.equal((await locate('a',0,spiritPuzzle(a,0).place)).status,200);assert.equal((await solve('a',0,'wrong')).status,422);
+ const first=await discoveryState(db,'a',{now});assert.equal(first.spirit.stage,0);assert(!Object.hasOwn(first.spirit,'answer'));assert(!Object.hasOwn(first.spirit,'hint'));assert.equal(first.spirit.found,false);assert.equal((await discoveryMarkState(db,'a',{now})).spirit.stage,0);assert.equal(Object.hasOwn((await discoveryMarkState(db,'a',{now})).spirit,'place'),false);
+ assert.equal((await solve('a',1,{wrong:'x'})).status,409);
+ assert.equal((await solve('a',0,{wrong:'x'})).status,409);assert.equal((await locate('a',0,'home')).status,422);assert.equal((await locate('a',0,spiritPuzzle(a,0).place)).status,200);assert.equal((await solve('a',0,{wrong:'x'})).status,422);
  for(let i=0;i<13;i++){
   const p=spiritPuzzle(a,i);assert.equal((await locate('a',i,p.place,now+i)).status,200);const found=(await discoveryState(db,'a',{now})).spirit;assert.equal(found.found,true);assert.equal(found.title,p.title);assert.equal(Object.hasOwn(found,'answer'),false);assert.equal(Object.hasOwn((await discoveryMarkState(db,'a',{now})),'spirit'),false);const r=await solve('a',i,p.answer,now+i);assert.equal(r.status,200,JSON.stringify(r));assert.equal(row('a').stage,i+1);
   if(i===3){assert.deepEqual((await spiritOwnership(db,'a')).titles,['acuity-title']);assert.equal((await save('a',{spiritTitle:'acuity-title'})).status,200);assert.equal((await save('a',{spiritCrest:true})).status,403);}
@@ -88,11 +94,11 @@ test('eligibility, throttling and account mismatch are enforced without affectin
  raw.prepare('INSERT INTO league_replays VALUES(?,?,?,?)').run('l1','s1','a3','original');
  assert.equal((await start('a')).status,200);
  assert.equal((await locate('a',0,'history')).status,200);
- for(let i=0;i<5;i++)assert.equal((await solve('a',0,'wrong')).status,422);
- const limited=await solve('a',0,'Uxie');assert.equal(limited.status,429);assert.match(limited.body.error,/minute/);
- assert.equal((await solve('a',0,'Uxie',now+300000)).status,200);
+ for(let i=0;i<5;i++)assert.equal((await solve('a',0,{wrong:'x'})).status,422);
+ const limited=await solve('a',0,spiritPuzzle(JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot),0).answer);assert.equal(limited.status,429);assert.match(limited.body.error,/minute/);
+ assert.equal((await solve('a',0,spiritPuzzle(JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot),0).answer,now+300000)).status,200);
  raw.exec("DELETE FROM league_replays WHERE replay_id='a3'");
- assert.equal((await solve('a',1,'480',now+HOUR)).status,409);
+ assert.equal((await solve('a',1,{wrong:'x'},now+HOUR)).status,409);
  raw.exec("INSERT INTO match_prep_layouts VALUES('b','{\"laminaPreferences\":{\"theme\":\"threefold-spirit\",\"spiritCrest\":true,\"spiritBanner\":true,\"spiritTitle\":\"guardian-title\",\"themeFavorites\":[\"threefold-spirit\"]}}','1')");
  const b=(await load('b')).body;assert.equal(b.theme,null);assert.deepEqual(b.themeFavorites,[]);assert.equal(b.spirit,undefined);assert.equal(b.spiritPublic,undefined);
 });
@@ -112,7 +118,7 @@ test('administrator sandbox verifies every real puzzle rule in both scenarios an
   assert(snapshot.anchors.every(a=>a.source===mode));assert.equal(!!sampleDraft,mode==='draft');
   assert.equal(spiritPreview({action:'spirit-preview-answer',snapshot,stage:0,answer:'wrong'}).status,409);
   for(let stage=0;stage<13;stage++){
-   const rule=spiritPuzzle(snapshot,stage);assert.equal(spiritPreview({action:'spirit-preview-locate',snapshot,stage,place:'not-a-place'}).status,409);const found=spiritPreview({action:'spirit-preview-locate',snapshot,stage,place:rule.place});assert.equal(found.body.state.found,true);assert.equal(Object.hasOwn(found.body.state,'answer'),false);const response=spiritPreview({action:'spirit-preview-answer',snapshot:found.body.snapshot,stage,answer:rule.answer});
+   const rule=spiritPuzzle(snapshot,stage);assert.equal(spiritPreview({action:'spirit-preview-locate',snapshot,stage,place:'not-a-place'}).status,422);let found={body:{snapshot}};for(const [i,x] of linkTargets(snapshot,stage).entries()){found=spiritPreview({action:'spirit-preview-locate',snapshot:found.body.snapshot,stage,...x});assert.equal(found.status,200);if(i<linkTargets(snapshot,stage).length-1)assert.equal(found.body.state.found,false);}assert.equal(found.body.state.found,true);assert.equal(Object.hasOwn(found.body.state,'answer'),false);const response=spiritPreview({action:'spirit-preview-answer',snapshot:found.body.snapshot,stage,answer:rule.answer});
    assert.equal(response.status,200);
    if(stage===12)assert.equal(response.body.state.completed,true);
    else assert.equal(response.body.state.stage,stage+1);
@@ -187,7 +193,7 @@ test('existing in-progress snapshots keep earned stages and old throttles do not
  const s=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot);
  raw.prepare('UPDATE lamina_spirit_quests SET stage=2 WHERE user_id=?').run('a');
  raw.prepare('INSERT INTO lamina_discovery_attempts VALUES(?,?,?,?)').run('a',SPIRIT_ID+':2',Math.floor(now/HOUR),5);
- const q=spiritPuzzle(s,2);assert.equal(q.kind,'choice');assert(q.options.some(o=>o.value===s.anchors[0].name));
+ const q=spiritPuzzle(s,2);assert.equal(q.kind,'board');assert(q.fields.some(f=>f.options?.some(o=>o.label.includes(s.anchors[0].name))));
  assert.equal((await locate('a',2,q.place)).status,200);
  assert.equal((await solve('a',2,q.answer)).status,200);
  assert.equal(raw.prepare('SELECT stage FROM lamina_spirit_quests WHERE user_id=?').get('a').stage,3);

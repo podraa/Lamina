@@ -241,7 +241,7 @@ function animateIn(node){
  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||!node.animate)return;
  node.animate([{opacity:.88},{opacity:1}],{duration:130,easing:'ease-out'});
 }
-const primaryView=view=>['rosters','free-agency','trades','social'].includes(view)?'rosters':view;
+const primaryView=view=>['rosters','free-agency','trades'].includes(view)?'rosters':view;
 function syncPrepNavigation(){
  const allowed=!!(activeAssignment()||canSiteAdmin());
  for(const b of document.querySelectorAll('[data-view="prep"],[data-mobile-view="prep"]'))b.hidden=!allowed;
@@ -559,7 +559,7 @@ function paintSpiritPracticeDock(){
  const q=p.state,bar=el('section','panel spirit-practice-dock'),controls=el('div','spirit-test-controls');
  bar.append(el('h3','','Private Covenant exploration'),el('p','small muted','Simulation only. Real discoveries and achievements are untouched.'));
  if(q.completed)bar.append(el('p','','All 13 stages complete.'),el('p','spirit-story-lesson',q.lesson||''));
- else{bar.append(el('p','',q.trial+' · '+(q.stage+1)+' / '+q.total+' — '+(q.found?'Trace found. Resume its inscription.':q.locationHint)));if(q.lesson)bar.append(el('p','small muted',q.lesson));if(q.found)controls.append(btn('Resume inscription',()=>openSpiritTrace(q,true),'primary-action'));}
+ else{bar.append(el('p','',q.trial+' · '+(q.stage+1)+' / '+q.total+' — '+(q.found?'Trace found. Resume its inscription.':q.locationHint)));if(q.casebook?.length)bar.append(spiritUI.casebook(q.casebook));if(q.found)controls.append(btn('Resume inscription',()=>openSpiritTrace(q,true),'primary-action'));}
  controls.append(btn('End rehearsal',()=>stopSpiritPractice(),'small-button'));bar.append(controls);root.prepend(bar);
 }
 async function refreshDiscoveryMarks(preserve=null){
@@ -567,19 +567,27 @@ async function refreshDiscoveryMarks(preserve=null){
  paintSpiritPracticeDock();
  const rows=[...$('viewRoot').querySelectorAll('[data-discovery-place]')].filter(row=>!row.closest('.section-pane[hidden]'));
  for(const row of rows){
-  for(const mark of row.querySelectorAll('.archive-inspect-mark,.spirit-hunt-mark')){mark.hidden=true;mark.disabled=true;}
+  row.querySelector('.spirit-record-register')?.remove();
+  for(const mark of row.querySelectorAll('.archive-inspect-mark')){mark.hidden=true;mark.disabled=true;}
   if(row!==preserve){row.hidden=true;row.querySelector('[role="status"]').textContent='';row.querySelector('.archive-open-collection')?.remove();}
  }
  if(!discoveryAllowed()||!rows.length)return;
  try{
   const practice=activeSpiritPractice();
-  const data=practice?{ready:true,places:[],spirit:practice.place?{place:practice.place,stage:practice.state.stage}:null}:await discoveryRequest(discoveryPath+'?view=marks');
+  const data=practice?{ready:true,places:[],spirit:practice.archive}:await discoveryRequest(discoveryPath+'?view=marks');
   if(revision!==discoveryMarkRevision||scope!==currentScope()||!discoveryAllowed()||data.ready!==true||!Array.isArray(data.places))return;
   for(const row of rows){
    if(!row.isConnected||row.closest('.section-pane[hidden]'))continue;
-   const eligible=data.places.includes(row.dataset.discoveryPlace),lakeEligible=data.spirit?.place===row.dataset.discoveryPlace,mark=row.querySelector('.archive-inspect-mark'),lake=row.querySelector('.spirit-hunt-mark');
-   row.hidden=!eligible&&!lakeEligible&&row!==preserve;mark.hidden=!eligible;mark.disabled=!eligible;
-   lake.hidden=!lakeEligible;lake.disabled=!lakeEligible;if(lakeEligible)lake.dataset.stage=String(data.spirit.stage);
+   const legacyPlace=row.dataset.discoveryPlace,place=legacyPlace==='stats'&&['records','battles'].includes(s.subview)?'stats-'+s.subview:legacyPlace;
+   const eligible=data.places.includes(legacyPlace),mark=row.querySelector('.archive-inspect-mark');
+   const valid=()=>row.isConnected&&scope===currentScope()&&revision===discoveryMarkRevision&&discoveryAllowed();
+   const register=spiritUI.archivePanel(data.spirit,place,{valid,submit:link=>discoveryRequest(practice?discoveryAdminPath:discoveryPath,{action:practice?'spirit-preview-locate':'spirit-inspect',stage:data.spirit.stage,...link,...(practice?{snapshot:practice.snapshot}:{})}),onLinked:result=>{
+    if(practice)spiritPractice={...practice,...result};
+    renderedViews.clear();if(result.state.found){void refreshDiscoveryMarks();openSpiritTrace(result.state,!!practice);}else{row.querySelector('[role="status"]').textContent='Record linked. Continue investigation.';}
+   }});
+   row.hidden=!eligible&&!register&&row!==preserve;mark.hidden=!eligible;mark.disabled=!eligible;
+   if(register)row.append(register);
+
   }
  }catch{/* Fail closed. Ordinary workspace pages remain usable; revisit to retry. */}
 }
@@ -606,19 +614,7 @@ function appendDiscoveryMark(root,place){
   }catch(e){if(valid()){status.className='small alert';status.textContent='Could not inspect this mark. '+(e?.name==='TimeoutError'||e?.name==='AbortError'?'Request timed out.':safeMsg(e).replace(/[.!?]+$/,''))+'. Try again.';mark.disabled=false;}}
  },'small-button archive-inspect-mark');
  mark.hidden=true;mark.disabled=true;mark.setAttribute('aria-label','Inspect the archive mark');mark.title='Inspect the archive mark';
- const lake=btn('◇',async()=>{
-  if(lake.disabled||lake.hidden||wrap.hidden||!discoveryAllowed()||currentScope()!==scope)return;
-  lake.disabled=true;status.textContent='Inspecting the reflection…';
-  try{
-   const practice=activeSpiritPractice(),stage=Number(lake.dataset.stage);
-   const result=practice?await discoveryRequest(discoveryAdminPath,{action:'spirit-preview-locate',stage,place,snapshot:practice.snapshot}):await discoveryRequest(discoveryPath,{action:'spirit-inspect',stage,place});
-   if(!wrap.isConnected||scope!==currentScope()||!discoveryAllowed()||(practice&&activeSpiritPractice()!==practice))return;
-   if(practice)spiritPractice={...practice,...result};
-   renderedViews.clear();void refreshDiscoveryMarks();openSpiritTrace(result.state,!!practice);
-  }catch(e){if(wrap.isConnected&&scope===currentScope()){status.textContent=safeMsg(e);lake.disabled=false;}}
- },'small-button spirit-hunt-mark');
- lake.hidden=true;lake.disabled=true;lake.setAttribute('aria-label','Inspect the lake sigil');lake.title='Inspect the lake sigil';
- wrap.append(mark,lake,status);root.append(wrap);
+ wrap.append(mark,status);root.append(wrap);
 }
 function lakeCovenantBanner(){
  const banner=el('div','lake-covenant-banner'),seals=el('div','lake-covenant-seals'),copy=el('div','lake-covenant-copy');
@@ -653,9 +649,10 @@ function renderSpiritAppearance(root,{scope=currentScope(),anchors=null}={}){
  void fetchPreferences(s.leagueId).then(render).catch(e=>{if(valid())feedback.textContent=safeMsg(e);});
 }
 function renderDiscoveries(root){
- if(activeSpiritPractice()){childrenEmpty(root,'Covenant rehearsal','Follow the practice clue in the workspace. End rehearsal before opening your real discoveries.');return;}
+ if(activeSpiritPractice()){appendDiscoveryMark(root,'museum');return;}
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','Discoveries belong to your real account.');return;}
  const scope=currentScope(),valid=()=>root.isConnected&&currentScope()===scope&&discoveryAllowed();
+ appendDiscoveryMark(root,'museum');
  const p=card('Discoveries','Follow traces across Lamina. Everything you recover is preserved in your personal museum.');
  const status=el('p','small muted','Opening the archive…');status.setAttribute('role','status');
  const content=el('div','archive-content'),refresh=btn('Refresh collection',()=>void load(),'small-button');
@@ -695,8 +692,8 @@ function renderDiscoveries(root){
    else trace('A visitor’s trace',data.visitorEvent.hint,events);
   }
   if(data.spirit?.available&&!data.spirit.started&&!data.originCipher){
-   const c=card('A resonance beneath the lakes','The two restored traces and the full spectrum of battle honours have opened a path. Three trails await. Follow each location clue to discover its hidden sigil; the inscription is revealed only when you find it.');
-   const begin=btn('Begin the covenant',async()=>{if(busy||!valid())return;busy=true;begin.disabled=true;try{await discoveryRequest(discoveryPath,{action:'spirit-start'});if(valid())await load(true);}catch(e){if(valid())status.textContent=safeMsg(e);}finally{busy=false;begin.disabled=false;}},'primary-action');
+   const c=card('A resonance beneath the lakes','The two restored traces and the full spectrum of battle honours have opened a path. Three accounts await reconstruction. Recover the records, connect their evidence, and preserve the original impressions.');
+   const begin=btn('Begin the covenant',async()=>{if(busy||!valid())return;busy=true;begin.disabled=true;try{await discoveryRequest(discoveryPath,{action:'spirit-start'});if(valid()){await load(true);void refreshDiscoveryMarks();}}catch(e){if(valid())status.textContent=safeMsg(e);}finally{busy=false;begin.disabled=false;}},'primary-action');
    c.panel.append(begin);trails.append(c.panel);
   }
   if(data.spirit?.started&&!data.spirit.completed){
@@ -746,10 +743,6 @@ function renderDiscoveries(root){
    void fetchPreferences(s.leagueId).then(sync).catch(e=>{if(rewardValid())feedback.textContent=safeMsg(e);});
   }
   if(data.collection.some(r=>['spirit-acuity','spirit-verity','spirit-valor','covenant-of-spirit-v2'].includes(r.id)))renderSpiritAppearance(museum,{scope,anchors:data.spirit?.anchors||null});
-  if(!data.spirit&&!data.originCipher&&!data.collection.some(r=>r.id==='origin-cipher')){
-   const inscription=data.collection.some(r=>r.id==='lost-page')?'A faint inscription: two restored seals. A spectrum of battle honours. Every colour must be present.':'Beyond the two seals, an unreadable inscription mentions a spectrum of honours.';
-   museum.append(el('p','small muted',inscription));
-  }
   content.append(museum);
  }
  async function load(internal=false){
@@ -978,7 +971,8 @@ function renderTeamPage(root,data){
 function renderCareer(root){
  const league=s.leagueId,scope=currentScope(),id=s.renderId;
  const valid=()=>root.isConnected&&currentScope()===scope&&s.renderId===id&&s.view==='my-team'&&s.subview==='career'&&(!actualSiteAdmin()||!['coach','spectator'].includes(uiState('my-team').layoutPreview));
- window.LaminaCareer.render(root,{league,valid,load:()=>request('/api/pilot/career/'+encodeURIComponent(league)),sprite:name=>icon('taken',name)});
+ const content=el('div');root.append(content);appendDiscoveryMark(root,'career');
+ window.LaminaCareer.render(content,{league,valid,load:()=>request('/api/pilot/career/'+encodeURIComponent(league)),sprite:name=>icon('taken',name)});
 }
 function renderSeasonHistory(root){
  const league=s.leagueId,scope=currentScope(),valid=()=>root.isConnected&&s.leagueId===league&&scope===currentScope()&&s.view==='season';
@@ -1007,7 +1001,7 @@ function renderSeasonHistory(root){
 function renderSeasonPage(root,data){
  root.append(heading('Season',seasonText()));
  pageTabs(root,[['fixtures','Fixtures & results'],['standings','Ladder'],...(data.finals?.visible===true?[['finals','Finals']]:[]),['pickem','Pick’em'],['history','History']],s.subview,(body,tab)=>{
-   if(tab==='fixtures')renderSeason(body,data);
+   if(tab==='fixtures'){renderSeason(body,data);appendDiscoveryMark(body,'fixtures');}
    else if(tab==='finals')renderFinals(body,data.finals,false);
    else if(tab==='pickem')renderPickem(body,data);
    else if(tab==='history')renderSeasonHistory(body);
@@ -1155,13 +1149,13 @@ function franchiseCard(t,onClick){
 }
 function renderTeamsNavigation(root,active){
  const bar=el('nav','section-tabs teams-route-tabs');bar.setAttribute('aria-label','Teams sections');
- for(const [view,label] of [['rosters','Rosters'],['free-agency','Free Agency'],['trades','Transactions'],['social','Social hub']]){
+ for(const [view,label] of [['rosters','Rosters'],['free-agency','Free Agency'],['trades','Transactions']]){
   const b=btn(label,()=>setView(view),'section-tab');b.setAttribute('aria-pressed',String(active===view));if(active===view)b.setAttribute('aria-current','page');bar.append(b);
  }
  root.append(bar);
 }
 function renderSocialHub(root,data){
- root.append(heading('Social hub','League profiles and public collections'));
+ root.append(heading('Social hub','League profiles and public collections'));appendDiscoveryMark(root,'social');
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','The social gallery reflects your real league account.');return;}
  const scope=currentScope(),league=s.leagueId,valid=()=>root.isConnected&&currentScope()===scope&&s.view==='social'&&discoveryAllowed();
  const mine=data.profiles.find(p=>p.own),toolbar=el('div','social-toolbar'),search=el('input','roster-search'),status=el('p','small muted');status.setAttribute('role','status');

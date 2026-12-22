@@ -1,4 +1,6 @@
 import {originEligible,originEligibilitySql} from './lamina-origin-cipher.mjs';
+import {spiritPuzzle,SPIRIT_PLACES,publicBoard,validAnswer,archiveState,casebook,linkRecord} from './lamina-spirit-puzzles.mjs';
+export {spiritPuzzle,SPIRIT_PLACES} from './lamina-spirit-puzzles.mjs';
 
 export const SPIRIT_ID='covenant-of-spirit-v2';
 export const SPIRIT_THEME='threefold-spirit';
@@ -54,7 +56,7 @@ async function draftAnchors(db,u){
  }catch(e){if(noDraft(e))return null;throw e;}
 }
 const catalogueAnchors=()=>shuffle(catalogue).slice(0,3).map(([number,name])=>({source:'catalogue',name,number}));
-const makeSnapshot=anchors=>({anchors:anchors.map(a=>({...a,letter:1+randInt(normalize(a.name).length)})),offset:1+randInt(8)});
+const makeSnapshot=anchors=>({storyVersion:3,anchors:anchors.map(a=>({...a,letter:1+randInt(normalize(a.name).length)})),offset:1+randInt(8)});
 async function snapshot(db,u){return makeSnapshot(await draftAnchors(db,u)||catalogueAnchors());}
 const rowFor=(db,u)=>first(db,'SELECT stage,snapshot,created_at,updated_at FROM lamina_spirit_quests WHERE user_id=? AND version=2',u);
 function parseSnapshot(row){
@@ -62,87 +64,32 @@ function parseSnapshot(row){
  if(!Array.isArray(s.anchors)||s.anchors.length!==3||!Number.isInteger(s.offset)||s.offset<1||s.offset>8||s.anchors.some(a=>!cleanName(a.name)||!Number.isSafeInteger(a.number)||a.number<1||!['draft','catalogue'].includes(a.source)||!Number.isInteger(a.letter)||a.letter<1||a.letter>normalize(a.name).length))throw Error('Invalid covenant snapshot');
  return s;
 }
-// The canonical lore below is paraphrased from the official Pokédex and
-// Brilliant Diamond/Shining Pearl story, with the Lamina archival fiction
-// inspired by Sinnoh's myths. No copied game dialogue, maps, or puzzles.
-// https://diamondpearl.pokemon.com/en-au/story/
-// https://www.pokemon.com/us/pokedex/uxie
-// https://www.pokemon.com/us/pokedex/0481
-// https://bulbapedia.bulbagarden.net/wiki/Lake_guardians
-const guardian=[
- {name:'Uxie',lake:'Acuity',trial:'Knowledge'},
- {name:'Mesprit',lake:'Verity',trial:'Emotion'},
- {name:'Azelf',lake:'Valor',trial:'Willpower'}
-];
-const waypoints=Object.freeze([
- ['history','An old season has ended, but its records have not forgotten. Look where the league keeps its past.'],
- ['stats','Memory fades; evidence remains. Seek the place where battles are measured.'],
- ['rosters','One of three remembered companions waits among the franchises.'],
- ['team','The first seal will only recognise the coach who looks inward. Return to your own roster.'],
- ['free-agency','A spirit wanders beyond the teams, among Pokémon still without a home.'],
- ['home','After the match, the league gathers beneath the same roof. Return to its beginning.'],
- ['rosters','Find the reflection of a companion among the assembled teams.'],
- ['history','The archive remembers victories and defeats alike. Look among the seasons that have passed.'],
- ['stats','Resolve is tested in battle. Follow the evidence left behind by those contests.'],
- ['free-agency','There are many paths for a Pokémon not yet chosen. Seek the unassigned.'],
- ['team','Your final companion waits close to home, among the traces of your own team.'],
- ['rosters','The third seal is not claimed alone. Look where rival franchises stand together.'],
- ['home','Return to the place from which every journey begins. The three reflections will meet there.']
-]);
-export const SPIRIT_PLACES=Object.freeze([...new Set(waypoints.map(x=>x[0]))]);
-const choice=(title,story,hint,answer,options,lesson)=>({title,story,hint,answer,options,kind:'choice',lesson});
-const order=(title,story,hint,options,answer,lesson)=>({title,story,hint,answer:answer.join('|'),options,kind:'order',lesson});
-const textPuzzle=(title,story,hint,answer,lesson)=>({title,story,hint,answer,kind:'text',lesson});
-function companion(s,i){
- const a=s.anchors[i],g=guardian[i],records=s.anchors.filter(x=>x.source===a.source).sort((x,y)=>x.number-y.number);
- const source=a.source==='draft'?'The archive froze your published '+a.league+' / '+a.season+' record for '+a.franchise+'. A trade or roster change cannot erase that memory.':'No complete personal draft survives here. Three catalogue records have been preserved in its place.';
- const options=records.map(x=>({label:'#'+x.number+' · '+x.name,value:x.name}));
- return choice('The remembered companion',source,'The '+g.lake+' inscription bears the number '+a.number+'. Select the companion whose preserved record matches the inscription.',a.name,options,'The '+g.trial.toLowerCase()+' trial has bound '+a.name+' to your story. The record is a memory, not a ranking.');
-}
-export function spiritPuzzle(s,stage){
- let q;
- switch(stage){
-  case 0:q=textPuzzle('The closed eyes','A damaged inscription describes a guardian whose awakening brought intelligence to humanity. Another account warns that meeting its gaze may strip away memories.','Research the Sinnoh guardian associated with knowledge and memory. Name it.','Uxie','Uxie is associated with wisdom and the danger of losing memory. Its lake is Acuity.');break;
-  case 1:q=choice('The unreliable chronicle','The archive has three accounts of the same duel. Uxie’s trial asks you to distinguish what was observed from what was assumed.','Which evidence could another coach independently verify?','replay',[{value:'rumour',label:'A spectator remembers an unlikely critical hit.'},{value:'replay',label:'A preserved replay records the actual turn.'},{value:'prediction',label:'A prediction says which move should have happened.'}],'Sinnoh tradition links Uxie to the gift of intelligence. In Lamina, that gift becomes evidence other people can examine, not certainty alone.');break;
-  case 2:q=companion(s,0);break;
-  case 3:q=order('Seal of Acuity','Your companion’s memory returns. Three stone tablets remain, each describing a step in a reasoned investigation. Uxie will not accept a conclusion built before its evidence.','A conclusion must rest on tested alternatives. Alternatives cannot be tested until the record has been observed. Which order restores the tablets?',['Reach a conclusion','Compare the explanations','Observe the record'],['Observe the record','Compare the explanations','Reach a conclusion'],'The first seal honours the wisdom to question what you think you know.');break;
-  case 4:q=textPuzzle('The reflection that wandered','A figure seems to sleep beneath a lake, yet its spirit is said to drift over the water. Sinnoh links this guardian to the full range of human feeling.','Which guardian is associated with both joy and suffering?','Mesprit','Mesprit is the spirit of emotion, dwelling at Lake Verity; its lore treats sorrow and joy as part of the same experience.');break;
-  case 5:q=choice('The unspoken result','Two coaches finish a close battle. One celebrates; the other struggles with the loss. A historian wants to record the moment honestly.','Which account honours both perspectives without inventing either coach’s feelings?','both',[{value:'winner',label:'Record only the champion’s celebration.'},{value:'erase',label:'Erase the result to prevent disappointment.'},{value:'both',label:'Preserve the result and let each coach tell their own story.'}],'Mesprit’s legends describe its spirit travelling apart from its sleeping body, and connect it to both joy and sorrow. Its gift is the whole range of feeling, not just victory.');break;
-  case 6:q=companion(s,1);break;
-  case 7:q=order('Seal of Verity','Your companion’s reflection shows a bitter loss followed by an unexpected act of kindness. Three inscriptions describe how a rival becomes a fellow traveller.','The last inscription offers kindness, but only after listening. The first must acknowledge what happened, without guessing what the rival feels. Restore the tablets.',['Offer understanding','Acknowledge the loss','Listen without assumption'],['Acknowledge the loss','Listen without assumption','Offer understanding'],'Verity is earned by recognising others as people, even when competition is fierce.');break;
-  case 8:q=textPuzzle('The spirit that endures','The third inscription has weathered every storm. Sinnoh legend attributes humanity’s determination and resolve to a guardian of the third lake.','Name the guardian associated with willpower.','Azelf','Azelf is associated with determination and inhabits Lake Valor.');break;
-  case 9:q=choice('The difficult path','A coach’s preparation fails. The archived plan can be repaired, abandoned, or hidden. The guardian judges a response by its resolve rather than its outcome.','Choose the course that demonstrates determination while respecting the evidence.','adapt',[{value:'deny',label:'Pretend the plan was always perfect.'},{value:'adapt',label:'Review the failure, adapt the plan and try again.'},{value:'force',label:'Repeat the same failed action regardless of the result.'}],'Sinnoh’s traditions associate Azelf with humanity’s determination. The Lamina trial distinguishes persistence with purpose from stubborn repetition.');break;
-  case 10:q=companion(s,2);break;
-  case 11:q=order('Seal of Valor','A final set of tablets describes a promise kept after a setback. The path is not a straight line, but it must begin with intent and end with action.','A revised plan follows the obstacle, never precedes it. The promise must be formed before the obstacle is encountered and fulfilled after the revision. Restore the tablets.',['Carry it through','Revise the approach','Decide what matters','Face the obstacle'],['Decide what matters','Face the obstacle','Revise the approach','Carry it through'],'Valor is the decision to act thoughtfully in the face of difficulty.');break;
-  case 12:q=order('The convergence','Sinnoh’s creation traditions describe three beings emerging from a shared origin and bringing knowledge, emotion and willpower to the world. The three seals now hold the memories of '+s.anchors.map(a=>a.name).join(', ')+'. Lamina asks you to join their meaning, not their power.','Place the guardians in the order of the trials you completed: wisdom, empathy, resolve.',['Azelf','Uxie','Mesprit'],['Uxie','Mesprit','Azelf'],'The three gifts are stronger together. Your Covenant is a reminder that knowledge, feeling and resolve belong in every journey.');break;
-  default:throw Error('Invalid covenant stage');
- }
- return {...q,place:waypoints[stage][0],locationHint:waypoints[stage][1]};
-}
+const trials=['Knowledge','Emotion','Willpower','Convergence'];
 function privateState(row){
  const s=parseSnapshot(row),stage=Number(row.stage);
  if(stage>=13)return {completed:true,anchors:s.anchors.map(a=>a.name),lesson:spiritPuzzle(s,12).lesson};
- const q=spiritPuzzle(s,stage),found=s.foundStage===stage;
- return {started:true,stage,total:13,trial:stage===12?'Convergence':guardian[Math.floor(stage/4)].trial,found,locationHint:q.locationHint,
-  ...(stage>0?{lesson:spiritPuzzle(s,stage-1).lesson}:{}),...(found?{title:q.title,story:q.story,hint:q.hint,kind:q.kind,options:q.options}:{}),
+ const q=spiritPuzzle(s,stage),found=s.storyVersion===3&&s.foundStage===stage;
+ return {started:true,stage,total:13,trial:trials[Math.floor(stage/4)],found,locationHint:q.locationHint,
+  ...(stage>0?{lesson:spiritPuzzle(s,stage-1).lesson}:{}),casebook:casebook(s,stage),...(found?publicBoard(q):{}),
   anchors:s.anchors.slice(0,Math.floor(stage/4)).map(a=>a.name)};
 }
 export async function spiritMarker(db,u){
  try{
   const row=await rowFor(db,u);
-  if(!row||row.stage>=13||parseSnapshot(row).foundStage===row.stage||!await originEligible(db,u))return null;
-  return {place:spiritPuzzle(parseSnapshot(row),row.stage).place,stage:row.stage};
+  if(!row||row.stage>=13||!await originEligible(db,u))return null;
+  return archiveState(parseSnapshot(row),row.stage);
  }catch(e){if(unavailable(e))return null;throw e;}
 }
 export async function locateSpirit(db,u,p,now){
- if(!Number.isInteger(p?.stage)||p.stage<0||p.stage>12||!SPIRIT_PLACES.includes(p.place))return res(400,{error:'Invalid covenant trace'});
+ if(!Number.isInteger(p?.stage)||p.stage<0||p.stage>12||!SPIRIT_PLACES.includes(p.place)||typeof p.record!=='string'||typeof p.proof!=='string')return res(400,{error:'Select a record and attach recovered evidence.'});
  try{
   const row=await rowFor(db,u);
   if(!row||row.stage!==p.stage||!await originEligible(db,u))return res(409,{error:'The trace has changed. Refresh your collection.'});
-  const s=parseSnapshot(row);
-  if(spiritPuzzle(s,row.stage).place!==p.place)return res(409,{error:'No covenant trace here yet.'});
-  const [,read]=await db.batch([db.prepare(`UPDATE lamina_spirit_quests SET snapshot=json_set(snapshot,'$.foundStage',?),updated_at=? WHERE user_id=? AND version=2 AND stage=? AND ${originEligibilitySql}`).bind(row.stage,now,u,row.stage,u,u),db.prepare('SELECT stage,snapshot FROM lamina_spirit_quests WHERE user_id=? AND version=2').bind(u)]);
-  const saved=read.results?.[0];if(saved?.stage!==p.stage||parseSnapshot(saved).foundStage!==p.stage)return res(409,{error:'The trace could not be verified.'});
+  const s=parseSnapshot(row),next=linkRecord(s,row.stage,p);
+  if(!next)return res(422,{error:'These impressions cannot be linked.'});
+  const serialized=JSON.stringify(next);
+  const [,read]=await db.batch([db.prepare(`UPDATE lamina_spirit_quests SET snapshot=?,updated_at=? WHERE user_id=? AND version=2 AND stage=? AND snapshot=? AND ${originEligibilitySql}`).bind(serialized,now,u,row.stage,row.snapshot,u,u),db.prepare('SELECT stage,snapshot FROM lamina_spirit_quests WHERE user_id=? AND version=2').bind(u)]);
+  const saved=read.results?.[0];if(saved?.stage!==p.stage||saved.snapshot!==serialized)return res(409,{error:'The record changed. Reopen the archive and retry.'});
   return res(200,{saved:true,state:privateState(saved)});
  }catch(e){if(unavailable(e))return res(503,{error:'Covenant storage is unavailable.'});throw e;}
 }
@@ -164,29 +111,30 @@ export async function startSpirit(db,u,now){
  }catch(e){if(unavailable(e))return res(503,{error:'Covenant storage is unavailable. Contact a site administrator.'});throw e;}
 }
 export async function answerSpirit(db,u,p,now){
- if(!Number.isInteger(p?.stage)||p.stage<0||p.stage>12||!normalize(p.answer))return res(400,{error:'Invalid covenant response'});
+ if(!Number.isInteger(p?.stage)||p.stage<0||p.stage>12||!p.answer||typeof p.answer!=='object'||Array.isArray(p.answer))return res(400,{error:'Commit the complete inscription.'});
  try{
   const row=await rowFor(db,u);
   if(!row)return res(409,{error:'Begin the covenant first.'});
   if(row.stage===13&&await first(db,'SELECT 1 AS owned FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?',u,SPIRIT_ID))return res(200,{saved:true,completed:true,alreadyOwned:true});
   if(!await originEligible(db,u))return res(409,{error:'The covenant remains sealed.'});
   if(row.stage!==p.stage)return res(409,{error:'The covenant has changed. Refresh your collection.'});
-  const frozen=parseSnapshot(row);if(frozen.foundStage!==p.stage)return res(409,{error:'Find this trace before answering.'});
+  const frozen=parseSnapshot(row);if(frozen.storyVersion!==3||frozen.foundStage!==p.stage)return res(409,{error:'Find this trace before answering.'});
   const limit=await first(db,`INSERT INTO lamina_discovery_attempts(user_id,discovery_id,hour,attempts) VALUES(?,?,?,1)
    ON CONFLICT(user_id,discovery_id) DO UPDATE SET hour=excluded.hour,attempts=CASE WHEN hour=excluded.hour THEN attempts+1 ELSE 1 END
-   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,SPIRIT_ID+':story:'+p.stage,Math.floor(now/300000));
+   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,SPIRIT_ID+':unwritten:'+p.stage,Math.floor(now/300000));
   if(!limit){const minutes=Math.ceil((300000-now%300000)/60000);return res(429,{error:'Too many attempts at this trace. Try again in '+minutes+' minute'+(minutes===1?'':'s')+'.'});}
-  const puzzle=spiritPuzzle(frozen,p.stage);
-  if(normalize(p.answer)!==normalize(puzzle.answer))return res(422,{error:'The inscription does not align. Check the clue.'});
+  if(!validAnswer(frozen,p.stage,p.answer))return res(422,{error:'The reconstruction does not align.'});
   const next=p.stage+1,claim=next===13?SPIRIT_ID:next%4===0?SPIRIT_SEALS[next/4-1]:null;
-  const commands=[db.prepare(`UPDATE lamina_spirit_quests SET stage=?,updated_at=? WHERE user_id=? AND version=2 AND stage=? AND ${originEligibilitySql}`).bind(next,now,u,p.stage,u,u)];
+  const advanced={...frozen};delete advanced.foundStage;delete advanced.linkStage;delete advanced.linkParts;
+  const serialized=JSON.stringify(advanced);
+  const commands=[db.prepare(`UPDATE lamina_spirit_quests SET stage=?,snapshot=?,updated_at=? WHERE user_id=? AND version=2 AND stage=? AND snapshot=? AND ${originEligibilitySql}`).bind(next,serialized,now,u,p.stage,row.snapshot,u,u)];
   if(claim)commands.push(db.prepare(`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM lamina_spirit_quests WHERE user_id=? AND version=2 AND stage>=?)`).bind(u,claim,now,u,next));
   commands.push(db.prepare('SELECT stage FROM lamina_spirit_quests WHERE user_id=? AND version=2').bind(u));
   if(claim)commands.push(db.prepare('SELECT claimed_at FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?').bind(u,claim));
   const results=await db.batch(commands),read=results[claim?results.length-2:results.length-1];
   if(Number(read.results?.[0]?.stage)<next||!read.results?.length||(claim&&!results.at(-1).results?.length))return res(409,{error:'The inscription could not be verified. Refresh and retry.'});
-  return res(200,{saved:true,completed:next===13,state:privateState({stage:next,snapshot:row.snapshot}),...(claim?{seal:claim}:{})});
+  return res(200,{saved:true,completed:next===13,state:privateState({stage:next,snapshot:serialized}),...(claim?{seal:claim}:{})});
  }catch(e){if(unavailable(e))return res(503,{error:'Covenant storage is unavailable.'});throw e;}
 }
 // Admin-only sandbox: no real quest, claim, attempt or preference writes.
@@ -194,25 +142,25 @@ const testDraft=Object.freeze([
  {number:2,name:'Milotic'}, {number:17,name:'Lucario'}, {number:29,name:'Dragapult'}
 ].map(a=>({...a,source:'draft',league:'Example league',season:'Example season',franchise:'Example franchise'})));
 export function spiritPreview(p){
+ const session=(s,stage,extra={})=>res(200,{simulation:true,snapshot:s,state:privateState({snapshot:JSON.stringify(s),stage}),archive:archiveState(s,stage),...extra});
  if(p.action==='spirit-preview-start'){
   if(!['draft','catalogue'].includes(p.mode))return res(400,{error:'Choose a test scenario'});
   const s=makeSnapshot(p.mode==='draft'?shuffle(testDraft):catalogueAnchors());
-  return res(200,{simulation:true,snapshot:s,state:privateState({snapshot:JSON.stringify(s),stage:0}),place:spiritPuzzle(s,0).place,sampleDraft:p.mode==='draft'?testDraft.map(({number,name})=>({number,name})):null});
+  return session(s,0,{sampleDraft:p.mode==='draft'?testDraft.map(({number,name})=>({number,name})):null});
  }
  if(!['spirit-preview-locate','spirit-preview-answer','spirit-preview-skip'].includes(p.action)||!Number.isInteger(p.stage)||p.stage<0||p.stage>12)return res(400,{error:'Invalid simulation stage'});
  let s;try{s=parseSnapshot({snapshot:JSON.stringify(p.snapshot)});}catch{return res(400,{error:'Invalid simulation snapshot'});}
- const rule=spiritPuzzle(s,p.stage);
  if(p.action==='spirit-preview-locate'){
-  if(p.place!==rule.place)return res(409,{error:'No covenant trace here yet.'});
-  s.foundStage=p.stage;return res(200,{simulation:true,snapshot:s,state:privateState({snapshot:JSON.stringify(s),stage:p.stage}),place:null});
+  const next=linkRecord(s,p.stage,p);if(!next)return res(422,{error:'These impressions cannot be linked.'});
+  return session(next,p.stage);
  }
  if(p.action==='spirit-preview-answer'){
-  if(s.foundStage!==p.stage)return res(409,{error:'Find the trace first.'});
-  if(normalize(p.answer)!==normalize(rule.answer))return res(422,{error:'The inscription does not align. Check the clue.'});
+  if(s.storyVersion!==3||s.foundStage!==p.stage)return res(409,{error:'Link the record first.'});
+  if(!validAnswer(s,p.stage,p.answer))return res(422,{error:'The reconstruction does not align.'});
  }
  const next=p.stage+1,claim=next===13?SPIRIT_ID:next%4===0?SPIRIT_SEALS[next/4-1]:null;
- delete s.foundStage;
- return res(200,{simulation:true,snapshot:s,state:privateState({snapshot:JSON.stringify(s),stage:next}),place:next<13?spiritPuzzle(s,next).place:null,...(claim?{reward:SPIRIT_REWARDS[claim]}:{})});
+ delete s.foundStage;delete s.linkStage;delete s.linkParts;
+ return session(s,next,claim?{reward:SPIRIT_REWARDS[claim]}:{});
 }
 export async function spiritAdminStatus(db,u){
  let ready=false;try{await first(db,'SELECT stage FROM lamina_spirit_quests WHERE user_id=? AND version=2',u);ready=true;}catch(e){if(!unavailable(e))throw e;}

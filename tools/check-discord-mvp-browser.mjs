@@ -126,7 +126,7 @@ window.fetch=async(url,opts)=>{calls++;const p=JSON.parse(opts.body);return Resp
  const brand=document.querySelector('.header-inner .brand').getBoundingClientRect(),nav=admin.getBoundingClientRect(),search=$('workspaceSearch').getBoundingClientRect();
  if(innerWidth>1210){check(Math.abs((brand.top+brand.bottom)-(nav.top+nav.bottom))<10&&Math.abs((search.top+search.bottom)-(nav.top+nav.bottom))<10,'wide header is one aligned row');}
  if(innerWidth>780&&innerWidth<=1210){check(nav.top>brand.bottom,'tablet navigation is intentionally stacked');}
- if(mobile){const buttons=[...document.querySelectorAll('.mobile-dock button:not([hidden])')];check(buttons.length===6&&buttons.every(b=>visible(b)&&b.getBoundingClientRect().width>=42),'six mobile destinations fit');}
+ if(mobile){const buttons=[...document.querySelectorAll('.mobile-dock button:not([hidden])')];check(buttons.length===8&&buttons.every(b=>visible(b)&&b.getBoundingClientRect().width>=44)&&buttons.some(b=>b.dataset.mobileView==='home')&&buttons.some(b=>b.dataset.mobileView==='social'),'eight mobile destinations are accessible with usable touch targets');}
  s.userPreview=true;updateAdminNav();renderShell();check(admin.hidden&&dockAdmin.hidden,'preview hides privileged destinations');
  s.userPreview=false;updateAdminNav();renderShell();
  showDiscoveryEventPreview({title:'The Visitor',preview:{steps:[{title:'A visitor’s trace',location:'My Team → Discoveries',hint:'First clue'},{title:'The visitor’s message',location:'Season → History',hint:'Final clue',challenge:true}],reward:{name:'Visitor’s calling card',description:'A calling card',mark:'visitor'}}});

@@ -21,9 +21,10 @@ export async function handleDiscoveries(request,env,ctx,getSession){
    if(!admin&&new URL(request.url).searchParams.get('view')==='marks')return reply(200,await discoveryMarkState(db,u.id));
    return reply(200,await discoveryState(db,u.id,{admin}));
   }
-  if(Number(request.headers.get('content-length')||0)>1024)return reply(400,{error:'Request too large'});
-  const text=await request.text();if(text.length>1024)return reply(400,{error:'Request too large'});
+  if(Number(request.headers.get('content-length')||0)>8192)return reply(400,{error:'Request too large'});
+  const text=await request.text();if(text.length>8192)return reply(400,{error:'Request too large'});
   let p;try{p=JSON.parse(text);}catch{return reply(400,{error:'Invalid request'});}
+  if(text.length>1024&&!(typeof p?.action==='string'&&p.action.startsWith('spirit-')))return reply(400,{error:'Request too large'});
   if(admin&&p?.action==='spirit-preview-status')return reply(200,{...await spiritAdminStatus(db,u.id),canGrant:access.isSuperAdmin});
   if(admin&&['spirit-preview-start','spirit-preview-locate','spirit-preview-answer','spirit-preview-skip'].includes(p?.action)){const r=spiritPreview(p);return reply(r.status,r.body);}
   if(admin&&p?.action==='spirit-admin-grant'){if(!access.isSuperAdmin)return reply(403,{error:'Super administrator required'});const r=await changeSpiritAdminGrant(db,u.id,p);return reply(r.status,r.body);}

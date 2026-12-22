@@ -194,14 +194,14 @@ const server=createServer(async(req,res)=>{
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot');
     const desktop=[...document.querySelectorAll('.nav-inner [data-view]')],mobile=[...document.querySelectorAll('.mobile-dock [data-mobile-view]')];
-    const expect='my-team,season,rosters,stats,prep,admin';
+    const expect='home,my-team,season,rosters,stats,prep,social,admin';
     if(desktop.map(b=>b.dataset.view).join(',')!==expect||mobile.map(b=>b.dataset.mobileView).join(',')!==expect)throw Error('Primary navigation order changed');
     const active=innerWidth<=780?mobile:desktop;
     if(stage===0&&root.dataset.view==='rosters'&&root.querySelector('.teams-route-tabs')){
      if(!desktop.at(-1).hidden||!mobile.at(-1).hidden)throw Error('Ordinary member sees League Admin destination');
      if(active.find(b=>b.hasAttribute('aria-current'))?.textContent.trim()!=='Teams')throw Error('Teams selection not reflected in primary nav');
      const tabs=[...root.querySelectorAll('.teams-route-tabs button')];
-     if(tabs.map(b=>b.textContent).join(',')!=='Rosters,Free Agency,Transactions,Social hub')throw Error('Incomplete Teams routes');
+     if(tabs.map(b=>b.textContent).join(',')!=='Rosters,Free Agency,Transactions')throw Error('Incomplete Teams routes');
      const h=tabs.map(b=>Math.round(b.getBoundingClientRect().height));if(new Set(h).size!==1||h[0]<43)throw Error('Inconsistent Teams tab geometry');
      if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Roster page overflows viewport');
      const menu=document.getElementById('mobileMore');if(!menu.getBoundingClientRect().height)throw Error('Workspace menu inaccessible');
@@ -388,3 +388,4 @@ try{
  for(const size of ['1440,900','360,800','390,844','430,932'])await run('prep',size,['data-prep-replacement-smoke="passed"'],'prep-replacement');
  for(const size of ['1440,900','390,844']){worksheetFixture.reset();await run('prep',size,['data-analytics-worksheet-smoke="passed"'],'worksheet');}
 }finally{server.closeAllConnections();await new Promise(r=>server.close(r));worksheetFixture.close();}
+

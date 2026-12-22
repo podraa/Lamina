@@ -46,7 +46,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const p=el('div');root.append(p);renderDiscoveries(p);await wait();
   check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');check(p.textContent.includes('Current trace')&&p.textContent.includes('Time-limited traces'),'permanent and timed clues should be separated');
   check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
-  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');check(empty.textContent.includes('spectrum of honours')&&!empty.textContent.includes('Trial of the Lake Guardians'),'locked puzzle should only hint at its existence');empty.remove();
+  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');check(!empty.textContent.includes('spectrum of honours')&&!empty.textContent.includes('Trial of the Lake Guardians')&&!empty.textContent.includes('Begin the covenant'),'locked puzzle must be hidden until eligible');empty.remove();
   const cipher=el('div');root.append(cipher);archive={ready:true,collection:[],originCipher:{stage:1,total:4,title:'Sample reflection',hint:'A sample cipher clue.'}};renderDiscoveries(cipher);await wait();check(cipher.textContent.includes('Trial of the Lake Guardians · 2 / 4')&&cipher.querySelector('.archive-answer input'),'eligible cipher clue missing');cipher.remove();
   const ordered=el('div');root.append(ordered);archive={ready:true,collection:[],originCipher:{stage:1,total:4,title:'Example legacy clue',hint:'Resume the current trial.'},spirit:{available:true,started:false}};renderDiscoveries(ordered);await wait();check(ordered.querySelectorAll('.archive-answer input').length===1&&!ordered.textContent.includes('Begin the covenant'),'finish current permanent quest before showing another');ordered.remove();
   const reward=el('div');root.append(reward);archive={ready:true,collection:[{id:'origin-cipher',name:'Covenant of the Lakes',mark:'origin',kind:'artifact',description:'The three lake seals, united.',claimedAt:'2026-12-21T00:00:00Z'}]};renderDiscoveries(reward);await wait();
@@ -65,22 +65,24 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const img=pub.querySelector('.spirit-crest');check(img.complete&&img.naturalWidth>0,'crest image missing');
  }else if(screen==='spirit-admin'){
   const p=group('Covenant administration');let granted=false,changes=0,answers=0;window.confirm=()=>true;
-  const state=(stage,found=false)=>({started:true,stage,total:13,trial:'Knowledge',locationHint:'Look where old seasons are kept.',found,...(found?{title:'Example inscription',story:'A memory was preserved.',hint:'A test clue.',kind:'text'}:{})});
+  const state=(stage,found=false)=>({started:true,stage,total:13,trial:'Knowledge',locationHint:'Look where old seasons are kept.',found,...(found?{title:'Example inscription',story:'A memory was preserved.',rules:'Restore the example record.',kind:'board',fields:[{id:'answer',label:'Restored record',type:'select',options:[{value:'wrong',label:'Wrong'},{value:'correct',label:'Correct'}]}]}:{})});
+  const reg={stage:0,proofs:[{id:'opening',title:'Opening'}],casebook:[{id:'opening',title:'Opening',text:'Example evidence'}],records:Object.fromEntries(['home','rosters','history'].map(place=>[place,[{id:place+'-1',title:'Example record',mark:'Example marks'}]]))};
   spiritUI.renderAdmin(p,{allowed:()=>true,onGrantChanged:async()=>{changes++},call:async x=>{
    if(x.action==='spirit-preview-status')return {migrationReady:true,eligible:false,earned:false,canGrant:true,adminGrant:granted};
-   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),place:'history',sampleDraft:x.mode==='draft'?[{number:2,name:'Milotic'}]:null};
-   if(x.action==='spirit-preview-locate')return {simulation:true,snapshot:{test:true,found:true},state:state(x.stage,true),place:null};
-   if(x.action==='spirit-preview-answer'){answers++;if(x.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1),place:'stats'};}
-   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1),place:'rosters'};
+   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),archive:reg};
+   if(x.action==='spirit-preview-locate'){if(x.place!=='history'||x.record!=='history-1'||x.proof!=='opening')throw Error('These impressions cannot be linked.');return {simulation:true,snapshot:{test:true,found:true},state:state(x.stage,true),archive:null};}
+   if(x.action==='spirit-preview-answer'){answers++;if(x.answer.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1),archive:reg};}
+   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1),archive:reg};
    if(x.action==='spirit-admin-grant'){granted=x.enabled;return {saved:true,adminGrant:granted};}
   }});
   const byText=t=>[...p.querySelectorAll('button')].find(b=>b.textContent===t);
   await wait();check(p.textContent.includes('Covenant migration detected')&&p.textContent.includes('not yet eligible'),'migration and eligibility checks missing');
-  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('1 / 13')&&!p.querySelector('.spirit-hunt-mark')&&!p.querySelector('.spirit-story-form'),'puzzle revealed before finding marker');
-  byText('Rosters').click();await wait();check(p.textContent.includes('Example draft record')&&!p.querySelector('.spirit-hunt-mark'),'wrong location revealed marker');
-  byText('Season history').click();await wait();check(p.querySelector('.spirit-hunt-mark'),'correct location missing sigil');p.querySelector('.spirit-hunt-mark').click();await wait();
-  let input=p.querySelector('input[aria-label="Simulation answer"]');check(input,'puzzle not revealed after finding sigil');input.value='wrong';input.dispatchEvent(new Event('input'));p.querySelector('form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
-  input.value='correct';input.dispatchEvent(new Event('input'));p.querySelector('form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13')&&!p.querySelector('.spirit-story-form'),'correct answer did not return to exploration');
+  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('1 / 13')&&p.querySelector('.spirit-record-register')&&!p.querySelector('.spirit-story-puzzle'),'puzzle revealed before linking');
+  const attach=()=>{p.querySelector('.spirit-record-item input').click();const proof=p.querySelector('select[aria-label="Recovered evidence"]');proof.value='opening';proof.dispatchEvent(new Event('change',{bubbles:true}));p.querySelector('.spirit-record-register form').requestSubmit();};
+  byText('Rosters').click();await wait();attach();await wait();check(p.textContent.includes('cannot be linked')&&!p.querySelector('.spirit-story-puzzle'),'wrong record revealed puzzle');
+  byText('Season history').click();await wait();attach();await wait();
+  let input=p.querySelector('select[aria-label="Restored record"]');check(input,'puzzle not revealed after linking');input.value='wrong';input.dispatchEvent(new Event('change'));p.querySelector('.spirit-story-puzzle form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
+  input.value='correct';input.dispatchEvent(new Event('change'));p.querySelector('.spirit-story-puzzle form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13')&&!p.querySelector('.spirit-story-puzzle'),'correct answer did not return to exploration');
   byText('Skip this stage (test only)').click();await wait();check(p.textContent.includes('3 / 13'),'skip failed');
   const orderPane=el('section');root.append(orderPane);let orderedAnswer='';
   orderPane.append(spiritUI.puzzlePanel({found:true,stage:3,total:13,trial:'Knowledge',title:'Order example',story:'Restore the memory.',hint:'Choose second then first.',kind:'order',options:['First','Second']},{valid:()=>true,submit:async a=>{orderedAnswer=a;return {};},onSolved:()=>{}}));
