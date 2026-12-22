@@ -4,6 +4,8 @@ export {spiritPuzzle,SPIRIT_PLACES} from './lamina-spirit-puzzles.mjs';
 
 export const SPIRIT_ID='covenant-of-spirit-v2';
 export const SPIRIT_THEME='threefold-spirit';
+export const SPIRIT_THEMES=Object.freeze([SPIRIT_THEME,'threefold-spirit-amethyst','threefold-spirit-jade']);
+export const isSpiritTheme=id=>SPIRIT_THEMES.includes(id);
 // Distinct from earned claims: never listed in the museum or achievement ledger.
 export const SPIRIT_ADMIN_GRANT='spirit-admin-cosmetics';
 export const SPIRIT_SEALS=Object.freeze(['spirit-acuity','spirit-verity','spirit-valor']);
@@ -189,7 +191,9 @@ export async function spiritOwnership(db,u){
 export async function ownSpiritAnchors(db,u){try{const row=await rowFor(db,u);return row?.stage===13?parseSnapshot(row).anchors.map(a=>a.name):null;}catch(e){if(unavailable(e))return null;throw e;}}
 export function spiritAppearance(p,owned){
  const unlocked=owned.final||owned.adminGrant===true;
- return {unlocked,titles:owned.titles,title:owned.titles.includes(p.spiritTitle)?p.spiritTitle:null,crest:unlocked&&p.spiritCrest===true,banner:unlocked&&p.spiritBanner===true,shareAnchors:owned.final&&p.spiritShareAnchors===true,...(owned.adminGrant&&!owned.final?{adminGranted:true}:{})};
+ const themeChoice=owned.final&&isSpiritTheme(p.spiritThemeChoice)?p.spiritThemeChoice:null;
+ const allowedThemes=owned.final?(themeChoice?[themeChoice]:[]):owned.adminGrant?[...SPIRIT_THEMES]:[];
+ return {unlocked,themeChoice,themeChoiceRequired:owned.final&&!themeChoice,allowedThemes,titles:owned.titles,title:owned.titles.includes(p.spiritTitle)?p.spiritTitle:null,crest:unlocked&&p.spiritCrest===true,banner:unlocked&&p.spiritBanner===true,shareAnchors:owned.final&&p.spiritShareAnchors===true,...(owned.adminGrant&&!owned.final?{adminGranted:true}:{})};
 }
 export async function publicSpiritCosmetics(db,league,participants){
  if(!participants.length)return [];
