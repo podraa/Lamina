@@ -204,3 +204,51 @@ body[data-spirit-theme="true"] .mobile-dock{background:#101b2bf5;border-top:1px 
  body[data-spirit-theme="true"] .view-content>.view-header::after,body[data-spirit-theme="true"] #viewRoot>.view-header::after{left:16px}
  body[data-spirit-theme="true"] .site-header .brand{letter-spacing:.04em}
 }
+
+/* League profile and cabinet */
+.social-profile-card{cursor:pointer;border-top:2px solid var(--profile-accent,var(--border))}
+[data-accent=slate]{--profile-accent:#8191a6}[data-accent=gold]{--profile-accent:#d4ad63}[data-accent=blue]{--profile-accent:#77aee8}[data-accent=green]{--profile-accent:#78b49a}[data-accent=rose]{--profile-accent:#db91a1}[data-accent=violet]{--profile-accent:#ac97de}
+.social-profile-open{align-self:flex-start;margin-top:auto}.social-profile-dialog{max-width:780px;width:min(94vw,780px)}
+.coach-profile-hero{border:1px solid var(--profile-accent);border-radius:14px;overflow:hidden;background:var(--panel);box-shadow:inset 0 4px 0 var(--profile-accent);margin-bottom:16px}
+.coach-profile-identity{padding:24px;overflow-wrap:anywhere}.coach-profile-identity h2{margin:0 0 6px}.coach-profile-headline{color:var(--profile-accent);font-weight:600}.coach-profile-bio{white-space:pre-wrap;line-height:1.6;margin-top:12px}.coach-profile-form{display:grid;gap:12px;margin-bottom:16px}.coach-profile-form textarea{resize:vertical;width:100%}
+.profile-cabinets{display:grid;gap:16px}.profile-cabinet{padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.profile-cabinet h3{margin:0 0 12px}.profile-pin-grid,.profile-championship-grid,.profile-artifact-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr));gap:8px}.profile-pin,.profile-championship{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--border);border-radius:9px;overflow-wrap:anywhere}.profile-championship{border-color:#b68b4e}.profile-championship-icon{font-size:24px}.profile-artifact-icon{width:36px;height:36px;object-fit:contain}.social-champion-count{color:#e4bf7d;font-size:.8rem;font-weight:600}.museum-honours:empty{display:none}
+
+/* Fieldwork notes live inside content, not in a universal archive menu. */
+.covenant-field-note{margin:10px 0 6px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--panel);border-radius:4px;text-align:left;color:var(--text);min-width:0;overflow-wrap:anywhere}
+.covenant-field-note summary{font-size:.84rem;color:var(--accent);cursor:pointer;list-style:none}.covenant-field-note summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.covenant-field-note summary::-webkit-details-marker{display:none}.covenant-field-note-body{padding-top:9px;line-height:1.5}.covenant-field-note-body p{margin:5px 0 10px}.covenant-journal{padding:12px;margin-bottom:16px}.covenant-journal summary{cursor:pointer;color:var(--accent);font-weight:600}.covenant-journal p{line-height:1.5}.spirit-board-field>input{width:100%;min-width:0}
+
+/* The chosen covenant changes the atmosphere, not only its accent. */
+[data-spirit-variant=obsidian]{--cv-base:#10151e;--cv-panel:#1a2330;--cv-alt:#273445;--cv-border:#56677c;--cv-ink:#eef4fb;--cv-muted:#b1bed0;--cv-metal:#cbd8e8;--cv-secondary:#8abdf2;--cv-tint:#10151ee0;--cv-dark:#15202e;--cv-line:linear-gradient(90deg,transparent,#cbd8e8 25%,#8abdf2 50%,#cbd8e8 75%,transparent)}
+[data-spirit-variant=amethyst]{--cv-base:#1b1125;--cv-panel:#291c36;--cv-alt:#3b294a;--cv-border:#69527e;--cv-ink:#f6edf9;--cv-muted:#cebcd9;--cv-metal:#e7c4a0;--cv-secondary:#d09bf0;--cv-tint:#442859b8;--cv-dark:#281a35;--cv-line:linear-gradient(90deg,#d09bf0,#e7c4a0 50%,#d09bf0)}
+[data-spirit-variant=jade]{--cv-base:#0b211c;--cv-panel:#15312a;--cv-alt:#214438;--cv-border:#537866;--cv-ink:#f0f5e9;--cv-muted:#bad0c1;--cv-metal:#e7c77b;--cv-secondary:#86d5b4;--cv-tint:#114234b8;--cv-dark:#18271b;--cv-line:linear-gradient(90deg,#e7c77b 0 22%,#86d5b4 22% 78%,#e7c77b 78%)}
+body[data-spirit-variant]{--spirit-gold:var(--cv-metal);--spirit-pale:var(--cv-ink);--spirit-muted:var(--cv-muted);--spirit-rose:var(--cv-secondary);--spirit-blue:var(--cv-secondary);--spirit-slate:var(--cv-panel)}
+body[data-spirit-variant] .site-header,.spirit-preview-theme[data-spirit-variant] .spirit-preview-header{background-color:var(--cv-panel);background-image:linear-gradient(90deg,var(--cv-base),var(--cv-tint),var(--cv-base)),url('/assets/cosmetics/covenant/v2/lake.webp');border-color:var(--cv-metal);color:var(--cv-metal)}
+body[data-spirit-variant] .site-header::after{background:var(--cv-line)}
+body[data-spirit-variant] .site-header .brand{color:var(--cv-metal)}
+body[data-spirit-variant] .site-header .brand svg{filter:none}
+body[data-spirit-variant] .site-header .nav-inner button{color:var(--cv-muted)}
+body[data-spirit-variant] .site-header .nav-inner button[aria-current=page],body[data-spirit-variant] .mobile-dock button[aria-current=page],body[data-spirit-variant] .section-tab[aria-pressed=true],body[data-spirit-variant] .section-tab[aria-current=page]{color:var(--cv-metal);background:var(--cv-alt);border-color:var(--cv-metal);box-shadow:inset 0 -2px var(--cv-metal)}
+body[data-spirit-variant] .main-shell{background-color:var(--cv-base);background-image:linear-gradient(180deg,var(--cv-tint),var(--cv-base) 440px),url('/assets/cosmetics/covenant/v2/lake.webp')}
+body[data-spirit-variant] .view-content>.view-header,body[data-spirit-variant] #viewRoot>.view-header,.spirit-preview-theme[data-spirit-variant] .view-header{background-image:linear-gradient(90deg,var(--cv-base),var(--cv-tint)),url('/assets/cosmetics/covenant/v2/lake.webp');border-color:var(--cv-metal);box-shadow:inset 0 0 0 3px var(--cv-border),0 8px 24px #0004}
+body[data-spirit-variant] .view-content>.view-header::after,body[data-spirit-variant] #viewRoot>.view-header::after,.spirit-preview-theme[data-spirit-variant] .view-header::after{background:var(--cv-line)}
+body[data-spirit-variant=obsidian] .view-header{border-style:double;border-width:4px}
+body[data-spirit-variant=amethyst] .view-header{border-radius:16px 4px 16px 4px}
+body[data-spirit-variant=jade] .view-header{border-left-width:5px}
+body[data-spirit-variant] .panel,.spirit-preview-theme[data-spirit-variant] .panel{border-color:var(--cv-border);border-top-color:var(--cv-metal);background:var(--cv-panel)}
+body[data-spirit-variant] .metric,.spirit-preview-theme[data-spirit-variant] .metric{background:var(--cv-alt);border-color:var(--cv-border);border-bottom-color:var(--cv-metal);color:var(--cv-ink)}
+body[data-spirit-variant] .metric:nth-child(3n+2),body[data-spirit-variant] .metric:nth-child(3n+3),.spirit-preview-theme[data-spirit-variant] .metric:nth-child(3n+2),.spirit-preview-theme[data-spirit-variant] .metric:nth-child(3n+3){border-bottom-color:var(--cv-secondary)}
+body[data-spirit-variant] .primary-action{background:linear-gradient(180deg,var(--cv-metal),var(--cv-secondary));border-color:var(--cv-metal);color:var(--cv-dark)}
+body[data-spirit-variant] .small-button:hover,body[data-spirit-variant] .link-action:hover{border-color:var(--cv-metal);color:var(--cv-metal)}
+body[data-spirit-variant] .stat-dialog,body[data-spirit-variant] .stat-dialog-head,body[data-spirit-variant] .mobile-dock{border-color:var(--cv-metal)}
+body[data-spirit-variant] .mobile-dock{background:var(--cv-panel)}
+.spirit-preview-theme[data-spirit-variant]{--bg:var(--cv-base);--surface:var(--cv-panel);--surface-2:var(--cv-alt);--panel:var(--cv-panel);--ink:var(--cv-ink);--line:var(--cv-border);--muted:var(--cv-muted);--accent:var(--cv-metal);--spirit-pale:var(--cv-ink);--spirit-gold:var(--cv-metal);--spirit-muted:var(--cv-muted);background:var(--cv-base);color:var(--cv-ink)}
+.spirit-preview-theme[data-spirit-variant] .spirit-preview-tabs .selected{background:var(--cv-alt);color:var(--cv-metal);border-color:var(--cv-metal)}
+.spirit-theme-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:12px}
+.spirit-theme-choice{display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);padding:10px;border-radius:9px;min-width:0}.spirit-theme-choice p{flex:1;margin:0}
+.spirit-theme-sample{display:grid;gap:10px;padding:14px;min-height:132px;border:1px solid var(--cv-metal);border-radius:7px;color:var(--cv-ink);background:linear-gradient(130deg,var(--cv-base),var(--cv-tint)),url('/assets/cosmetics/covenant/v2/lake.webp') center/cover}
+.spirit-theme-sample strong{font-family:Georgia,serif;letter-spacing:.14em;color:var(--cv-metal);border-bottom:2px solid var(--cv-metal);padding-bottom:5px}
+.spirit-theme-sample-metric{font-size:.75rem;background:var(--cv-panel);border:1px solid var(--cv-border);border-left:3px solid var(--cv-secondary);padding:8px;border-radius:4px}
+[data-palette-id=threefold-spirit] .palette-nav{background:linear-gradient(90deg,#cbd8e8,#8abdf2)!important}
+[data-palette-id=threefold-spirit-amethyst] .palette-nav{background:linear-gradient(90deg,#e7c4a0,#d09bf0)!important}
+[data-palette-id=threefold-spirit-jade] .palette-nav{background:linear-gradient(90deg,#e7c77b,#86d5b4)!important}
+@media(max-width:780px){body[data-spirit-variant] .site-header{background-image:linear-gradient(90deg,var(--cv-base),var(--cv-tint),var(--cv-base)),url('/assets/cosmetics/covenant/v2/lake-mobile.webp')}}
