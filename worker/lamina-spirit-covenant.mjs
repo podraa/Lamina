@@ -70,7 +70,7 @@ function privateState(row){
  if(stage>=13)return {completed:true,anchors:s.anchors.map(a=>a.name),lesson:spiritPuzzle(s,12).lesson};
  const q=spiritPuzzle(s,stage),found=s.storyVersion===SPIRIT_STORY_VERSION&&s.foundStage===stage;
  return {started:true,stage,total:13,trial:trials[Math.floor(stage/4)],found,locationHint:q.locationHint,
-  ...(stage>0?{lesson:spiritPuzzle(s,stage-1).lesson}:{}),casebook:casebook(s,stage),...(found?publicBoard(q):{}),
+  ...(stage>0?{lesson:spiritPuzzle(s,stage-1).lesson}:{}),casebook:casebook(s,stage),...(found?{...publicBoard(q),...([2,6,10].includes(stage)?{preservedRecords:s.anchors.map(({number,name})=>({number,name})).sort((a,b)=>a.number-b.number)}:{})}:{}),
   anchors:s.anchors.slice(0,Math.floor(stage/4)).map(a=>a.name)};
 }
 export async function spiritMarker(db,u){
@@ -121,7 +121,7 @@ export async function answerSpirit(db,u,p,now){
   const frozen=parseSnapshot(row);if(frozen.storyVersion!==SPIRIT_STORY_VERSION||frozen.foundStage!==p.stage)return res(409,{error:'Find this trace before answering.'});
   const limit=await first(db,`INSERT INTO lamina_discovery_attempts(user_id,discovery_id,hour,attempts) VALUES(?,?,?,1)
    ON CONFLICT(user_id,discovery_id) DO UPDATE SET hour=excluded.hour,attempts=CASE WHEN hour=excluded.hour THEN attempts+1 ELSE 1 END
-   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,SPIRIT_ID+':lore:'+p.stage,Math.floor(now/300000));
+   WHERE hour<excluded.hour OR (hour=excluded.hour AND attempts<5) RETURNING attempts`,u,SPIRIT_ID+':fieldwork:'+p.stage,Math.floor(now/300000));
   if(!limit){const minutes=Math.ceil((300000-now%300000)/60000);return res(429,{error:'Too many attempts at this trace. Try again in '+minutes+' minute'+(minutes===1?'':'s')+'.'});}
   if(!validAnswer(frozen,p.stage,p.answer))return res(422,{error:'The reconstruction does not align.'});
   const next=p.stage+1,claim=next===13?SPIRIT_ID:next%4===0?SPIRIT_SEALS[next/4-1]:null;
