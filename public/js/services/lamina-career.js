@@ -36,6 +36,7 @@ function pokedex(data,sprite){
  const grid=n('div','lc-dex-grid'),nav=n('div','lc-pager'),prev=n('button','small-button','Previous'),next=n('button','small-button','Next'),counter=n('span','lc-muted');
  prev.type=next.type='button';nav.append(prev,counter,next);p.append(grid,nav);root.append(p);let page=0;
  function paint(){
+  if(filter.value==='drafted')p.dataset.covenantAnchor='career-drafted';else delete p.dataset.covenantAnchor;
   const q=search.value.trim().toLowerCase(),rows=data.pokemon.filter(m=>(filter.value==='all'||m[filter.value]>0)&&(!q||m.name.toLowerCase().includes(q)||m.formId.includes(q))).sort((a,b)=>sort.value==='name'?a.name.localeCompare(b.name):b[sort.value]-a[sort.value]||a.name.localeCompare(b.name));
   const size=24,max=Math.max(0,Math.ceil(rows.length/size)-1);page=Math.min(page,max);grid.replaceChildren();
   for(const m of rows.slice(page*size,(page+1)*size)){
@@ -88,9 +89,9 @@ function render(root,{league,valid,load,sprite}){
  let generation=0,initial='legacy';
  async function paint(){
   if(!valid())return;const gen=++generation;initial=body.querySelector('.lc-tab[aria-pressed="true"]')?.dataset.careerSection||initial;
-  body.replaceChildren();status.textContent='Loading career records…';
+  body.replaceChildren();delete status.dataset.covenantAnchor;status.textContent='Loading career records…';
   try{const data=await load();if(!valid()||gen!==generation)return;if(data.league?.leagueId!==league||data.readOnly!==true)throw Error('Career scope mismatch');body.append(dashboard(data,{sprite,initial}));status.textContent='';}
-  catch{if(valid()&&gen===generation)status.textContent='Career records unavailable. Refresh to retry.';}
+  catch{if(valid()&&gen===generation){status.textContent='Career records unavailable. Refresh to retry.';status.dataset.covenantAnchor='career-drafted';}}
  }
  refresh.addEventListener('click',()=>void paint());root.addEventListener('lamina-career-reopen',()=>void paint());queueMicrotask(()=>void paint());
 }
