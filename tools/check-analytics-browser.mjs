@@ -201,7 +201,7 @@ const server=createServer(async(req,res)=>{
      if(!desktop.at(-1).hidden||!mobile.at(-1).hidden)throw Error('Ordinary member sees League Admin destination');
      if(active.find(b=>b.hasAttribute('aria-current'))?.textContent.trim()!=='Teams')throw Error('Teams selection not reflected in primary nav');
      const tabs=[...root.querySelectorAll('.teams-route-tabs button')];
-     if(tabs.map(b=>b.textContent).join(',')!=='Rosters,Free Agency,Transactions')throw Error('Incomplete Teams routes');
+     if(tabs.map(b=>b.textContent).join(',')!=='Rosters,Free Agency,Transactions,Social hub')throw Error('Incomplete Teams routes');
      const h=tabs.map(b=>Math.round(b.getBoundingClientRect().height));if(new Set(h).size!==1||h[0]<43)throw Error('Inconsistent Teams tab geometry');
      if(document.documentElement.scrollWidth>innerWidth+2)throw Error('Roster page overflows viewport');
      const menu=document.getElementById('mobileMore');if(!menu.getBoundingClientRect().height)throw Error('Workspace menu inaccessible');
