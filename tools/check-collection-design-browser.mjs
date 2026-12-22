@@ -48,6 +48,26 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const pub=group('Another coach’s public profile');pub.append(spiritUI.banner('A longer franchise name', {banner:true,crest:true,title:'guardian-title'}));check(pub.textContent.includes('Guardian of the Three Lakes'),'public banner missing');check(!pub.textContent.includes('Milotic'),'private anchors leaked');
   spiritUI.reveal();await wait();check(document.querySelector('dialog.spirit-reveal[open]'),'unlock reveal missing');document.querySelector('dialog.spirit-reveal button').click();await wait();check(!document.querySelector('dialog.spirit-reveal'),'reveal did not close');
   const img=pub.querySelector('.spirit-crest');check(img.complete&&img.naturalWidth>0,'crest image missing');
+ }else if(screen==='spirit-admin'){
+  const p=group('Covenant administration');let granted=false,changes=0,answers=0;window.confirm=()=>true;
+  const state=stage=>({started:true,stage,total:13,trial:'Knowledge',title:'Example puzzle',hint:'A test clue.'});
+  spiritUI.renderAdmin(p,{allowed:()=>true,onGrantChanged:async()=>{changes++},call:async x=>{
+   if(x.action==='spirit-preview-status')return {migrationReady:true,eligible:false,earned:false,canGrant:true,adminGrant:granted};
+   if(x.action==='spirit-preview-start')return {simulation:true,snapshot:{test:true},state:state(0),sampleDraft:x.mode==='draft'?[{number:2,name:'Milotic'}]:null};
+   if(x.action==='spirit-preview-answer'){answers++;if(x.answer!=='correct')throw Error('The inscription does not align.');return {state:state(x.stage+1)};}
+   if(x.action==='spirit-preview-skip')return {state:state(x.stage+1)};
+   if(x.action==='spirit-admin-grant'){granted=x.enabled;return {saved:true,adminGrant:granted};}
+  }});
+  const byText=t=>[...p.querySelectorAll('button')].find(b=>b.textContent===t);
+  await wait();check(p.textContent.includes('Covenant migration detected')&&p.textContent.includes('not yet eligible'),'migration and eligibility checks missing');
+  p.querySelector('select').value='draft';byText('Start / reset simulation').click();await wait();check(p.textContent.includes('Example draft record')&&p.textContent.includes('1 / 13'),'draft test did not start');
+  let input=p.querySelector('input[aria-label="Simulation answer"]');input.value='wrong';p.querySelector('form').requestSubmit();await wait();check(p.textContent.includes('inscription does not align')&&p.textContent.includes('1 / 13'),'wrong answer advanced');
+  input.value='correct';p.querySelector('form').requestSubmit();await wait();check(answers===2&&p.textContent.includes('2 / 13'),'correct answer did not advance');
+  byText('Skip this stage (test only)').click();await wait();check(p.textContent.includes('3 / 13'),'skip failed');
+  byText('Grant myself cosmetics').click();await wait();check(granted&&changes===1&&byText('Revoke my cosmetic grant'),'grant flow failed');
+  byText('Revoke my cosmetic grant').click();await wait();check(!granted&&changes===2,'revoke flow failed');
+  byText('Preview final reward').click();await wait();check(document.querySelector('dialog.spirit-reveal[open]')&&p.querySelector('.spirit-preview-theme'),'admin preview failed');document.querySelector('dialog.spirit-reveal button').click();await wait();
+  check(!document.body.hasAttribute('data-spirit-theme'),'simulation changed actual theme');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
   const dex=group('Personal Pokédex');dex.append(LaminaCareer.dashboard(career,{initial:'pokedex',sprite:name=>el('span','mon-glyph',name.slice(0,1))}));dex.querySelector('summary').click();
@@ -80,7 +100,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const service=LaminaAchievementCelebrations.create({rarity:LaminaAchievementGallery.rarity,tiers:LaminaAchievementGallery.tiers});service.preview('master');await new Promise(r=>setTimeout(r,1500));const toast=document.querySelector('.lamina-unlock');check(toast&&toast.dataset.tier==='master','reveal missing');check(toast.querySelector('button').getBoundingClientRect().height>=44,'reveal tap target too small');check(toast.getBoundingClientRect().bottom<=innerHeight,'reveal offscreen');
  }
  await wait();check(root.scrollWidth<=root.clientWidth+1,'collection horizontal overflow: '+screen);
- for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.spirit-banner','.spirit-reward-row','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
+ for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.spirit-banner','.spirit-reward-row','.spirit-admin-test','.spirit-preview-theme','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
  document.documentElement.dataset.collectionDesign='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;
@@ -97,7 +117,7 @@ const server=createServer(async(req,res)=>{try{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
  for(const [size,theme] of [['390,844','trainer'],['1440,900','clubhouse']]){
-  for(const screen of ['archive','spirit','career','analytics','reveal','history']){
+  for(const screen of ['archive','spirit','spirit-admin','career','analytics','reveal','history']){
    await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/?screen='+screen+'&theme='+theme,size,markers:['data-collection-design="passed"'],screenshotPath:'artifacts/broadcast-grid/collection-review/'+screen+'-'+size.split(',')[0]+'.png'});
    console.log('Collection design fixture passed:',screen,size,theme);
   }

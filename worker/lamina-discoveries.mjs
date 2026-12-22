@@ -1,4 +1,5 @@
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {spiritPreview,spiritAdminStatus,changeSpiritAdminGrant} from './lamina-spirit-covenant.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {discoveryState,discoveryAction,changeDiscoveryEvent} from './lamina-discovery-state.mjs';
 
@@ -14,11 +15,15 @@ export async function handleDiscoveries(request,env,ctx,getSession){
   if(expected!==null&&expected!==u.id)return reply(409,{error:'Account changed; refresh the workspace'});
   if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Outside pilot'});
   const db=env.AUTH_DB,admin=new URL(request.url).pathname==='/api/pilot/admin/discoveries';
-  if(admin&&!(await siteAdminFor(db,u.id)).isSiteAdmin)return reply(403,{error:'Site administrator required'});
+  const access=admin?await siteAdminFor(db,u.id):null;
+  if(admin&&!access.isSiteAdmin)return reply(403,{error:'Site administrator required'});
   if(request.method==='GET')return reply(200,await discoveryState(db,u.id,{admin}));
   if(Number(request.headers.get('content-length')||0)>1024)return reply(400,{error:'Request too large'});
   const text=await request.text();if(text.length>1024)return reply(400,{error:'Request too large'});
   let p;try{p=JSON.parse(text);}catch{return reply(400,{error:'Invalid request'});}
+  if(admin&&p?.action==='spirit-preview-status')return reply(200,{...await spiritAdminStatus(db,u.id),canGrant:access.isSuperAdmin});
+  if(admin&&['spirit-preview-start','spirit-preview-answer','spirit-preview-skip'].includes(p?.action)){const r=spiritPreview(p);return reply(r.status,r.body);}
+  if(admin&&p?.action==='spirit-admin-grant'){if(!access.isSuperAdmin)return reply(403,{error:'Super administrator required'});const r=await changeSpiritAdminGrant(db,u.id,p);return reply(r.status,r.body);}
   const r=admin?await changeDiscoveryEvent(db,p):await discoveryAction(db,u.id,p);
   return reply(r.status,r.body);
  }catch(e){console.warn('[Lamina discoveries]',e?.message||'unknown');return reply(503,{error:'Discoveries unavailable'});}
