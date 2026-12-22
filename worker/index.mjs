@@ -233,7 +233,9 @@ export default {
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handleCatalogue}=await import('./lamina-catalogue.mjs');return handleCatalogue(request,env,ctx,getPilotSession);
     }
-    if (url.pathname.startsWith('/api/pilot/personal/preferences/')) {
+    // Compatibility for cached Social hub clients. Only the existing authenticated read handler is exposed.
+    if (url.pathname.startsWith('/api/pilot/personal/preferences/') ||
+        (request.method==='GET' && url.searchParams.get('view')==='social' && /^\/api\/pilot\/preferences\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(url.pathname))) {
       const {getPilotSession}=await import('./lamina-auth.mjs');
       const {handlePreferences}=await import('./lamina-preferences.mjs');return handlePreferences(request,env,ctx,getPilotSession);
     }
