@@ -43,6 +43,26 @@ async function otherAccountProgress(db,userId,extended){
  };
 }
 
+// Only the next useful location for each active trail is exposed. This read is
+// independent of battle honours and Covenant progress, and never advances a trail.
+export async function discoveryMarkState(db,userId,{now=Date.now()}={}){
+ try{
+  const [claims,progress,event]=await Promise.all([
+   all(db,'SELECT discovery_id FROM lamina_discovery_claims WHERE user_id=?',userId),
+   first(db,'SELECT stage FROM lamina_discovery_progress WHERE user_id=?',userId),eventRow(db)
+  ]);
+  if(!event)return {ready:false,places:[]};
+  const collection=(claims.results||[]).map(r=>({id:r.discovery_id}));
+  const places=new Set(),stage=Number(progress?.stage||0);
+  if(!collection.some(r=>r.id==='layer')&&Number.isInteger(stage)&&stage>=0&&stage<2)places.add(['home','stats'][stage]);
+  const extended=await extendedDiscoveryState(db,userId,collection,now);
+  const lost=extended?.lostTrail?.stage,visitor=extended?.visitorEvent?.stage;
+  if(Number.isInteger(lost)&&lost>=0&&lost<3)places.add(['history','rosters','team'][lost]);
+  if(Number.isInteger(visitor)&&visitor>=0&&visitor<2)places.add(['free-agency','history'][visitor]);
+  return {ready:true,places:[...places]};
+ }catch(e){if(absent(e))return {ready:false,places:[]};throw e;}
+}
+
 export async function discoveryState(db,userId,{admin=false,now=Date.now()}={}){
  try{
   const [rows,progress,event]=await Promise.all([
