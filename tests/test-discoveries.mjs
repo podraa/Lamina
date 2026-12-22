@@ -211,3 +211,46 @@ test('site-admin event previews show the same clues and rewards without launchin
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM lamina_discovery_claims').get().n,0);
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM lamina_discovery_trails').get().n,0);
 });
+
+test('site-admin diagnostics exclude the viewing account, reveal no identities, and track independent stages',async()=>{
+ const {db}=expandedFixture();
+ await earnLayer(db,'a');await earnLayer(db,'b');
+ await find(db,'b','history');
+ await admin(db,'launch',0);await visitorAdmin(db,'launch',0);
+ await solve(db,'b','anomaly','echo');
+ await find(db,'b','free-agency');
+ const report=(await discoveryState(db,'a',{admin:true,now})).otherAccountProgress;
+ assert.deepEqual(report,{
+  layer:{started:1,ready:1,claimed:1},anomaly:{attempted:1,claimed:1},
+  lostPage:{started:1,ready:0,claimed:0},visitor:{started:1,ready:0,claimed:0}
+ });
+ assert.equal(Object.hasOwn(await state(db,'b'),'otherAccountProgress'),false);
+ await find(db,'b','rosters');await find(db,'b','team');
+ assert.equal((await solve(db,'b','lost-page','palimpsest')).status,200);
+ await find(db,'b','history');assert.equal((await solve(db,'b','visitor','wanderer')).status,200);
+ const after=(await discoveryState(db,'a',{admin:true,now})).otherAccountProgress;
+ assert.deepEqual(after.lostPage,{started:1,ready:1,claimed:1});
+ assert.deepEqual(after.visitor,{started:1,ready:1,claimed:1});
+ await visitorAdmin(db,'stop',1,now+1);await visitorAdmin(db,'launch',1,now+2);
+ assert.deepEqual((await discoveryState(db,'a',{admin:true,now:now+3})).otherAccountProgress.visitor,{started:0,ready:0,claimed:1});
+});
+
+test('all four discovery paths work without D1 change metadata; retry limit remains enforced',async()=>{
+ const {db,raw}=expandedFixture();
+ // Simulate successful writes with no usable change counts.
+ const prepare=db.prepare.bind(db);
+ db.prepare=sql=>({bind(...args){const st=prepare(sql).bind(...args);return {...st,run:async()=>{await st.run();return {};}};}});
+ for(const u of ['a','b']){
+  await earnLayer(db,u);
+  for(const place of ['history','rosters','team'])await find(db,u,place);
+  assert.equal((await solve(db,u,'lost-page','palimpsest')).status,200);
+ }
+ assert.equal((await admin(db,'launch',0)).status,200);
+ assert.equal((await visitorAdmin(db,'launch',0)).status,200);
+ for(let i=0;i<5;i++)assert.equal((await solve(db,'b','anomaly','wrong')).status,422);
+ assert.equal((await solve(db,'b','anomaly','echo')).status,429);
+ assert.equal((await solve(db,'b','anomaly','echo',now+HOUR)).status,200);
+ await find(db,'b','free-agency');await find(db,'b','history');
+ assert.equal((await solve(db,'b','visitor','wanderer')).status,200);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM lamina_discovery_claims WHERE user_id=?').get('b').n,4);
+});

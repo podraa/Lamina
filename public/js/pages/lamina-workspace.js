@@ -618,13 +618,23 @@ function renderDiscoveryEventAdmin(root){
  const p=card('Secret events','Open time-limited discoveries for all Lamina accounts. Events are not announced, and earned artifacts remain permanently owned.');
  const status=el('p','small muted','Checking event state…');status.setAttribute('role','status');
  const scope=currentScope(),valid=()=>canSiteAdmin()&&p.panel.isConnected&&currentScope()===scope&&s.view==='site-admin';
- const events=el('div','archive-event-grid'),reload=btn('Refresh',()=>void load(),'small-button');
+ const events=el('div','archive-event-grid'),health=el('div'),reload=btn('Refresh',()=>void load(),'small-button');
  p.panel.classList.add('archive-panel');
  let data=null,busy=false;
  function paint(){
-  reload.disabled=busy;events.replaceChildren();
+  reload.disabled=busy;events.replaceChildren();health.replaceChildren();
   if(!data?.ready){status.textContent='Discovery migration is not installed.';return;}
   status.textContent=data.extendedReady?'Archive and extended trails are available to signed-in accounts.':'The extended archive migration is not installed. The Anomaly remains available.';
+  if(data.otherAccountProgress){
+   const progress=data.otherAccountProgress,summary=card('Other accounts’ discoveries','Excludes your own account. Counts are persisted, not estimated. Claims are lifetime totals.');
+   const line=(name,value)=>summary.panel.append(append(el('div'),el('strong','small',name),el('p','small muted',value)));
+   const trail=(name,value)=>{if(value)line(name,value.started+' started · '+value.ready+' reached answer · '+value.claimed+' collected');};
+   trail('The Hidden Layer',progress.layer);
+   trail('The Lost Page',progress.lostPage);
+   if(progress.anomaly)line('The Anomaly',progress.anomaly.attempted+' attempted · '+progress.anomaly.claimed+' collected');
+   if(progress.visitor){trail('The Visitor',progress.visitor);summary.panel.append(el('p','small muted','Visitor progress is for its current event generation; collected is lifetime.'));}
+   health.append(summary.panel);
+  }
   const list=data.events||[{id:'anomaly',title:'The Anomaly',hours:72,...data.event}];
   for(const event of list){
    const item=card(event.title,event.hours+'-hour discovery window');item.panel.classList.add('archive-event');item.panel.dataset.active=String(!!event.active);
@@ -646,7 +656,7 @@ function renderDiscoveryEventAdmin(root){
   catch(e){error=safeMsg(e);}
   finally{busy=false;if(valid()){await load();if(error)status.textContent=error;}}
  }
- p.panel.append(status,events,reload);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
+ p.panel.append(status,health,events,reload);root.append(p.panel);queueMicrotask(()=>{if(valid())void load();});
 }
 
 function renderHome(root,data){
