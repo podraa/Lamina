@@ -98,3 +98,84 @@ test('optional migration not installed preserves the legacy discovery system',as
  const {db,raw,eligible,start}=fixture();eligible('a');raw.exec('DROP TABLE lamina_spirit_quests');
  const s=await discoveryState(db,'a',{now});assert.equal(s.spirit,undefined);assert.equal(s.originCipher.stage,0);assert.equal((await start('a')).status,503);
 });
+
+test('administrator sandbox verifies every real puzzle rule in both scenarios and never persists progress',async()=>{
+ const {spiritPreview,spiritAdminStatus}=await import('../worker/lamina-spirit-covenant.mjs');
+ const {db,raw}=fixture();
+ assert.deepEqual(await spiritAdminStatus(db,'a'),{simulation:true,migrationReady:true,eligible:false,earned:false,adminGrant:false});
+ for(const mode of ['catalogue','draft']){
+  const start=spiritPreview({action:'spirit-preview-start',mode});
+  assert.equal(start.status,200);const {snapshot,state,sampleDraft}=start.body;
+  assert.equal(state.stage,0);assert.equal(Object.hasOwn(state,'answer'),false);
+  assert(snapshot.anchors.every(a=>a.source===mode));assert.equal(!!sampleDraft,mode==='draft');
+  assert.equal(spiritPreview({action:'spirit-preview-answer',snapshot,stage:0,answer:'wrong'}).status,422);
+  for(let stage=0;stage<13;stage++){
+   const response=spiritPreview({action:'spirit-preview-answer',snapshot,stage,answer:spiritPuzzle(snapshot,stage).answer});
+   assert.equal(response.status,200);
+   if(stage===12)assert.equal(response.body.state.completed,true);
+   else assert.equal(response.body.state.stage,stage+1);
+   if([3,7,11,12].includes(stage))assert.equal(response.body.reward.id,stage===12?SPIRIT_ID:SPIRIT_SEALS[(stage-3)/4]);
+   assert.equal(Object.hasOwn(response.body.state,'answer'),false);
+  }
+  assert.equal(spiritPreview({action:'spirit-preview-skip',snapshot,stage:0}).body.state.stage,1);
+ }
+ for(const table of ['lamina_spirit_quests','lamina_discovery_claims','lamina_discovery_attempts','match_prep_layouts'])assert.equal(raw.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
+ raw.exec('DROP TABLE lamina_spirit_quests');assert.equal((await spiritAdminStatus(db,'a')).migrationReady,false);
+});
+
+test('self-grant is super-admin-only, confirmed, account-bound, separate from titles and awards, and safely reversible',async()=>{
+ const {handleDiscoveries}=await import('../worker/lamina-discoveries.mjs');
+ const {readDiscoveryAchievements}=await import('../worker/lamina-discovery-achievements.mjs');
+ const {SPIRIT_ADMIN_GRANT}=await import('../worker/lamina-spirit-covenant.mjs');
+ const {db,raw,eligible,start,solve}=fixture();
+ const load=(u,l='l1')=>loadPreferences(db,u,u+'@lamina.test',l);
+ const save=(u,p,l='l1')=>savePreferences(db,u,u+'@lamina.test',l,p);
+ raw.exec(`UPDATE legacy_auth_users SET email=id||'@lamina.test';
+ CREATE TABLE "user"(id TEXT,email TEXT);INSERT INTO "user" SELECT id,email FROM legacy_auth_users;
+ CREATE TABLE "account"("userId" TEXT,"providerId" TEXT,"accountId" TEXT);INSERT INTO "account" SELECT id,'credential',id FROM legacy_auth_users;
+ CREATE TABLE lamina_account_access(user_id TEXT,status TEXT);INSERT INTO lamina_account_access VALUES ('a','active'),('b','active'),('c','active');
+ CREATE TABLE site_admins(user_id TEXT,role TEXT,status TEXT);INSERT INTO site_admins VALUES ('a','super_admin','active'),('b','admin','active');`);
+ const env={AUTH_DB:db,AUTH_PILOT_ENABLED:'true',LAMINA_MULTI_ACCOUNT_ENABLED:'true'};
+ const call=(id,p,options={})=>handleDiscoveries(new Request('https://lamina.test/api/pilot/'+(options.ordinary?'':'admin/')+'discoveries',{method:'POST',headers:{origin:options.origin||'https://lamina.test','content-type':'application/json',...(options.expected?{'x-lamina-expected-account':options.expected}:{})},body:JSON.stringify(p)}),env,null,async()=>id?{session:{id:'session'},user:{id,email:id+'@lamina.test'}}:null);
+ const action={action:'spirit-admin-grant',confirm:true,enabled:true};
+ assert.equal((await call(null,action)).status,401);
+ assert.equal((await call('c',action)).status,403);
+ assert.equal((await call('b',action)).status,403);
+ assert.equal((await call('a',action,{ordinary:true})).status,400);
+ assert.equal((await call('a',action,{expected:'b'})).status,409);
+ assert.equal((await call('a',action,{origin:'https://other.test'})).status,403);
+ assert.equal((await call('a',{...action,userId:'b'})).status,400);
+ assert.equal((await call('a',{...action,confirm:false})).status,400);
+ assert.equal((await call('c',{action:'spirit-preview-start',mode:'catalogue'})).status,403);
+ assert.equal((await call('b',{action:'spirit-preview-start',mode:'catalogue'})).status,200);
+ assert.equal((await call('a',action)).status,200);
+ assert.equal((await call('a',action)).status,200);
+ assert.equal(raw.prepare('SELECT COUNT(*) n FROM lamina_discovery_claims WHERE discovery_id=?').get(SPIRIT_ADMIN_GRANT).n,1);
+ assert.equal((await load('a')).body.spirit.adminGranted,true);
+ assert.deepEqual((await load('a')).body.spirit.titles,[]);
+ assert.equal((await load('b')).body.spirit,undefined);
+ assert.equal((await save('a',{theme:'threefold-spirit'})).status,200);
+ assert.equal((await save('a',{spiritCrest:true})).status,200);
+ assert.equal((await save('a',{spiritBanner:true})).status,200);
+ assert.equal((await save('a',{spiritTitle:'guardian-title'})).status,403);
+ assert.equal((await save('a',{spiritShareAnchors:true})).status,403);
+ assert.deepEqual((await readDiscoveryAchievements(db,'a')).awards,[]);
+ assert.deepEqual((await discoveryState(db,'a',{now})).collection,[]);
+ assert.equal((await start('a')).status,409);
+ assert.equal((await load('b')).body.spiritPublic[0].adminGranted,true);
+ assert.equal((await load('b')).body.spiritPublic[0].crest,true);
+ assert.equal((await call('a',{...action,enabled:false})).status,200);
+ assert.equal((await load('a')).body.theme,null);
+ assert.equal((await load('a')).body.spirit,undefined);
+ assert.equal((await load('b')).body.spiritPublic,undefined);
+ assert.equal((await save('a',{spiritCrest:true})).status,403);
+ assert.equal((await call('a',action)).status,200);
+ eligible('a');assert.equal((await start('a')).status,200);
+ const snapshot=JSON.parse(raw.prepare('SELECT snapshot FROM lamina_spirit_quests WHERE user_id=?').get('a').snapshot);
+ for(let stage=0;stage<13;stage++)assert.equal((await solve('a',stage,spiritPuzzle(snapshot,stage).answer)).status,200);
+ assert.equal((await call('a',{...action,enabled:false})).status,200);
+ assert.equal((await load('a')).body.spirit.unlocked,true);
+ assert.equal((await load('a')).body.spirit.adminGranted,undefined);
+ assert((await readDiscoveryAchievements(db,'a')).awards.some(a=>a.achievementId==='X07'));
+ assert.equal((await load('a')).body.theme,'threefold-spirit');
+});

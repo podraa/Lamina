@@ -125,7 +125,7 @@ const spiritThemeId='threefold-spirit';
 function spiritAllowed(){return !s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.unlocked===true;}
 function spiritById(id){return spiritPreferenceScope===currentScope()?spiritDirectory.get(id)||null:null;}
 function resetSpirit(){spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;document.body.removeAttribute('data-spirit-theme');document.querySelector('#spiritAccountCrest')?.remove();if(s.theme===spiritThemeId)setTheme('snowfall',false);}
-function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest();n.id='spiritAccountCrest';document.querySelector('.header-inner .league-switch')?.after(n);}}
+function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';document.querySelector('.header-inner .league-switch')?.after(n);}}
 async function fetchPreferences(league=s.leagueId){
  const scope=currentScope();const p=await preferenceService.load(league);
  if(scope===currentScope()&&league===s.leagueId&&p){
@@ -559,6 +559,7 @@ function renderSpiritAppearance(root,{scope=currentScope(),anchors=null}={}){
  const valid=()=>p.panel.isConnected&&scope===currentScope()&&discoveryAllowed();
  function render(prefs){
   if(!valid())return;const a=prefs?.spirit;controls.replaceChildren();if(!a){feedback.textContent='No verified covenant rewards yet.';return;}
+  if(a.adminGranted)controls.append(el('p','small muted','Administrator-issued cosmetics. This is not a recorded Covenant completion.'));
   const preview=spiritUI.banner(activeAssignment()?.franchiseName||'Covenant of Spirit',{...a,banner:true},{anchors});if(a.unlocked&&preview)controls.append(preview);
   const row=(name,description,button)=>{const copy=append(el('div'),el('strong','',name),el('p','small muted',description));controls.append(append(el('div','spirit-reward-row'),copy,button));};
   const select=el('select');select.setAttribute('aria-label','Equipped covenant title');select.append(new Option('No title',''));for(const id of a.titles||[]){if(Object.hasOwn(spiritUI.TITLES,id))select.append(new Option(spiritUI.TITLES[id],id));}select.value=a.title||'';
@@ -566,7 +567,7 @@ function renderSpiritAppearance(root,{scope=currentScope(),anchors=null}={}){
   if(a.unlocked){
    row('Spirit Crest','Visible beside your coach identity.',btn(a.crest?'Unequip':'Equip',()=>void save({spiritCrest:!a.crest}),'small-button'));
    row('Covenant banner','Visible on your profile.',btn(a.banner?'Unequip':'Equip',()=>void save({spiritBanner:!a.banner}),'small-button'));
-   row('Personal companions','Share the three frozen companion names on your public banner.',btn(a.shareAnchors?'Hide':'Share',()=>void save({spiritShareAnchors:!a.shareAnchors}),'small-button'));
+   if(!a.adminGranted)row('Personal companions','Share the three frozen companion names on your public banner.',btn(a.shareAnchors?'Hide':'Share',()=>void save({spiritShareAnchors:!a.shareAnchors}),'small-button'));
    row('Threefold Spirit','Exclusive prestige interface skin.',btn(s.theme===spiritThemeId?'Use standard theme':'Equip theme',()=>void save({theme:s.theme===spiritThemeId?'snowfall':spiritThemeId}),'small-button'));
   }
  }
@@ -810,6 +811,7 @@ function pageTabs(root,items,initial,paint,{navigation=null}={}){
      if(existed&&key==='achievements')panel.dispatchEvent(new Event('lamina-achievements-reopen'));
      if(existed&&key==='career')panel.dispatchEvent(new Event('lamina-career-reopen'));
      if(existed&&key==='achievement-analytics')panel.dispatchEvent(new Event('lamina-achievement-analytics-reopen'));
+     if(existed&&key==='release-spotlight')panel.dispatchEvent(new Event('lamina-spirit-admin-reopen'));
    };
    if(!root.isConnected||!panels.size){update();return;}
    void transitions.swap(update,{valid:()=>root.isConnected&&currentScope()===scope&&id===s.renderId,target:()=>panels.get(key)}).catch(e=>note(safeMsg(e),true));
@@ -2804,7 +2806,7 @@ function renderSiteAdmin(root,data){
    if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
    else if(tab==='achievement-analytics')renderAchievementAnalytics(body);
-   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);}
+   else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);if(window.LaminaSpiritUI?.renderAdmin){const scope=currentScope(),valid=()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'&&s.subview==='release-spotlight';window.LaminaSpiritUI.renderAdmin(body,{call:p=>discoveryRequest(discoveryAdminPath,p),allowed:valid,onGrantChanged:async()=>{await fetchPreferences(s.leagueId);readCache.clear();renderedViews.clear();}});}}
    else if(tab==='parser-registry')renderSiteParserRegistry(body,data);
    else if(tab==='accounts')renderSiteAccounts(body,data);
    else if(tab==='infrastructure')renderSiteInfrastructure(body,data);

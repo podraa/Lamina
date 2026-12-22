@@ -2,6 +2,8 @@ import {originEligible,originEligibilitySql} from './lamina-origin-cipher.mjs';
 
 export const SPIRIT_ID='covenant-of-spirit-v2';
 export const SPIRIT_THEME='threefold-spirit';
+// Distinct from earned claims: never listed in the museum or achievement ledger.
+export const SPIRIT_ADMIN_GRANT='spirit-admin-cosmetics';
 export const SPIRIT_SEALS=Object.freeze(['spirit-acuity','spirit-verity','spirit-valor']);
 export const SPIRIT_TITLES=Object.freeze({
  'acuity-title':{label:'Sage of Acuity',claim:SPIRIT_SEALS[0]},
@@ -51,10 +53,9 @@ async function draftAnchors(db,u){
   return null;
  }catch(e){if(noDraft(e))return null;throw e;}
 }
-async function snapshot(db,u){
- const anchors=await draftAnchors(db,u)||shuffle(catalogue).slice(0,3).map(([number,name])=>({source:'catalogue',name,number}));
- return {anchors:anchors.map(a=>({...a,letter:1+randInt(normalize(a.name).length)})),offset:1+randInt(8)};
-}
+const catalogueAnchors=()=>shuffle(catalogue).slice(0,3).map(([number,name])=>({source:'catalogue',name,number}));
+const makeSnapshot=anchors=>({anchors:anchors.map(a=>({...a,letter:1+randInt(normalize(a.name).length)})),offset:1+randInt(8)});
+async function snapshot(db,u){return makeSnapshot(await draftAnchors(db,u)||catalogueAnchors());}
 const rowFor=(db,u)=>first(db,'SELECT stage,snapshot,created_at,updated_at FROM lamina_spirit_quests WHERE user_id=? AND version=2',u);
 function parseSnapshot(row){
  const s=JSON.parse(row.snapshot);
@@ -136,17 +137,51 @@ export async function answerSpirit(db,u,p,now){
   return res(200,{saved:true,completed:next===13,...(claim?{seal:claim}:{})});
  }catch(e){if(unavailable(e))return res(503,{error:'Covenant storage is unavailable.'});throw e;}
 }
+// Admin-only sandbox: no real quest, claim, attempt or preference writes.
+const testDraft=Object.freeze([
+ {number:2,name:'Milotic'}, {number:17,name:'Lucario'}, {number:29,name:'Dragapult'}
+].map(a=>({...a,source:'draft',league:'Example league',season:'Example season',franchise:'Example franchise'})));
+export function spiritPreview(p){
+ if(p.action==='spirit-preview-start'){
+  if(!['draft','catalogue'].includes(p.mode))return res(400,{error:'Choose a test scenario'});
+  const s=makeSnapshot(p.mode==='draft'?shuffle(testDraft):catalogueAnchors());
+  return res(200,{simulation:true,snapshot:s,state:privateState({snapshot:JSON.stringify(s),stage:0}),sampleDraft:p.mode==='draft'?testDraft.map(({number,name})=>({number,name})):null});
+ }
+ if(!['spirit-preview-answer','spirit-preview-skip'].includes(p.action)||!Number.isInteger(p.stage)||p.stage<0||p.stage>12)return res(400,{error:'Invalid simulation stage'});
+ let s;try{s=parseSnapshot({snapshot:JSON.stringify(p.snapshot)});}catch{return res(400,{error:'Invalid simulation snapshot'});}
+ const rule=spiritPuzzle(s,p.stage);
+ if(p.action==='spirit-preview-answer'&&normalize(p.answer)!==normalize(rule.answer))return res(422,{error:'The inscription does not align. Check the clue.'});
+ const next=p.stage+1,claim=next===13?SPIRIT_ID:next%4===0?SPIRIT_SEALS[next/4-1]:null;
+ return res(200,{simulation:true,state:privateState({snapshot:JSON.stringify(s),stage:next}),...(claim?{reward:SPIRIT_REWARDS[claim]}:{})});
+}
+export async function spiritAdminStatus(db,u){
+ let ready=false;try{await first(db,'SELECT stage FROM lamina_spirit_quests WHERE user_id=? AND version=2',u);ready=true;}catch(e){if(!unavailable(e))throw e;}
+ const own=await spiritOwnership(db,u);
+ return {simulation:true,migrationReady:ready,eligible:await originEligible(db,u),earned:own.final,adminGrant:own.adminGrant===true};
+}
+export async function changeSpiritAdminGrant(db,u,p,now=Date.now()){
+ if(p.confirm!==true||typeof p.enabled!=='boolean'||Object.keys(p).some(k=>!['action','confirm','enabled'].includes(k)))return res(400,{error:'Confirm your own cosmetic grant'});
+ // Defense in depth: authorization is checked inside the same transaction as the write.
+ const guard="EXISTS(SELECT 1 FROM site_admins WHERE user_id=? AND lower(trim(status))='active' AND lower(trim(role)) IN ('super_admin','superadmin'))";
+ const write=p.enabled?db.prepare('INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at) SELECT ?,?,? WHERE '+guard).bind(u,SPIRIT_ADMIN_GRANT,now,u)
+  :db.prepare('DELETE FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=? AND '+guard).bind(u,SPIRIT_ADMIN_GRANT,u);
+ const [,allowed,read]=await db.batch([write,db.prepare('SELECT 1 AS allowed WHERE '+guard).bind(u),db.prepare('SELECT 1 AS owned FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?').bind(u,SPIRIT_ADMIN_GRANT)]);
+ if(!allowed.results?.length)return res(403,{error:'Super administrator required'});
+ if(!!read.results?.length!==p.enabled)return res(409,{error:'Cosmetic grant could not be verified'});
+ return res(200,{saved:true,adminGrant:p.enabled});
+}
 // Entitlement is always derived from durable awards, never from the preferences JSON.
 export async function spiritOwnership(db,u){
  try{
-  const ids=(await all(db,'SELECT discovery_id AS id FROM lamina_discovery_claims WHERE user_id=? AND discovery_id IN (?,?,?,?)',u,...SPIRIT_SEALS,SPIRIT_ID)).results||[];
+  const ids=(await all(db,'SELECT discovery_id AS id FROM lamina_discovery_claims WHERE user_id=? AND discovery_id IN (?,?,?,?,?)',u,...SPIRIT_SEALS,SPIRIT_ID,SPIRIT_ADMIN_GRANT)).results||[];
   const owned=new Set(ids.map(r=>r.id)),final=owned.has(SPIRIT_ID);
-  return {final,titles:Object.keys(SPIRIT_TITLES).filter(id=>owned.has(SPIRIT_TITLES[id].claim))};
+  return {final,titles:Object.keys(SPIRIT_TITLES).filter(id=>owned.has(SPIRIT_TITLES[id].claim)),...(owned.has(SPIRIT_ADMIN_GRANT)?{adminGrant:true}:{})};
  }catch(e){if(unavailable(e))return {final:false,titles:[]};throw e;}
 }
 export async function ownSpiritAnchors(db,u){try{const row=await rowFor(db,u);return row?.stage===13?parseSnapshot(row).anchors.map(a=>a.name):null;}catch(e){if(unavailable(e))return null;throw e;}}
 export function spiritAppearance(p,owned){
- return {unlocked:owned.final,titles:owned.titles,title:owned.titles.includes(p.spiritTitle)?p.spiritTitle:null,crest:owned.final&&p.spiritCrest===true,banner:owned.final&&p.spiritBanner===true,shareAnchors:owned.final&&p.spiritShareAnchors===true};
+ const unlocked=owned.final||owned.adminGrant===true;
+ return {unlocked,titles:owned.titles,title:owned.titles.includes(p.spiritTitle)?p.spiritTitle:null,crest:unlocked&&p.spiritCrest===true,banner:unlocked&&p.spiritBanner===true,shareAnchors:owned.final&&p.spiritShareAnchors===true,...(owned.adminGrant&&!owned.final?{adminGranted:true}:{})};
 }
 export async function publicSpiritCosmetics(db,league,participants){
  if(!participants.length)return [];
@@ -154,7 +189,7 @@ export async function publicSpiritCosmetics(db,league,participants){
   const rows=(await all(db,`SELECT d.user_id AS userId,d.discovery_id AS id,p.layout
    FROM lamina_discovery_claims d JOIN match_prep_layouts p ON p.user_id=d.user_id
    JOIN league_members m ON m.user_id=d.user_id AND m.league_id=? AND m.status='active'
-   WHERE d.discovery_id IN (?,?,?,?)`,league,...SPIRIT_SEALS,SPIRIT_ID)).results||[];
+   WHERE d.discovery_id IN (?,?,?,?,?)`,league,...SPIRIT_SEALS,SPIRIT_ID,SPIRIT_ADMIN_GRANT)).results||[];
   const groups=new Map();
   for(const row of rows){if(!groups.has(row.userId)){let prefs={};try{prefs=JSON.parse(row.layout)?.laminaPreferences||{};}catch{}groups.set(row.userId,{prefs,claims:new Set()});}groups.get(row.userId).claims.add(row.id);}
   const shared=new Map();
@@ -163,8 +198,8 @@ export async function publicSpiritCosmetics(db,league,participants){
     for(const q of snapshots){try{shared.set(q.userId,parseSnapshot(q).anchors.map(a=>a.name));}catch{/* corrupted snapshot is never published */}}
    }catch(e){if(!unavailable(e))throw e;}
   }
-  return participants.flatMap(p=>{const g=groups.get(p.userId);if(!g)return [];const appearance=spiritAppearance(g.prefs,{final:g.claims.has(SPIRIT_ID),titles:Object.keys(SPIRIT_TITLES).filter(id=>g.claims.has(SPIRIT_TITLES[id].claim))});
-   const {title,crest,banner,shareAnchors}=appearance;return title||crest||banner?[{franchiseId:p.franchiseId,title,crest,banner,...(banner&&shareAnchors&&shared.has(p.userId)?{anchors:shared.get(p.userId)}:{})}]:[];
+  return participants.flatMap(p=>{const g=groups.get(p.userId);if(!g)return [];const appearance=spiritAppearance(g.prefs,{final:g.claims.has(SPIRIT_ID),adminGrant:g.claims.has(SPIRIT_ADMIN_GRANT),titles:Object.keys(SPIRIT_TITLES).filter(id=>g.claims.has(SPIRIT_TITLES[id].claim))});
+   const {title,crest,banner,shareAnchors}=appearance;return title||crest||banner?[{franchiseId:p.franchiseId,title,crest,banner,...(appearance.adminGranted?{adminGranted:true}:{}),...(banner&&shareAnchors&&shared.has(p.userId)?{anchors:shared.get(p.userId)}:{})}]:[];
   });
  }catch(e){if(unavailable(e))return [];throw e;}
 }
