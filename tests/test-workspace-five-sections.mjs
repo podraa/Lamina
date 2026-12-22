@@ -25,3 +25,16 @@ test('League Admin is directly accessible but hidden by default; Site Admin and 
  assert.match(js,/if\(view==='settings'\)\{root.replaceChildren\(\);renderSettings\(root\)/);
 });
 
+
+test('Social hub requests the registered personal preferences read endpoint, with a read-only compatibility path for cached clients',()=>{
+ const worker=readFileSync(new URL('../worker/index.mjs',import.meta.url),'utf8');
+ const social=js.match(/else if\(view==='social'\)\{([\s\S]*?)\n   \}/)?.[1];
+ assert.ok(social,'Missing Social hub view');
+ assert.ok(social.includes("discoveryRequest('/api/pilot/personal/preferences/'+encodeURIComponent(league)+'?view=social')"));
+ assert.doesNotMatch(social,/\/api\/pilot\/preferences\//);
+ const dispatch=worker.match(/if \(url\.pathname\.startsWith\('\/api\/pilot\/personal\/preferences\/'\)[\s\S]*?\) \{\n[\s\S]*?return handlePreferences\(request,env,ctx,getPilotSession\);/);
+ assert.ok(dispatch,'Social preferences handler is not registered');
+ assert.ok(dispatch[0].includes("request.method==='GET' && url.searchParams.get('view')==='social'"));
+ assert.ok(dispatch[0].includes('getPilotSession'));
+ assert.match(html,/lamina-workspace\.js\?v=social-route-1/);
+});
