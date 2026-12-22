@@ -13,7 +13,8 @@ const el=(tag,cls,copy)=>{const n=document.createElement(tag);if(cls)n.className
 const append=(parent,...children)=>{parent.append(...children);return parent;};
 const btn=(copy,fn,cls='small-button')=>{const b=el('button',cls,copy);b.type='button';b.addEventListener('click',fn);return b;};
 const card=(title,body)=>{const panel=el('section','panel');panel.append(append(el('div','panel-title'),el('h3','',title)));if(body!==undefined)panel.append(el('p','subtitle',body));return {panel};};
-const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s={view:'site-admin'},safeMsg=e=>e.message,discoveryPath='/archive',discoveryAdminPath='/admin',renderedViews=new Map(),checkAchievementCelebrations=()=>{};
+const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s={view:'site-admin',leagueId:'test'},safeMsg=e=>e.message,discoveryPath='/archive',discoveryAdminPath='/admin',renderedViews=new Map(),readCache=new Map(),checkAchievementCelebrations=()=>{};
+let lakeEquipped=false;const fetchPreferences=async()=>({lakeGuardianUnlocked:true,lakeGuardian:lakeEquipped}),persistPreference=async p=>{lakeEquipped=p.lakeGuardian;return {saved:true};};
 let archive={ready:true,collection:[{mark:'layers',kind:'artifact',name:'Sample layered artifact',description:'An example recovered from an archive trail.',claimedAt:'2026-12-15T00:00:00Z'},{mark:'page',kind:'artifact',name:'Sample restored page',description:'A second example for longer text and responsive spacing.',claimedAt:'2026-12-16T00:00:00Z'},{mark:'visitor',kind:'event artifact',name:'Sample visitor artifact',description:'A recovered artifact from a limited discovery window.',claimedAt:'2026-12-17T00:00:00Z'}],trail:{stage:1,hint:'A sample clue; this fixture contains no actual answers.'},event:{hint:'A sample time-limited puzzle.',endsAt:'2026-12-24T12:00:00Z'}};
 const childrenEmpty=()=>{};
 let markFails=true,opened=false;const uiState=()=>({}),setView=v=>{opened=v==='my-team'};
@@ -30,7 +31,11 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const p=el('div');root.append(p);renderDiscoveries(p);await wait();
   check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');
   check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
-  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');empty.remove();
+  const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');check(empty.textContent.includes('spectrum of honours')&&!empty.textContent.includes('Trial of the Lake Guardians'),'locked puzzle should only hint at its existence');empty.remove();
+  const cipher=el('div');root.append(cipher);archive={ready:true,collection:[],originCipher:{stage:1,total:4,title:'Sample reflection',hint:'A sample cipher clue.'}};renderDiscoveries(cipher);await wait();check(cipher.textContent.includes('Trial of the Lake Guardians · 2 / 4')&&cipher.querySelector('.archive-answer input'),'eligible cipher clue missing');cipher.remove();
+  const reward=el('div');root.append(reward);archive={ready:true,collection:[{id:'origin-cipher',name:'Covenant of the Lakes',mark:'origin',kind:'artifact',description:'The three lake seals, united.',claimedAt:'2026-12-21T00:00:00Z'}]};renderDiscoveries(reward);await wait();
+  check(reward.querySelectorAll('.lake-covenant-seal').length===3&&reward.textContent.includes('Keeper of the Three Lakes'),'prestige reward missing');
+  const equip=[...reward.querySelectorAll('button')].find(x=>x.textContent==='Equip title and banner');check(equip&&!equip.disabled,'equip unavailable');equip.click();await wait();check(lakeEquipped&&equip.textContent==='Unequip title and banner','equip failed');equip.click();await wait();check(!lakeEquipped&&equip.textContent==='Equip title and banner','unequip failed');
   const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');check(events.textContent.includes('Excludes your own account')&&events.textContent.includes('6 started · 4 reached answer · 3 collected'),'other-account progress missing');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
@@ -64,7 +69,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const service=LaminaAchievementCelebrations.create({rarity:LaminaAchievementGallery.rarity,tiers:LaminaAchievementGallery.tiers});service.preview('master');await new Promise(r=>setTimeout(r,1500));const toast=document.querySelector('.lamina-unlock');check(toast&&toast.dataset.tier==='master','reveal missing');check(toast.querySelector('button').getBoundingClientRect().height>=44,'reveal tap target too small');check(toast.getBoundingClientRect().bottom<=innerHeight,'reveal offscreen');
  }
  await wait();check(root.scrollWidth<=root.clientWidth+1,'collection horizontal overflow: '+screen);
- for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
+ for(const sel of ['.archive-artifact','.archive-trail','.archive-event','.lake-covenant-banner','.lc-panel','.lc-mon','.lc-trophy','.aa-entry','.ua-panel','.lamina-unlock','.ch-panel','.ch-record','.ch-person'])for(const node of document.querySelectorAll(sel))check(node.scrollWidth<=node.clientWidth+2,'overflow in '+sel+' on '+screen);
  document.documentElement.dataset.collectionDesign='passed';
 })().catch(e=>document.documentElement.dataset.analyticsError=e.message);
 `;

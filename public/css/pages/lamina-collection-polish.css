@@ -22,6 +22,8 @@
 .archive-artifact-mark[data-mark=page]::after{width:47px;height:66px;transform:rotate(13deg);border-radius:3px;opacity:.4}
 .archive-artifact-mark[data-mark=visitor]::before{width:46px;height:46px;transform:rotate(45deg);border-radius:50% 50% 4px 50%}
 .archive-artifact-mark[data-mark=visitor]::after{width:18px;height:18px;transform:rotate(45deg);opacity:.85}
+.archive-artifact-mark[data-mark=origin]::before{width:78px;height:78px;border-radius:50%;transform:none;border:2px solid currentColor;background:conic-gradient(from 45deg,transparent 0deg 84deg,currentColor 84deg 90deg,transparent 90deg 174deg,currentColor 174deg 180deg,transparent 180deg 264deg,currentColor 264deg 270deg,transparent 270deg 354deg,currentColor 354deg 360deg);opacity:.75}
+.archive-artifact-mark[data-mark=origin]::after{width:32px;height:32px;border:2px solid currentColor;transform:rotate(45deg);border-radius:8px;background:var(--surface-2);opacity:1;box-shadow:0 0 0 5px var(--surface-2),0 0 0 6px currentColor}
 .archive-artifact:only-child{grid-template-columns:120px minmax(0,1fr)}
 .archive-artifact:only-child>.archive-artifact-mark{border-bottom:0;border-inline-end:1px solid var(--line)}
 .archive-artifact-copy{display:grid;gap:7px;padding:15px;min-width:0;overflow-wrap:anywhere}
@@ -163,3 +165,16 @@
  .lamina-unlock-visual{height:56px}
 }
 @media(max-width:360px){.archive-grid{grid-template-columns:minmax(0,1fr)}.lc-dex-grid{gap:6px}.lc-stamps{gap:2px}.lc-stamp{font-size:.62rem}.lc-metric strong,.aa-metric strong,.ua-metric strong{font-size:1.2rem}}
+
+/* Original three-seal prestige cosmetic. Only earned/equipped accounts receive it. */
+.lake-covenant-banner{display:flex;align-items:center;gap:clamp(12px,3vw,28px);min-width:0;min-height:100px;padding:18px 22px;border:1px solid #706c90;border-radius:12px;background:linear-gradient(118deg,#151d35 0%,#27334d 44%,#302640 100%);color:#f6f1ff;position:relative;overflow:hidden;isolation:isolate;margin:8px 0 12px}
+.lake-covenant-banner::after{content:"";position:absolute;inset:6px;border:1px solid #d9d3ec33;border-radius:7px;pointer-events:none;z-index:-1}
+.lake-covenant-seals{display:flex;align-items:center;gap:12px;flex:none;padding:12px 2px}
+.lake-covenant-seal{width:28px;height:28px;transform:rotate(45deg);border:2px solid currentColor;border-radius:6px;box-shadow:inset 0 0 0 4px #141c34,0 0 0 2px #141c34,0 0 14px currentColor;background:currentColor}
+.lake-covenant-seal[data-seal=knowledge]{color:#efcf83}
+.lake-covenant-seal[data-seal=emotion]{color:#f4a6c3;transform:rotate(45deg) translate(-2px,-2px)}
+.lake-covenant-seal[data-seal=willpower]{color:#8edbf4}
+.lake-covenant-copy{display:grid;gap:4px;min-width:0}
+.lake-covenant-copy small{color:#e6d8fb;font-weight:600;letter-spacing:.05em;font-size:.76rem}
+.lake-covenant-copy strong{font-size:clamp(1.08rem,2.1vw,1.55rem);line-height:1.18;overflow-wrap:anywhere}
+@media(max-width:520px){.lake-covenant-banner{padding:14px;gap:14px;min-height:80px}.lake-covenant-seals{gap:8px}.lake-covenant-seal{width:20px;height:20px}.lake-covenant-copy small{letter-spacing:0}}

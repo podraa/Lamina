@@ -5,7 +5,8 @@ const rules=Object.freeze([
  {id:'X02',name:'Page Turner',description:'Reconstruct a lost page from the archive.',requires:['lost-page']},
  {id:'X03',name:'Is Anybody There?',description:'Discover the anomaly while its secret event is active.',requires:['anomaly']},
  {id:'X04',name:'An Unexpected Guest',description:'Recover the visitor’s calling card during the secret event.',requires:['visitor']},
- {id:'X05',name:'The Founding Collection',description:'Recover all four founding archive artifacts.',requires:['layer','lost-page','anomaly','visitor']}
+ {id:'X05',name:'The Founding Collection',description:'Recover all four founding archive artifacts.',requires:['layer','lost-page','anomaly','visitor']},
+ {id:'X06',name:'Covenant of the Lakes',description:'Complete the Trial of the Lake Guardians after mastering the full spectrum of achievement rarities.',requires:['origin-cipher']}
 ]);
 // Full catalogue is used only by the privileged analytics reader. Public
 // collections continue to reveal definitions only for actually earned claims.

@@ -1,3 +1,4 @@
+import {sourceGate} from './lamina-achievement-source-gate.mjs';
 import {readDiscoveryAchievements} from './lamina-discovery-achievements.mjs';
 import {achievementPlayers} from './lamina-achievement-players.mjs';
 import {executeAwardProjection,awardProjectionSummary,awardDiagnostic} from './lamina-achievement-projection.mjs';
@@ -97,15 +98,7 @@ export function deriveVerifiedDurationAwards({leagueId,id,parsed,log,coaches,aud
 // The read path only exposes an award while its official stored replay
 // still exists unchanged. A deletion, week correction or reprocess hides
 // stale awards until a fresh verified evaluation replaces the entire set.
-export const sourceGate=`(EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data=e.source_data)
- OR EXISTS(SELECT 1 FROM replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data=e.source_data))
- AND NOT EXISTS(SELECT 1 FROM league_replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data<>e.source_data)
- AND NOT EXISTS(SELECT 1 FROM replays r WHERE r.league_id=e.league_id AND r.season_id=e.season_id AND r.replay_id=e.source_id AND r.replay_data<>e.source_data)
- AND (SELECT COUNT(*) FROM json_each(s.data,'$.settings.fixture.rounds') round
- JOIN json_each(round.value,'$.matches') match
- WHERE trim(CAST(json_extract(round.value,'$.week') AS TEXT))=e.fixture_week
- AND ((trim(json_extract(match.value,'$.home'))=e.fixture_home AND trim(json_extract(match.value,'$.away'))=e.fixture_away)
- OR (trim(json_extract(match.value,'$.home'))=e.fixture_away AND trim(json_extract(match.value,'$.away'))=e.fixture_home)))=1`;
+export {sourceGate} from './lamina-achievement-source-gate.mjs';
 export async function readCoachAwards(db,leagueId,userId){
  try{
   const rows=(await db.prepare(`SELECT e.replay_id AS replayId,e.season_id AS seasonId,s.name AS seasonName,

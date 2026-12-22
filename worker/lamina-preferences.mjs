@@ -44,6 +44,24 @@ export function ownedShowcase(raw,definitions,awards){
  return ids.every(id=>known.has(id)&&earned.has(id))?ids:null;
 }
 const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
+// This cosmetic is earned, never granted from a client preference. Missing
+// optional discovery storage must not interfere with other preferences.
+async function lakeGuardianOwnership(db,userId){
+ try{return !!await db.prepare("SELECT 1 AS owned FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='origin-cipher'").bind(userId).first();}
+ catch(e){if(/no such table: lamina_discovery_claims/i.test(String(e?.message)))return false;throw e;}
+}
+async function equippedLakeGuardians(db,leagueId,participants){
+ if(!participants.length)return [];
+ try{
+  const rows=(await db.prepare(`SELECT d.user_id AS userId FROM lamina_discovery_claims d
+   JOIN match_prep_layouts p ON p.user_id=d.user_id
+   JOIN league_members m ON m.user_id=d.user_id AND m.league_id=? AND m.status='active'
+   WHERE d.discovery_id='origin-cipher' AND CASE WHEN json_valid(p.layout) THEN json_extract(p.layout,'$.laminaPreferences.lakeGuardian') END=1`).bind(leagueId).all()).results||[];
+  const equipped=new Set(rows.map(x=>x.userId));
+  // Only confirmed, participating franchises in this authorized league.
+  return participants.filter(x=>equipped.has(x.userId)).map(x=>x.franchiseId);
+ }catch(e){if(/no such table: lamina_discovery_claims/i.test(String(e?.message)))return [];throw e;}
+}
 function signature(roster,name){const matches=roster.filter(m=>ownershipKey(m.name)===ownershipKey(name));return typeof name==='string'&&name.trim()&&matches.length===1?matches[0].name:null;}
 async function context(db,userId,email,leagueId){
  const a=await loadPilotLeague(db,userId,email,leagueId);if(a.status!==200)return a;
@@ -59,15 +77,16 @@ async function context(db,userId,email,leagueId){
  const unique=rows.filter(x=>rows.filter(y=>y.userId===x.userId||y.franchiseId===x.franchiseId).length===1);
  const roster=x=>teamRows.find(t=>t.franchiseName===x.franchiseName)?.pokemon||[];
  const own=unique.find(x=>x.userId===userId&&x.franchiseId===a.body.activeFranchise?.franchiseId)||null;
- return res(200,{season,own,roster:own?roster(own):[],signatures:unique.flatMap(x=>{const name=signature(roster(x),x.signature);return name?[{franchiseId:x.franchiseId,signaturePokemon:name}]:[];})});
+ return res(200,{season,own,roster:own?roster(own):[],participants:unique,signatures:unique.flatMap(x=>{const name=signature(roster(x),x.signature);return name?[{franchiseId:x.franchiseId,signaturePokemon:name}]:[];})});
 }
 export async function loadPreferences(db,userId,email,leagueId){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
- const {season,own,roster,signatures}=c.body;
+ const {season,own,roster,signatures,participants}=c.body;
  const row=await db.prepare('SELECT layout FROM match_prep_layouts WHERE user_id=?').bind(userId).first();
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures});
+ const [lakeUnlocked,lakeGuardians]=await Promise.all([lakeGuardianOwnership(db,userId),equippedLakeGuardians(db,leagueId,participants)]);
+ return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites:[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent:[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{})});
 }
 export async function savePreferences(db,userId,email,leagueId,p){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
@@ -96,6 +115,10 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='themeRecent'&&paletteIds(v,12))patch={themeRecent:[...new Set(v)]};
  else if(field==='spriteStyle'&&['2d','3d'].includes(v))patch={spriteStyle:v};
  else if(field==='animatedSprites'&&typeof v==='boolean')patch={animatedSprites:v};
+ else if(field==='lakeGuardian'&&typeof v==='boolean'){
+   if(v&&!await lakeGuardianOwnership(db,userId))return res(403,{error:'Complete the Lake Guardians’ trial first'});
+   patch={lakeGuardian:v};
+ }
  else if(field==='achievementShowcase'){
    const ids=cleanAchievementShowcase(v);if(!ids)return res(400,{error:'Choose up to five distinct achievements'});
    const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
@@ -115,8 +138,9 @@ export async function savePreferences(db,userId,email,leagueId,p){
  else if(field==='prepLayout'&&Array.isArray(v)&&v.length<=prepTools.size&&v.every(w=>prepTools.has(w?.id)&&prepPages.has(w.page)&&['half','full'].includes(w.width)))patch={prepLayout:cleanPrepLayout(v)};
  else return res(400,{error:'Invalid preference value'});
  // Merge only our namespaced settings into the imported layout, preserving legacy widget configuration.
- const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')
- ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:patch}),userId,leagueId).all();
+ const claimGuard=field==='lakeGuardian'&&v?" AND EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='origin-cipher')":"";
+ const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout) SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')${claimGuard}
+ ON CONFLICT(user_id) DO UPDATE SET layout=json_patch(COALESCE(match_prep_layouts.layout,'{}'),excluded.layout),updated_at=CURRENT_TIMESTAMP RETURNING user_id`).bind(userId,JSON.stringify({laminaPreferences:patch}),userId,leagueId,...(claimGuard?[userId]:[])).all();
  return r.results?.length===1?res(200,{saved:true}):res(409,{error:'Membership changed'});
 }
 export async function handlePreferences(req,env,ctx,getSession){
