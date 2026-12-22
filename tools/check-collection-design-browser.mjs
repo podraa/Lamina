@@ -17,7 +17,7 @@ const currentScope=()=> 'test',discoveryAllowed=()=>true,canSiteAdmin=()=>true,s
 let archive={ready:true,collection:[{mark:'layers',kind:'artifact',name:'Sample layered artifact',description:'An example recovered from an archive trail.',claimedAt:'2026-12-15T00:00:00Z'},{mark:'page',kind:'artifact',name:'Sample restored page',description:'A second example for longer text and responsive spacing.',claimedAt:'2026-12-16T00:00:00Z'},{mark:'visitor',kind:'event artifact',name:'Sample visitor artifact',description:'A recovered artifact from a limited discovery window.',claimedAt:'2026-12-17T00:00:00Z'}],trail:{stage:1,hint:'A sample clue; this fixture contains no actual answers.'},event:{hint:'A sample time-limited puzzle.',endsAt:'2026-12-24T12:00:00Z'}};
 const childrenEmpty=()=>{};
 let markFails=true,opened=false;const uiState=()=>({}),setView=v=>{opened=v==='my-team'};
-const discoveryRequest=async (path,payload)=>{if(payload?.action==='inspect'){if(markFails)throw Error('Archive request unavailable');return {message:'A sample fragment was recovered.'};}return path==='/archive'?archive:{ready:true,extendedReady:true,events:[{title:'Example event',hours:72,active:true,endsAt:'2026-12-24T12:00:00Z'},{title:'Another example',hours:48,active:false}]};};
+const discoveryRequest=async (path,payload)=>{if(payload?.action==='inspect'){if(markFails)throw Error('Archive request unavailable');return {message:'A sample fragment was recovered.'};}return path==='/archive'?archive:{ready:true,extendedReady:true,otherAccountProgress:{layer:{started:6,ready:4,claimed:3},lostPage:{started:2,ready:1,claimed:1},anomaly:{attempted:3,claimed:2},visitor:{started:2,ready:1,claimed:1}},events:[{title:'Example event',hours:72,active:true,endsAt:'2026-12-24T12:00:00Z'},{title:'Another example',hours:48,active:false}]};};
 const check=(v,msg)=>{if(!v)throw Error(msg)};
 (async()=>{
  const root=document.getElementById('root'),params=new URLSearchParams(location.search),screen=params.get('screen');
@@ -31,7 +31,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   check(p.querySelectorAll('.archive-artifact').length===3,'archive artifacts missing');check(p.querySelectorAll('.archive-trail').length===2,'active clues missing');
   check(p.querySelector('.archive-answer input').getBoundingClientRect().height>=44,'answer field too small');check(!p.textContent.includes('unearned'),'unearned content exposed');
   const empty=el('div');root.append(empty);archive={ready:true,collection:[]};renderDiscoveries(empty);await wait();check(empty.querySelector('.archive-empty'),'empty archive missing');empty.remove();
-  const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');
+  const events=el('div');root.append(events);renderDiscoveryEventAdmin(events);await wait();check(events.querySelectorAll('.archive-event').length===2,'missing event states');check(events.textContent.includes('Excludes your own account')&&events.textContent.includes('6 started · 4 reached answer · 3 collected'),'other-account progress missing');
  }else if(screen==='career'){
   const p=group('Career');p.append(LaminaCareer.dashboard(career,{initial:'legacy'}));
   const dex=group('Personal Pokédex');dex.append(LaminaCareer.dashboard(career,{initial:'pokedex',sprite:name=>el('span','mon-glyph',name.slice(0,1))}));dex.querySelector('summary').click();

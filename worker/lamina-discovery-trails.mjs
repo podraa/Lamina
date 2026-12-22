@@ -2,7 +2,6 @@
 // navigation history are recorded; only explicit archive-mark interactions.
 const first=(db,sql,...v)=>db.prepare(sql).bind(...v).first();
 const all=(db,sql,...v)=>db.prepare(sql).bind(...v).all();
-const run=(db,sql,...v)=>db.prepare(sql).bind(...v).run();
 const missing=e=>/no such table: lamina_discovery_trails/i.test(String(e?.message));
 const result=(status,body)=>({status,body});
 export const EXTENDED_REWARDS=Object.freeze({
@@ -57,13 +56,15 @@ async function advanceLost(db,u,stage){
 async function advanceVisitor(db,u,stage,now){
  const e=await eventRow(db);
  if(!active(e,now)||await owned(db,u,EVENT))return null;
- if(stage===1)await run(db,`INSERT INTO lamina_discovery_trails(user_id,trail_id,generation,stage)
+ const write=stage===1?db.prepare(`INSERT INTO lamina_discovery_trails(user_id,trail_id,generation,stage)
   SELECT ?,'visitor',?,1 WHERE EXISTS(SELECT 1 FROM lamina_discovery_events WHERE event_id='visitor' AND generation=? AND starts_at<=? AND ends_at>?)
-  ON CONFLICT(user_id,trail_id) DO UPDATE SET generation=excluded.generation,stage=1 WHERE generation<excluded.generation`,u,e.generation,e.generation,now,now);
- else await run(db,`UPDATE lamina_discovery_trails SET stage=2 WHERE user_id=? AND trail_id='visitor' AND generation=? AND stage=1
-  AND EXISTS(SELECT 1 FROM lamina_discovery_events WHERE event_id='visitor' AND generation=? AND starts_at<=? AND ends_at>?)`,u,e.generation,e.generation,now,now);
- const row=await progress(db,u,EVENT,e.generation);
- return row?.stage>=stage?visitorHints[Math.min(row.stage,2)]:null;
+  ON CONFLICT(user_id,trail_id) DO UPDATE SET generation=excluded.generation,stage=1 WHERE generation<excluded.generation`).bind(u,e.generation,e.generation,now,now)
+  :db.prepare(`UPDATE lamina_discovery_trails SET stage=2 WHERE user_id=? AND trail_id='visitor' AND generation=? AND stage=1
+  AND EXISTS(SELECT 1 FROM lamina_discovery_events WHERE event_id='visitor' AND generation=? AND starts_at<=? AND ends_at>?)`).bind(u,e.generation,e.generation,now,now);
+ const read=db.prepare("SELECT stage FROM lamina_discovery_trails WHERE user_id=? AND trail_id='visitor' AND generation=?").bind(u,e.generation);
+ const [,saved]=await db.batch([write,read]);
+ const actual=Number(saved.results?.[0]?.stage||0);
+ return actual>=stage?visitorHints[Math.min(actual,2)]:null;
 }
 export async function inspectArchiveTrail(db,u,place,now){
  if(!await extensionReady(db)){
@@ -82,19 +83,19 @@ export async function inspectArchiveTrail(db,u,place,now){
 export async function extendedEligibility(db,u,id,now){
  if(!await extensionReady(db))return {error:'Discovery storage is not installed',status:503};
  if(id===L){
-  if(!await owned(db,u,'layer')||(await progress(db,u,L,0))?.stage!==3)return {status:409,error:'The trail is incomplete'};
+  if(!await owned(db,u,'layer')||Number((await progress(db,u,L,0))?.stage)!==3)return {status:409,error:'The trail is incomplete'};
   return {generation:0};
  }
  const e=await eventRow(db);
  if(!active(e,now))return {status:409,error:'The visitor has departed'};
- if((await progress(db,u,EVENT,e.generation))?.stage!==2)return {status:409,error:'The trail is incomplete'};
+ if(Number((await progress(db,u,EVENT,e.generation))?.stage)!==2)return {status:409,error:'The trail is incomplete'};
  return {generation:e.generation};
 }
-export async function claimExtended(db,u,id,generation,now){
- if(id===L)await run(db,`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
+export function claimExtended(db,u,id,generation,now){
+ if(id===L)return db.prepare(`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
   SELECT ?,'lost-page',? WHERE EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id='layer')
-  AND EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id='lost-page' AND generation=0 AND stage=3)`,u,now,u,u);
- else await run(db,`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
+  AND EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id='lost-page' AND generation=0 AND stage=3)`).bind(u,now,u,u);
+ return db.prepare(`INSERT OR IGNORE INTO lamina_discovery_claims(user_id,discovery_id,claimed_at)
   SELECT ?,'visitor',? WHERE EXISTS(SELECT 1 FROM lamina_discovery_events WHERE event_id='visitor' AND generation=? AND starts_at<=? AND ends_at>?)
-  AND EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id='visitor' AND generation=? AND stage=2)`,u,now,generation,now,now,u,generation);
+  AND EXISTS(SELECT 1 FROM lamina_discovery_trails WHERE user_id=? AND trail_id='visitor' AND generation=? AND stage=2)`).bind(u,now,generation,now,now,u,generation);
 }
