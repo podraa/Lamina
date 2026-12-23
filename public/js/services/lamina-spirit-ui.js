@@ -6,7 +6,7 @@ const TITLES=Object.freeze({'acuity-title':'Sage of Acuity','verity-title':'Hear
 const PALETTES=Object.freeze([
  Object.freeze({id:'threefold-spirit',variant:'onyx',name:'Onyx Black',lake:'Lake Valor',gift:'Willpower',description:'Lake Valor at midnight: obsidian rock, silver moonlight and the quiet resolve of willpower.',group:'Earned',bg:'#09090b',panel:'#151518',panelAlt:'#222226',border:'#46464a',text:'#f5f4f0',textDim:'#b7b6b3',accent:'#e4e1db',accentText:'#141416',accent2:'#9b9b9f'}),
  Object.freeze({id:'threefold-spirit-amethyst',variant:'ivory',name:'Ivory White',lake:'Lake Acuity',gift:'Knowledge',description:'Lake Acuity in winter: snowy pines, porcelain-white water and the clarity of knowledge.',group:'Earned',bg:'#f4f1eb',panel:'#fffdfa',panelAlt:'#ebe5d9',border:'#c8bfad',text:'#20201e',textDim:'#615b51',accent:'#78602c',accentText:'#ffffff',accent2:'#443c31'}),
- Object.freeze({id:'threefold-spirit-jade',variant:'gold',name:'Imperial Gold',lake:'Lake Verity',gift:'Emotion',description:'Lake Verity at dawn: golden meadows, warm bronze and the serenity of emotion.',group:'Earned',bg:'#21180d',panel:'#352719',panelAlt:'#493624',border:'#87613b',text:'#fff5dd',textDim:'#dfc6a2',accent:'#f1d08b',accentText:'#24180b',accent2:'#be8a40'})
+ Object.freeze({id:'threefold-spirit-jade',variant:'crimson',name:'Crimson Verity',lake:'Lake Verity',gift:'Emotion',description:'A deep ruby sanctuary, rose-lit water and a ceremonial reflection of emotion.',group:'Earned',bg:'#160a12',panel:'#2b1423',panelAlt:'#401c31',border:'#754052',text:'#fff1f4',textDim:'#dcb6c4',accent:'#f2a5bd',accentText:'#340e23',accent2:'#c84d77'})
 ]);
 const PALETTE=PALETTES[0];
 const ASSET='/assets/cosmetics/covenant/v2/';
@@ -24,25 +24,31 @@ function themeSample(t,expanded=false){
  const sample=el('div','spirit-theme-sample'+(expanded?' spirit-theme-sample-expanded':''));sample.dataset.spiritVariant=t.variant;
  const top=el('div','spirit-theme-sample-brand'),identity=el('div','spirit-theme-sample-wordmark');identity.append(el('strong','','LAMINA'),el('small','spirit-edition-mark',t.lake+' · '+t.gift));top.append(el('span','spirit-theme-sample-mark',''),identity);
  const mast=el('div','spirit-theme-sample-mast');mast.append(el('small','spirit-sample-lake',t.lake),el('span','','Season overview'),el('small','', 'Champions National Dex'));
- const tabs=el('div','spirit-theme-sample-tabs');tabs.append(el('span','selected','Overview'),el('span','','Teams'),el('span','','Stats'));
+ const tabs=el('div','spirit-theme-sample-tabs');tabs.append(el('span','selected','Overview'),el('span','','My Team'),el('span','','Season'),el('span','','Teams'),el('span','','Stats'),el('span','','Social'));
  const metrics=el('div','spirit-theme-sample-metrics');
  for(const [label,value] of [['Wins','8'],['Losses','2'],['Record','80%']]){const item=el('div','spirit-theme-sample-metric');item.append(el('small','',label),el('strong','',value));metrics.append(item);}
- sample.append(top,tabs,mast,metrics);
+ const chrome=el('div','spirit-theme-sample-chrome'),main=el('div','spirit-theme-sample-main');chrome.append(top,tabs);main.append(mast,metrics);sample.append(chrome,main);
  if(expanded){
    const panel=el('section','spirit-theme-sample-panel'),title=el('h4','','Standings'),table=el('table','spirit-theme-sample-table'),thead=el('thead'),header=el('tr');
    for(const label of ['Franchise','W','L','Diff'])header.append(el('th','',label));thead.append(header);const tbody=el('tbody');
-   for(const row of [['Northstar','8','2','+24'],['Emberfall','6','4','+11'],['Silverwood','5','5','+3']]){const tr=el('tr');for(const value of row)tr.append(el('td','',value));tbody.append(tr);}table.append(thead,tbody);panel.append(title,table);sample.append(panel);
+   for(const row of [['Northstar','8','2','+24'],['Emberfall','6','4','+11'],['Silverwood','5','5','+3']]){const tr=el('tr');for(const value of row)tr.append(el('td','',value));tbody.append(tr);}table.append(thead,tbody);panel.append(title,table);main.append(panel);
  }
  return sample;
 }
-function previewTheme(t){
+function previewTheme(t,{onChoose=null}={}){
  if(!PALETTES.some(p=>p.id===t?.id))return;
  document.querySelector('.spirit-theme-preview-dialog')?.remove();
- const dialog=el('dialog','spirit-theme-preview-dialog');dialog.dataset.spiritVariant=t.variant;dialog.setAttribute('aria-label',t.name+' preview');
- const head=el('header','spirit-theme-preview-dialog-head'),close=el('button','','Close preview');close.type='button';close.addEventListener('click',()=>dialog.close());
- head.append(el('h3','',t.name),close);const body=el('div','spirit-theme-preview-dialog-body');body.append(themeSample(t,true));
- dialog.append(head,body,el('p','spirit-theme-preview-caption','Preview only. Your current theme and permanent reward choice are unchanged.'));
- dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+ const dialog=el('dialog','spirit-theme-preview-dialog');dialog.setAttribute('aria-label','Covenant theme previews');
+ const head=el('header','spirit-theme-preview-dialog-head'),name=el('h3','',t.name),close=el('button','','Close preview');close.type='button';close.addEventListener('click',()=>dialog.close());
+ head.append(name,close);
+ const switches=el('div','spirit-theme-preview-switches'),body=el('div','spirit-theme-preview-dialog-body'),caption=el('p','spirit-theme-preview-caption','Preview only · Sample league data. Your current theme and permanent reward choice are unchanged.');
+ const foot=el('div','spirit-theme-preview-footer'),back=el('button','small-button','Keep exploring'),choose=el('button','primary-action','Choose permanently');back.type='button';choose.type='button';back.addEventListener('click',()=>dialog.close());
+ let selected=t;
+ const render=palette=>{selected=palette;dialog.dataset.spiritVariant=palette.variant;name.textContent=palette.name;body.replaceChildren(themeSample(palette,true));for(const b of switches.children)b.setAttribute('aria-pressed',String(b.dataset.themePreview===palette.id));};
+ for(const palette of PALETTES){const b=el('button','small-button',palette.name);b.type='button';b.dataset.themePreview=palette.id;b.addEventListener('click',()=>render(palette));switches.append(b);}
+ if(onChoose){choose.addEventListener('click',()=>{const chosen=selected;if(!window.confirm('Permanently unlock '+chosen.name+'? You cannot choose another Covenant theme later.'))return;dialog.close();onChoose(chosen.id);});foot.append(back,choose);}else foot.append(back);
+ dialog.append(head,switches,caption,body,foot);render(t);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();close.focus();
 }
 function crest(large=false,adminGranted=false){
  const img=el('img','spirit-crest'+(large?' spirit-crest-large':''));img.src=ASSET+(large?'crest.webp':'crest-small.webp');img.alt='Spirit Crest';img.width=large?120:24;img.height=large?120:24;img.decoding='async';img.title=adminGranted?'Spirit Crest · Administrator-issued':'Spirit Crest · Guardian of the Three Lakes';if(adminGranted)img.alt='Administrator-issued Spirit Crest';return img;
