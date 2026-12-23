@@ -460,9 +460,9 @@ body[data-spirit-variant] #viewRoot :is(.panel,.stat-insight-card,.fixture-week,
 body[data-spirit-variant] #viewRoot .panel:not(.bd-desk *){border:1px solid var(--cv-border);border-top-color:var(--cv-edge);box-shadow:inset 0 1px var(--cv-glint),0 3px 10px var(--cv-shadow)}
 body[data-spirit-variant] #viewRoot .panel .panel:not(.bd-desk *){box-shadow:none}
 body[data-spirit-variant] #viewRoot .panel-title h3:not(.bd-desk *){font:500 1.14rem/1.3 var(--cv-heading);letter-spacing:-.015em;color:var(--cv-ink)}
-body[data-spirit-variant] #viewRoot .section-tabs{border:0;border-bottom:1px solid var(--cv-border);border-radius:0;background:transparent;padding:0 0 5px;gap:4px;overflow-x:auto}
-body[data-spirit-variant] #viewRoot .section-tab{color:var(--cv-muted);border-radius:var(--cv-nav-radius);background:transparent}
-body[data-spirit-variant] #viewRoot .section-tab:is([aria-pressed=true],[aria-current=page]){background:var(--cv-tab);color:var(--cv-active-text);border-color:var(--cv-edge)!important}
+body[data-spirit-variant] #viewRoot :is(.section-tabs,.lp-pilot .lp-workspace>.lp-pages){border:0;border-bottom:1px solid var(--cv-border);border-radius:0;background:transparent;padding:0 0 5px;gap:4px;overflow-x:auto}
+body[data-spirit-variant] #viewRoot :is(.section-tab,.lp-pilot .lp-pages .section-tab){color:var(--cv-muted);border-radius:var(--cv-nav-radius);background:transparent}
+body[data-spirit-variant] #viewRoot :is(.section-tab,.lp-pilot .lp-pages .section-tab):is([aria-pressed=true],[aria-current=page]){background:var(--cv-tab);color:var(--cv-active-text);border-color:var(--cv-edge)!important}
 body[data-spirit-variant] #viewRoot :is(.primary-action,.small-button):not(.bd-desk *){border-radius:var(--cv-nav-radius)}
 body[data-spirit-variant] #viewRoot .primary-action,.spirit-theme-preview-footer .primary-action{background:var(--cv-action);color:var(--cv-action-ink,var(--cv-active-text))}
 body[data-spirit-variant] .presence-notice:not([hidden]){padding:8px 12px;gap:8px;flex-wrap:nowrap;border-radius:var(--cv-radius);font-size:12px;line-height:1.45;color:var(--cv-muted);background:var(--cv-panel);border-color:var(--cv-border)}
@@ -477,7 +477,7 @@ body[data-spirit-variant] #viewRoot .my-team-layout-preview select{min-height:44
  body[data-spirit-variant] #viewRoot .view-header>div:first-child{flex:1 1 auto}
  body[data-spirit-variant] #viewRoot .view-header h2{font-size:1.65rem}
  body[data-spirit-variant] #viewRoot .view-header p{font-size:12px;max-width:74%;overflow-wrap:anywhere}
- body[data-spirit-variant] #viewRoot .section-tabs{scrollbar-width:none;min-height:47px}
+ body[data-spirit-variant] #viewRoot :is(.section-tabs,.lp-pilot .lp-workspace>.lp-pages){scrollbar-width:none;min-height:47px}
  body[data-spirit-variant] #viewRoot .section-tabs::-webkit-scrollbar{display:none}
  body[data-spirit-variant] .mobile-dock button[aria-current=page]{border-radius:var(--cv-nav-radius);box-shadow:inset 0 1px #ffffff50}
 }
