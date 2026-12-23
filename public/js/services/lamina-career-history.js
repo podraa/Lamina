@@ -46,7 +46,14 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
  const resolveBtn=button('Resolve pending history',()=>void openResolver(),'primary-action'),closeResolverBtn=button('Back to imports',()=>showResolver(false)),resolvePreviewBtn=button('Preview resolutions',()=>void previewResolution(),'primary-action'),resolveSaveBtn=button('Save resolutions',()=>void saveResolution(),'primary-action');
  const resolveActions=n('div','ch-actions');resolveActions.append(resolvePreviewBtn,resolveSaveBtn,closeResolverBtn);resolveSaveBtn.disabled=true;resolver.hidden=true;
  resolver.append(n('h4','','Resolve pending history'),n('p','ch-note','Choose each historical coach or Pokémon name once. Existing verified imports remain untouched. Unmatched records stay pending.'),groupArea,resolveActions,resolutionReview);
- content.append(receipt,resolveBtn,resolver,fields,directory,actions,review,batchReview);resolveBtn.hidden=true;
+ const battlePanel=n('section','ch-receipt ch-battle-panel'),battleMetrics=n('div','ch-counts'),battleDetails=n('div','ch-battle-details'),battleActions=n('div','ch-actions'),battleMessage=n('p','ch-note');
+ const battleCheck=button('Check replay archive',()=>void checkBattles()),battleProcess=button('Process archived battles',()=>void processBattles(false),'primary-action'),battleRetry=button('Retry failed replays',()=>void processBattles(true)),battlePause=button('Pause after current batch',()=>{battleStop=true;battlePause.disabled=true;battleMessage.textContent='Pausing after this batch…';});
+ let battleBusy=false,battleStop=false,battleStatus=null;
+ battleProcess.disabled=battleRetry.disabled=true;battlePause.hidden=true;
+ battlePanel.append(n('h4','','Historical battle records'),n('p','ch-note','Process already archived replay links into career-only battle evidence. Live fixtures and achievements stay unchanged.'),battleMetrics,battleActions,battleMessage,battleDetails);
+ battleActions.append(battleCheck,battleProcess,battleRetry,battlePause);
+ battlePanel.hidden=!canArchive;
+ content.append(receipt,battlePanel,resolveBtn,resolver,fields,directory,actions,review,batchReview);resolveBtn.hidden=true;
 
  save.disabled=true;clear.disabled=true;content.hidden=true;
  const active=()=>valid()&&root.isConnected;
@@ -64,6 +71,64 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
   const people=n('details','ch-directory');people.append(n('summary','','View coach totals ('+coaches.length+' accounts)'));
   for(const m of coaches){const row=n('div','ch-status-row');row.append(n('strong','',m.name),n('span','',m.seasons+' seasons · '+m.draft+' draft picks · '+m.roster+' roster entries · '+m.champion+' championships · '+m.mvp+' MVPs'));people.append(row);}
   receipt.append(d,people);
+ }
+ async function battleCall(action,extra={}){
+  const response=await fetch('/api/pilot/admin/parser-testing',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action,league:data.leagueId,...extra})});
+  const x=await response.json();if(!response.ok)throw Error(x.error||'Historical battle records unavailable.');return x;
+ }
+ function paintBattleSummary(x){
+  battleStatus=x;battleMetrics.replaceChildren();
+  for(const [label,v] of [['Replay links',x.total],['Parsed logs',x.ready],['Failed',x.failed],['Awaiting processing',x.remaining]]){
+   const card=n('div','ch-count');card.append(n('strong','',v),n('span','',label));battleMetrics.append(card);
+  }
+  battleProcess.disabled=battleBusy||!x.remaining;battleRetry.disabled=battleBusy||!x.failed;
+ }
+ function paintBattleDetails(x){
+  battleDetails.replaceChildren();
+  const seasons=n('details','ch-directory');seasons.append(n('summary','','Replay processing by season'));
+  for(const e of x.seasons||[]){const row=n('div','ch-status-row');row.append(n('strong','',e.season),n('span','',e.ready+' parsed · '+e.failed+' failed · '+(e.total-e.ready-e.failed)+' waiting'));seasons.append(row);}
+  battleDetails.append(seasons);
+  if(!x.unmatched?.length)return;
+  const panel=n('details','ch-directory');panel.append(n('summary','',x.unmatched.length+' unresolved replay usernames'));panel.append(n('p','ch-note','Link older Showdown names to their current coach once. Unmatched players receive no career credit. A resolved opponent still receives their verified archive result.'));
+  const controls=[],members=(data.members||[]).filter(m=>m.status==='active').sort((a,b)=>a.name.localeCompare(b.name));
+  for(const entry of x.unmatched){
+   const row=n('div','ch-resolve-row'),description=n('div'),select=n('select');description.append(n('strong','',entry.name),n('small','ch-note',entry.count+' replay appearances'));
+   select.setAttribute('aria-label','Match replay username '+entry.name);select.append(new Option('Leave unmatched',''));
+   const sorted=[...members].sort((a,b)=>Number(entry.suggested?.includes(b.id))-Number(entry.suggested?.includes(a.id))||a.name.localeCompare(b.name));
+   for(const m of sorted)select.append(new Option((entry.suggested?.includes(m.id)?'Previous alias: ':'')+m.name+(m.aliases?.length?' · '+m.aliases.slice(0,3).join(', '):''),m.id));
+   row.append(description,field('Current coach',select));panel.append(row);controls.push({from:entry.name,select});
+  }
+  const apply=button('Remember verified replay names',async()=>{
+   if(busy||battleBusy||!active())return;
+   const coaches=controls.filter(c=>c.select.value).map(c=>({from:c.from,to:c.select.value}));
+   if(!coaches.length||!confirm('Remember '+coaches.length+' historical replay names? Only confirmed identities receive career credit.'))return;
+   apply.disabled=true;try{const result=await post({action:'remember-coaches',coaches,confirm:true});if(!result.saved)throw Error('Alias save not verified.');onSaved();await checkBattles();battleMessage.textContent=result.added+' historical names remembered.'+(result.conflicts?.length?' Ambiguous names remain unresolved: '+result.conflicts.join(', '):'');}catch(e){battleMessage.textContent=e.message;}finally{apply.disabled=false;}
+  },'primary-action');panel.append(apply);battleDetails.append(panel);
+ }
+ async function checkBattles(){
+  if(!canArchive||busy||battleBusy||!data||!active())return;
+  battleBusy=true;battleCheck.disabled=true;battleMessage.textContent='Checking saved replay references…';
+  try{const x=await battleCall('career-archive-status');if(!active())return;battleBusy=false;paintBattleSummary(x);paintBattleDetails(x);battleMessage.textContent=x.ready+' completed replay logs parsed. '+x.remaining+' awaiting processing.';}
+  catch(e){if(active()){battleMessage.textContent=e.message;battleProcess.disabled=battleRetry.disabled=true;}}
+  finally{battleBusy=false;battleCheck.disabled=false;}
+ }
+ async function processBattles(retry){
+  if(!canArchive||busy||battleBusy||!active()||!data)return;
+  battleBusy=true;battleStop=false;battleCheck.disabled=battleProcess.disabled=battleRetry.disabled=true;battlePause.hidden=false;battlePause.disabled=false;disabled(true);
+  let progressed=0;
+  try{
+   let x=retry?await battleCall('career-archive-retry',{confirm:true}):battleStatus;
+   if(!x)x=await battleCall('career-archive-status');
+   paintBattleSummary(x);
+   while(x.remaining>0&&!battleStop&&active()){
+    progress('Processing archived replays · '+(x.ready+x.failed)+' of '+x.total,x.ready+x.failed,x.total);
+    battleMessage.textContent='Downloading and parsing completed replay logs. You can pause and resume; finished batches stay saved.';
+    const previous=x.remaining;x=await battleCall('career-archive-process');if(!active())return;paintBattleSummary(x);
+    if(x.remaining>=previous){if(x.remaining>0)throw Error('No new replay evidence was saved. Check the archive and retry.');break;}progressed+=previous-x.remaining;
+   }
+   if(active()){const complete=await battleCall('career-archive-status');battleBusy=false;paintBattleSummary(complete);paintBattleDetails(complete);battleMessage.textContent=(battleStop?'Paused. ':'Finished. ')+complete.ready+' parsed · '+complete.failed+' failed · '+complete.remaining+' waiting. Resolved coaches now receive career-only archived battle records.';}
+  }catch(e){if(active())battleMessage.textContent='Stopped safely after '+progressed+' attempts. '+e.message;}
+  finally{battleBusy=false;if(active()){disabled(false);battleCheck.disabled=false;battlePause.hidden=true;if(battleStatus)paintBattleSummary(battleStatus);if(progressed)onSaved();}}
  }
  function showResolver(open){resolver.hidden=!open;for(const area of [fields,directory,actions,review,batchReview,resolveBtn])area.hidden=open;if(!open){resolveBtn.hidden=!(data?.receipt?.seasons||[]).some(e=>e.pending>0);resolution=null;resolveSaveBtn.disabled=true;}}
  const formSuggestions={'magerna':'Magearna','duraladon':'Duraludon','frosslass':'Froslass','vaniluxe':'Vanilluxe','aegisalsh':'Aegislash','masqurain':'Masquerain','dusk mane necrozma':'Necrozma-Dusk-Mane','krickatune':'Kricketune'};

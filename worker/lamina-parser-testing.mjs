@@ -6,6 +6,7 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {parsers,reviewedParsers} from './generated-parsers/index.mjs';
 import {compareParsed} from './lamina-parser-audit.mjs';
 import {replayId,fetchReplay,activeParser} from './lamina-replay-import.mjs';
+import {historicalBattleAction} from './lamina-historical-career.mjs';
 import {addHistoricalTestLinks} from './lamina-historical-testing-corpus.mjs';
 const MAX_BYTES=512*1024, MAX_ARCHIVE=1500;
 const response=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});
@@ -110,6 +111,6 @@ export async function handleParserTesting(req,env,ctx,getSession){
    return response(400,{error:'Invalid test corpus selection'});
   }
   let p;try{p=await body(req);}catch{return response(400,{error:'Invalid or oversized JSON request'});}
-  const r=p?.action==='archive-add'?await addHistoricalTestLinks(env.AUTH_DB,p):p?.action==='achievement-preview'?await achievementTest(p,{db:env.AUTH_DB}):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
+  const r=['career-archive-status','career-archive-process','career-archive-retry'].includes(p?.action)?await historicalBattleAction(env.AUTH_DB,p,{loadParser:activeParser,fetchRaw:async (url,id)=>{const full=replayId(url);if(!full||redactId(full)!==redactId(id))throw Error('Invalid archived reference');return fetchReplay(full);}}):p?.action==='archive-add'?await addHistoricalTestLinks(env.AUTH_DB,p):p?.action==='achievement-preview'?await achievementTest(p,{db:env.AUTH_DB}):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
  }catch{return response(503,{error:'Parser Testing Hub unavailable'});}
 }
