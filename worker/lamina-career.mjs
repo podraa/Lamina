@@ -1,3 +1,4 @@
+import {trophyNames,trophyNameFor} from './lamina-championship-names.mjs';
 import {mergeHistoricalCareer} from './lamina-historical-career.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
@@ -200,8 +201,8 @@ export async function importedHistory(db,leagueId,userId){
 // League-public honours: no replay/personal notebook data and no current-team attribution.
 // Use the same frozen ownership and accepted history imports as Career.
 export async function publicChampionships(db,leagueId,memberIds){
- const permitted=new Set(memberIds),out=new Map(),seen=new Set();
- function add(userId,seasonRef,name,team,imported){if(!permitted.has(userId)||!text(name)||!text(team)||seen.has(seasonRef))return;seen.add(seasonRef);const list=out.get(userId)||[];list.push({season:name,franchise:team,imported});out.set(userId,list);}
+ const permitted=new Set(memberIds),out=new Map(),seen=new Set(),names=await trophyNames(db,leagueId);
+ function add(userId,seasonRef,name,team,imported){if(!permitted.has(userId)||!text(name)||!text(team)||seen.has(seasonRef))return;seen.add(seasonRef);const list=out.get(userId)||[];const trophyName=trophyNameFor(names,name);list.push({season:name,franchise:team,imported,...(trophyName?{trophyName}:{})});out.set(userId,list);}
  try{
   const rows=(await db.prepare(`SELECT s.id AS seasonId,s.name,s.created_at AS seasonStart,f.frozen_at AS frozenAt,f.season_state AS snapshot,f.franchise_definitions AS franchises,f.ownership_assignments AS assignments
    FROM league_seasons s JOIN sbl_season_frozen_snapshots f ON f.season_id=s.id AND f.league_id=s.league_id
@@ -265,7 +266,10 @@ export async function loadCareer(db,userId,email,leagueId){
  mergeImportedCareer(projections,await importedHistory(db,leagueId,userId),userId);
  await mergeHistoricalCareer(db,leagueId,userId,projections);
  const linkedLegacy=new Set(projections.filter(s=>s.seasonId.startsWith('legacy:')).map(s=>s.seasonId)).size;
- return result(200,{league:{leagueId,leagueName:access.body.league.leagueName},readOnly:true,...combineCareer(projections,{partial,legacyCount:Math.max(0,legacyCount-linkedLegacy)})});
+ const career=combineCareer(projections,{partial,legacyCount:Math.max(0,legacyCount-linkedLegacy)}),names=await trophyNames(db,leagueId);
+ for(const s of career.history)if(s.champion)s.trophyName=trophyNameFor(names,s.name);
+ for(const t of career.trophies)if(t.kind==='championship'){const name=trophyNameFor(names,t.season);if(name){t.trophyName=name;t.name=name;}}
+ return result(200,{league:{leagueId,leagueName:access.body.league.leagueName},readOnly:true,...career});
 }
 export async function handleCareer(request,env,ctx,getSession){
  if(env.AUTH_PILOT_ENABLED!=='true')return send(result(404,{error:'Not found'}));

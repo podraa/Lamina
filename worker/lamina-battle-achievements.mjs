@@ -2,13 +2,13 @@ import {sourceGate} from './lamina-achievement-source-gate.mjs';
 import {readDiscoveryAchievements} from './lamina-discovery-achievements.mjs';
 import {achievementPlayers} from './lamina-achievement-players.mjs';
 import {executeAwardProjection,awardProjectionSummary,awardDiagnostic} from './lamina-achievement-projection.mjs';
-import {deriveBattleAwards,VERIFIED_INTERACTION_RULES} from './lamina-achievement-awards.mjs';
+import {deriveBattleAwards} from './lamina-achievement-awards.mjs';
 import {projectPublishedFixtures} from './lamina-fixtures.mjs';
 import {formId,fixtureStatRows,readSeasonReplayInputs} from './lamina-replay-facts.mjs';
 import {fetchReplay,replayId,activeParser} from './lamina-replay-import.mjs';
-import {COMBAT_RULES,deriveCombatAwards} from './lamina-achievement-combat.mjs';
-import {PROMOTED_BATCH_RULES,derivePromotedBatchAwards} from './lamina-achievement-promotion.mjs';
-import {AWARD_PROTOCOL_IDS,AWARD_PROTOCOL_RULES,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
+import {deriveCombatAwards} from './lamina-achievement-combat.mjs';
+import {derivePromotedBatchAwards} from './lamina-achievement-promotion.mjs';
+import {AWARD_PROTOCOL_IDS,deriveProtocolAwards} from './lamina-achievement-protocol.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
@@ -32,15 +32,8 @@ function fixtureIdentity(parsed,aliases,seasonData){
  return matches.length===1?matches[0]:null;
 }
 const missingTable=e=>/no such table: battle_achievement_evaluations/i.test(String(e?.message));
-export const BATTLE_ACHIEVEMENTS=Object.freeze([
- {id:'G04',name:'Speedrun Any%',description:'Win a battle in fewer than 10 turns.'},
- {id:'G05',name:'Overtime',description:'Win a battle after more than 50 turns.'},
- {id:'G06',name:'This Meeting Could Have Been an Email',description:'Win a battle after more than 100 turns.'},
- ...VERIFIED_INTERACTION_RULES,
- ...COMBAT_RULES,
- ...AWARD_PROTOCOL_RULES,
- ...PROMOTED_BATCH_RULES
-]);
+import {BATTLE_ACHIEVEMENTS} from './lamina-achievement-catalog.mjs';
+export {BATTLE_ACHIEVEMENTS} from './lamina-achievement-catalog.mjs';
 
 // Require independent, matching stored facts and explicit normal termination.
  // A forfeit, incomplete log or ambiguous form never produces a duration award.

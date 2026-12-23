@@ -610,3 +610,10 @@ body[data-spirit-variant] #viewRoot .my-team-layout-preview select{min-height:44
 @media(prefers-reduced-motion:reduce){.social-profile-card.panel{transition:none}}
 
 .spirit-first-victor-note{margin:12px 0;padding:10px 12px;border-left:2px solid var(--accent);background:var(--surface-2);color:var(--ink);font-size:13px;line-height:1.5}
+
+/* One profile banner per page. The premium theme keeps its typography and
+   accents, but profile/directory headings no longer compete with the banner. */
+body[data-spirit-variant] #viewRoot .profile-page-heading,#viewRoot .profile-page-heading{min-height:0;background:none!important;background-image:none!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0 0 10px!important}
+body[data-spirit-variant] #viewRoot .profile-page-heading::before,body[data-spirit-variant] #viewRoot .profile-page-heading::after{display:none!important}
+#viewRoot .my-team-profile-hero{margin-bottom:0;max-width:100%;min-width:0}
+#viewRoot .my-team-profile-edit{justify-self:start;margin-bottom:10px}

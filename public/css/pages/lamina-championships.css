@@ -29,13 +29,39 @@
 .championship-art[data-design="14"]{--metal:#e1a66d;--shine:#fff0ce;--dark:#804832;--gem:#a84843;--w:60%;--h:62%;--y:7%;--body-shape:polygon(50% 0,74% 25%,69% 45%,100% 30%,92% 68%,75% 90%,50% 100%,25% 90%,8% 68%,15% 25%,32% 48%)}.championship-art[data-design="14"] .championship-wing{display:none}
 .championship-art[data-design="15"]{--metal:#e3c982;--shine:#ffffe5;--dark:#8b692e;--gem:#5595bc;--w:60%;--h:52%;--y:12%;--body-shape:polygon(50% 0,86% 12%,100% 50%,86% 88%,50% 100%,14% 88%,0 50%,14% 12%)}.championship-art[data-design="15"] .championship-halo{display:block!important}.championship-art[data-design="15"] .championship-crown{display:block!important;top:3%}
 .championship-art-mini{width:25px;height:30px}.championship-art-mini .championship-engraving{font-size:4px;border:0}.championship-art-mini .championship-wing,.championship-art-mini .championship-halo{border-width:1px;box-shadow:none}.championship-art-mini .championship-base{border-width:1px}.championship-art-mini .championship-body:after{inset:1px;border-width:1px}
-.champion-identity-inline{display:inline-flex;align-items:center;flex-wrap:wrap;column-gap:4px;max-width:100%;vertical-align:middle}.championship-honour-mark{display:inline-flex;flex:none;align-items:center;gap:1px;vertical-align:middle;white-space:nowrap}.championship-honour-count{font-size:.68rem;font-weight:750;color:var(--text);border:1px solid #b89552;border-radius:5px;padding:1px 4px}
-.champion-honour-border{border-color:#ba9652!important;box-shadow:inset 0 0 0 1px #c4a36835;position:relative}.champion-honour-border .coach-profile-avatar{outline:2px solid #b89552;outline-offset:2px}
-.team-roster-card:has(.champion-identity-inline),.selected-roster-header:has(.champion-identity-inline),.ladder-phone-row:has(.champion-identity-inline){border-inline-start:3px solid #ba9652}
+.champion-identity-inline{display:inline-flex;align-items:center;flex-wrap:wrap;column-gap:4px;max-width:100%;vertical-align:middle}.championship-honour-mark{display:inline-flex;flex:none;align-items:center;gap:3px;vertical-align:middle;white-space:nowrap;line-height:1;--honour-gold:#b79a61;--honour-dark:#8b6b31}.championship-honour-count{font-size:.65rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--muted,var(--ink));padding:0;letter-spacing:-.02em}
+.champion-honour-border{border-color:color-mix(in srgb,#b79a61 52%,var(--line,#87867e))!important;position:relative}.champion-honour-border .coach-profile-avatar{outline:1px solid #b79a61;outline-offset:2px}
+.team-roster-card:has(.champion-identity-inline),.selected-roster-header:has(.champion-identity-inline),.ladder-phone-row:has(.champion-identity-inline){border-inline-start-color:color-mix(in srgb,#b79a61 55%,var(--line,#87867e))}
 .championship-rail{min-width:0;margin:12px 0}.championship-rail h3{font-size:.95rem;margin:0 0 8px}.championship-collection{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
 .championship-trophy{flex:1 1 130px;max-width:180px;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:10px 7px;text-align:center;border:1px solid #b8955280;border-radius:9px;background:var(--panel);color:var(--text);overflow:hidden}.championship-trophy-season{font-size:.86rem;line-height:1.2;overflow-wrap:anywhere}.championship-trophy-name{font-size:.75rem;letter-spacing:.07em;color:var(--muted);text-transform:uppercase}.championship-trophy-team{font-size:.73rem;line-height:1.25;overflow-wrap:anywhere;color:var(--muted)}.championship-trophy-compact{flex:0 1 58px;max-width:70px;padding:4px 3px;gap:2px}.championship-trophy-compact .championship-art{width:43px;height:52px}.championship-trophy-compact .championship-engraving{font-size:5px}.championship-trophy-compact .championship-trophy-season{font-size:.67rem}.championship-trophy-compact .championship-wing{border-width:2px}.championship-more{align-self:center;font-size:.78rem;color:var(--muted)}
 .lc-trophy[data-kind=championship] .lc-trophy-mark{background:none!important;border:0!important;width:auto;height:auto;min-width:68px}.lc-trophy[data-kind=championship] .championship-art{width:65px;height:80px}.profile-championship-grid .championship-trophy{max-width:none}
 @media(max-width:600px){.championship-trophy{flex-basis:108px;max-width:150px}.championship-trophy-compact{flex-basis:53px}.championship-art{width:76px;height:92px}.championship-art-mini{width:24px;height:29px}.championship-rail{margin:8px 0}}
-.franchise-crest.champion-honour-border{outline:1px solid #ba9652;outline-offset:1px}
+.franchise-crest.champion-honour-border{outline:1px solid color-mix(in srgb,#b79a61 65%,transparent);outline-offset:1px}
 #championAccountMark{margin-inline-start:4px}
 @media(max-width:760px){#championAccountMark .championship-art-mini{width:18px;height:22px}#championAccountMark .championship-honour-count{display:none}}
+
+/* Premium rendered sculpture atlas. Each original trophy has its own cell.
+   Keep the old CSS sculpture as an offline/failure fallback. */
+.championship-art{width:112px;height:112px;isolation:isolate;overflow:hidden}
+.championship-art-loaded .championship-sculpture{visibility:hidden}
+.championship-atlas-image{display:none;position:absolute;width:400%!important;height:400%!important;max-width:none!important;max-height:none!important;object-fit:fill;pointer-events:none}
+.championship-art-loaded .championship-atlas-image{display:block}
+.championship-art-mini{width:29px;height:29px}
+.championship-trophy{padding:14px 8px 10px;border-color:var(--line,#a9915b);border-radius:10px;background:linear-gradient(180deg,color-mix(in srgb,var(--surface-2,#f5f0e8) 92%,#ad985d),var(--surface,#fff));box-shadow:0 2px 8px #15100d0a}
+.championship-trophy-name{font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.championship-trophy-season{color:var(--muted);font-size:.75rem}
+.championship-trophy-compact .championship-art{width:61px;height:61px}
+.lc-trophy[data-kind=championship] .championship-art{width:86px;height:86px}
+@media(max-width:600px){.championship-art{width:96px;height:96px}.championship-art-mini{width:26px;height:26px}.championship-trophy-compact .championship-art{width:54px;height:54px}}
+@media(max-width:760px){#championAccountMark .championship-art-mini{width:22px;height:22px}}
+
+/* Original league-champion insignia: a fine metallic ring and split enamel
+   centre suggest a capture device without putting large trophies in tables. */
+.championship-medallion{width:17px;height:17px;display:inline-grid;place-items:center;position:relative;flex:none;border:1.5px solid var(--honour-gold);border-radius:50%;background:linear-gradient(to bottom,color-mix(in srgb,#b79a61 48%,var(--surface,#fff)) 0 44%,#b79a61 44% 55%,var(--surface,#fff) 55% 100%);box-shadow:inset 0 0 0 1px color-mix(in srgb,#b79a61 30%,transparent);box-sizing:border-box}
+.championship-medallion-core{height:6px;width:6px;background:var(--surface,#fcfbf7);border:1.35px solid var(--honour-dark);box-sizing:border-box;border-radius:50%;z-index:1}
+#championAccountMark .championship-medallion{height:16px;width:16px}
+.championship-trophy{position:relative;border:1px solid var(--line,#b1a38b);background:var(--surface,#fff);box-shadow:none}
+.championship-trophy::after{content:'';width:20px;height:1px;background:linear-gradient(90deg,transparent,#b79a61,transparent);position:absolute;bottom:4px;left:calc(50% - 10px);pointer-events:none}
+.championship-trophy-season{font-size:.72rem;font-weight:500;letter-spacing:0;color:var(--muted)}
+.championship-trophy-name{font-size:.87rem;font-weight:650;line-height:1.2}
+@media(max-width:600px){.championship-medallion{width:15px;height:15px}.championship-medallion-core{width:5.5px;height:5.5px}}

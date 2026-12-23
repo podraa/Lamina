@@ -94,3 +94,37 @@ body[data-dv-panel-border=true] .dv-live .dv-leaderboard{border:1px solid var(--
 .dv-live .dv-sprite>.mon-glyph{display:grid;place-items:center;min-width:0;min-height:0;width:100%;height:100%;background:none;border:0;box-shadow:none}
 .dv-live .dv-sprite>.mon-glyph>.workspace-sprite{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;background:none;transform:none}
 @media(max-width:767px){#viewRoot .dv-live .analytics-leader-grid{gap:16px}}
+
+/* Cosmetics catalogue uses live cosmetic renderers; only gallery layout is new. */
+.cosmetic-preview-gallery,.cosmetic-preview-content,.cosmetic-preview-panel{display:grid;gap:16px;min-width:0}
+.cosmetic-preview-heading h2,.cosmetic-preview-panel h3,.cosmetic-preview-tile h4{margin:0}
+.cosmetic-preview-heading p,.cosmetic-preview-panel>p,.cosmetic-preview-tile>p{margin:0}
+.cosmetic-preview-nav{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.cosmetic-preview-nav .section-tab{min-height:42px}
+.cosmetic-preview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;align-items:start;min-width:0}
+.cosmetic-preview-tile{display:grid;gap:10px;min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+.cosmetic-preview-tile>.coach-banner-art{border-radius:6px}
+.cosmetic-preview-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,154px),1fr));gap:10px;align-items:end}
+.cosmetic-preview-field{display:grid;gap:5px;min-width:0}
+.cosmetic-preview-field select,.cosmetic-preview-field input{width:100%;min-width:0;min-height:42px}
+.cosmetic-preview-profile-stage{max-width:520px;width:100%;margin-inline:auto}
+.cosmetic-preview-profile{cursor:default!important}
+.cosmetic-preview-profile .social-profile-identity{padding-bottom:16px}
+.cosmetic-preview-crest{justify-items:center;text-align:center}
+.cosmetic-preview-title-list{display:flex;gap:8px;flex-wrap:wrap}
+.cosmetic-preview-artifacts{display:flex;gap:8px;flex-wrap:wrap}
+.cosmetic-preview-artifacts .social-artifact{display:flex;align-items:center;gap:6px;border:1px solid var(--line);padding:8px;border-radius:6px}
+.cosmetic-preview-artifacts .social-seal img{width:24px;height:24px;object-fit:contain}
+.cosmetic-preview-gallery .championship-trophy{max-width:180px}
+@media(max-width:650px){.cosmetic-preview-gallery,.cosmetic-preview-panel,.cosmetic-preview-content{gap:12px}.cosmetic-preview-nav .section-tab{flex:1 1 auto}.cosmetic-preview-tile{padding:10px}}
+
+.cosmetic-copy-fields{display:grid;gap:0;min-width:0}
+.cosmetic-copy-row{display:grid;grid-template-columns:minmax(135px,0.85fr) minmax(0,1.4fr);gap:6px 14px;padding:12px 0;border-bottom:1px solid var(--line);align-items:center}
+.cosmetic-copy-row:last-child{border-bottom:0}
+.cosmetic-copy-identity{display:grid;gap:4px;min-width:0}
+.cosmetic-copy-identity strong{font-size:.88rem;overflow-wrap:anywhere}
+.cosmetic-copy-input{display:flex;align-items:center;gap:6px;min-width:0}
+.cosmetic-copy-input input{min-width:0;flex:1;width:100%;min-height:42px}
+.cosmetic-copy-row>small{grid-column:2;overflow-wrap:anywhere;line-height:1.35}
+.cosmetic-copy-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(max-width:700px){.cosmetic-copy-row{grid-template-columns:minmax(0,1fr);gap:8px}.cosmetic-copy-row>small{grid-column:1}.cosmetic-copy-input button{flex:none}}
