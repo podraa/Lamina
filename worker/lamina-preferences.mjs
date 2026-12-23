@@ -1,3 +1,4 @@
+import {rarityGroups} from './lamina-achievement-rarity.mjs';
 import {loadCosmeticCopy,saveCosmeticCopy} from './lamina-cosmetic-copy.mjs';
 import {trophyNames,saveTrophyName} from './lamina-championship-names.mjs';
 import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,isSpiritTheme,SPIRIT_TITLES,firstSpiritVictor,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
@@ -58,6 +59,19 @@ export function ownedShowcase(raw,definitions,awards){
  const known=new Set(definitions.map(r=>r.id)),earned=new Set(awards.map(a=>a.achievementId));
  return ids.every(id=>known.has(id)&&earned.has(id))?ids:null;
 }
+const publicRarity=new Map(Object.entries(rarityGroups).flatMap(([tier,ids])=>ids.map(id=>[id,tier])));
+const rarityRank={unrated:0,poke:1,great:2,ultra:3,master:4,cherish:5};
+// An explicit selection, including [], is authoritative. For a coach who has
+// not made a selection, share only earned non-secret highlights. Secret
+// achievements remain opt-in even when the underlying museum is public.
+export function selectPublicShowcase(pins,definitions,awards){
+ const counts=new Map();
+ for(const a of awards)counts.set(a.achievementId,(counts.get(a.achievementId)||0)+(a.count||1));
+ const known=new Map(definitions.filter(d=>counts.has(d.id)).map(d=>[d.id,d]));
+ const rank=d=>rarityRank[d.secret?'cherish':publicRarity.get(d.id)||'unrated'];
+ const picked=pins===null?[...known.values()].filter(d=>!d.secret).sort((a,b)=>rank(b)-rank(a)||counts.get(b.id)-counts.get(a.id)||a.name.localeCompare(b.name)).slice(0,5):pins.flatMap(id=>known.has(id)?[known.get(id)]:[]);
+ return picked.map(d=>({id:d.id,name:d.name,secret:d.secret===true}));
+}
 const decode=s=>{try{return JSON.parse(s)||{};}catch{return {};}};
 // This cosmetic is earned, never granted from a client preference. Missing
 // optional discovery storage must not interfere with other preferences.
@@ -112,17 +126,17 @@ export async function loadPreferences(db,userId,email,leagueId){
 // The social gallery is a deliberately separate, league-authorized projection.
  // Nothing from a coach's private notes, quest progress, email, or preferences
  // is returned; only equipped cosmetics, verified pins and opted-in museum items.
-export async function loadSocialHub(db,userId,email,leagueId){
+export async function loadSocialHub(db,userId,email,leagueId,{ownOnly=false}={}){
  const access=await loadPilotLeague(db,userId,email,leagueId);if(access.status!==200)return access;
  if(!await db.prepare("SELECT 1 AS active FROM leagues WHERE id=? AND status='active'").bind(leagueId).first())return res(404,{error:'League not available'});
  const rows=(await db.prepare(`SELECT m.user_id AS userId,p.username AS coachName,l.layout,
    (SELECT CASE WHEN COUNT(DISTINCT f.id)=1 THEN MAX(f.name) ELSE NULL END FROM franchise_assignments a JOIN franchises f ON f.id=a.franchise_id AND f.league_id=a.league_id AND f.status='active' WHERE a.league_id=m.league_id AND a.user_id=m.user_id AND a.status='active') AS franchiseName
    FROM league_members m LEFT JOIN profiles p ON p.id=m.user_id LEFT JOIN match_prep_layouts l ON l.user_id=m.user_id
    WHERE m.league_id=? AND m.status='active' AND EXISTS(SELECT 1 FROM league_members viewer WHERE viewer.league_id=m.league_id AND viewer.user_id=? AND viewer.status='active')
-   ORDER BY COALESCE(p.username,''),m.user_id LIMIT 401`).bind(leagueId,userId).all()).results||[];
+   AND (?=0 OR m.user_id=?) ORDER BY COALESCE(p.username,''),m.user_id LIMIT 401`).bind(leagueId,userId,ownOnly?1:0,userId).all()).results||[];
  if(rows.length>400)return res(409,{error:'League directory exceeds the supported size'});
  let claims=[];
- try{claims=(await db.prepare(`SELECT d.user_id AS userId,d.discovery_id AS discoveryId,d.claimed_at AS claimedAt FROM lamina_discovery_claims d JOIN league_members m ON m.user_id=d.user_id AND m.league_id=? AND m.status='active' WHERE EXISTS(SELECT 1 FROM league_members viewer WHERE viewer.league_id=m.league_id AND viewer.user_id=? AND viewer.status='active')`).bind(leagueId,userId).all()).results||[];}
+ try{claims=(await db.prepare(`SELECT d.user_id AS userId,d.discovery_id AS discoveryId,d.claimed_at AS claimedAt FROM lamina_discovery_claims d JOIN league_members m ON m.user_id=d.user_id AND m.league_id=? AND m.status='active' WHERE EXISTS(SELECT 1 FROM league_members viewer WHERE viewer.league_id=m.league_id AND viewer.user_id=? AND viewer.status='active') AND (?=0 OR d.user_id=?)`).bind(leagueId,userId,ownOnly?1:0,userId).all()).results||[];}
  catch(e){if(!/no such table: lamina_discovery_claims/i.test(String(e?.message)))throw e;}
  const {REWARDS}=await import('./lamina-discovery-state.mjs');
  const {projectDiscoveryAchievements}=await import('./lamina-discovery-achievements.mjs');
@@ -130,25 +144,20 @@ export async function loadSocialHub(db,userId,email,leagueId){
  const published=await achievementReleasePublished(db),byUser=new Map(),victor=claims.some(c=>c.discoveryId===SPIRIT_ID)?await firstSpiritVictor(db):null;
  const {publicChampionships}=await import('./lamina-career.mjs');
  const championships=await publicChampionships(db,leagueId,rows.map(r=>r.userId));
+ const {readLeagueShowcaseAwards,BATTLE_ACHIEVEMENTS}=await import('./lamina-achievement-catalog.mjs');
+ const battle=published?await readLeagueShowcaseAwards(db,leagueId,ownOnly?userId:null):{ready:false,byUser:new Map()};
  for(const c of claims){if(!byUser.has(c.userId))byUser.set(c.userId,[]);byUser.get(c.userId).push(c);}
  const entries=[];
- // Only a coach who deliberately pins an ordinary battle achievement requires
- // a replay-verified award read; bound concurrency in larger leagues.
+ // Batch verified public awards before projection; bound concurrent profile reads.
  for(let i=0;i<rows.length;i+=8){
   const group=await Promise.all(rows.slice(i,i+8).map(async row=>{
    const p=decode(row.layout)?.laminaPreferences||{},l=p.leagues?.[leagueId]||{},mine=byUser.get(row.userId)||[],ids=new Set(mine.map(c=>c.discoveryId));
    const appearance=spiritAppearance(p,{final:ids.has(SPIRIT_ID),adminGrant:ids.has(SPIRIT_ADMIN_GRANT),titles:Object.keys(SPIRIT_TITLES).filter(id=>ids.has(SPIRIT_TITLES[id].claim))});
    const {crest,banner,title,adminGranted,shareAnchors}=appearance;
    const spirit=crest||banner||title?{crest,banner,title,...(adminGranted?{adminGranted:true}:{}),...(shareAnchors&&banner?{anchors:await ownSpiritAnchors(db,row.userId)}:{})}:null;
-   const pins=published?(cleanAchievementShowcase(l.achievementShowcase)||[]):[];
-   let earned=projectDiscoveryAchievements(mine),battleReady=true;
-   if(pins.some(id=>!id.startsWith('X'))){
-    const {readCelebrationEligibility}=await import('./lamina-battle-achievements.mjs');
-    const battle=await readCelebrationEligibility(db,leagueId,row.userId);battleReady=battle.ready;
-    if(battle.ready)earned={definitions:[...earned.definitions,...battle.definitions],awards:[...earned.awards,...battle.awards]};
-   }
-   const verified=new Set(earned.awards.map(a=>a.achievementId)),definitions=new Map(earned.definitions.map(d=>[d.id,d]));
-   const showcase=pins.flatMap(id=>{const d=definitions.get(id);return d&&verified.has(id)&&(battleReady||id.startsWith('X'))?[{id,name:d.name,secret:d.secret===true}]:[];});
+   const pins=published?cleanAchievementShowcase(l.achievementShowcase):[];
+   const discoveries=projectDiscoveryAchievements(mine),battleAwards=battle.byUser.get(row.userId)||[];
+   const showcase=selectPublicShowcase(pins,[...discoveries.definitions,...BATTLE_ACHIEVEMENTS],[...discoveries.awards,...battleAwards]);
    // Default to a league-visible cabinet; an explicit opt-out always wins.
    const shared=l.shareMuseum!==false,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
    const label=x=>typeof x==='string'?x.trim().slice(0,100):'';
@@ -261,7 +270,7 @@ export async function handlePreferences(req,env,ctx,getSession){
  const expected=req.headers.get('x-lamina-expected-account');
  if(expected!==null&&expected!==u.id)return reply(409,{error:'Account changed; refresh the workspace'});
  if(!await authorizedPilotAccount(env,u))return reply(403,{error:'Account unavailable'});
- let r;if(req.method==='GET')r=url.searchParams.get('view')==='social'?await loadSocialHub(env.AUTH_DB,u.id,u.email,leagueId):await loadPreferences(env.AUTH_DB,u.id,u.email,leagueId);
+ let r;if(req.method==='GET'){const view=url.searchParams.get('view');r=view==='social'||view==='own-profile'?await loadSocialHub(env.AUTH_DB,u.id,u.email,leagueId,{ownOnly:view==='own-profile'}):await loadPreferences(env.AUTH_DB,u.id,u.email,leagueId);}
  else{const raw=await req.text();if(raw.length>30000)return reply(413,{error:'Preference too large'});let p;try{p=JSON.parse(raw);}catch{return reply(400,{error:'Invalid JSON'});}r=await savePreferences(env.AUTH_DB,u.id,u.email,leagueId,p);}
  return reply(r.status,r.body);
  }catch{console.warn('[Lamina preferences] REQUEST_FAILED');return reply(503,{error:'Preferences unavailable'});}

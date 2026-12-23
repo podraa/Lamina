@@ -140,3 +140,43 @@ test('manager saves explicitly edited fields and updates live preview labels, ne
  find(root,n=>n.tagName==='button'&&n.textContent==='Save changes')[0].dispatch('click');await new Promise(r=>setImmediate(r));
  assert.equal(writes.length,1);assert.equal(writes[0]['title.acuity-title.name'],'Lunar Scholar');assert.equal(ctx.LaminaSpiritUI.TITLES['acuity-title'],'Lunar Scholar');
 });
+
+test('public showcases default to verified non-secret highlights, respect pinned order and explicit empty',async()=>{
+ const {selectPublicShowcase}=await import('../worker/lamina-preferences.mjs');
+ const definitions=[{id:'A04',name:'Ordinary'},{id:'A01',name:'Rare'},{id:'S22',name:'Hidden',secret:true},{id:'X07',name:'Covenant',secret:true},{id:'A02',name:'Unverified'}];
+ const awards=[{achievementId:'A04',count:3},{achievementId:'A01',count:1},{achievementId:'S22',count:1},{achievementId:'X07',count:1}];
+ assert.deepEqual(selectPublicShowcase(null,definitions,awards).map(x=>x.id),['A01','A04']);
+ assert.deepEqual(selectPublicShowcase(['S22','A02','A04'],definitions,awards).map(x=>x.id),['S22','A04']);
+ assert.deepEqual(selectPublicShowcase([],definitions,awards),[]);
+});
+test('league showcase aggregation uses verified live replay evidence and active coach membership',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {readLeagueShowcaseAwards}=await import('../worker/lamina-achievement-catalog.mjs');
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(`CREATE TABLE league_members(league_id TEXT,user_id TEXT,status TEXT);
+ CREATE TABLE league_seasons(id TEXT,league_id TEXT,data TEXT);
+ CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);
+ CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);
+ CREATE TABLE battle_achievement_evaluations(league_id TEXT,season_id TEXT,source_id TEXT,source_data TEXT,fixture_week TEXT,fixture_home TEXT,fixture_away TEXT,awards TEXT);
+ INSERT INTO league_members VALUES ('l','u','active'),('l','departed','inactive'),('other','other','active');`);
+ const fixture=JSON.stringify({settings:{fixture:{rounds:[{week:1,matches:[{home:'A',away:'B'}]}]}}});
+ sql.prepare('INSERT INTO league_seasons VALUES (?,?,?)').run('s','l',fixture);
+ sql.prepare('INSERT INTO league_seasons VALUES (?,?,?)').run('other-s','other',fixture);
+ const add=(id,league='l',season='s',coach='u',data='unchanged',stored=data)=>{
+  sql.prepare('INSERT INTO battle_achievement_evaluations VALUES (?,?,?,?,?,?,?,?)').run(league,season,id,data,'1','A','B',JSON.stringify([{coachId:'account:'+coach,achievementId:'A01'},{coachId:'account:'+coach,achievementId:'UNKNOWN'}]));
+  sql.prepare('INSERT INTO league_replays VALUES (?,?,?,?)').run(league,season,id,stored);
+ };
+ add('valid1');add('valid2');add('stale','l','s','u','old','changed');add('departed','l','s','departed');add('cross','other','other-s','other');
+ const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)})})})};
+ const r=await readLeagueShowcaseAwards(db,'l');assert.equal(r.ready,true);assert.deepEqual([...r.byUser], [['u',[{achievementId:'A01',count:2}]]]);sql.close();
+});
+
+test('shared profile hero honors selected banner and frame, without implying admin completion',()=>{
+ const {ctx}=load();const spirit=ctx.LaminaSpiritUI;
+ const profile={name:'Coach',franchise:'Team',own:true,profile:{banner:'covenant-valor',accent:'blue',frame:'guardian',headline:'Explorer'},profileRewards:{guardian:true,adminIssued:true},spirit:{banner:true,crest:true,adminGranted:true},covenantHonor:'admin',championships:[{season:'Season 16'}],showcase:[],museum:[]};
+ const hero=spirit.profileHero(profile);
+ assert.equal(hero.dataset.accent,'blue');assert.equal(hero.dataset.frame,'guardian');assert.equal(cls(hero,'coach-banner-art')[0].dataset.banner,'covenant-valor');assert.equal(cls(hero,'coach-guardian-honor').length,0);assert.ok(!hero.textContent.includes('Administrator-issued'));
+ assert.equal(spirit.crest(false,true).alt,spirit.crest(false,false).alt);
+ profile.profile.banner='arena';assert.equal(cls(spirit.profileHero(profile),'coach-banner-art')[0].dataset.banner,'arena');
+ profile.covenantHonor='earned';assert.equal(cls(spirit.profileHero(profile),'coach-guardian-honor').length,1);
+});

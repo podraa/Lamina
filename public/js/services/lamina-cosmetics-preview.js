@@ -19,9 +19,9 @@ function profileCard({accent='slate',banner='arena',frame='standard',title='',cr
  const ident=el('div','social-profile-identity'),copy=el('div','coach-identity-copy'),name=el('h3','',p.name);
  spirit.appendMark(name,{...p.spirit,championships});copy.append(name,el('p','coach-franchise',p.franchise));
  if(title)copy.append(el('p','social-profile-title',spirit.TITLES[title]));
- if(firstVictor||frame==='guardian'||admin){
+ if(!admin&&(firstVictor||frame==='guardian')){
   const honor=el('div','coach-guardian-honor');honor.dataset.honor=admin?'admin':'earned';
-  honor.append(spirit.crest(false,admin),el('span','',admin?'Administrator-issued appearance':firstVictor?spirit.label('title.first-victor.name','First Victor of the Covenant'):spirit.label('honour.guardian.name','Covenant of Spirit · Guardian')));copy.append(honor);
+  honor.append(spirit.crest(false,admin),el('span','',firstVictor?spirit.label('title.first-victor.name','First Victor of the Covenant'):spirit.label('honour.guardian.name','Covenant of Spirit · Guardian')));copy.append(honor);
  }
  ident.append(el('span','coach-profile-avatar','EC'),copy);root.append(ident);
  return root;

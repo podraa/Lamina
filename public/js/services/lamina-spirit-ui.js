@@ -57,7 +57,7 @@ function previewTheme(t,{onChoose=null}={}){
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();close.focus();
 }
 function crest(large=false,adminGranted=false){
- const img=el('img','spirit-crest'+(large?' spirit-crest-large':''));img.src=ASSET+(large?'crest.webp':'crest-small.webp');img.alt=label('crest.spirit.name','Spirit Crest');img.width=large?120:24;img.height=large?120:24;img.decoding='async';img.title=label('crest.spirit.name','Spirit Crest')+(adminGranted?' · Administrator-issued':' · '+titleName('guardian-title'));if(adminGranted)img.alt='Administrator-issued '+label('crest.spirit.name','Spirit Crest');return img;
+ const img=el('img','spirit-crest'+(large?' spirit-crest-large':''));img.src=ASSET+(large?'crest.webp':'crest-small.webp');img.alt=label('crest.spirit.name','Spirit Crest');img.width=large?120:24;img.height=large?120:24;img.decoding='async';img.title=img.alt;return img;
 }
 function name(label,appearance){
  const n=el('span','spirit-identity');n.append(el('span','spirit-identity-name',label));
@@ -77,7 +77,7 @@ function banner(franchiseLabel,appearance,{anchors}={}){
  if(!appearance?.banner)return null;
  const hero=el('section','spirit-banner'),body=el('div','spirit-banner-body'),copy=el('div','spirit-banner-copy');
  if(appearance.crest)body.append(crest(true,appearance.adminGranted));
- copy.append(el('span','spirit-banner-kicker',appearance.adminGranted?'Administrator-issued appearance':label('banner.covenant.name','Covenant banner')),el('strong','spirit-banner-name',franchiseLabel||'Covenant of Spirit'));
+ copy.append(el('span','spirit-banner-kicker',label('banner.covenant.name','Covenant banner')),el('strong','spirit-banner-name',franchiseLabel||'Covenant of Spirit'));
  if(Object.hasOwn(TITLES,appearance.title))copy.append(el('span','spirit-banner-title',titleName(appearance.title)));
  const triad=el('span','spirit-triad');triad.setAttribute('aria-hidden','true');for(let i=0;i<3;i++)triad.append(el('i'));copy.append(triad);
  const mons=anchors||appearance.anchors;if(Array.isArray(mons)&&mons.length===3&&mons.every(x=>typeof x==='string'))copy.append(el('small','spirit-banner-anchors',mons.join(' · ')));
@@ -102,6 +102,41 @@ function profileBanner(p,profile,{compact=false,legacyBanner}={}){
   if(label.textContent)visual.append(label);
   const pattern=el('span','coach-banner-pattern');pattern.setAttribute('aria-hidden','true');visual.append(pattern);return visual;
  }
+function profileIdentity(p,profile,{detail=false}={}){
+  const ident=el('div',detail?'coach-profile-identity':'social-profile-identity');
+  const initials=(p.name||'League member').trim().split(/\s+/).slice(0,2).map(word=>word[0]?.toUpperCase()||'').join('');
+  const avatar=el('span','coach-profile-avatar',initials||'L');avatar.setAttribute('aria-hidden','true');
+  const copy=el('div','coach-identity-copy'),name=el(detail?'h2':'h3','',p.name);
+  appendMark(name,{...p.spirit,championships:p.championships});copy.append(name);
+  if(p.own)copy.append(el('span','coach-own-label','Your profile'));
+  if(p.franchise&&p.franchise!==p.name)copy.append(el('p','coach-franchise',p.franchise));
+  else if(detail)copy.append(el('p','coach-franchise','League member'));
+  if(p.spirit?.title)copy.append(el('p','social-profile-title',titleName(p.spirit.title)));
+  else if(p.lakeGuardian)copy.append(el('p','social-profile-title',label('title.keeper.name','Keeper of the Three Lakes')));
+  if(profile.headline)copy.append(el('p','coach-profile-headline',profile.headline));
+  ident.append(avatar,copy);
+  if(detail&&profile.bio)ident.append(el('p','coach-profile-bio',profile.bio));
+  return ident;
+ }
+function profileNumbers(p){
+  const row=el('div','coach-profile-numbers');
+  for(const [label,value] of [['Showcase',p.showcase?.length||0],['Championships',p.championships?.length||0],['Museum',p.museumShared?(p.museum?.length||0):'Private']]){
+   const tile=el('div','coach-profile-number');tile.append(el('strong','',String(value)),el('small','',label));row.append(tile);
+  }
+  return row;
+ }
+function profileHonor(p,profile){
+ // A granted appearance is not a public completion honour. Render cosmetics
+ // normally, while retaining the underlying server-issued entitlement source.
+ if(p.covenantHonor!=='earned')return null;
+ const mark=el('div','coach-guardian-honor');mark.dataset.honor='earned';
+ mark.append(crest(),el('span','',p.firstVictor?label('title.first-victor.name','First Victor of the Covenant'):label('honour.guardian.name','Covenant of Spirit · Guardian')));return mark;
+}
+function profileHero(p,{profile=p.profile||{},legacyBanner}={}){
+ const hero=el('section','coach-profile-hero');hero.dataset.accent=profile.accent||'slate';hero.dataset.frame=profile.frame||'standard';global.LaminaChampionships?.frame(hero,p.championships);
+ hero.append(profileBanner(p,profile,{legacyBanner}),profileIdentity(p,profile,{detail:true}));const honor=profileHonor(p,profile);if(honor)hero.append(honor);
+ hero.append(profileNumbers(p));return hero;
+}
 function profileArtifact(item){
   const tile=el('div','social-artifact'),mark=el('span','social-mini-artifact-mark');mark.setAttribute('aria-hidden','true');
   if(['spirit','acuity','verity','valor'].includes(item.mark)){
@@ -315,5 +350,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={label,titleName,artifactName,artifactDescription,get freeBanners(){return namedBanners(freeBanners);},get guardianBanners(){return namedBanners(guardianBanners);},isGuardianBanner,profileBanner,profileArtifact,get TITLES(){return namedTitles();},get PALETTE(){return namedPalettes()[0];},get PALETTES(){return namedPalettes();},syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={label,titleName,artifactName,artifactDescription,get freeBanners(){return namedBanners(freeBanners);},get guardianBanners(){return namedBanners(guardianBanners);},isGuardianBanner,profileBanner,profileArtifact,profileIdentity,profileHonor,profileNumbers,profileHero,get TITLES(){return namedTitles();},get PALETTE(){return namedPalettes()[0];},get PALETTES(){return namedPalettes();},syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
