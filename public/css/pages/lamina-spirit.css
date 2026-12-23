@@ -443,6 +443,8 @@ body[data-spirit-variant] .view-content>.view-header::after,body[data-spirit-var
 body[data-spirit-variant] :is(.site-header,.mobile-dock),.spirit-theme-sample[data-spirit-variant] .spirit-theme-sample-chrome{
  background:var(--cv-chrome,var(--cv-head));border-color:var(--cv-chrome-edge,var(--cv-edge));
 }
+/* The base presentation sheet explicitly uses !important on header paint. */
+body[data-theme=palette][data-spirit-variant] .site-header{background:var(--cv-chrome,var(--cv-head))!important}
 body[data-spirit-variant] .site-header .header-inner .brand,.spirit-theme-sample[data-spirit-variant] .spirit-theme-sample-brand strong{color:var(--cv-chrome-ink,var(--cv-ink))}
 body[data-spirit-variant] :is(.site-header,.mobile-dock) :is(.spirit-edition-mark,.small-muted),.spirit-theme-sample[data-spirit-variant] :is(.spirit-edition-mark,.spirit-theme-sample-tabs){color:var(--cv-chrome-muted,var(--cv-muted))}
 body[data-spirit-variant] :is(.site-header,.mobile-dock) .spirit-edition-sigil,.spirit-theme-sample[data-spirit-variant] .spirit-edition-sigil{color:var(--cv-chrome-sigil,var(--cv-metal))}
