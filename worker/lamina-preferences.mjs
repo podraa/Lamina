@@ -4,11 +4,15 @@ import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
 const res=(status,body)=>({status,body});
 const profileAccents=new Set(['slate','gold','blue','green','rose','violet']);
+const profileBanners=new Set(['auto','arena','spectrum','summit','midnight','verdant','covenant-acuity','covenant-verity','covenant-valor']);
+const guardianBanners=new Set(['covenant-acuity','covenant-verity','covenant-valor']);
+const guardianProfile=v=>guardianBanners.has(v?.banner)||v?.frame==='guardian';
 const cleanProfileText=(x,max)=>typeof x==='string'&&x.length<=max?x.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim():null;
 function cleanPublicProfile(v){
- if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['headline','bio','accent'].includes(k)))return null;
+ if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['headline','bio','accent','banner','frame'].includes(k)))return null;
  const headline=cleanProfileText(v.headline,60),bio=cleanProfileText(v.bio,280);
- return headline!==null&&bio!==null&&profileAccents.has(v.accent)?{headline,bio,accent:v.accent}:null;
+ if(headline===null||bio===null||!profileAccents.has(v.accent)||Object.hasOwn(v,'banner')&&!profileBanners.has(v.banner)||Object.hasOwn(v,'frame')&&!['standard','guardian'].includes(v.frame))return null;
+ return {headline,bio,accent:v.accent,...(Object.hasOwn(v,'banner')?{banner:v.banner}:{}),...(Object.hasOwn(v,'frame')?{frame:v.frame}:{})};
 }
 const defaultPublicProfile={headline:'',bio:'',accent:'slate'};
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie'}});
@@ -142,7 +146,12 @@ export async function loadSocialHub(db,userId,email,leagueId){
    // Default to a league-visible cabinet; an explicit opt-out always wins.
    const shared=l.shareMuseum!==false,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
    const label=x=>typeof x==='string'?x.trim().slice(0,100):'';
-   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile:cleanPublicProfile(l.publicProfile)||defaultPublicProfile,championships:championships.get(row.userId)||[]};
+   const final=ids.has(SPIRIT_ID),granted=ids.has(SPIRIT_ADMIN_GRANT),permitted=final||granted;
+   const profile=cleanPublicProfile(l.publicProfile)||{...defaultPublicProfile};
+   if(!permitted){if(guardianBanners.has(profile.banner))profile.banner='auto';if(profile.frame==='guardian')profile.frame='standard';}
+   // Completion remains private unless the earned artifact or appearance is deliberately public.
+   const honor=final&&(shared||guardianProfile(profile)||crest||banner||title==='guardian-title')?'earned':granted&&guardianProfile(profile)?'admin':null;
+   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile,...(row.userId===userId&&permitted?{profileRewards:{guardian:true,adminIssued:!final}}:{}),...(honor?{covenantHonor:honor}:{}),championships:championships.get(row.userId)||[]};
   }));entries.push(...group);
  }
  entries.sort((a,b)=>Number(b.own)-Number(a.own)||a.name.localeCompare(b.name));
@@ -188,6 +197,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  }
  let patch,requiredClaim=null,allowAdminGrant=false;
  if(requestedThemes.some(isSpiritTheme)||(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&v===true))requiredClaim=SPIRIT_ID;
+ if(field==='publicProfile'&&cleanPublicProfile(v)&&guardianProfile(v))requiredClaim=SPIRIT_ID;
  if(requiredClaim===SPIRIT_ID&&field!=='spiritShareAnchors')allowAdminGrant=true;
  if(field==='spiritTitle'&&typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))requiredClaim=SPIRIT_TITLES[v].claim;
  if(requiredClaim){const owned=await spiritOwnership(db,userId);if(requiredClaim===SPIRIT_ID?!(owned.final||(allowAdminGrant&&owned.adminGrant)):!owned.titles.includes(v))return res(403,{error:'This cosmetic has not been earned'});}

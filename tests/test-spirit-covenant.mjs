@@ -291,3 +291,30 @@ test('written answers accept capitalization, punctuation, and ordered lore event
  const archive=archiveState(snapshot,6);assert.equal(archive.notes.length,3);assert(!Object.hasOwn(archive,'records'));assert(archive.notes.every(n=>n.slot&&n.text&&n.stage===undefined));
  const a=linkTargets(snapshot,6)[0];const updated={...snapshot,linkStage:6,linkParts:[a.part]};assert.equal(archiveState(updated,6).notes.length,2);
 });
+
+test('profile banners are free or verified Covenant rewards; admin previews never certify completion',async()=>{
+ const {db,raw,claim,save}=fixture();
+ raw.exec("CREATE TABLE profiles(id TEXT PRIMARY KEY,username TEXT); INSERT INTO profiles VALUES ('a','Alpha'),('b','Beta'),('c','Gamma'); CREATE TABLE lamina_release_spotlight(singleton INTEGER,generation INTEGER); INSERT INTO lamina_release_spotlight VALUES (1,1);");
+ const basic={headline:'Hello',bio:'A coach',accent:'blue',banner:'spectrum',frame:'standard'};
+ const guardian={...basic,banner:'covenant-acuity',frame:'guardian'};
+ assert.equal((await save('a',{publicProfile:basic})).status,200);
+ assert.equal((await save('a',{publicProfile:{...basic,banner:'https://bad.example/image'}})).status,400);
+ assert.equal((await save('a',{publicProfile:guardian})).status,403);
+ assert.equal((await save('a',{publicProfile:{...basic,frame:'guardian'}})).status,403);
+ const own=async(user='a')=>(await loadSocialHub(db,user,user+'@test','l1')).body.profiles.find(x=>x.own);
+ assert.deepEqual((await own()).profile,basic);assert.equal((await own()).profileRewards,undefined);
+ // Even a tampered storage row cannot display unearned cosmetic IDs.
+ const row=JSON.parse(raw.prepare("SELECT layout FROM match_prep_layouts WHERE user_id='a'").get().layout);
+ row.laminaPreferences.leagues.l1.publicProfile=guardian;
+ raw.prepare("UPDATE match_prep_layouts SET layout=? WHERE user_id='a'").run(JSON.stringify(row));
+ let entry=await own();assert.equal(entry.profile.banner,'auto');assert.equal(entry.profile.frame,'standard');assert.equal(entry.covenantHonor,undefined);
+ claim('a',SPIRIT_ID);
+ for(const banner of ['covenant-acuity','covenant-verity','covenant-valor'])assert.equal((await save('a',{publicProfile:{...guardian,banner}})).status,200);
+ entry=await own();assert.equal(entry.profile.frame,'guardian');assert.equal(entry.covenantHonor,'earned');assert.deepEqual(entry.profileRewards,{guardian:true,adminIssued:false});
+ const other=(await loadSocialHub(db,'b','b@test','l1')).body.profiles.find(x=>x.name==='Alpha');
+ assert.equal(other.profileRewards,undefined);assert.equal(other.covenantHonor,'earned');
+ claim('b','spirit-admin-cosmetics');
+ assert.equal((await save('b',{publicProfile:guardian})).status,200);entry=await own('b');assert.equal(entry.covenantHonor,'admin');assert.equal(entry.profileRewards.adminIssued,true);
+ raw.prepare("DELETE FROM lamina_discovery_claims WHERE user_id='b' AND discovery_id='spirit-admin-cosmetics'").run();
+ entry=await own('b');assert.equal(entry.profile.banner,'auto');assert.equal(entry.profile.frame,'standard');assert.equal(entry.covenantHonor,undefined);
+});

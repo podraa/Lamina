@@ -481,3 +481,125 @@ body[data-spirit-variant] #viewRoot .my-team-layout-preview select{min-height:44
  body[data-spirit-variant] #viewRoot .section-tabs::-webkit-scrollbar{display:none}
  body[data-spirit-variant] .mobile-dock button[aria-current=page]{border-radius:var(--cv-nav-radius);box-shadow:inset 0 1px #ffffff50}
 }
+
+/* Social clubhouse. Sport-inspired free banners are original geometric
+   treatments; the three earned panoramas reuse the Covenant's original art. */
+.social-directory-toolbar{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
+.social-directory-toolbar input{flex:1;min-width:0;min-height:44px}
+.social-directory-toolbar button{flex:none;min-height:44px}
+.social-directory-filters{display:flex;gap:5px;padding-bottom:8px;border-bottom:1px solid var(--line);overflow:auto}
+.social-directory-count{margin:10px 0 14px;line-height:1.4}
+.social-profile-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));align-items:stretch;gap:16px}
+.social-profile-card.panel,#viewRoot .social-profile-card.panel{position:relative;display:flex;flex-direction:column;gap:0;min-width:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 3px 12px #0000000c;transition:border-color .15s,box-shadow .15s}
+.social-profile-card.panel:hover{border-color:var(--profile-accent);box-shadow:0 4px 20px #0002}
+.social-profile-card.panel> :not(.coach-banner-art){margin-inline:15px}
+.social-profile-card.panel .social-profile-identity{padding:17px 0 13px}
+.social-profile-card.panel .social-profile-open{margin:auto 15px 15px;align-self:stretch;min-height:42px}
+.social-profile-card.panel>.social-cabinet~.social-profile-open{margin-top:auto}
+.social-profile-card.panel>.social-cabinet{padding:10px 0 12px;margin-bottom:8px}
+.social-profile-card.panel .social-profile-identity,.coach-profile-hero .coach-profile-identity{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;min-width:0}
+.coach-identity-copy{min-width:0;display:grid;gap:3px;align-content:start}
+.coach-identity-copy :is(h2,h3,p){margin:0;overflow-wrap:anywhere}
+.coach-identity-copy h3{font-size:1.08rem;line-height:1.35;color:var(--ink)}
+.coach-profile-avatar{display:grid;place-items:center;width:43px;height:43px;border-radius:9px;border:1px solid var(--profile-accent);background:color-mix(in srgb,var(--profile-accent) 24%,var(--surface));color:var(--ink);font:650 1.04rem/1 system-ui,sans-serif;letter-spacing:.025em;flex:none}
+.coach-own-label{color:var(--muted);font-size:10px;font-weight:650}
+.coach-franchise{font-size:.78rem;color:var(--muted);line-height:1.4}
+.coach-profile-headline{font-size:.8rem;line-height:1.45;color:var(--ink);font-weight:650}
+.social-profile-title{font-size:.75rem;font-weight:650;color:var(--accent);line-height:1.4}
+.coach-banner-art{height:104px;min-width:0;position:relative;isolation:isolate;overflow:hidden;background-color:#172638;color:#fff;--banner-glint:color-mix(in srgb,var(--profile-accent,#8fa3b9) 70%,#fff);display:flex;align-items:flex-end;padding:12px 15px;gap:7px}
+.coach-banner-art::before,.coach-banner-art::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1}
+.coach-banner-art[data-banner=arena]{background:linear-gradient(125deg,#11232f,#213d4c 62%,#14222f)}
+.coach-banner-art[data-banner=arena]::before{inset:-35% -8% -45% 38%;border:1px solid #ffffff49;transform:rotate(-17deg);background:repeating-linear-gradient(90deg,#ffffff04 0 20px,#ffffff12 20px 21px,transparent 21px 42px);box-shadow:0 0 0 15px #ffffff08,0 0 0 40px #ffffff07}
+.coach-banner-art[data-banner=arena]::after{inset:0;background:linear-gradient(115deg,transparent 0 56%,var(--banner-glint) 56% 56.6%,transparent 56.6% 58%,#ffffff58 58% 58.3%,transparent 58.3%)}
+.coach-banner-art[data-banner=spectrum]{background:linear-gradient(110deg,#172330,#233844 62%,#1a2d3a)}
+.coach-banner-art[data-banner=spectrum]::before{inset:-55% -12% -55% 42%;background:linear-gradient(90deg,#6298aa 0 17%,#ffffff8a 17% 18%,#798fbe 18% 39%,#c5dbd7 39% 55%,#c99e81 55% 72%,#9e667c 72% 90%,#ffffff30 90%);transform:skewX(-31deg);opacity:.82}
+.coach-banner-art[data-banner=spectrum]::after{background:repeating-linear-gradient(0deg,transparent 0 14px,#08141a22 14px 15px)}
+.coach-banner-art[data-banner=summit]{background:linear-gradient(160deg,#112833,#31585e 60%,#91b5b1)}
+.coach-banner-art[data-banner=summit]::before{inset:16% -8% -30% 16%;background:linear-gradient(145deg,#edf3eeaa,#719d9c 39%,#325158 65%);clip-path:polygon(0 95%,17% 45%,28% 63%,50% 8%,62% 42%,75% 17%,100% 88%,100% 100%,0 100%)}
+.coach-banner-art[data-banner=summit]::after{inset:39% -1% -1% 0;background:linear-gradient(100deg,#0e2934,#3d6b70);clip-path:polygon(0 72%,20% 28%,42% 68%,59% 8%,68% 29%,87% 7%,100% 45%,100% 100%,0 100%)}
+.coach-banner-art[data-banner=midnight]{background:linear-gradient(125deg,#1b1d2e,#272b49 57%,#28354f)}
+.coach-banner-art[data-banner=midnight]::before{inset:-20% -5% -20% 40%;transform:rotate(-22deg);background:repeating-linear-gradient(90deg,#ffffff09 0 28px,#b8a8fb6b 28px 29px,transparent 29px 45px),repeating-linear-gradient(0deg,#91bcff00 0 18px,#91bcff33 18px 19px)}
+.coach-banner-art[data-banner=midnight]::after{background:linear-gradient(112deg,#141b30 0%,#141b3099 35%,transparent 80%)}
+.coach-banner-art[data-banner=verdant]{background:linear-gradient(130deg,#102f2b,#1f5349 58%,#63836d)}
+.coach-banner-art[data-banner=verdant]::before{inset:-60% -10% -70% 35%;background:repeating-linear-gradient(110deg,#052d2c15 0 23px,#b7d2aa3b 23px 25px,#052d2c50 25px 44px);transform:skewX(-22deg);border:1px solid #d6e6c946}
+.coach-banner-art[data-banner=verdant]::after{inset:0;background:linear-gradient(105deg,transparent 52%,#b2ce9d60 53%,transparent 54%,transparent 59%,#e8dfb0aa 59.5%,transparent 60%)}
+.coach-banner-pattern{position:absolute;inset:8px;border:1px solid #ffffff22;pointer-events:none}
+.coach-banner-art[data-banner^=covenant-]{height:118px;background-image:linear-gradient(90deg,#07121bc7, #07121b10 75%),var(--coach-lake);background-size:cover;background-position:center;border-bottom:2px solid #c1ac82}
+.coach-banner-art[data-banner=covenant-acuity]{--coach-lake:url('/assets/cosmetics/covenant/v3/ivory-lake.webp')}
+.coach-banner-art[data-banner=covenant-verity]{--coach-lake:url('/assets/cosmetics/covenant/v3/gold-lake.webp')}
+.coach-banner-art[data-banner=covenant-valor]{--coach-lake:url('/assets/cosmetics/covenant/v3/onyx-lake.webp')}
+.coach-banner-label{font:600 13px/1.25 Georgia,serif;letter-spacing:.055em;text-shadow:0 1px 4px #000;color:#fff}
+.coach-banner-art .spirit-crest{width:31px;height:31px}
+.coach-banner-art.coach-banner-equipped{height:auto;min-height:104px;display:block;padding:0;background:none}
+.coach-banner-equipped :is(.spirit-banner,.lake-covenant-banner){min-height:104px;margin:0;border:0;border-radius:0;clip-path:none}
+.social-profile-card .coach-banner-equipped .spirit-banner-body{padding:13px 15px;gap:10px}
+.social-profile-card .coach-banner-equipped .spirit-banner-name{font-size:1.22rem}
+.social-profile-card .coach-banner-equipped .spirit-banner-kicker{font-size:9px}
+.social-profile-card .coach-banner-equipped .spirit-banner-title{font-size:11px}
+.social-profile-card .coach-banner-equipped .spirit-crest{width:48px;height:48px}
+.social-profile-card .coach-banner-equipped .spirit-banner-copy{min-width:0;padding-inline-start:10px}
+.coach-profile-numbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line);padding:10px 0;gap:0}
+.coach-profile-number{min-width:0;display:grid;gap:3px;text-align:center;place-content:center}
+.coach-profile-number+.coach-profile-number{border-left:1px solid var(--line)}
+.coach-profile-number strong{font-size:1.03rem;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
+.social-profile-card>.coach-profile-numbers{margin-bottom:12px}
+.coach-profile-number small{color:var(--muted);font-size:10px;line-height:1.3}
+.coach-guardian-honor{display:flex;align-items:center;gap:7px;padding:6px 0 10px;font-size:.75rem;font-weight:700;line-height:1.4;color:var(--ink);min-width:0}
+.coach-guardian-honor img{width:19px;height:19px}
+.coach-guardian-honor[data-honor=earned] span{color:var(--accent)}
+.social-profile-card.panel[data-frame=guardian],body #viewRoot .social-profile-card.panel[data-frame=guardian],.coach-profile-hero[data-frame=guardian],.coach-banner-edit-preview[data-frame=guardian]{border:2px solid #bda16e;box-shadow:0 0 0 2px #bb9d6e40,inset 0 0 0 1px #d5c7a455}
+.social-cabinet h4{font-size:.73rem;font-weight:700;color:var(--muted);margin:0 0 2px}
+.social-profile-card .social-pin{padding:6px 8px;border:0;border-left:2px solid var(--profile-accent);border-radius:3px;background:var(--surface-2);font-size:.75rem;line-height:1.4}
+.social-profile-card .social-pin small{font-size:10px}
+.social-profile-card .social-artifacts{grid-template-columns:1fr;gap:5px}
+.social-profile-card .social-artifact{border:0;padding:4px 0;gap:7px;font-size:.75rem;line-height:1.35}
+.social-profile-card .social-artifact .archive-artifact-mark,.social-profile-card .social-seal{width:23px;height:23px;min-width:23px}
+.social-profile-card .social-seal img{max-width:23px;max-height:23px}
+.social-fieldwork-anchor:empty{display:none}
+.social-profile-dialog{width:min(820px,calc(100vw - 20px));max-width:820px}
+.coach-profile-hero{padding:0;border:1px solid var(--line);border-radius:12px;box-shadow:none;background:var(--surface);overflow:hidden}
+.coach-profile-hero .coach-banner-art{height:180px}
+.coach-profile-hero .coach-banner-equipped{height:auto}
+.coach-profile-hero .coach-banner-art .spirit-crest{width:36px;height:36px}
+.coach-profile-hero .coach-banner-equipped .spirit-crest-large{height:90px;width:90px}
+.coach-profile-hero .coach-profile-identity{padding:19px 20px 15px}
+.coach-profile-hero .coach-profile-avatar{width:58px;height:58px;font-size:1.5rem}
+.coach-profile-hero .coach-identity-copy h2{line-height:1.2;font-size:1.55rem}
+.coach-profile-hero .coach-profile-bio{grid-column:1/-1;margin:4px 0 0;line-height:1.55;font-size:.87rem}
+.coach-profile-hero .coach-guardian-honor{margin:0 20px}
+.coach-profile-hero .coach-profile-numbers{margin:0 20px;border-bottom:0;padding:13px 0}
+.social-profile-actions{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 14px}
+.social-profile-actions button{min-height:44px}
+.coach-guardian-award{display:flex;align-items:center;gap:15px;border:1px solid #bda16e;background:linear-gradient(125deg,#18222e,#283c49);padding:16px;border-radius:8px;color:#f5f0e6;margin:12px 0}
+.coach-guardian-award img{width:64px;height:64px;flex:none}
+.coach-guardian-award h3{font:500 1.1rem/1.3 Georgia,serif;color:#f5f0e6;margin:0}
+.coach-guardian-award p{font-size:.8rem;color:#ddd3bb;margin:5px 0 0}
+.coach-banner-edit-preview{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.coach-banner-edit-preview .coach-banner-art{height:124px}
+.coach-banner-edit-preview .coach-banner-equipped{height:auto}
+.coach-banner-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px}
+.coach-banner-choice{display:grid;gap:5px;min-width:0;text-align:left;padding:4px 4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);cursor:pointer;overflow:hidden;font:inherit;font-size:.76rem}
+.coach-banner-choice>span{padding-inline:4px;overflow-wrap:anywhere}
+.coach-banner-choice .coach-banner-art{height:58px;min-height:58px;border-radius:4px;padding:7px}
+.coach-banner-choice .coach-banner-label{display:none}
+.coach-banner-choice[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.coach-banner-choice:focus-visible,.social-profile-open:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.coach-profile-form h4{margin:2px 0 0}
+.coach-profile-form button[aria-pressed=true]:not(.coach-banner-choice){border-color:var(--accent);background:var(--surface-2);color:var(--ink)}
+.profile-cabinets .profile-cabinet{border-color:var(--line);padding:16px}
+.profile-cabinets .profile-pin,.profile-cabinets .profile-championship{background:var(--surface-2);font-size:.84rem}
+@media(max-width:780px){
+ .social-directory-toolbar{gap:7px}
+ .social-directory-toolbar button{padding-inline:11px;font-size:.78rem}
+ .social-profile-grid{grid-template-columns:1fr;gap:12px}
+ .social-profile-card.panel{border-radius:10px}
+ .coach-profile-hero .coach-banner-art{height:146px}
+ .coach-profile-hero .coach-banner-equipped{height:auto}
+ .coach-profile-hero .coach-profile-identity{padding:14px 12px}
+ .coach-profile-hero .coach-profile-avatar{width:50px;height:50px}
+ .coach-profile-hero .coach-profile-numbers{margin-inline:12px}
+ .coach-profile-hero .coach-guardian-honor{margin-inline:12px}
+ .coach-banner-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .social-profile-actions button{flex:1 1 auto}
+}
+@media(prefers-reduced-motion:reduce){.social-profile-card.panel{transition:none}}
