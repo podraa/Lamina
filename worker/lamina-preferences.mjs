@@ -7,7 +7,8 @@ import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
 const res=(status,body)=>({status,body});
 const profileAccents=new Set(['slate','gold','blue','green','rose','violet']);
-const profileBanners=new Set(['auto','arena','spectrum','summit','midnight','verdant','covenant-acuity','covenant-verity','covenant-valor']);
+const championBanners=new Set(['champion-gilded','champion-platinum','champion-crimson']);
+const profileBanners=new Set(['auto','arena','spectrum','summit','midnight','verdant','covenant-acuity','covenant-verity','covenant-valor',...championBanners]);
 const guardianBanners=new Set(['covenant-acuity','covenant-verity','covenant-valor']);
 const guardianProfile=v=>guardianBanners.has(v?.banner)||v?.frame==='guardian';
 const cleanProfileText=(x,max)=>typeof x==='string'&&x.length<=max?x.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').trim():null;
@@ -164,6 +165,7 @@ export async function loadSocialHub(db,userId,email,leagueId,{ownOnly=false}={})
    const final=ids.has(SPIRIT_ID),granted=ids.has(SPIRIT_ADMIN_GRANT),permitted=final||granted;
    const profile=cleanPublicProfile(l.publicProfile)||{...defaultPublicProfile};
    if(!permitted){if(guardianBanners.has(profile.banner))profile.banner='auto';if(profile.frame==='guardian')profile.frame='standard';}
+   if(championBanners.has(profile.banner)&&!championships.get(row.userId)?.length)profile.banner='auto';
    // Completion remains private unless the earned artifact or appearance is deliberately public.
    const honor=final&&(shared||guardianProfile(profile)||crest||banner||title==='guardian-title')?'earned':granted&&guardianProfile(profile)?'admin':null;
    return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile,...(row.userId===userId&&permitted?{profileRewards:{guardian:true,adminIssued:!final}}:{}),...((honor==='earned'||row.userId===userId)&&final&&row.userId===victor?{firstVictor:true}:{}),...(honor?{covenantHonor:honor}:{}),championships:championships.get(row.userId)||[]};
@@ -218,6 +220,11 @@ export async function savePreferences(db,userId,email,leagueId,p){
  let patch,requiredClaim=null,allowAdminGrant=false;
  if(requestedThemes.some(isSpiritTheme)||(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&v===true))requiredClaim=SPIRIT_ID;
  if(field==='publicProfile'&&cleanPublicProfile(v)&&guardianProfile(v))requiredClaim=SPIRIT_ID;
+ if(field==='publicProfile'&&cleanPublicProfile(v)&&championBanners.has(v.banner)){
+   const {publicChampionships}=await import('./lamina-career.mjs');
+   const earned=await publicChampionships(db,leagueId,[userId]);
+   if(!earned.get(userId)?.length)return res(403,{error:'Win a verified league championship to equip this banner'});
+ }
  if(requiredClaim===SPIRIT_ID&&field!=='spiritShareAnchors')allowAdminGrant=true;
  if(field==='spiritTitle'&&typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))requiredClaim=SPIRIT_TITLES[v].claim;
  if(requiredClaim){const owned=await spiritOwnership(db,userId);if(requiredClaim===SPIRIT_ID?!(owned.final||(allowAdminGrant&&owned.adminGrant)):!owned.titles.includes(v))return res(403,{error:'This cosmetic has not been earned'});}

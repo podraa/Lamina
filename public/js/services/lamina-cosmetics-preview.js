@@ -46,9 +46,9 @@ register('championships','Championships',(host,{allowed,legacyBanner,loadTrophyN
  const update=()=>{if(!allowed())return;const n=seasonNo();if(!n)return;
   preview.replaceChildren();
   const selected={...named(n),trophyName:name.value.trim()||null},single=panel('Single championship'),repeat=panel('Multiple championships');
-  single.append(c.trophy(selected),profileCard({championships:[selected]},spirit,legacyBanner));
+  single.append(c.trophy(selected),profileCard({championships:[selected],banner:'champion-gilded'},spirit,legacyBanner));
   const list=[selected,named(n===1?2:n-1),named(n<=2?3:n-2)];
-  repeat.append(c.rail(list,{compact:true}),profileCard({championships:list},spirit,legacyBanner));
+  repeat.append(c.rail(list,{compact:true}),profileCard({championships:list,banner:'champion-platinum'},spirit,legacyBanner));
   preview.append(single,repeat);
  };
  const sync=()=>{const n=seasonNo();name.value=names[n]||'';name.placeholder=n?c.design('Season '+n).name:'Trophy name';save.disabled=!ready||busy||!n||!saveTrophyName;name.disabled=busy;number.disabled=busy;update();};
@@ -70,18 +70,18 @@ register('profiles','Profiles & banners',(host,{allowed,legacyBanner})=>{
  const controls=el('div','cosmetic-preview-controls'),preview=el('div','cosmetic-preview-profile-stage');
  const paint=()=>{if(allowed())preview.replaceChildren(profileCard(config,spirit,legacyBanner));};
  const choose=(label,key,values,convert=x=>x)=>controls.append(field(label,select(values,config[key],v=>{config[key]=convert(v);paint();})));
- choose('Banner','banner',[...spirit.freeBanners,...spirit.guardianBanners]);
+ choose('Banner','banner',[...spirit.freeBanners,...spirit.championBanners,...spirit.guardianBanners],v=>{if(spirit.isChampionBanner(v)&&!config.championships.length){config.championships=[season(16)];count.value='1';}return v;});
  choose('Accent','accent',[['slate','Slate'],['gold','Gold'],['blue','Ocean'],['green','Forest'],['rose','Rose'],['violet','Amethyst']].map(([id,name])=>[id,spirit.label('accent.'+id+'.name',name)]));
  choose('Frame','frame',[['standard',spirit.label('frame.standard.name','Standard')],['guardian',spirit.label('frame.guardian.name','Guardian')]]);
  choose('Title','title',[['','No title'],...Object.entries(spirit.TITLES)]);
  choose('Crest','crest',[['false','Hidden'],['true','Visible']],v=>v==='true');
- controls.append(field('Champion border',select([['0','None'],['1','Champion'],['3','Three-time champion']],0,v=>{config.championships=Array.from({length:Number(v)},(_,i)=>season(16-i));paint();})));
+ const count=select([['0','None'],['1','Champion'],['3','Three-time champion']],0,v=>{config.championships=Array.from({length:Number(v)},(_,i)=>season(16-i));paint();});count.dataset.championCount='true';controls.append(field('Championships',count));
  choose('Honour','firstVictor',[['false','Standard'],['true',spirit.label('title.first-victor.name','First Victor')]],v=>v==='true');
  choose('Appearance source','admin',[['false','Earned'],['true','Administrator-issued']],v=>v==='true');
  editor.append(controls,preview);host.append(editor);paint();
- const banners=panel('Banner catalogue','Default banners and Covenant-exclusive lake banners.'),gallery=grid();
- for(const [id,label] of [...spirit.freeBanners,...spirit.guardianBanners]){
-  const cell=el('div','cosmetic-preview-tile');cell.append(el('strong','',label),spirit.profileBanner({...profileBase,spirit:{banner:id==='auto',crest:id==='auto',title:'guardian-title'}},{accent:'slate',banner:id,frame:'standard'},{legacyBanner}));gallery.append(cell);
+ const banners=panel('Banner catalogue','Default banners, championship-exclusive editions and Covenant lake banners.'),gallery=grid();
+ for(const [id,label] of [...spirit.freeBanners,...spirit.championBanners,...spirit.guardianBanners]){
+  const cell=el('div','cosmetic-preview-tile');cell.append(el('strong','',label),spirit.profileBanner({...profileBase,championships:spirit.isChampionBanner(id)?[season(16),season(15)]:[],spirit:{banner:id==='auto',crest:id==='auto',title:'guardian-title'}},{accent:'slate',banner:id,frame:'standard'},{legacyBanner}));gallery.append(cell);
  }
  const legacy=el('div','cosmetic-preview-tile');legacy.append(el('strong','',spirit.label('title.keeper.name','Keeper of the Three Lakes')),legacyBanner());gallery.append(legacy);banners.append(gallery);host.append(banners);
 });

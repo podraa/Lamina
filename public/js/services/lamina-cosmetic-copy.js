@@ -192,6 +192,27 @@ const fields=Object.freeze([
   "maxLength": 70
  },
  {
+  "id": "banner.champion-gilded.name",
+  "group": "Banners",
+  "label": "Gilded Arena",
+  "default": "Gilded Arena",
+  "maxLength": 70
+},
+ {
+  "id": "banner.champion-platinum.name",
+  "group": "Banners",
+  "label": "Platinum Stage",
+  "default": "Platinum Stage",
+  "maxLength": 70
+},
+ {
+  "id": "banner.champion-crimson.name",
+  "group": "Banners",
+  "label": "Crimson Court",
+  "default": "Crimson Court",
+  "maxLength": 70
+},
+ {
   "id": "banner.covenant-acuity.name",
   "group": "Banners",
   "label": "Lake Acuity",

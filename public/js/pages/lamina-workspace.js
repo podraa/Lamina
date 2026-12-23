@@ -1204,7 +1204,7 @@ function renderSocialHub(root,data){
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','The social gallery reflects your real league account.');return;}
  const scope=currentScope(),league=s.leagueId,valid=()=>root.isConnected&&currentScope()===scope&&s.view==='social'&&discoveryAllowed();
  const mine=data.profiles.find(p=>p.own),other=data.profiles.filter(p=>!p.own).at(-1)||mine;
- const {freeBanners,guardianBanners,isGuardianBanner}=spiritUI;
+ const {freeBanners,guardianBanners,championBanners,isGuardianBanner}=spiritUI;
  const defaultProfile={headline:'',bio:'',accent:'slate',banner:'auto',frame:'standard'};
  const settings=p=>({...defaultProfile,...p.profile});
  const toolbar=el('div','social-directory-toolbar'),search=el('input','roster-search'),status=el('p','small muted social-directory-count'),filters=el('div','social-directory-filters');
@@ -1252,7 +1252,7 @@ function renderSocialHub(root,data){
    let selectedBanner=profile.banner,selectedFrame=profile.frame;
    const frame=btn('',()=>{selectedFrame=selectedFrame==='guardian'?'standard':'guardian';paintPreview();},'small-button');frame.dataset.frameToggle='true';
    const paintPreview=()=>{const draft={...profile,accent:accent.value,banner:selectedBanner,frame:selectedFrame};preview.dataset.frame=selectedFrame;preview.dataset.accent=accent.value;preview.replaceChildren(profileBanner(p,draft));frame.setAttribute('aria-pressed',String(selectedFrame==='guardian'));frame.textContent='Use '+(selectedFrame==='guardian'?spiritUI.label('frame.standard.name','Standard frame'):spiritUI.label('frame.guardian.name','Guardian frame'));for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.bannerChoice===selectedBanner));};
-   for(const [id,label] of [...freeBanners,...(p.profileRewards?.guardian?guardianBanners:[])]){
+   for(const [id,label] of [...freeBanners,...(p.championships?.length?championBanners:[]),...(p.profileRewards?.guardian?guardianBanners:[])]){
     const b=btn('',()=>{selectedBanner=id;paintPreview();},'coach-banner-choice');b.dataset.bannerChoice=id;
     b.append(profileBanner(p,{...profile,banner:id,accent:profile.accent},{compact:true}),el('span','',label));choices.append(b);
    }
@@ -1281,6 +1281,7 @@ function renderSocialHub(root,data){
    if(p.own)identity.dataset.covenantAnchor='social-own';if(p===other){const marginalia=el('div','social-fieldwork-anchor');marginalia.dataset.covenantAnchor='social-other';card.append(marginalia);}
    const honor=honorMark(p,profile);if(honor)card.append(honor);
    card.append(profileNumbers(p));
+   if(p.championships?.length){const rail=window.LaminaChampionships?.rail(p.championships,{compact:true,limit:4});if(rail){const cabinet=el('div','social-cabinet social-champion-cabinet');cabinet.append(el('h4','','Championship trophies'),rail);card.append(cabinet);}}
    if(p.showcase?.length){
     const cabinet=el('div','social-cabinet');cabinet.append(el('h4','','Achievement showcase'));
     for(const a of p.showcase.slice(0,2)){const r=window.LaminaAchievementGallery.rarity(a),item=el('div','social-pin');item.dataset.rarity=r;item.append(el('span','',a.name),el('small','muted',window.LaminaAchievementGallery.tiers[r]||r));cabinet.append(item);}

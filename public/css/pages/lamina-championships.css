@@ -30,13 +30,13 @@
 .championship-art[data-design="15"]{--metal:#e3c982;--shine:#ffffe5;--dark:#8b692e;--gem:#5595bc;--w:60%;--h:52%;--y:12%;--body-shape:polygon(50% 0,86% 12%,100% 50%,86% 88%,50% 100%,14% 88%,0 50%,14% 12%)}.championship-art[data-design="15"] .championship-halo{display:block!important}.championship-art[data-design="15"] .championship-crown{display:block!important;top:3%}
 .championship-art-mini{width:25px;height:30px}.championship-art-mini .championship-engraving{font-size:4px;border:0}.championship-art-mini .championship-wing,.championship-art-mini .championship-halo{border-width:1px;box-shadow:none}.championship-art-mini .championship-base{border-width:1px}.championship-art-mini .championship-body:after{inset:1px;border-width:1px}
 .champion-identity-inline{display:inline-flex;align-items:center;flex-wrap:wrap;column-gap:4px;max-width:100%;vertical-align:middle}.championship-honour-mark{display:inline-flex;flex:none;align-items:center;gap:3px;vertical-align:middle;white-space:nowrap;line-height:1;--honour-gold:#b79a61;--honour-dark:#8b6b31}.championship-honour-count{font-size:.65rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--muted,var(--ink));padding:0;letter-spacing:-.02em}
-.champion-honour-border{border-color:color-mix(in srgb,#b79a61 52%,var(--line,#87867e))!important;position:relative}.champion-honour-border .coach-profile-avatar{outline:1px solid #b79a61;outline-offset:2px}
+/* Champion treatments are applied by surface, never a generic square outline. */
 .team-roster-card:has(.champion-identity-inline),.selected-roster-header:has(.champion-identity-inline),.ladder-phone-row:has(.champion-identity-inline){border-inline-start-color:color-mix(in srgb,#b79a61 55%,var(--line,#87867e))}
 .championship-rail{min-width:0;margin:12px 0}.championship-rail h3{font-size:.95rem;margin:0 0 8px}.championship-collection{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
 .championship-trophy{flex:1 1 130px;max-width:180px;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:10px 7px;text-align:center;border:1px solid #b8955280;border-radius:9px;background:var(--panel);color:var(--text);overflow:hidden}.championship-trophy-season{font-size:.86rem;line-height:1.2;overflow-wrap:anywhere}.championship-trophy-name{font-size:.75rem;letter-spacing:.07em;color:var(--muted);text-transform:uppercase}.championship-trophy-team{font-size:.73rem;line-height:1.25;overflow-wrap:anywhere;color:var(--muted)}.championship-trophy-compact{flex:0 1 58px;max-width:70px;padding:4px 3px;gap:2px}.championship-trophy-compact .championship-art{width:43px;height:52px}.championship-trophy-compact .championship-engraving{font-size:5px}.championship-trophy-compact .championship-trophy-season{font-size:.67rem}.championship-trophy-compact .championship-wing{border-width:2px}.championship-more{align-self:center;font-size:.78rem;color:var(--muted)}
 .lc-trophy[data-kind=championship] .lc-trophy-mark{background:none!important;border:0!important;width:auto;height:auto;min-width:68px}.lc-trophy[data-kind=championship] .championship-art{width:65px;height:80px}.profile-championship-grid .championship-trophy{max-width:none}
 @media(max-width:600px){.championship-trophy{flex-basis:108px;max-width:150px}.championship-trophy-compact{flex-basis:53px}.championship-art{width:76px;height:92px}.championship-art-mini{width:24px;height:29px}.championship-rail{margin:8px 0}}
-.franchise-crest.champion-honour-border{outline:1px solid color-mix(in srgb,#b79a61 65%,transparent);outline-offset:1px}
+
 #championAccountMark{margin-inline-start:4px}
 @media(max-width:760px){#championAccountMark .championship-art-mini{width:18px;height:22px}#championAccountMark .championship-honour-count{display:none}}
 
@@ -65,3 +65,38 @@
 .championship-trophy-season{font-size:.72rem;font-weight:500;letter-spacing:0;color:var(--muted)}
 .championship-trophy-name{font-size:.87rem;font-weight:650;line-height:1.2}
 @media(max-width:600px){.championship-medallion{width:15px;height:15px}.championship-medallion-core{width:5.5px;height:5.5px}}
+
+/* Compact, real season trophies in tables, fixtures and identity rows. */
+.championship-honour-mark{gap:0;align-items:center;vertical-align:middle}
+.championship-honour-mark .championship-art-mini{width:26px;height:26px;flex:none;filter:drop-shadow(0 1px 2px #0006)}
+.championship-honour-mark .championship-honour-count{margin-inline-start:2px;font-size:.68rem;font-weight:650;color:var(--muted,var(--ink))}
+#championAccountMark .championship-art-mini{width:24px;height:24px}
+.franchise-crest.champion-honour-border{outline:none!important;border-color:transparent!important;position:relative;isolation:isolate}
+.franchise-crest.champion-honour-border::after{content:"";position:absolute;inset:auto 12% 1px;height:24%;border-bottom:2px solid #c6a76b;border-inline:1px solid #b99a6166;border-radius:0 0 50% 50% / 0 0 80% 80%;pointer-events:none;z-index:-1;box-shadow:0 2px 3px #b79a6120}
+.coach-profile-hero.champion-honour-border,.social-profile-card.panel.champion-honour-border,#viewRoot .social-profile-card.panel.champion-honour-border{border-color:color-mix(in srgb,#c0a46e 62%,var(--line));box-shadow:0 1px 0 #cab17b88,0 5px 18px #0001}
+.champion-honour-border .coach-profile-avatar{outline:none;border:1px solid #bda274;border-radius:50%;box-shadow:0 0 0 2px var(--surface),0 0 0 3px #b79a6170}
+.social-champion-cabinet .championship-rail{margin:2px 0 0}
+.social-champion-cabinet .championship-collection{gap:3px}
+.social-champion-cabinet .championship-trophy-compact{border:0;background:transparent;max-width:70px;flex:0 1 64px;padding:0 2px 3px}
+.social-champion-cabinet .championship-trophy-compact::after{display:none}
+.social-champion-cabinet .championship-trophy-compact .championship-art{width:53px;height:53px}
+.social-champion-cabinet .championship-trophy-season{font-size:.61rem}
+.coach-banner-art.coach-banner-champion{--champ-metal:#d8be80;--champ-bg:#161612;--champ-art:url('/assets/cosmetics/championships/banner-gilded.webp');background:linear-gradient(90deg,#0a1018ed 0%,#111625ad 40%,#11162518 100%),var(--champ-art) center/cover,var(--champ-bg);display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 16px;border-bottom:1px solid var(--champ-metal);color:#fff}
+.coach-banner-art.coach-banner-champion[data-banner=champion-platinum]{--champ-metal:#d0dfeb;--champ-bg:#152638;--champ-art:url('/assets/cosmetics/championships/banner-platinum.webp')}
+.coach-banner-art.coach-banner-champion[data-banner=champion-crimson]{--champ-metal:#e1af94;--champ-bg:#351923;--champ-art:url('/assets/cosmetics/championships/banner-crimson.webp')}
+.coach-banner-art.coach-banner-champion::before{inset:5px;border:1px solid color-mix(in srgb,var(--champ-metal) 44%,transparent);border-radius:3px}
+.coach-banner-art.coach-banner-champion::after{inset:auto 15px 5px;height:1px;background:linear-gradient(90deg,var(--champ-metal),transparent 55%,var(--champ-metal))}
+.champion-banner-copy{position:relative;display:grid;gap:5px;min-width:0;z-index:1;text-shadow:0 1px 5px #000}
+.champion-banner-kicker{font:650 .67rem/1.3 system-ui,sans-serif;color:var(--champ-metal);letter-spacing:.14em;text-transform:uppercase;overflow-wrap:anywhere}
+.champion-banner-title{font:500 clamp(.95rem,2vw,1.5rem)/1.15 Georgia,serif;color:#fff5e6;overflow-wrap:anywhere}
+.champion-banner-trophies{display:flex;align-items:center;justify-content:flex-end;flex:none;gap:0;max-width:50%}
+.champion-banner-trophies .championship-art{width:74px;height:74px;max-width:50%;flex:1 1 auto;filter:drop-shadow(0 3px 5px #0009)}
+.champion-banner-trophies .championship-art:only-child{max-width:100%;flex:none}
+.coach-profile-hero .champion-banner-trophies .championship-art{width:132px;height:132px}
+.coach-profile-hero .coach-banner-champion{padding:18px 24px}
+.coach-profile-hero .champion-banner-title{font-size:clamp(1.3rem,3vw,2.1rem)}
+.coach-banner-compact.coach-banner-champion{padding:5px 7px}
+.coach-banner-compact .champion-banner-copy{display:none}
+.coach-banner-compact .champion-banner-trophies{max-width:100%;margin-inline:auto}
+.coach-banner-compact .champion-banner-trophies .championship-art{width:44px;height:44px}
+@media(max-width:600px){.championship-honour-mark .championship-art-mini{width:23px;height:23px}.coach-profile-hero .champion-banner-trophies .championship-art{width:89px;height:89px}.coach-profile-hero .coach-banner-champion{padding:12px 16px}.champion-banner-trophies .championship-art{width:62px;height:62px}}
