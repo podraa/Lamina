@@ -180,20 +180,28 @@ export async function changeSpiritAdminGrant(db,u,p,now=Date.now()){
  if(!!read.results?.length!==p.enabled)return res(409,{error:'Cosmetic grant could not be verified'});
  return res(200,{saved:true,adminGrant:p.enabled});
 }
+// The first victor is the earliest genuine final claim, across all leagues.
+ // An equal millisecond is resolved by the recorded insertion order. Neither a
+ // rehearsal nor an administrator-issued cosmetic claim participates.
+export async function firstSpiritVictor(db){
+ try{return (await first(db,'SELECT user_id AS userId FROM lamina_discovery_claims WHERE discovery_id=? ORDER BY claimed_at ASC,rowid ASC LIMIT 1',SPIRIT_ID))?.userId||null;}
+ catch(e){if(unavailable(e))return null;throw e;}
+}
 // Entitlement is always derived from durable awards, never from the preferences JSON.
 export async function spiritOwnership(db,u){
  try{
   const ids=(await all(db,'SELECT discovery_id AS id FROM lamina_discovery_claims WHERE user_id=? AND discovery_id IN (?,?,?,?,?)',u,...SPIRIT_SEALS,SPIRIT_ID,SPIRIT_ADMIN_GRANT)).results||[];
   const owned=new Set(ids.map(r=>r.id)),final=owned.has(SPIRIT_ID);
-  return {final,titles:Object.keys(SPIRIT_TITLES).filter(id=>owned.has(SPIRIT_TITLES[id].claim)),...(owned.has(SPIRIT_ADMIN_GRANT)?{adminGrant:true}:{})};
+  return {final,...(final&&await firstSpiritVictor(db)===u?{firstVictor:true}:{}),titles:Object.keys(SPIRIT_TITLES).filter(id=>owned.has(SPIRIT_TITLES[id].claim)),...(owned.has(SPIRIT_ADMIN_GRANT)?{adminGrant:true}:{})};
  }catch(e){if(unavailable(e))return {final:false,titles:[]};throw e;}
 }
 export async function ownSpiritAnchors(db,u){try{const row=await rowFor(db,u);return row?.stage===13?parseSnapshot(row).anchors.map(a=>a.name):null;}catch(e){if(unavailable(e))return null;throw e;}}
 export function spiritAppearance(p,owned){
  const unlocked=owned.final||owned.adminGrant===true;
- const themeChoice=owned.final&&isSpiritTheme(p.spiritThemeChoice)?p.spiritThemeChoice:null;
- const allowedThemes=owned.final?(themeChoice?[themeChoice]:[]):owned.adminGrant?[...SPIRIT_THEMES]:[];
- return {unlocked,themeChoice,themeChoiceRequired:owned.final&&!themeChoice,allowedThemes,titles:owned.titles,title:owned.titles.includes(p.spiritTitle)?p.spiritTitle:null,crest:unlocked&&p.spiritCrest===true,banner:unlocked&&p.spiritBanner===true,shareAnchors:owned.final&&p.spiritShareAnchors===true,...(owned.adminGrant&&!owned.final?{adminGranted:true}:{})};
+ const firstVictor=owned.final&&owned.firstVictor===true;
+ const themeChoice=owned.final&&!firstVictor&&isSpiritTheme(p.spiritThemeChoice)?p.spiritThemeChoice:null;
+ const allowedThemes=firstVictor?[...SPIRIT_THEMES]:owned.final?(themeChoice?[themeChoice]:[]):owned.adminGrant?[...SPIRIT_THEMES]:[];
+ return {unlocked,themeChoice,themeChoiceRequired:owned.final&&!firstVictor&&!themeChoice,allowedThemes,...(firstVictor?{firstVictor:true}:{}),titles:owned.titles,title:owned.titles.includes(p.spiritTitle)?p.spiritTitle:null,crest:unlocked&&p.spiritCrest===true,banner:unlocked&&p.spiritBanner===true,shareAnchors:owned.final&&p.spiritShareAnchors===true,...(owned.adminGrant&&!owned.final?{adminGranted:true}:{})};
 }
 export async function publicSpiritCosmetics(db,league,participants){
  if(!participants.length)return [];

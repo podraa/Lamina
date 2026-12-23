@@ -672,6 +672,7 @@ function renderSpiritAppearance(root,{scope=currentScope(),anchors=null}={}){
    row('Covenant banner','Visible on your profile.',btn(a.banner?'Unequip':'Equip',()=>void save({spiritBanner:!a.banner}),'small-button'));
    row('Guardian profile collection','Three exclusive lake banners and the Guardian frame for your public coach profile.',btn('Customize profile',()=>{if(valid())setView('social');},'small-button'));
    if(!a.adminGranted)row('Personal companions','Share the three frozen companion names on your public banner.',btn(a.shareAnchors?'Hide':'Share',()=>void save({spiritShareAnchors:!a.shareAnchors}),'small-button'));
+   if(a.firstVictor)controls.append(el('p','spirit-first-victor-note','First Victor of the Covenant · All three Guardian editions are yours. Equip or switch themes whenever you like.'));
    if(a.themeChoiceRequired){
     const choices=el('div','spirit-theme-choices');controls.append(el('h3','','Choose your Covenant theme'),el('p','small muted','Preview and compare all three editions. Permanently unlock only one when you are ready. You can still use ordinary themes.'),choices);
     for(const t of spiritUI.PALETTES){const tile=el('article','spirit-theme-choice'),sample=spiritUI.themeSample(t);const actions=el('div','spirit-theme-choice-actions');actions.append(btn('Preview',()=>spiritUI.previewTheme(t,{onChoose:id=>{if(valid())void save({spiritThemeChoice:id});}}),'small-button'));tile.append(sample,el('strong','',t.name),el('p','small muted',t.description),actions);choices.append(tile);}
@@ -1237,7 +1238,7 @@ function renderSocialHub(root,data){
   const honor=p.covenantHonor||(guardian||isGuardianBanner(profile.banner)?(p.profileRewards?.guardian?(p.profileRewards.adminIssued?'admin':'earned'):null):null);
   if(!honor)return null;
   const mark=el('div','coach-guardian-honor');mark.dataset.honor=honor;
-  mark.append(spiritUI.crest(false,honor==='admin'),el('span','',honor==='earned'?'Covenant of Spirit · Guardian':'Administrator-issued appearance'));return mark;
+  mark.append(spiritUI.crest(false,honor==='admin'),el('span','',honor==='earned'?(p.firstVictor?'First Victor of the Covenant':'Covenant of Spirit · Guardian'):'Administrator-issued appearance'));return mark;
  }
  function profileIdentity(p,profile,{detail=false}={}){
   const ident=el('div',detail?'coach-profile-identity':'social-profile-identity');
@@ -1283,7 +1284,7 @@ function renderSocialHub(root,data){
     body.append(controls,feedback);
    }
    if(p.covenantHonor==='earned'||p.profileRewards?.guardian&&!p.profileRewards?.adminIssued){
-    const award=el('section','coach-guardian-award');award.append(spiritUI.crest(true),append(el('div'),el('h3','','Guardian of the Three Lakes'),el('p','','Covenant of Spirit completed')));body.append(award);
+    const award=el('section','coach-guardian-award');award.append(spiritUI.crest(true),append(el('div'),el('h3','',p.firstVictor?'First Victor of the Covenant':'Guardian of the Three Lakes'),el('p','',p.firstVictor?'First recorded completion · All three Guardian editions unlocked':'Covenant of Spirit completed')));body.append(award);
    }
    body.append(spiritUI.profileTrophies(p,{includeMuseum:true}));
   }

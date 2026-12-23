@@ -4,9 +4,9 @@
 const TITLES=Object.freeze({'acuity-title':'Sage of Acuity','verity-title':'Heart of Verity','valor-title':'Will of Valor','guardian-title':'Guardian of the Three Lakes'});
 // Keep the original entitlement IDs stable. Only the visual identities change.
 const PALETTES=Object.freeze([
- Object.freeze({id:'threefold-spirit',variant:'onyx',name:'Onyx Black',lake:'Lake Valor',gift:'Willpower',description:'Lake Valor: brushed obsidian, platinum edges and Azelf’s angular willpower motif.',group:'Earned',bg:'#08090b',panel:'#15171b',panelAlt:'#23262c',border:'#3e434c',text:'#f1f2f4',textDim:'#adb4bf',accent:'#dfe4eb',accentText:'#11151b',accent2:'#929ca8'}),
- Object.freeze({id:'threefold-spirit-amethyst',variant:'ivory',name:'Ivory White',lake:'Lake Acuity',gift:'Knowledge',description:'Lake Acuity: luminous porcelain, glacial silver-blue and Uxie’s concentric knowledge motif.',group:'Earned',bg:'#f3f2ef',panel:'#fffefa',panelAlt:'#e9edf0',border:'#ced4d8',text:'#20262c',textDim:'#57636d',accent:'#35617b',accentText:'#ffffff',accent2:'#7694a7'}),
- Object.freeze({id:'threefold-spirit-jade',variant:'crimson',name:'Crimson Verity',lake:'Lake Verity',gift:'Emotion',description:'Lake Verity: charcoal wine, satin rose-metal and Mesprit’s flowing emotion motif.',group:'Earned',bg:'#140f16',panel:'#221b25',panelAlt:'#322432',border:'#594252',text:'#f8eff4',textDim:'#cfb8c6',accent:'#f0a6bd',accentText:'#321121',accent2:'#c36b8b'})
+ Object.freeze({id:'threefold-spirit',variant:'onyx',name:'Onyx Black',lake:'Lake Valor',guardian:'Azelf',gift:'Willpower',description:'Azelf · Willpower. Obsidian, lapis-blue inlays and sharp, decisive geometry inspired by Lake Valor.',group:'Earned',bg:'#08090b',panel:'#151b25',panelAlt:'#202c3a',border:'#32475b',text:'#f1f2f4',textDim:'#adb4bf',accent:'#88c5f9',accentText:'#102338',accent2:'#477eb1'}),
+ Object.freeze({id:'threefold-spirit-amethyst',variant:'ivory',name:'Ivory White',lake:'Lake Acuity',guardian:'Uxie',gift:'Knowledge',description:'Uxie · Knowledge. Porcelain, champagne-gold detailing and a quiet closed-eye seal inspired by Lake Acuity.',group:'Earned',bg:'#f3f2ef',panel:'#fffefa',panelAlt:'#eeeae1',border:'#d5cbb3',text:'#20262c',textDim:'#57636d',accent:'#765920',accentText:'#342715',accent2:'#bca05b'}),
+ Object.freeze({id:'threefold-spirit-jade',variant:'crimson',name:'Crimson Verity',lake:'Lake Verity',guardian:'Mesprit',gift:'Emotion',description:'Mesprit · Emotion. Deep wine, rose-quartz metallic accents and soft intersecting curves inspired by Lake Verity.',group:'Earned',bg:'#140f16',panel:'#251b26',panelAlt:'#382632',border:'#684756',text:'#f8eff4',textDim:'#cfb8c6',accent:'#ffc1c7',accentText:'#39151e',accent2:'#cb8490'})
 ]);
 const PALETTE=PALETTES[0];
 const ASSET='/assets/cosmetics/covenant/v2/';
@@ -17,13 +17,13 @@ function syncEditionHeader(t){
  const brand=document.querySelector('.site-header .header-inner .brand'),crest=document.getElementById('spiritAccountCrest');
  brand?.querySelector('.spirit-edition-sigil')?.remove();brand?.querySelector('.spirit-edition-mark')?.remove();const word=brand?.querySelector('span');
  if(t&&PALETTES.some(p=>p.id===t.id)){
-   word?.append(el('small','spirit-edition-mark',t.lake+' · '+t.gift));if(word)word.before(editionSigil());
+   word?.append(el('small','spirit-edition-mark',t.lake+' · '+t.guardian));if(word)word.before(editionSigil());
    if(crest&&brand)brand.append(crest);
  }else if(crest&&brand?.contains(crest))document.querySelector('.header-inner .league-switch')?.after(crest);
 }
 function themeSample(t,expanded=false){
  const sample=el('div','spirit-theme-sample'+(expanded?' spirit-theme-sample-expanded':''));sample.dataset.spiritVariant=t.variant;
- const top=el('div','spirit-theme-sample-brand'),identity=el('div','spirit-theme-sample-wordmark');identity.append(el('strong','','LAMINA'),el('small','spirit-edition-mark',t.lake+' · '+t.gift));top.append(editionSigil(),identity);
+ const top=el('div','spirit-theme-sample-brand'),identity=el('div','spirit-theme-sample-wordmark');identity.append(el('strong','','LAMINA'),el('small','spirit-edition-mark',t.lake+' · '+t.guardian));top.append(editionSigil(),identity);
  const mast=el('header','spirit-theme-sample-mast view-header'),mastCopy=el('div');mastCopy.append(el('h2','','Season overview'),el('p','','SBL · Champions National Dex'));mast.append(mastCopy);
  const tabs=el('div','spirit-theme-sample-tabs');tabs.append(el('span','selected','Overview'),el('span','','My Team'),el('span','','Season'),el('span','','Teams'),el('span','','Stats'),el('span','','Social'));
  const metrics=el('div','spirit-theme-sample-metrics');
@@ -91,7 +91,7 @@ function profileTrophies(profile,{includeMuseum=false}={}){
 function reveal({onClose=()=>{},preview=false}={}){
  const d=el('dialog','spirit-reveal'),body=el('div','spirit-reveal-body');
  const head=el('h2','','Recognised by the Three');d.setAttribute('aria-label','Covenant of Spirit unlocked');
- body.append(el('small','spirit-banner-kicker','Covenant of Spirit'),crest(true),head,el('p','','Knowledge to understand. Emotion to connect. Willpower to endure.'),el('p','muted',preview?'Simulation complete. No actual reward or achievement has been recorded.':'Your exclusive titles, crest, theme choice, three lake profile banners and Guardian profile frame are available in your collection.'));
+ body.append(el('small','spirit-banner-kicker','Covenant of Spirit'),crest(true),head,el('p','','Knowledge to understand. Emotion to connect. Willpower to endure.'),el('p','muted',preview?'Simulation complete. No actual reward or achievement has been recorded.':'Your exclusive titles, crest, Guardian edition access, three lake profile banners and Guardian profile frame are available in your collection.'));
  const close=el('button','primary-action',preview?'Close preview':'View collection');close.type='button';close.addEventListener('click',()=>d.close());body.append(close);d.append(body);document.body.append(d);d.addEventListener('close',()=>{d.remove();onClose();},{once:true});d.showModal();close.focus();
 }
 const PLACES=Object.freeze([['home','League overview'],['stats','Stats'],['history','Season history'],['rosters','Rosters'],['team','My Team'],['free-agency','Free Agency'],['stats-records','Records'],['stats-battles','Battles'],['career','Career'],['museum','Museum'],['social','Social hub'],['fixtures','Fixtures']]);

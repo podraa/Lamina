@@ -1,4 +1,4 @@
-import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,isSpiritTheme,SPIRIT_TITLES,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
+import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,isSpiritTheme,SPIRIT_TITLES,firstSpiritVictor,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
@@ -121,7 +121,7 @@ export async function loadSocialHub(db,userId,email,leagueId){
  const {REWARDS}=await import('./lamina-discovery-state.mjs');
  const {projectDiscoveryAchievements}=await import('./lamina-discovery-achievements.mjs');
  const {achievementReleasePublished}=await import('./lamina-release-spotlight.mjs');
- const published=await achievementReleasePublished(db),byUser=new Map();
+ const published=await achievementReleasePublished(db),byUser=new Map(),victor=claims.some(c=>c.discoveryId===SPIRIT_ID)?await firstSpiritVictor(db):null;
  const {publicChampionships}=await import('./lamina-career.mjs');
  const championships=await publicChampionships(db,leagueId,rows.map(r=>r.userId));
  for(const c of claims){if(!byUser.has(c.userId))byUser.set(c.userId,[]);byUser.get(c.userId).push(c);}
@@ -151,7 +151,7 @@ export async function loadSocialHub(db,userId,email,leagueId){
    if(!permitted){if(guardianBanners.has(profile.banner))profile.banner='auto';if(profile.frame==='guardian')profile.frame='standard';}
    // Completion remains private unless the earned artifact or appearance is deliberately public.
    const honor=final&&(shared||guardianProfile(profile)||crest||banner||title==='guardian-title')?'earned':granted&&guardianProfile(profile)?'admin':null;
-   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile,...(row.userId===userId&&permitted?{profileRewards:{guardian:true,adminIssued:!final}}:{}),...(honor?{covenantHonor:honor}:{}),championships:championships.get(row.userId)||[]};
+   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile,...(row.userId===userId&&permitted?{profileRewards:{guardian:true,adminIssued:!final}}:{}),...((honor==='earned'||row.userId===userId)&&final&&row.userId===victor?{firstVictor:true}:{}),...(honor?{covenantHonor:honor}:{}),championships:championships.get(row.userId)||[]};
   }));entries.push(...group);
  }
  entries.sort((a,b)=>Number(b.own)-Number(a.own)||a.name.localeCompare(b.name));
@@ -180,7 +180,10 @@ export async function savePreferences(db,userId,email,leagueId,p){
  }
  if(field==='spiritThemeChoice'){
    if(!isSpiritTheme(v))return res(400,{error:'Choose one of the three Covenant themes'});
-   if(!(await spiritOwnership(db,userId)).final)return res(403,{error:'Complete the Covenant first'});
+   const owned=await spiritOwnership(db,userId);
+   if(!owned.final)return res(403,{error:'Complete the Covenant first'});
+   // A stale chooser is harmless for the first victor: equip but never lock.
+   if(owned.firstVictor)return savePreferences(db,userId,email,leagueId,{theme:v});
    const r=await db.prepare(`INSERT INTO match_prep_layouts(user_id,layout)
    SELECT ?,json(?) WHERE EXISTS(SELECT 1 FROM league_members m JOIN leagues l ON l.id=m.league_id AND l.status='active' WHERE m.user_id=? AND m.league_id=? AND m.status='active')
    AND EXISTS(SELECT 1 FROM lamina_discovery_claims WHERE user_id=? AND discovery_id=?)
