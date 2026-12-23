@@ -123,7 +123,7 @@ function trophies(totals,seasons){
   ['Three-season club','Play a verified battle in three seasons',totals.playedSeasons,3]
  ];
  const milestones=rules.map(([name,description,value,target])=>({name,description,value,target,earned:value>=target,kind:'milestone'}));
- const champions=seasons.filter(s=>s.champion).map(s=>({name:'League champion',description:s.name+' · '+s.champion,earned:true,kind:'championship',seasonId:s.seasonId,imported:!!s.importedChampion}));
+ const champions=seasons.filter(s=>s.champion).map(s=>({name:s.name+' champion',season:s.name,franchise:s.champion,description:s.name+' · '+s.champion,earned:true,kind:'championship',seasonId:s.seasonId,imported:!!s.importedChampion}));
  const mvps=seasons.flatMap(s=>(s.mvpAwards||[]).map(a=>({name:'Season MVP',description:s.name+' · '+a.team+(a.pokemon?' · '+a.pokemon.name:''),earned:true,kind:'mvp',seasonId:s.seasonId,imported:true})));
  return [...champions,...mvps,...milestones];
 }

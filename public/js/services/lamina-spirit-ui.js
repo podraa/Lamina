@@ -58,9 +58,11 @@ function name(label,appearance){
  const n=el('span','spirit-identity');n.append(el('span','spirit-identity-name',label));
  if(appearance?.crest)n.append(crest(false,appearance.adminGranted));
  if(appearance?.title&&Object.hasOwn(TITLES,appearance.title))n.title=TITLES[appearance.title];
+ global.LaminaChampionships?.decorate(n,appearance?.championships);
  return n;
 }
 function appendMark(node,appearance){
+ global.LaminaChampionships?.decorate(node,appearance?.championships);
  if(!appearance?.crest&&!appearance?.title)return node;
  node.classList.add('spirit-identity-inline');if(appearance.crest)node.append(crest(false,appearance.adminGranted));
  if(Object.hasOwn(TITLES,appearance.title)){node.title=TITLES[appearance.title];node.setAttribute('aria-label',node.textContent+' · '+TITLES[appearance.title]+(appearance.crest?' · Spirit Crest':''));}
@@ -83,7 +85,7 @@ function profileTrophies(profile,{includeMuseum=false}={}){
  if(profile.showcase?.length){const pins=el('div','profile-pin-grid');for(const a of profile.showcase){const pin=el('div','profile-pin'),rarity=window.LaminaAchievementGallery?.rarity(a);if(rarity)pin.dataset.rarity=rarity;pin.append(el('strong','',a.name));if(rarity)pin.append(el('small','muted',window.LaminaAchievementGallery.tiers[rarity]||rarity));pins.append(pin);}achievements.append(pins);}
  else achievements.append(el('p','muted','No achievements pinned.'));
  const championships=section('Championships');
- if(profile.championships?.length){const trophies=el('div','profile-championship-grid');for(const c of profile.championships){const item=el('div','profile-championship');item.append(el('span','profile-championship-icon','🏆'),el('strong','',c.season),el('small','muted',c.franchise));trophies.append(item);}championships.append(trophies);}
+ if(profile.championships?.length){const trophies=global.LaminaChampionships?.rail(profile.championships);if(trophies)championships.append(trophies);else for(const c of profile.championships)championships.append(el('p','',c.season+' · '+c.franchise));}
  else championships.append(el('p','muted','No verified championships recorded.'));
  if(includeMuseum){const museum=section('Museum');if(!profile.museumShared)museum.append(el('p','muted','Museum is private.'));else if(profile.museum?.length){const artifacts=el('div','profile-artifact-grid');for(const r of profile.museum){const item=el('div','profile-pin');if(['spirit','acuity','verity','valor'].includes(r.mark)){const img=el('img','profile-artifact-icon');img.src=ASSET+(r.mark==='spirit'?'crest-small.webp':r.mark+'.webp');img.alt='';item.append(img);}item.append(el('strong','',r.name));artifacts.append(item);}museum.append(artifacts);}else museum.append(el('p','muted','No artifacts collected yet.'));}
  return wrap;
