@@ -2,14 +2,24 @@
 (function(global){
 'use strict';
 const TITLES=Object.freeze({'acuity-title':'Sage of Acuity','verity-title':'Heart of Verity','valor-title':'Will of Valor','guardian-title':'Guardian of the Three Lakes'});
+// Keep the original entitlement IDs stable. Only the visual identities change.
 const PALETTES=Object.freeze([
- Object.freeze({id:'threefold-spirit',variant:'obsidian',name:'Acuity · Obsidian',description:'Moonlit charcoal, silver inlay and icy blue.',group:'Earned',bg:'#10151e',panel:'#1a2330',panelAlt:'#273445',border:'#56677c',text:'#eef4fb',textDim:'#b1bed0',accent:'#cbd8e8',accentText:'#15202e',accent2:'#8abdf2'}),
- Object.freeze({id:'threefold-spirit-amethyst',variant:'amethyst',name:'Verity · Amethyst',description:'Deep violet, champagne metal and rose-lit glass.',group:'Earned',bg:'#1b1125',panel:'#291c36',panelAlt:'#3b294a',border:'#69527e',text:'#f6edf9',textDim:'#cebcd9',accent:'#e7c4a0',accentText:'#281a35',accent2:'#d09bf0'}),
- Object.freeze({id:'threefold-spirit-jade',variant:'jade',name:'Valor · Imperial Jade',description:'Emerald depths, brushed gold and pale jade.',group:'Earned',bg:'#0b211c',panel:'#15312a',panelAlt:'#214438',border:'#537866',text:'#f0f5e9',textDim:'#bad0c1',accent:'#e7c77b',accentText:'#18271b',accent2:'#86d5b4'})
+ Object.freeze({id:'threefold-spirit',variant:'onyx',name:'Onyx Black',description:'Jet-black lacquer, polished silver and crisp porcelain typography.',group:'Earned',bg:'#09090b',panel:'#151518',panelAlt:'#222226',border:'#46464a',text:'#f5f4f0',textDim:'#b7b6b3',accent:'#e4e1db',accentText:'#141416',accent2:'#9b9b9f'}),
+ Object.freeze({id:'threefold-spirit-amethyst',variant:'ivory',name:'Ivory White',description:'Porcelain stone, ink-black typography and restrained antique gold.',group:'Earned',bg:'#f4f1eb',panel:'#fffdfa',panelAlt:'#ebe5d9',border:'#c8bfad',text:'#20201e',textDim:'#615b51',accent:'#78602c',accentText:'#ffffff',accent2:'#443c31'}),
+ Object.freeze({id:'threefold-spirit-jade',variant:'gold',name:'Imperial Gold',description:'Warm champagne gold, rich bronze and gilded architectural details.',group:'Earned',bg:'#21180d',panel:'#352719',panelAlt:'#493624',border:'#87613b',text:'#fff5dd',textDim:'#dfc6a2',accent:'#f1d08b',accentText:'#24180b',accent2:'#be8a40'})
 ]);
 const PALETTE=PALETTES[0];
 const ASSET='/assets/cosmetics/covenant/v2/';
 const el=(tag,cls='',text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
+function themeSample(t){
+ const sample=el('div','spirit-theme-sample');sample.dataset.spiritVariant=t.variant;
+ const top=el('div','spirit-theme-sample-brand');top.append(el('span','spirit-theme-sample-mark',''),el('strong','','LAMINA'));
+ const mast=el('div','spirit-theme-sample-mast');mast.append(el('span','','Season overview'),el('small','','Championship campaign'));
+ const tabs=el('div','spirit-theme-sample-tabs');tabs.append(el('span','selected','Overview'),el('span','','Teams'),el('span','','Stats'));
+ const metrics=el('div','spirit-theme-sample-metrics');
+ for(const [label,value] of [['Wins','8'],['Losses','2'],['Record','80%']]){const item=el('div','spirit-theme-sample-metric');item.append(el('small','',label),el('strong','',value));metrics.append(item);}
+ sample.append(top,mast,tabs,metrics);return sample;
+}
 function crest(large=false,adminGranted=false){
  const img=el('img','spirit-crest'+(large?' spirit-crest-large':''));img.src=ASSET+(large?'crest.webp':'crest-small.webp');img.alt='Spirit Crest';img.width=large?120:24;img.height=large?120:24;img.decoding='async';img.title=adminGranted?'Spirit Crest · Administrator-issued':'Spirit Crest · Guardian of the Three Lakes';if(adminGranted)img.alt='Administrator-issued Spirit Crest';return img;
 }
@@ -241,5 +251,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,themeSample,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
