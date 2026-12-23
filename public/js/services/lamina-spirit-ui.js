@@ -91,7 +91,7 @@ function profileTrophies(profile,{includeMuseum=false}={}){
 function reveal({onClose=()=>{},preview=false}={}){
  const d=el('dialog','spirit-reveal'),body=el('div','spirit-reveal-body');
  const head=el('h2','','Recognised by the Three');d.setAttribute('aria-label','Covenant of Spirit unlocked');
- body.append(el('small','spirit-banner-kicker','Covenant of Spirit'),crest(true),head,el('p','','Knowledge to understand. Emotion to connect. Willpower to endure.'),el('p','muted',preview?'Simulation complete. No actual reward or achievement has been recorded.':'Your exclusive titles, banner, crest and Threefold Spirit theme are available in your collection.'));
+ body.append(el('small','spirit-banner-kicker','Covenant of Spirit'),crest(true),head,el('p','','Knowledge to understand. Emotion to connect. Willpower to endure.'),el('p','muted',preview?'Simulation complete. No actual reward or achievement has been recorded.':'Your exclusive titles, crest, theme choice, three lake profile banners and Guardian profile frame are available in your collection.'));
  const close=el('button','primary-action',preview?'Close preview':'View collection');close.type='button';close.addEventListener('click',()=>d.close());body.append(close);d.append(body);document.body.append(d);d.addEventListener('close',()=>{d.remove();onClose();},{once:true});d.showModal();close.focus();
 }
 const PLACES=Object.freeze([['home','League overview'],['stats','Stats'],['history','Season history'],['rosters','Rosters'],['team','My Team'],['free-agency','Free Agency'],['stats-records','Records'],['stats-battles','Battles'],['career','Career'],['museum','Museum'],['social','Social hub'],['fixtures','Fixtures']]);
