@@ -310,7 +310,7 @@ function installMobileNavigation(){
    ]);
    section('Account',[
      ['Appearance',$('themePickerButton'),'Change colour theme'],
-     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Profile and preferences'],
+     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Profile, preferences and activity sharing'],
      ['Refresh league',$('quickRefresh'),'Reload current data']
    ]);
    section('Administration',[
@@ -2022,10 +2022,9 @@ function renderMvpOverview(root,data,{settings=false}={}){
  const resetUsage=()=>{lastUsageKey='';usageEpoch++;};
  function syncPresenceControl(){
  const control=$('presenceSharing');if(!control)return;
- const enabled=sharingPresence(),notice=$('presenceNotice'),description=$('presenceDescription');
- if(notice)notice.hidden=!s.profile?.accountId;
+ const enabled=sharingPresence(),description=$('presenceDescription');
  control.hidden=!s.profile?.accountId;control.textContent=enabled?'Turn off':'Turn on';control.setAttribute('aria-label',enabled?'Turn off online activity sharing':'Turn on online activity sharing');control.setAttribute('aria-pressed',String(enabled));
- if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins. General page activity and estimated visible time are retained for 90 days.':'Activity sharing is off. No new usage samples are recorded from this browser.';
+ if(description)description.textContent=enabled?'Your online status and current general section are visible to site admins. General page activity and estimated visible time are retained for 90 days. This preference applies to this browser.':'Activity sharing is off. No new usage samples are recorded from this browser.';
  }
  async function pulsePresence(force=false){
  if(!s.profile?.accountId||!s.leagueId||!sharingPresence()||document.visibilityState!=='visible')return;
@@ -2054,10 +2053,16 @@ function renderMvpOverview(root,data,{settings=false}={}){
  try{await fetch('/api/pilot/presence/'+encodeURIComponent(s.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'stop'})});}catch{}
  }
  function installPresence(){
- $('presenceSharing')?.addEventListener('click',()=>void togglePresence());
  if(presenceTimer===null)presenceTimer=setInterval(()=>void pulsePresence(),45000);
  document.addEventListener('visibilitychange',()=>{resetUsage();if(document.visibilityState==='visible')void pulsePresence(true);});
  window.addEventListener('storage',e=>{if(!s.profile?.accountId)return;if(e.key===accountKey('presence-sharing')){resetUsage();syncPresenceControl();if(sharingPresence())void pulsePresence(true);else void stopPresence();}});
+ }
+ function renderActivitySharing(root){
+ if(!s.profile?.accountId)return;
+ const privacy=card('Activity sharing'),description=el('p','subtitle'),control=btn('Turn off',()=>void togglePresence());
+ description.id='presenceDescription';description.setAttribute('aria-live','polite');
+ control.id='presenceSharing';control.setAttribute('aria-describedby','presenceDescription');
+ privacy.panel.append(description,control);root.append(privacy.panel);syncPresenceControl();
  }
  function renderSettings(root){
  root.replaceChildren();
@@ -2078,6 +2083,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
  function paintMotion(){const home=window.SBL.pokemon.getSpriteStyle()==='3d',enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=home?(enabled?'On':'Off'):'Off';motionToggle.setAttribute('aria-checked',String(home&&enabled));motionToggle.disabled=!home||motionSaving;motionHint.textContent=home?'Animate rosters, profile portraits and leaderboard winners; preview Free Agency sprites on hover or tap. Reduced motion and data saver take priority.':'Animated sprites are available in HOME mode. Your HOME preference is preserved.';}
  paintMotion();motionRow.append(motionCopy,motionToggle);
  sprite.panel.append(choices,motionRow);shell.append(identity.panel,sprite.panel);root.append(shell);
+ renderActivitySharing(root);
  renderPaletteLibrary(root);
  if(!s.userPreview&&spiritPreferenceScope===currentScope()&&(verifiedSpirit?.unlocked||verifiedSpirit?.titles?.length))renderSpiritAppearance(root);
  const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());try{const prefix=notesKey()+'|';for(const k of Object.keys(localStorage))if(k.startsWith(prefix))store.remove(k);}catch{}void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
