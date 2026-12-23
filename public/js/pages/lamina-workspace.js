@@ -1205,9 +1205,7 @@ function renderSocialHub(root,data){
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','The social gallery reflects your real league account.');return;}
  const scope=currentScope(),league=s.leagueId,valid=()=>root.isConnected&&currentScope()===scope&&s.view==='social'&&discoveryAllowed();
  const mine=data.profiles.find(p=>p.own),other=data.profiles.filter(p=>!p.own).at(-1)||mine;
- const freeBanners=[['auto','Equipped appearance'],['arena','Arena'],['spectrum','Spectrum'],['summit','Summit'],['midnight','Midnight'],['verdant','Verdant']];
- const guardianBanners=[['covenant-acuity','Lake Acuity'],['covenant-verity','Lake Verity'],['covenant-valor','Lake Valor']];
- const isGuardianBanner=id=>guardianBanners.some(([key])=>key===id);
+ const {freeBanners,guardianBanners,isGuardianBanner}=spiritUI;
  const defaultProfile={headline:'',bio:'',accent:'slate',banner:'auto',frame:'standard'};
  const settings=p=>({...defaultProfile,...p.profile});
  const toolbar=el('div','social-directory-toolbar'),search=el('input','roster-search'),status=el('p','small muted social-directory-count'),filters=el('div','social-directory-filters');
@@ -1218,21 +1216,7 @@ function renderSocialHub(root,data){
   const button=btn(label,()=>{filter=value;paint();},'section-tab');button.dataset.socialFilter=value;filters.append(button);
  }
  const grid=el('div','social-profile-grid');root.append(toolbar,filters,status,grid);
- function profileBanner(p,profile,{compact=false}={}){
-  const id=profile.banner||'auto';
-  const visual=el('div','coach-banner-art'+(compact?' coach-banner-compact':''));visual.dataset.accent=profile.accent;visual.dataset.banner=id==='auto'?'arena':id;
-  const showGuardian=isGuardianBanner(id)&&!!(p.covenantHonor||p.profileRewards?.guardian);
-  if(isGuardianBanner(id)&&!showGuardian)visual.dataset.banner='arena';
-  if(id==='auto'&&!compact){
-   const equipped=spiritUI.banner(p.franchise||p.name,p.spirit);
-   if(equipped){visual.classList.add('coach-banner-equipped');visual.append(equipped);return visual;}
-   if(p.lakeGuardian){visual.classList.add('coach-banner-equipped');visual.append(lakeCovenantBanner());return visual;}
-  }
-  const label=el('span','coach-banner-label',showGuardian?guardianBanners.find(([key])=>key===id)?.[1]:'');
-  if(showGuardian){visual.append(spiritUI.crest(false,p.profileRewards?.adminIssued||p.covenantHonor==='admin'));visual.classList.add('coach-banner-guardian');}
-  if(label.textContent)visual.append(label);
-  const pattern=el('span','coach-banner-pattern');pattern.setAttribute('aria-hidden','true');visual.append(pattern);return visual;
- }
+ function profileBanner(p,profile,options={}){return spiritUI.profileBanner(p,profile,{...options,legacyBanner:lakeCovenantBanner});}
  function honorMark(p,profile){
   const guardian=profile.frame==='guardian'&&(p.covenantHonor||p.profileRewards?.guardian);
   const honor=p.covenantHonor||(guardian||isGuardianBanner(profile.banner)?(p.profileRewards?.guardian?(p.profileRewards.adminIssued?'admin':'earned'):null):null);
@@ -1314,13 +1298,7 @@ function renderSocialHub(root,data){
   }
   draw();document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();close.focus();
  }
- function artifact(item){
-  const tile=el('div','social-artifact'),mark=el('span','social-mini-artifact-mark');mark.setAttribute('aria-hidden','true');
-  if(['spirit','acuity','verity','valor'].includes(item.mark)){
-   mark.className='social-seal';if(item.mark==='spirit')mark.append(spiritUI.crest());else{const img=el('img','spirit-seal');img.src='/assets/cosmetics/covenant/v2/'+item.mark+'.webp';img.alt='';mark.append(img);}
-  }else mark.dataset.mark=['layers','anomaly','page','visitor','origin'].includes(item.mark)?item.mark:'anomaly';
-  tile.append(mark,el('span','',item.name));return tile;
- }
+ function artifact(item){return spiritUI.profileArtifact(item);}
  function paint(){
   grid.replaceChildren();const query=search.value.trim().toLowerCase();
   const profiles=data.profiles.filter(p=>(p.name+' '+(p.franchise||'')).toLowerCase().includes(query)&&(filter!=='champions'||p.championships?.length)&&(filter!=='showcases'||p.showcase?.length||p.museumShared&&p.museum?.length));
@@ -3112,7 +3090,7 @@ function renderSiteAdmin(root,data){
    else if(tab==='elo')renderSiteElo(body,data);
    else if(tab==='live-activity')renderLiveActivity(body);
    else if(tab==='user-analytics')renderUserAnalytics(body);
-   else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.SBL.laminaDesignPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'});}
+   else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.LaminaCosmeticsPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin',legacyBanner:lakeCovenantBanner,loadTrophyNames:async()=>{const prefs=await fetchPreferences(s.leagueId);if(!prefs)throw Error('League changed');return prefs.trophyNames||{};},saveTrophyName:async(season,name)=>{const result=await persistPreference({championshipTrophyName:{season,name}},s.leagueId);readCache.clear();renderedViews.clear();void fetchPreferences(s.leagueId).catch(()=>{});return result.trophyNames;},previewAchievement:tier=>getCelebrationService().preview(tier),renderLayout:(host,options)=>window.SBL.laminaDesignPreview.render(host,options)});}
    else renderSiteAdminOverview(body,data);
  },{navigation:window.LaminaAdminHub.navigation});
 }

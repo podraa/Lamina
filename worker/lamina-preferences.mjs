@@ -1,3 +1,4 @@
+import {trophyNames,saveTrophyName} from './lamina-championship-names.mjs';
 import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,isSpiritTheme,SPIRIT_TITLES,firstSpiritVictor,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
@@ -105,7 +106,7 @@ export async function loadPreferences(db,userId,email,leagueId){
  const spiritPublic=[...paired.values()];
  const cosmetics=spiritAppearance(p,spiritOwned);const ownChampionships=champions.get(userId);if(ownChampionships?.length)cosmetics.championships=ownChampionships;if(spiritOwned.final){const anchors=await ownSpiritAnchors(db,userId);if(anchors)cosmetics.anchors=anchors;}
  const allowedPalette=id=>!isSpiritTheme(id)||cosmetics.allowedThemes.includes(id);
- return res(200,{leagueId,seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(cosmetics.unlocked||spiritOwned.titles.length||ownChampionships?.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{})});
+ return res(200,{leagueId,trophyNames:await trophyNames(db,leagueId),seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(cosmetics.unlocked||spiritOwned.titles.length||ownChampionships?.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{})});
 }
 // The social gallery is a deliberately separate, league-authorized projection.
  // Nothing from a coach's private notes, quest progress, email, or preferences
@@ -166,6 +167,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  if(!p||typeof p!=='object'||Array.isArray(p))return res(400,{error:'Invalid preference'});
  const keys=Object.keys(p);if(keys.length!==1)return res(400,{error:'Save one preference at a time'});
  const field=keys[0],v=p[field];
+ if(field==='championshipTrophyName')return saveTrophyName(db,leagueId,userId,v);
  if(field==='signature'){
    if(!v||typeof v!=='object'||!Object.hasOwn(v,'name'))return res(400,{error:'Invalid signature'});
    const {season,own,roster}=c.body;

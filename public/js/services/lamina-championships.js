@@ -14,13 +14,16 @@ function artwork(award,{mini=false}={}){
  const sculpture=el('span','championship-sculpture');
  for(const part of ['halo','wing left','wing right','crown','body','jewel','stem','foot','base'])sculpture.append(el('i','championship-'+part));
  sculpture.append(el('span','championship-engraving',d.label));art.append(sculpture);
+ const image=el('img','championship-atlas-image');image.alt='';image.decoding='async';image.style.left=(-100*(d.index%4))+'%';image.style.top=(-100*Math.floor(d.index/4))+'%';
+ if(d.edition)image.style.filter='hue-rotate('+((d.edition*47)%360)+'deg)';
+ image.addEventListener('load',()=>art.classList.add('championship-art-loaded'));image.src='/assets/cosmetics/championships/trophy-atlas.webp';art.append(image);
  return art;
 }
 function trophy(award,{compact=false}={}){
  const d=design(award.season),item=el('article','championship-trophy'+(compact?' championship-trophy-compact':''));
- item.dataset.season=award.season;item.title=award.season+' champion'+(award.franchise?' · '+award.franchise:'');
+ item.dataset.season=award.season;item.title=(award.trophyName?award.trophyName+' · ':'')+award.season+' champion'+(award.franchise?' · '+award.franchise:'');
  item.append(artwork(award),el('strong','championship-trophy-season',award.season));
- if(!compact){item.append(el('span','championship-trophy-name',d.name),el('small','championship-trophy-team',award.franchise||'League champion'));}
+ if(!compact){item.append(el('span','championship-trophy-name',award.trophyName||d.name),el('small','championship-trophy-team',award.franchise||'League champion'));}
  return item;
 }
 function rail(input,{compact=false,limit=Infinity,heading=false}={}){
@@ -34,7 +37,7 @@ function rail(input,{compact=false,limit=Infinity,heading=false}={}){
 function mark(input){
  const list=awards(input);if(!list.length)return null;
  const badge=el('span','championship-honour-mark');badge.setAttribute('role','img');
- const label=list.length===1?list[0].season+' champion':list.length+' championships: '+list.map(c=>c.season).join(', ');
+ const label=list.length===1?(list[0].trophyName?list[0].trophyName+' · ':'')+list[0].season+' champion':list.length+' championships: '+list.map(c=>c.season).join(', ');
  badge.title=label;badge.setAttribute('aria-label',label);
  badge.append(artwork(list[0],{mini:true}));if(list.length>1)badge.append(el('span','championship-honour-count',list.length));
  return badge;

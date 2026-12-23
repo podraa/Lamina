@@ -78,6 +78,31 @@ function banner(label,appearance,{anchors}={}){
  const mons=anchors||appearance.anchors;if(Array.isArray(mons)&&mons.length===3&&mons.every(x=>typeof x==='string'))copy.append(el('small','spirit-banner-anchors',mons.join(' · ')));
  body.append(copy);hero.append(body);return hero;
 }
+ const freeBanners=[['auto','Equipped appearance'],['arena','Arena'],['spectrum','Spectrum'],['summit','Summit'],['midnight','Midnight'],['verdant','Verdant']];
+ const guardianBanners=[['covenant-acuity','Lake Acuity'],['covenant-verity','Lake Verity'],['covenant-valor','Lake Valor']];
+ const isGuardianBanner=id=>guardianBanners.some(([key])=>key===id);
+function profileBanner(p,profile,{compact=false,legacyBanner}={}){
+  const id=profile.banner||'auto';
+  const visual=el('div','coach-banner-art'+(compact?' coach-banner-compact':''));visual.dataset.accent=profile.accent;visual.dataset.banner=id==='auto'?'arena':id;
+  const showGuardian=isGuardianBanner(id)&&!!(p.covenantHonor||p.profileRewards?.guardian);
+  if(isGuardianBanner(id)&&!showGuardian)visual.dataset.banner='arena';
+  if(id==='auto'&&!compact){
+   const equipped=banner(p.franchise||p.name,p.spirit);
+   if(equipped){visual.classList.add('coach-banner-equipped');visual.append(equipped);return visual;}
+   if(p.lakeGuardian&&legacyBanner){visual.classList.add('coach-banner-equipped');visual.append(legacyBanner());return visual;}
+  }
+  const label=el('span','coach-banner-label',showGuardian?guardianBanners.find(([key])=>key===id)?.[1]:'');
+  if(showGuardian){visual.append(crest(false,p.profileRewards?.adminIssued||p.covenantHonor==='admin'));visual.classList.add('coach-banner-guardian');}
+  if(label.textContent)visual.append(label);
+  const pattern=el('span','coach-banner-pattern');pattern.setAttribute('aria-hidden','true');visual.append(pattern);return visual;
+ }
+function profileArtifact(item){
+  const tile=el('div','social-artifact'),mark=el('span','social-mini-artifact-mark');mark.setAttribute('aria-hidden','true');
+  if(['spirit','acuity','verity','valor'].includes(item.mark)){
+   mark.className='social-seal';if(item.mark==='spirit')mark.append(crest());else{const img=el('img','spirit-seal');img.src=ASSET+item.mark+'.webp';img.alt='';mark.append(img);}
+  }else mark.dataset.mark=['layers','anomaly','page','visitor','origin'].includes(item.mark)?item.mark:'anomaly';
+  tile.append(mark,el('span','',item.name));return tile;
+ }
 function profileTrophies(profile,{includeMuseum=false}={}){
  const wrap=el('div','profile-cabinets');
  const section=(name)=>{const c=el('section','profile-cabinet');c.append(el('h3','',name));wrap.append(c);return c;};
@@ -284,5 +309,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={freeBanners,guardianBanners,isGuardianBanner,profileBanner,profileArtifact,TITLES,PALETTE,PALETTES,syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
