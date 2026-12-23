@@ -2,6 +2,8 @@
 'use strict';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
 const seasonNumber=name=>{const m=String(name||'').match(/\bseason[\s_-]*(\d{1,4})(?!\d)/i);return m?Number(m[1]):null;};
+const bannerId=season=>{const s=String(season||'').trim().toLowerCase(),n=seasonNumber(s);return n>0?'champion-season-'+n:'champion-trophy-'+Array.from(s,c=>c.codePointAt(0).toString(16).padStart(6,'0')).join('');};
+const isSeasonBanner=id=>typeof id==='string'&&(/^champion-season-[1-9][0-9]{0,3}$/.test(id)||/^champion-trophy-(?:[a-f0-9]{6}){1,160}$/.test(id));
 const hash=s=>Array.from(String(s||'')).reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,0);
 const names=['Pioneer','Crown','Aegis','Prism','Solstice','Laurel','Sovereign','Obsidian','Tempest','Radiance','Citadel','Eclipse','Zenith','Aurora','Ascendant','Legacy'];
 function awards(input){
@@ -46,5 +48,5 @@ function mark(input){
 }
 function decorate(node,input){const badge=mark(input);if(badge){node.classList.add('champion-identity-inline');node.append(badge);}return node;}
 function frame(node,input){const list=awards(input);if(list.length){node.classList.add('champion-honour-border');node.dataset.championshipCount=String(list.length);}return node;}
-global.LaminaChampionships={awards,design,artwork,trophy,rail,mark,decorate,frame};
+global.LaminaChampionships={awards,design,bannerId,isSeasonBanner,artwork,trophy,rail,mark,decorate,frame};
 })(globalThis);

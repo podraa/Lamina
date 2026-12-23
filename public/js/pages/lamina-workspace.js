@@ -1252,7 +1252,7 @@ function renderSocialHub(root,data){
    let selectedBanner=profile.banner,selectedFrame=profile.frame;
    const frame=btn('',()=>{selectedFrame=selectedFrame==='guardian'?'standard':'guardian';paintPreview();},'small-button');frame.dataset.frameToggle='true';
    const paintPreview=()=>{const draft={...profile,accent:accent.value,banner:selectedBanner,frame:selectedFrame};preview.dataset.frame=selectedFrame;preview.dataset.accent=accent.value;preview.replaceChildren(profileBanner(p,draft));frame.setAttribute('aria-pressed',String(selectedFrame==='guardian'));frame.textContent='Use '+(selectedFrame==='guardian'?spiritUI.label('frame.standard.name','Standard frame'):spiritUI.label('frame.guardian.name','Guardian frame'));for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.bannerChoice===selectedBanner));};
-   for(const [id,label] of [...freeBanners,...(p.championships?.length?championBanners:[]),...(p.profileRewards?.guardian?guardianBanners:[])]){
+   for(const [id,label] of [...freeBanners,...(p.championships?.length?[...spiritUI.seasonBanners(p.championships),...championBanners]:[]),...(p.profileRewards?.guardian?guardianBanners:[])]){
     const b=btn('',()=>{selectedBanner=id;paintPreview();},'coach-banner-choice');b.dataset.bannerChoice=id;
     b.append(profileBanner(p,{...profile,banner:id,accent:profile.accent},{compact:true}),el('span','',label));choices.append(b);
    }
