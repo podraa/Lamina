@@ -982,7 +982,7 @@ function renderTeamPage(root,data){
   else if(shown?.preferences?.lakeGuardian===true)root.append(lakeCovenantBanner());
  }
  if(allowed){
-  const p=card('My Team preview','Super admin only. Inspect the layout without changing your real membership or franchise assignment.');
+  const p=card('My Team preview','Super admin only. Inspect the layout without changing your real membership or franchise assignment.');p.panel.classList.add('my-team-layout-preview');
   const controls=el('div','toolbar'),select=el('select');select.setAttribute('aria-label','My Team preview mode');
   for(const [value,label] of [['actual','Actual account'],['spectator','Spectator view'],['coach','Participating coach view']])select.append(new Option(label,value));
   select.value=mode;
