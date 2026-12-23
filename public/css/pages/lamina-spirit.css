@@ -221,28 +221,28 @@ body[data-spirit-theme="true"] .mobile-dock{background:#101b2bf5;border-top:1px 
    All changes are scoped to an earned edition or the isolated preview, never
    the default palettes. Keep user data, permissions and the existing layout. */
 [data-spirit-variant=onyx]{
- --cv-base:#08090b;--cv-panel:#15171b;--cv-alt:#23262c;--cv-border:#3e434c;--cv-ink:#f1f2f4;--cv-muted:#adb4bf;--cv-metal:#dfe4eb;--cv-secondary:#929ca8;
- --cv-edge:#767f8d;--cv-glint:#ecf2ff24;--cv-shadow:#00000055;--cv-active-text:#11151b;
- --cv-head:linear-gradient(115deg,#121419,#22252c 45%,#101217);--cv-material:linear-gradient(156deg,#1c1f25,#15171b 50%,#121419);
- --cv-tile:linear-gradient(155deg,#272b32,#191c21 65%);--cv-action:linear-gradient(145deg,#f5f7f9,#c0c7d0 55%,#929ba8);--cv-tab:linear-gradient(160deg,#e7ebf0,#aab4c2);
- --cv-line:linear-gradient(90deg,#414751,#d7dfe9 23%,#78828e 55%,#414751);--cv-quiet:#232831;--cv-radius:4px;--cv-tile-radius:3px 11px 3px 11px;--cv-nav-radius:3px 10px 3px 10px;
- --cv-art:url('/assets/cosmetics/covenant/v3/onyx-lake.webp');--cv-art-wash:linear-gradient(90deg,#15171b 0%,#15171b 28%,#15171be8 44%,#15171b55 72%,#15171b15 100%);--cv-art-blend:normal,normal;
+ --cv-base:#08090b;--cv-panel:#151b25;--cv-alt:#202c3a;--cv-border:#32475b;--cv-ink:#f1f2f4;--cv-muted:#adb4bf;--cv-metal:#88c5f9;--cv-secondary:#477eb1;
+ --cv-edge:#577b9d;--cv-glint:#d8edff24;--cv-shadow:#00000055;--cv-active-text:#102338;
+ --cv-head:linear-gradient(115deg,#111821,#1b2d43 48%,#111821);--cv-material:linear-gradient(156deg,#1c2735,#151b25 60%,#101722);
+ --cv-tile:linear-gradient(155deg,#25374c,#17212f);--cv-action:linear-gradient(145deg,#e2f2ff,#9acaef 55%,#6b9fcf);--cv-tab:linear-gradient(160deg,#d4eaff,#91bce1);
+ --cv-line:linear-gradient(90deg,#273a50,#88c6ff 24%,#436b94 56%,#26374d);--cv-quiet:#213147;--cv-radius:4px;--cv-tile-radius:3px 11px 3px 11px;--cv-nav-radius:3px 10px 3px 10px;
+ --cv-art:url('/assets/cosmetics/covenant/v3/onyx-lake.webp');--cv-art-wash:linear-gradient(90deg,#151b25 0%,#151b25 28%,#151b25e8 44%,#162e4855 72%,#162e4815 100%);--cv-art-blend:normal,normal;
 }
 [data-spirit-variant=ivory]{
- --cv-base:#f3f2ef;--cv-panel:#fffefa;--cv-alt:#e9edf0;--cv-border:#ced4d8;--cv-ink:#20262c;--cv-muted:#57636d;--cv-metal:#35617b;--cv-secondary:#7694a7;
- --cv-edge:#99b2c2;--cv-glint:#ffffffb0;--cv-shadow:#36536c13;--cv-active-text:#163e55;
- --cv-head:linear-gradient(115deg,#fffefa,#f3f5f6 55%,#fffefa);--cv-material:linear-gradient(155deg,#fffefa,#fafaf7 60%,#f1f3f3);
- --cv-tile:linear-gradient(160deg,#fffefa,#edf2f5);--cv-action:linear-gradient(145deg,#365b71,#183849 75%);--cv-action-ink:#fff;--cv-tab:linear-gradient(160deg,#e3f0f6,#d0e2ea);
- --cv-line:linear-gradient(90deg,#b5c5cc,#789eb4 23%,#d4e1e7 55%,#b5c5cc);--cv-quiet:#e4edf2;--cv-radius:8px;--cv-tile-radius:6px;--cv-nav-radius:7px;
+ --cv-base:#f3f2ef;--cv-panel:#fffefa;--cv-alt:#eeeae1;--cv-border:#d5cbb3;--cv-ink:#20262c;--cv-muted:#57636d;--cv-metal:#765920;--cv-secondary:#bca05b;
+ --cv-edge:#b89b5b;--cv-glint:#ffffffb0;--cv-shadow:#36536c13;--cv-active-text:#342715;
+ --cv-head:linear-gradient(115deg,#fffefa,#f5f0e5 55%,#fffefa);--cv-material:linear-gradient(155deg,#fffefa,#fafaf7 60%,#f1ede3);
+ --cv-tile:linear-gradient(160deg,#fffefa,#f0ebdf);--cv-action:linear-gradient(145deg,#f8e6b4,#d3b065 75%);--cv-action-ink:#30240e;--cv-tab:linear-gradient(160deg,#faf0d2,#ead6a1);
+ --cv-line:linear-gradient(90deg,#d5cbb3,#bca05b 23%,#e9ddb9 55%,#b89b5b);--cv-quiet:#f1ead9;--cv-radius:8px;--cv-tile-radius:6px;--cv-nav-radius:7px;
  --cv-art:url('/assets/cosmetics/covenant/v3/ivory-lake.webp');--cv-art-wash:linear-gradient(90deg,#fffefa 0%,#fffefa 25%,#fffefaf0 40%,#fffefa70 68%,#fffefa15 100%);--cv-art-blend:normal,normal;
 }
 [data-spirit-variant=crimson]{
- --cv-base:#140f16;--cv-panel:#221b25;--cv-alt:#322432;--cv-border:#594252;--cv-ink:#f8eff4;--cv-muted:#cfb8c6;--cv-metal:#f0a6bd;--cv-secondary:#c36b8b;
- --cv-edge:#a46b85;--cv-glint:#ffc9dc25;--cv-shadow:#10070c55;--cv-active-text:#321121;
- --cv-head:linear-gradient(115deg,#251723,#442031 55%,#241824);--cv-material:linear-gradient(155deg,#2e2330,#241c27 65%,#211a24);
- --cv-tile:linear-gradient(160deg,#3a2938,#271d2a);--cv-action:linear-gradient(145deg,#ffd1df,#e9a2bc 65%,#c57596);--cv-tab:linear-gradient(160deg,#f2c1d2,#db8ba9);
- --cv-line:linear-gradient(90deg,#543348,#ef9fba 24%,#a75d80 55%,#543348);--cv-quiet:#3d2739;--cv-radius:9px 16px 9px 16px;--cv-tile-radius:12px 5px 12px 5px;--cv-nav-radius:13px 5px 13px 5px;
- --cv-art:url('/assets/cosmetics/covenant/v3/gold-lake.webp');--cv-art-wash:linear-gradient(90deg,#221b25 0%,#221b25 28%,#221b25ed 44%,#5f294c70 72%,#5f294c25 100%);--cv-art-blend:normal,luminosity;
+ --cv-base:#140f16;--cv-panel:#251b26;--cv-alt:#382632;--cv-border:#684756;--cv-ink:#f8eff4;--cv-muted:#cfb8c6;--cv-metal:#ffc1c7;--cv-secondary:#cb8490;
+ --cv-edge:#bc7b8b;--cv-glint:#ffc9dc25;--cv-shadow:#10070c55;--cv-active-text:#39151e;
+ --cv-head:linear-gradient(115deg,#291722,#4b2433 55%,#291722);--cv-material:linear-gradient(155deg,#33242d,#251b26 65%,#211922);
+ --cv-tile:linear-gradient(160deg,#422b39,#2c202c);--cv-action:linear-gradient(145deg,#ffe0e2,#e4a0a9 65%,#cb7887);--cv-tab:linear-gradient(160deg,#ffd1d5,#dda0aa);
+ --cv-line:linear-gradient(90deg,#633d50,#ffc1c7 24%,#bc7b8b 55%,#633d50);--cv-quiet:#442836;--cv-radius:9px 16px 9px 16px;--cv-tile-radius:12px 5px 12px 5px;--cv-nav-radius:13px 5px 13px 5px;
+ --cv-art:url('/assets/cosmetics/covenant/v3/gold-lake.webp');--cv-art-wash:linear-gradient(90deg,#251b26 0%,#251b26 28%,#251b26ed 44%,#632c4270 72%,#632c4225 100%);--cv-art-blend:normal,luminosity;
 }
 /* Original symbolic marks, not Pokémon art. They are theme identity only; the
    separately earned and publicly displayed Spirit Crest stays untouched. */
@@ -251,7 +251,7 @@ body[data-spirit-theme="true"] .mobile-dock{background:#101b2bf5;border-top:1px 
 [data-spirit-variant=onyx] .spirit-edition-sigil::before{width:18px;height:18px;border:1px solid currentColor;transform:rotate(45deg);background:linear-gradient(135deg,#edf3fc28,transparent 65%)}
 [data-spirit-variant=onyx] .spirit-edition-sigil::after{width:9px;height:9px;transform:rotate(45deg);background:var(--cv-action);border:1px solid currentColor}
 [data-spirit-variant=ivory] .spirit-edition-sigil::before{width:23px;height:23px;border-radius:50%;border:1px solid currentColor;box-shadow:inset 0 0 0 3px var(--cv-panel),inset 0 0 0 4px var(--cv-metal)}
-[data-spirit-variant=ivory] .spirit-edition-sigil::after{width:6px;height:6px;border-radius:50%;background:currentColor}
+[data-spirit-variant=ivory] .spirit-edition-sigil::after{width:11px;height:6px;border-bottom:1px solid currentColor;border-radius:0 0 50% 50%}
 [data-spirit-variant=crimson] .spirit-edition-sigil::before{width:25px;height:12px;border:1px solid currentColor;border-radius:55% 12% 55% 12%;transform:rotate(-24deg)}
 [data-spirit-variant=crimson] .spirit-edition-sigil::after{width:25px;height:12px;border:1px solid currentColor;border-radius:12% 55% 12% 55%;transform:rotate(24deg)}
 body[data-spirit-variant] .site-header .brand:has(.spirit-edition-sigil)>svg{display:none}
@@ -409,12 +409,12 @@ body[data-spirit-variant] .view-content>.view-header::after,body[data-spirit-var
 .spirit-theme-preview-caption{padding:10px 20px 0;margin:0;color:var(--cv-muted);font-size:.82rem}
 .spirit-theme-preview-footer{padding:12px 20px;display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--cv-border)}
 .spirit-theme-preview-footer .primary-action{background:var(--cv-action);color:var(--cv-active-text);font-weight:700}
-[data-palette-id=threefold-spirit] .palette-preview{background:linear-gradient(110deg,#11151a,#30343d);border-color:#929ca8!important}
-[data-palette-id=threefold-spirit-amethyst] .palette-preview{background:linear-gradient(110deg,#fffefa,#dbe9f0);border-color:#99b2c2!important}
-[data-palette-id=threefold-spirit-jade] .palette-preview{background:linear-gradient(110deg,#221b25,#4b293d);border-color:#a46b85!important}
-[data-palette-id=threefold-spirit] .palette-nav{background:linear-gradient(90deg,#e7ebf0,#929ca8)!important}
-[data-palette-id=threefold-spirit-amethyst] .palette-nav{background:linear-gradient(90deg,#d0e2ea,#7694a7)!important}
-[data-palette-id=threefold-spirit-jade] .palette-nav{background:linear-gradient(90deg,#f2c1d2,#c36b8b)!important}
+[data-palette-id=threefold-spirit] .palette-preview{background:linear-gradient(110deg,#111821,#25374c);border-color:#477eb1!important}
+[data-palette-id=threefold-spirit-amethyst] .palette-preview{background:linear-gradient(110deg,#fffefa,#f0e3be);border-color:#b89b5b!important}
+[data-palette-id=threefold-spirit-jade] .palette-preview{background:linear-gradient(110deg,#251b26,#4b2433);border-color:#bc7b8b!important}
+[data-palette-id=threefold-spirit] .palette-nav{background:linear-gradient(90deg,#88c5f9,#477eb1)!important}
+[data-palette-id=threefold-spirit-amethyst] .palette-nav{background:linear-gradient(90deg,#f8e6b4,#bca05b)!important}
+[data-palette-id=threefold-spirit-jade] .palette-nav{background:linear-gradient(90deg,#ffc1c7,#cb8490)!important}
 @media(max-width:780px){
  .spirit-theme-preview-dialog{width:calc(100vw - 12px);max-height:calc(100dvh - 12px)}
  .spirit-theme-preview-dialog-body,.spirit-theme-preview-switches{padding:9px}.spirit-theme-preview-switches button{min-width:0;font-size:11px;padding:6px;flex:1 1 28%}
@@ -435,9 +435,9 @@ body[data-spirit-variant] .view-content>.view-header::after,body[data-spirit-var
 [data-spirit-variant=ivory]{
  --cv-chrome:linear-gradient(125deg,#182e3c,#254657 55%,#172c3a);
  --cv-chrome-ink:#f7faff;--cv-chrome-muted:#c9d9e2;
- --cv-chrome-edge:#688b9d;--cv-chrome-control:linear-gradient(150deg,#365565,#263f4e);
- --cv-chrome-quiet:#375465;--cv-chrome-sigil:#c5e2ef;
- --cv-border:#bacbd3;--cv-material:linear-gradient(155deg,#fffefa,#fcfcfa 64%,#eaf0f3);
+ --cv-chrome-edge:#87918b;--cv-chrome-control:linear-gradient(150deg,#365565,#263f4e);
+ --cv-chrome-quiet:#375465;--cv-chrome-sigil:#edcf84;
+ --cv-border:#d5cbb3;--cv-material:linear-gradient(155deg,#fffefa,#fcfcfa 64%,#f0ebdf);
  --cv-shadow:#20394b13;
 }
 body[data-spirit-variant] :is(.site-header,.mobile-dock),.spirit-theme-sample[data-spirit-variant] .spirit-theme-sample-chrome{
@@ -608,3 +608,5 @@ body[data-spirit-variant] #viewRoot .my-team-layout-preview select{min-height:44
  .social-profile-actions button{flex:1 1 auto}
 }
 @media(prefers-reduced-motion:reduce){.social-profile-card.panel{transition:none}}
+
+.spirit-first-victor-note{margin:12px 0;padding:10px 12px;border-left:2px solid var(--accent);background:var(--surface-2);color:var(--ink);font-size:13px;line-height:1.5}
