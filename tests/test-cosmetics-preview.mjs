@@ -32,7 +32,8 @@ test('all 16 real trophy designs, sample champion borders, and future seasons ar
 test('preview categories reuse live cosmetics and remain local to the preview',()=>{
  const {ctx,root,options,previews,deny}=load();ctx.LaminaCosmeticsPreview.render(root,options);
  const pick=id=>find(root,n=>n.dataset.previewCategory===id)[0].dispatch('click');
- pick('profiles');assert.equal(cls(root,'coach-banner-art').length,10);
+ pick('profiles');assert.equal(cls(root,'coach-banner-art').length,13);
+ assert.equal(cls(root,'coach-banner-champion').length,3);
  assert.equal(cls(root,'coach-banner-guardian').length,3);
  const live=ctx.LaminaSpiritUI.profileBanner({}, {banner:'covenant-acuity',accent:'slate'});
  assert.equal(live.dataset.banner,'arena');assert.equal(cls(live,'coach-banner-guardian').length,0);
@@ -125,8 +126,9 @@ test('live cosmetic renderers use editable display copy without changing entitle
  assert.equal(spirit.crest().alt,'Lake Crest');
  assert.ok(spirit.profileArtifact({mark:'layers',name:'The Hidden Layer'}).textContent.includes('Ancient Layer'));
  const mark=ctx.LaminaChampionships.mark([{season:'Season 16',trophyName:'Legacy'},{season:'Season 15'}]);
- assert.equal(cls(mark,'championship-medallion').length,1);
- assert.equal(cls(mark,'championship-art').length,0);
+ assert.equal(cls(mark,'championship-medallion').length,0);
+ assert.equal(cls(mark,'championship-art').length,2);
+ assert.equal(new Set(cls(mark,'championship-art').map(n=>n.dataset.design)).size,2);
  assert.match(mark.title,/Master Champion.*Legacy/);
  copy.set({});assert.equal(spirit.TITLES['acuity-title'],'Sage of Acuity');assert.equal(spirit.crest().alt,'Spirit Crest');
 });
@@ -179,4 +181,17 @@ test('shared profile hero honors selected banner and frame, without implying adm
  assert.equal(spirit.crest(false,true).alt,spirit.crest(false,false).alt);
  profile.profile.banner='arena';assert.equal(cls(spirit.profileHero(profile),'coach-banner-art')[0].dataset.banner,'arena');
  profile.covenantHonor='earned';assert.equal(cls(spirit.profileHero(profile),'coach-guardian-honor').length,1);
+});
+
+test('champion banners display actual earned trophies and deny an unearned preview',()=>{
+ const {ctx}=load(),spirit=ctx.LaminaSpiritUI;
+ const p={championships:[{season:'Season 16'},{season:'Season 9'}]};
+ assert.equal(spirit.championBanners.length,3);
+ for(const [id] of spirit.championBanners){
+  const banner=spirit.profileBanner(p,{banner:id,accent:'slate'});assert.equal(banner.dataset.banner,id);
+  assert.equal(cls(banner,'championship-art').length,2);
+  assert.equal(spirit.profileBanner({},{banner:id,accent:'slate'}).dataset.banner,'arena');
+ }
+ assert.equal(spirit.profileBanner(p,{banner:'auto'}).dataset.banner,'champion-gilded');
+ assert.equal(spirit.profileBanner(p,{banner:'arena'}).dataset.banner,'arena');
 });

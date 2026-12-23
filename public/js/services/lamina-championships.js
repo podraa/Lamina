@@ -40,11 +40,11 @@ function mark(input){
  const title=global.LaminaCosmeticCopy?.label('honour.champion.name','Champion')||'Champion';
  const label=list.length===1?title+' · '+list[0].season+(list[0].trophyName?' · '+list[0].trophyName:''):title+' · '+list.length+' championships: '+list.map(c=>c.season+(c.trophyName?' ('+c.trophyName+')':'')).join(', ');
  badge.title=label;badge.setAttribute('aria-label',label);
- const seal=el('span','championship-medallion');seal.setAttribute('aria-hidden','true');seal.append(el('i','championship-medallion-core'));badge.append(seal);
- if(list.length>1)badge.append(el('span','championship-honour-count',list.length));
+ for(const award of list.slice(0,2))badge.append(artwork(award,{mini:true}));
+ if(list.length>2)badge.append(el('span','championship-honour-count','+'+(list.length-2)));
  return badge;
 }
 function decorate(node,input){const badge=mark(input);if(badge){node.classList.add('champion-identity-inline');node.append(badge);}return node;}
 function frame(node,input){const list=awards(input);if(list.length){node.classList.add('champion-honour-border');node.dataset.championshipCount=String(list.length);}return node;}
-global.LaminaChampionships={awards,design,trophy,rail,mark,decorate,frame};
+global.LaminaChampionships={awards,design,artwork,trophy,rail,mark,decorate,frame};
 })(globalThis);

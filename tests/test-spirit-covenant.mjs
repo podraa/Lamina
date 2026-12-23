@@ -282,6 +282,16 @@ test('public coach profiles allow only safe customization and automatically disp
  const a=data.find(p=>p.name==='Alpha'),b=data.find(p=>p.name==='Beta');
  assert.deepEqual(a.profile,{headline:'Strategist',bio:'Welcome to my profile.',accent:'violet'});
  assert.deepEqual(a.championships,[{season:'Season 5',franchise:'Historic A',imported:true}]);assert.deepEqual(b.championships,[]);
+ const championProfile={headline:'Legacy',bio:'',accent:'gold',frame:'standard',banner:'champion-gilded'};
+ for(const banner of ['champion-gilded','champion-platinum','champion-crimson']){
+  assert.equal((await save('a',{publicProfile:{...championProfile,banner}})).status,200);
+  assert.equal((await save('b',{publicProfile:{...championProfile,banner}})).status,403);
+ }
+ assert.equal((await save('a',{publicProfile:{...championProfile}})).status,200);
+ assert.equal((await loadSocialHub(db,'b','b@test','l1')).body.profiles.find(p=>p.name==='Alpha').profile.banner,'champion-gilded');
+ raw.exec("DELETE FROM lamina_career_history_imports WHERE league_id='l1'");
+ assert.equal((await loadSocialHub(db,'b','b@test','l1')).body.profiles.find(p=>p.name==='Alpha').profile.banner,'auto');
+ raw.prepare('INSERT INTO lamina_career_history_imports VALUES(?,?,?,?,?)').run('l1','manual:season5','Season 5',JSON.stringify([{type:'champion',userId:'a',team:'Historic A'}]),'1');
  assert.deepEqual((await load('a')).body.spirit.championships,a.championships);
  assert.deepEqual((await load('b')).body.spiritPublic.find(x=>x.franchiseId==='f1').championships,a.championships);
  assert.equal((await load('c','l2')).body.spiritPublic,undefined);
