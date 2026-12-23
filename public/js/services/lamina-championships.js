@@ -37,9 +37,11 @@ function rail(input,{compact=false,limit=Infinity,heading=false}={}){
 function mark(input){
  const list=awards(input);if(!list.length)return null;
  const badge=el('span','championship-honour-mark');badge.setAttribute('role','img');
- const label=list.length===1?(list[0].trophyName?list[0].trophyName+' · ':'')+list[0].season+' champion':list.length+' championships: '+list.map(c=>c.season).join(', ');
+ const title=global.LaminaCosmeticCopy?.label('honour.champion.name','Champion')||'Champion';
+ const label=list.length===1?title+' · '+list[0].season+(list[0].trophyName?' · '+list[0].trophyName:''):title+' · '+list.length+' championships: '+list.map(c=>c.season+(c.trophyName?' ('+c.trophyName+')':'')).join(', ');
  badge.title=label;badge.setAttribute('aria-label',label);
- badge.append(artwork(list[0],{mini:true}));if(list.length>1)badge.append(el('span','championship-honour-count',list.length));
+ const seal=el('span','championship-medallion');seal.setAttribute('aria-hidden','true');seal.append(el('i','championship-medallion-core'));badge.append(seal);
+ if(list.length>1)badge.append(el('span','championship-honour-count',list.length));
  return badge;
 }
 function decorate(node,input){const badge=mark(input);if(badge){node.classList.add('champion-identity-inline');node.append(badge);}return node;}

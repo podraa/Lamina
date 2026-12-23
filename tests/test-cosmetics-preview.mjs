@@ -16,7 +16,7 @@ const find=(root,predicate)=>[...(predicate(root)?[root]:[]),...root.children.fl
 const cls=(root,c)=>find(root,n=>n.className.split(' ').includes(c));
 function load(){
  const previews=[],ctx=vm.createContext({document:{createElement:t=>new Element(t)},console});ctx.window=ctx;
- for(const name of ['lamina-achievement-gallery','lamina-championships','lamina-spirit-ui','lamina-cosmetics-preview','lamina-admin-hub'])vm.runInContext(readFileSync(new URL('../public/js/services/'+name+'.js',import.meta.url),'utf8'),ctx);
+ for(const name of ['lamina-achievement-gallery','lamina-cosmetic-copy','lamina-championships','lamina-spirit-ui','lamina-cosmetics-preview','lamina-admin-hub'])vm.runInContext(readFileSync(new URL('../public/js/services/'+name+'.js',import.meta.url),'utf8'),ctx);
  const root=new Element('main');let allowed=true;
  const options={allowed:()=>allowed,legacyBanner:()=>new Element('div'),previewAchievement:t=>previews.push(t),renderLayout:host=>host.append(new Element('layout'))};
  return {ctx,root,options,previews,deny:()=>allowed=false};
@@ -87,4 +87,56 @@ test('trophy name input previews locally, then saves only when the administrator
  assert.ok(root.textContent.includes('New name'));
  find(root,n=>n.tagName==='button'&&n.textContent==='Save trophy name')[0].dispatch('click');await new Promise(r=>setImmediate(r));
  assert.deepEqual(writes,[{n:16,name:'New name'}]);assert.ok(root.textContent.includes('Saved for this league and season.'));
+});
+
+test('cosmetic copy is allowlisted, site-admin-only, league-scoped and preserves existing settings',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {editableCosmeticCopy,loadCosmeticCopy,saveCosmeticCopy}=await import('../worker/lamina-cosmetic-copy.mjs');
+ const {ctx}=load();
+ assert.deepEqual(Object.fromEntries(ctx.LaminaCosmeticCopy.fields.map(f=>[f.id,f.maxLength])),editableCosmeticCopy);
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(`CREATE TABLE site_admins(user_id TEXT,role TEXT,status TEXT);
+ CREATE TABLE league_members(league_id TEXT,user_id TEXT,status TEXT);
+ CREATE TABLE league_settings(league_id TEXT PRIMARY KEY,framework TEXT,updated_at TEXT);
+ INSERT INTO site_admins VALUES ('admin','super_admin','active');
+ INSERT INTO league_members VALUES ('a','admin','active'),('a','player','active');
+ INSERT INTO league_settings VALUES ('a','{"championshipTrophyNames":{"16":"Cup name"},"anotherSetting":true}',CURRENT_TIMESTAMP);`);
+ const db={prepare:q=>({bind:(...args)=>({first:async()=>sql.prepare(q).get(...args),run:async()=>sql.prepare(q).run(...args)})})};
+ const save=(input,who='admin',league='a')=>saveCosmeticCopy(db,league,who,input);
+ assert.equal((await save({'title.acuity-title.name':'Pearl Sage'},'player')).status,403);
+ assert.equal((await save({'title.acuity-title.name':'Pearl Sage'},'admin','b')).status,403);
+ assert.equal((await save({'rollout.unlocked':true})).status,400);
+ assert.equal((await save({'title.acuity-title.name':'x'.repeat(71)})).status,400);
+ assert.equal((await save({'title.acuity-title.name':'Pearl Sage','theme.snowfall.name':'Alabaster'})).body.saved,true);
+ await save({'crest.spirit.name':'Lake Crest'});
+ assert.deepEqual(await loadCosmeticCopy(db,'a'),{'title.acuity-title.name':'Pearl Sage','theme.snowfall.name':'Alabaster','crest.spirit.name':'Lake Crest'});
+ await save({'title.acuity-title.name':''});assert.equal((await loadCosmeticCopy(db,'a'))['title.acuity-title.name'],undefined);
+ assert.deepEqual(await loadCosmeticCopy(db,'b'),{});
+ const settings=JSON.parse(sql.prepare("SELECT framework FROM league_settings WHERE league_id='a'").get().framework);
+ assert.equal(settings.championshipTrophyNames['16'],'Cup name');assert.equal(settings.anotherSetting,true);sql.close();
+});
+test('live cosmetic renderers use editable display copy without changing entitlement IDs',()=>{
+ const {ctx}=load();const copy=ctx.LaminaCosmeticCopy,spirit=ctx.LaminaSpiritUI;
+ copy.set({'title.acuity-title.name':'Pearl Sage','theme.threefold-spirit.name':'Lapis Edition','theme.threefold-spirit.description':'A new description','banner.covenant-acuity.name':'North Lake','crest.spirit.name':'Lake Crest','artifact.layers.name':'Ancient Layer','honour.champion.name':'Master Champion'});
+ assert.equal(spirit.TITLES['acuity-title'],'Pearl Sage');
+ assert.equal(spirit.PALETTES.find(t=>t.id==='threefold-spirit').name,'Lapis Edition');
+ assert.equal(spirit.PALETTES.find(t=>t.id==='threefold-spirit').description,'A new description');
+ assert.ok(spirit.profileBanner({profileRewards:{guardian:true}},{banner:'covenant-acuity',accent:'slate'}).textContent.includes('North Lake'));
+ assert.equal(spirit.crest().alt,'Lake Crest');
+ assert.ok(spirit.profileArtifact({mark:'layers',name:'The Hidden Layer'}).textContent.includes('Ancient Layer'));
+ const mark=ctx.LaminaChampionships.mark([{season:'Season 16',trophyName:'Legacy'},{season:'Season 15'}]);
+ assert.equal(cls(mark,'championship-medallion').length,1);
+ assert.equal(cls(mark,'championship-art').length,0);
+ assert.match(mark.title,/Master Champion.*Legacy/);
+ copy.set({});assert.equal(spirit.TITLES['acuity-title'],'Sage of Acuity');assert.equal(spirit.crest().alt,'Spirit Crest');
+});
+test('manager saves explicitly edited fields and updates live preview labels, never grants a reward',async()=>{
+ const {ctx,root,options}=load();const writes=[];
+ options.loadCosmeticCopy=async()=>({});
+ options.saveCosmeticCopy=async changes=>{writes.push(changes);return changes;};
+ ctx.LaminaCosmeticsPreview.render(root,options);find(root,n=>n.dataset.previewCategory==='manage')[0].dispatch('click');await new Promise(r=>setImmediate(r));
+ const title=find(root,n=>n.dataset.cosmeticField==='title.acuity-title.name')[0];assert.equal(title.value,'Sage of Acuity');
+ title.value='Lunar Scholar';title.dispatch('input');assert.deepEqual(writes,[]);
+ find(root,n=>n.tagName==='button'&&n.textContent==='Save changes')[0].dispatch('click');await new Promise(r=>setImmediate(r));
+ assert.equal(writes.length,1);assert.equal(writes[0]['title.acuity-title.name'],'Lunar Scholar');assert.equal(ctx.LaminaSpiritUI.TITLES['acuity-title'],'Lunar Scholar');
 });
