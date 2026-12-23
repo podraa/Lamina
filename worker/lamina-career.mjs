@@ -1,3 +1,4 @@
+import {mergeHistoricalCareer} from './lamina-historical-career.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {readReplayIndex,decodeReplay} from './lamina-replay-index.mjs';
@@ -141,7 +142,7 @@ export function combineCareer(seasons,{partial=false,legacyCount=0}={}){
    for(const m of g.used){const entry=touch(m,s);entry.used++;entry.kills+=m.kills;entry.deaths+=m.deaths;}
    for(const m of g.defeated){const entry=touch(m,s);entry.defeated++;entry.opponentFaints+=m.faints;}
   }
-  history.push({seasonId:s.seasonId,name:s.name,status:s.status,teams:s.teams,participating:s.participating,games:valid.length,wins,losses:valid.length-wins,draftPicks:s.drafted.length,champion:s.champion,importedChampion:!!s.importedChampion,importedDraftPicks:s.importedDraftPicks||0,rosterEntries:(s.rostered||[]).length,mvpAwards:s.mvpAwards||[],importedHistory:!!s.importedHistory,partial:s.partial||dup});
+  history.push({seasonId:s.seasonId,name:s.name,status:s.status,teams:s.teams,participating:s.participating,games:valid.length,archivedBattleCount:valid.filter(g=>g.archived).length,wins,losses:valid.length-wins,draftPicks:s.drafted.length,champion:s.champion,importedChampion:!!s.importedChampion,importedDraftPicks:s.importedDraftPicks||0,rosterEntries:(s.rostered||[]).length,mvpAwards:s.mvpAwards||[],importedHistory:!!s.importedHistory,partial:s.partial||dup});
  }
  const pokemon=[...dex.values()].map(r=>({...r,seasons:[...r.seasons]})).sort((a,b)=>b.used-a.used||b.drafted-a.drafted||b.defeated-a.defeated||a.name.localeCompare(b.name));
  const wins=games.filter(g=>g.won).length;
@@ -261,7 +262,9 @@ export async function loadCareer(db,userId,email,leagueId){
   if(!directory.fixtureAliases.some(a=>directory.resolved.get(a.showdownUsername)?.userId===userId)&&index.entries.length)partial=true;
   projections.push(projectCareerSeason({season,userId,directory,replayRows:skip?[]:index.entries.filter(e=>!e.conflict),picks:picks.length>pickLimit?[]:picks,partial:skip||picks.length>pickLimit}));
  }
- const linkedLegacy=mergeImportedCareer(projections,await importedHistory(db,leagueId,userId),userId);
+ mergeImportedCareer(projections,await importedHistory(db,leagueId,userId),userId);
+ await mergeHistoricalCareer(db,leagueId,userId,projections);
+ const linkedLegacy=new Set(projections.filter(s=>s.seasonId.startsWith('legacy:')).map(s=>s.seasonId)).size;
  return result(200,{league:{leagueId,leagueName:access.body.league.leagueName},readOnly:true,...combineCareer(projections,{partial,legacyCount:Math.max(0,legacyCount-linkedLegacy)})});
 }
 export async function handleCareer(request,env,ctx,getSession){

@@ -11,13 +11,14 @@ function option(select,text,value){const o=n('option','',text);o.value=value;sel
 function control(label,input){const e=n('label','lc-control');e.append(n('span','lc-muted',label),input);return e;}
 function legacy(data){
  const root=n('div','lc-section'),t=data.totals;
- root.append(metrics([['Verified battles',fmt(t.games)],['Win–loss',fmt(t.wins)+'–'+fmt(t.losses)],['Win rate',rate(t.winRate)],['Championships',fmt(t.championships)],['Season MVPs',fmt(t.mvpAwards)]]));
+ root.append(metrics([['Recorded battles',fmt(t.games)],['Win–loss',fmt(t.wins)+'–'+fmt(t.losses)],['Win rate',rate(t.winRate)],['Championships',fmt(t.championships)],['Season MVPs',fmt(t.mvpAwards)]]));
  const p=section('Season history','Your recorded seasons and franchise history in this league.');
  if(!data.history.length)empty(p,'No attributable seasons yet.');
  for(const s of data.history){
   const row=n('div','lc-season'),title=n('div','lc-season-title'),record=n('div','lc-season-record');
   title.append(n('strong','',s.name),n('small','lc-muted',s.teams.join(' · ')||'Franchise identity unavailable'));
-  record.append(n('strong','',s.games?fmt(s.wins)+'–'+fmt(s.losses):'—'),n('small','lc-muted',s.games?fmt(s.games)+' verified battles':s.partial?'Evidence unavailable':'No verified battles'));
+  record.append(n('strong','',s.games?fmt(s.wins)+'–'+fmt(s.losses):'—'),n('small','lc-muted',s.games?fmt(s.games)+' recorded battles':s.partial?'Evidence unavailable':'No verified battles'));
+  if(s.archivedBattleCount)record.append(n('small','lc-muted',fmt(s.archivedBattleCount)+' from archived replays'));
   row.append(title,record);if(s.champion)title.append(n('span','lc-season-title-won','Champion'+(s.importedChampion?' · Admin-imported':'')));
   if(s.mvpAwards?.length)title.append(n('small','lc-muted','Season MVP'+(s.mvpAwards.length>1?' ×'+s.mvpAwards.length:'')+' · Admin-imported'));
   if(s.importedHistory)title.append(n('small','lc-muted','Historical import'+(s.importedDraftPicks?' · '+s.importedDraftPicks+' draft picks':'')+(s.rosterEntries?' · '+s.rosterEntries+' roster entries':'')));
@@ -80,7 +81,7 @@ function dashboard(data,{sprite=name=>n('span','',name),initial='legacy'}={}){
  const select=key=>{const item=tabs.find(t=>t[0]===key)||tabs[0];for(const button of nav.children)button.setAttribute('aria-pressed',String(button.dataset.careerSection===item[0]));body.replaceChildren(item[2]());};
  for(const [key,label] of tabs){const button=n('button','lc-tab',label);button.type='button';button.dataset.careerSection=key;button.addEventListener('click',()=>select(key));nav.append(button);}
  root.append(nav);
- if(data.partial)root.append(n('p','lc-coverage','Some career records are incomplete or ambiguous. Only verified records are counted.'+(data.legacyCount?' '+fmt(data.legacyCount)+' imported legacy season record(s) are not attributed to personal careers.':'')));
+ if(data.partial)root.append(n('p','lc-coverage','Some career records are incomplete or ambiguous. Only verified records are counted. Historical replay games are archive-derived, not official fixture results.'+(data.legacyCount?' '+fmt(data.legacyCount)+' imported legacy season record(s) are not attributed to personal careers.':'')));
  root.append(body);select(initial);return root;
 }
 function render(root,{league,valid,load,sprite}){

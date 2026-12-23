@@ -152,3 +152,39 @@ test('history import rejects ambiguous coach and duplicate rows without guessing
  assert.equal(validateHistoryRows([row],members,catalog).errors.length,1);
  assert.equal(validateHistoryRows([{...row,coach:'a'},{...row,coach:'a'}],members,catalog).errors.length,1);
 });
+
+import {historicalFacts,historicalBattleAction,mergeHistoricalCareer} from '../worker/lamina-historical-career.mjs';
+test('archived completed logs populate career-only battle evidence without changing official records',async()=>{
+ const {sql}=dbFixture();
+ const run=(q,...args)=>sql.prepare(q).run(...args);
+ for(const file of ['016_lamina_historical_testing_corpus.sql','017_lamina_historical_career_battles.sql'])sql.exec(readFileSync(new URL('../d1/'+file,import.meta.url),'utf8'));
+ const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)}),first:async()=>sql.prepare(q).get(...args),run:async()=>({meta:{changes:Number(sql.prepare(q).run(...args).changes)}})})}),batch:async statements=>Promise.all(statements.map(s=>s.all()))};
+ try{
+  const archive=(sid,id)=>run('INSERT INTO lamina_historical_test_replays(league_id,season_label,replay_id,replay_url) VALUES (?,?,?,?)',league,sid,id,'https://replay.pokemonshowdown.com/'+id);
+  archive('Season 10','gen9draft-12345');archive('Season 10','gen9draft-12346');archive('Season 10','gen9draft-12347');
+  const log={log:'|player|p1|Test Coach|1|\n|player|p2|Rival|1|\n|win|Test Coach|'},parsed=JSON.parse(replay('old-test').replayData);
+  assert.ok(historicalFacts(log,parsed,'gen9draft-12345'));assert.equal(historicalFacts({...log,log:log.log.replace('|win|Test Coach','|win|Nobody')},parsed,'gen9draft-12345'),null);
+  const old={...parsed,players:{p1:'Old Alias',p2:'Rival'},winner:'Old Alias'},oldLog={log:log.log.replaceAll('Test Coach','Old Alias')};
+  const fetchRaw=async(url,id)=>{if(id==='gen9draft-12346')throw Object.assign(Error('missing'),{code:'HTTP_ERROR'});return id==='gen9draft-12347'?oldLog:log;};
+  const loadParser=async()=>({status:'ready',version:'test',parse:raw=>raw===oldLog?old:parsed});
+  const opts={fetchRaw,loadParser};
+  const p=await historicalBattleAction(db,{action:'career-archive-process',league},opts);
+  assert.equal(p.status,200);assert.deepEqual([p.body.total,p.body.ready,p.body.failed,p.body.remaining],[3,2,1,0]);
+  const status=await historicalBattleAction(db,{action:'career-archive-status',league},opts);
+  assert.equal(status.body.unmatched[0].name,'Old Alias');
+  // Native fixtures remain 2; historical log adds one for the verified account.
+  const career=(await loadCareer(db,'u','u@example.test',league)).body;
+  assert.equal(career.totals.games,3);assert.equal(career.history.find(s=>s.name==='Season 10').archivedBattleCount,1);
+  assert.ok(career.pokemon.find(m=>m.name==='Pikachu').used>=3);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM league_replays WHERE league_id=?').get(league).n,2);
+  // A remembered old name credits the previous pending archived replay without reparsing.
+  run('INSERT INTO admin_logs(action_type,message,metadata,league_id) VALUES (?,?,?,?)','career_history_coach_aliases','confirmed',JSON.stringify({aliases:[{username:'Old Alias',userId:'u'}]}),league);
+  assert.equal((await loadCareer(db,'u','u@example.test',league)).body.totals.games,4);
+  assert.equal((await historicalBattleAction(db,{action:'career-archive-process',league},opts)).body.processed,0);
+  assert.equal((await historicalBattleAction(db,{action:'career-archive-retry',league,confirm:true},opts)).body.remaining,1);
+  assert.equal((await historicalBattleAction(db,{action:'career-archive-status',league:otherLeague},opts)).body.total,0);
+  // A native season supersedes imported archive labels even if subsequently registered.
+  run('INSERT INTO league_seasons(id,league_id,season_key,name,status,data,created_at) VALUES (?,?,?,?,?,?,?)','s10',league,'season10','Season 10: officially registered','archived','{}','2020-01-01');
+  assert.equal((await loadCareer(db,'u','u@example.test',league)).body.totals.games,2);
+ }finally{sql.close();}
+});

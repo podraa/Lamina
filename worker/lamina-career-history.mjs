@@ -1,4 +1,5 @@
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {historyCoachDirectory,coachKey,coachMatches,historicalAliasAction} from './lamina-history-coaches.mjs';
 import {formId} from './lamina-replay-facts.mjs';
 import {importedHistory,mergeImportedCareer} from './lamina-career.mjs';
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
@@ -28,32 +29,10 @@ async function seasonDirectory(db,league){
  for(const x of saved.filter(s=>s.ref.startsWith('manual:')))entries.push({...x,source:'Imported history',saved:x});
  return {seasons,entries,saved};
 }
-const coachKey=x=>key(x).replace(/[^a-z0-9]/g,'');
-const historicalAliasAction='career_history_coach_aliases';
 async function memberDirectory(db,league){
- const [members,aliases,catalog,legacy,history]=await db.batch([
-  db.prepare("SELECT m.user_id AS id,p.username,m.status FROM league_members m LEFT JOIN profiles p ON p.id=m.user_id WHERE m.league_id=? AND m.status IN ('active','removed') ORDER BY m.user_id LIMIT ?").bind(league,limits.members+1),
-  db.prepare("SELECT user_id AS id,showdown_username AS name FROM showdown_account_aliases WHERE league_id=? ORDER BY id LIMIT ?").bind(league,limits.aliases+1),
-  db.prepare("SELECT DISTINCT pokemon_id AS id,name FROM pokemon_catalog ORDER BY id,name LIMIT ?").bind(limits.catalog+1),
-  db.prepare("SELECT DISTINCT account_user_id AS id,showdown_username AS name FROM sbl_legacy_username_mappings WHERE league_id=? AND status='approved' AND account_user_id IS NOT NULL LIMIT ?").bind(league,limits.aliases+1),
-  db.prepare("SELECT action_type AS action,metadata FROM admin_logs WHERE league_id=? AND action_type IN ('career_history_coach_aliases','showdown_alias_add','showdown_alias_remove') ORDER BY id DESC LIMIT ?").bind(league,limits.aliases+1)
- ]);
- if(rows(members).length>limits.members||rows(aliases).length>limits.aliases||rows(catalog).length>limits.catalog||rows(legacy).length>limits.aliases||rows(history).length>limits.aliases)throw Error('Directory exceeds safe import limit');
- const approved=[],hints=[];
- for(const event of rows(history)){
-  const meta=parse(event.metadata);
-  const entries=event.action==='showdown_alias_remove'?[meta]:meta?.aliases;
-  if(!Array.isArray(entries))continue;
-  for(const e of entries){if(!clean(e?.username)||!clean(e?.userId))continue;(event.action===historicalAliasAction?approved:hints).push({id:e.userId,name:e.username});}
- }
- const verified=[...rows(aliases),...rows(legacy),...approved];
- const all=rows(members).map(m=>({...m,aliases:[...new Set(verified.filter(a=>a.id===m.id).map(a=>a.name))],previousNames:[...new Set(hints.filter(a=>a.id===m.id).map(a=>a.name))]}));
- return {members:all.map(m=>({id:m.id,name:m.username||m.aliases[0]||m.id,aliases:m.aliases,previousNames:m.previousNames,status:m.status})),catalog:rows(catalog)};
-}
-function coachMatches(coach,members){
- const exact=members.find(m=>m.id===coach);if(exact)return [exact];
- const k=coachKey(coach);if(!k)return [];
- return members.filter(m=>[m.name,...m.aliases].some(x=>coachKey(x)===k));
+ const [members,catalog]=await Promise.all([historyCoachDirectory(db,league),db.prepare("SELECT DISTINCT pokemon_id AS id,name FROM pokemon_catalog ORDER BY id,name LIMIT ?").bind(limits.catalog+1).all()]);
+ if(rows(catalog).length>limits.catalog)throw Error('Catalogue exceeds safe import limit');
+ return {members,catalog:rows(catalog)};
 }
 function uniqueForm(pokemon,catalog){
  const matches=new Map(catalog.filter(p=>formId(p.name)===formId(pokemon)).map(p=>[p.id,p]));
