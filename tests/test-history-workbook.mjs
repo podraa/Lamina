@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../public/js/services/lamina-history-workbook.js';
-const {parseWorkbooks,seasonNumber}=globalThis.LaminaHistoryWorkbook;
+const {parseWorkbooks,parseHallOfFame,seasonNumber}=globalThis.LaminaHistoryWorkbook;
 test('workbook season auto-detection, post-draft team columns, latest honor ledger, private replay deduplication',()=>{
  const c=v=>({v}),row=(...xs)=>xs.map(c),privateId='gen9ou-12345-'+'a'.repeat(31)+'pw';
  const teams=[[],[],row('Team','Example',null,'All-Stars','Missing alias'),row('Coach','Alex',null,null,'Tyler'),row('Showdown Name','alex123','Other',null,null),row('Tier 1','Tauros-Aqua','Ting Lu','Pikachu','Pidgey'),row('Free','Gardevoir (Psychic, Fairy, Grass)','Mew','Mew','Raichu'),row('Total',0,0,0,0)];
@@ -18,4 +18,12 @@ test('workbook season auto-detection, post-draft team columns, latest honor ledg
 test('missing Teams ownership never inferred from another sheet',()=>{
  const [s]=parseWorkbooks([{name:'SBL Season 12.xlsx',sheets:{Teams:[[],[],['Team','Example'],['Coach','Alex'],['Showdown Name','alex']],Draft:[['Coach','Pikachu']]}}]);
  assert.equal(s.rows.length,0);assert.ok(s.notes.some(n=>n.includes('no Pokémon')));
+});
+
+test('Hall of Fame-only import reads all earlier seasons without draft sheets',()=>{
+ const hof=[[null,'CHAMPIONS'],['Season','Winning Coach'],[1,'NonApplicable'],[2,'Old Coach'],[8,'Alex'],[null,'MVPS'],['Season','Coach','Pokemon'],[1,'Alex','Pikachu'],[2,'Old Coach','Mew & Mewtwo'],[8,'Alex','Dragonite']];
+ const results=parseHallOfFame([{name:'SBL Season 8.xlsx',sheets:{'Hall of Fame':hof}}]);
+ assert.deepEqual(results.map(x=>x.number),[1,2,8]);
+ assert.ok(results.every(x=>x.honorsOnly&&x.rows.every(r=>['champion','mvp'].includes(r.type))));
+ assert.equal(results[1].rows.length,3);assert.equal(results[0].rows.length,1);
 });
