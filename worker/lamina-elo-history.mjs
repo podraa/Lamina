@@ -1,3 +1,5 @@
+import {syncArchivedElo} from './lamina-elo-archive-sync.mjs';
+import {historyCoachDirectory,historyAliasMap,coachKey} from './lamina-history-coaches.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {archiveIds} from './lamina-parser-testing.mjs';
@@ -93,6 +95,13 @@ export async function handleHistoricalElo(req,env,ctx,getSession){
   const decoder=new TextDecoder();let text='',size=0;
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();return reply(413,{error:'Request too large'});}text+=decoder.decode(value,{stream:true});}
   let p;try{p=JSON.parse(text+decoder.decode());}catch{return reply(400,{error:'Invalid JSON'});}
+  if(p.action==='career-archive-sync'){
+   if(p.confirm!==true)return reply(400,{error:'Confirm historical Elo sync'});
+   const out=await syncArchivedElo(db,{league,seasonId:season.id,before,actor:u.id,cursor:p.cursor||'',coaches,fetchOutcome:async(url,id,before)=>{
+    const full=replayId(url);if(!full||canonicalReplayId(full)!==id)throw Error('Invalid archived replay');
+    return historicalOutcome(await fetchReplay(full),full,before);
+   }});return reply(out.status,out.body);
+  }
   if(p.action==='save-mappings'){
    if(!Array.isArray(p.mappings)||!p.mappings.length||p.mappings.length>50)return reply(400,{error:'Supply 1–50 username mappings'});
    const valid=p.mappings.every(m=>typeof m?.key==='string'&&/^[a-z0-9]{1,80}$/.test(m.key)&&(coaches.some(c=>c.id===m.coachId)||m.coachId==='guest:'+m.key));
@@ -108,6 +117,9 @@ export async function handleHistoricalElo(req,env,ctx,getSession){
   let outcome;try{outcome=historicalOutcome(await fetchReplay(id),id,before);}catch(e){return reply(422,{error:e.message||'Replay could not be verified'});}
   if(p.action==='preview'){
    const suggested=await archiveMapping(db,league,outcome.replayId,outcome);
+   const mapped=historyAliasMap(await historyCoachDirectory(db,league));
+   for(const side of ['p1','p2']){const known=mapped.get(coachKey(outcome[side]));if(known&&coaches.some(c=>c.id==='account:'+known)&&(!suggested[side+'Id']||suggested[side+'Id'].startsWith('guest:')))suggested[side+'Id']='account:'+known;}
+
    const saved=(await db.prepare('SELECT username_key AS key,coach_id AS coachId FROM historical_coach_aliases WHERE league_id=? AND username_key IN (?,?)').bind(league,userKey(outcome.p1),userKey(outcome.p2)).all()).results||[];
    // Explicit saved choices override automatic suggestions.
    for(const side of ['p1','p2']){const hit=saved.find(x=>x.key===userKey(outcome[side]));if(hit)suggested[side+'Id']=hit.coachId;}
@@ -129,3 +141,4 @@ export async function handleHistoricalElo(req,env,ctx,getSession){
   return reply(200,{ok:true,outcome});
  }catch(e){return reply(503,{error:/no such table: historical_coach_elo/i.test(String(e?.message))?'Historical Elo migration not applied':'Historical Elo unavailable'});}
 }
+

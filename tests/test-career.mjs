@@ -188,3 +188,33 @@ test('archived completed logs populate career-only battle evidence without chang
   assert.equal((await loadCareer(db,'u','u@example.test',league)).body.totals.games,2);
  }finally{sql.close();}
 });
+
+import {syncArchivedElo} from '../worker/lamina-elo-archive-sync.mjs';
+test('historical Elo sync reuses verified archive outcomes, matches old coach aliases, and preserves existing results',async()=>{
+ const {sql}=dbFixture();
+ for(const file of ['016_lamina_historical_testing_corpus.sql','017_lamina_historical_career_battles.sql'])sql.exec(readFileSync(new URL('../d1/'+file,import.meta.url),'utf8'));
+ sql.exec("CREATE TABLE historical_coach_elo(league_id TEXT NOT NULL,replay_id TEXT NOT NULL,played_at INTEGER NOT NULL,p1_coach TEXT NOT NULL,p2_coach TEXT NOT NULL,winner_side TEXT,p1_name TEXT,p2_name TEXT,imported_by TEXT,PRIMARY KEY(league_id,replay_id)); CREATE TABLE historical_coach_aliases(league_id TEXT,username_key TEXT,coach_id TEXT,actor_id TEXT,PRIMARY KEY(league_id,username_key));");
+ const run=(q,...args)=>sql.prepare(q).run(...args);
+ const db={prepare:q=>({bind:(...args)=>({all:async()=>({results:sql.prepare(q).all(...args)}),first:async()=>sql.prepare(q).get(...args),run:async()=>({meta:{changes:Number(sql.prepare(q).run(...args).changes)}}),query:q})}),batch:async statements=>Promise.all(statements.map(s=>/^\s*SELECT/i.test(s.query)?s.all():s.run()))};
+ try{
+  run('INSERT INTO admin_logs(action_type,message,metadata,league_id) VALUES (?,?,?,?)','career_history_coach_aliases','confirmed',JSON.stringify({aliases:[{username:'Former Coach',userId:'u'}]}),league);
+  const before=2000000000;
+  const add=(id,p1='Former Coach',date=1700000000)=>{
+   const facts={players:{p1,p2:'Rival'},sides:{p1:{won:true},p2:{won:false}},...(date===null?{}:{eloPlayedAt:date})};
+   run('INSERT INTO lamina_historical_test_replays(league_id,season_label,replay_id,replay_url) VALUES (?,?,?,?)',league,'Season 10',id,'https://replay.pokemonshowdown.com/'+id);
+   run('INSERT INTO lamina_historical_career_battles(league_id,season_label,replay_id,status,p1_key,p2_key,facts) VALUES (?,?,?,?,?,?,?)',league,'Season 10',id,'ready',p1.toLowerCase().replace(/[^a-z0-9]/g,''),'rival',JSON.stringify(facts));
+  };
+  add('gen9draft-10001');add('gen9draft-10002','Former Coach',null);add('gen9draft-10003','Unknown Coach');add('gen9draft-10004','Former Coach',before+1);add('gen9draft-10005');add('gen9draft-10006');
+  run('INSERT INTO historical_coach_elo VALUES (?,?,?,?,?,?,?,?,?)',league,'gen9draft-10005',1700000000,'account:u','account:v','p2','Former Coach','Rival','u');
+  run('INSERT INTO league_replays(league_id,season_id,replay_id,replay_data) VALUES (?,?,?,?)',league,'s2','gen9draft-10006','{}');
+  let fetched=0;const opts={league,seasonId:'s2',before,actor:'u',coaches:[{id:'account:u'},{id:'account:v'}],fetchOutcome:async(url,id)=>{fetched++;assert.equal(id,'gen9draft-10002');return {replayId:id,p1:'Former Coach',p2:'Rival',winnerSide:'p1',playedAt:1700000001};}};
+  const x=await syncArchivedElo(db,opts);assert.equal(x.status,200);assert.deepEqual([x.body.scanned,x.body.added,x.body.unmapped,x.body.ineligible,x.body.done],[4,2,1,1,true]);assert.equal(fetched,1);
+  const stored=sql.prepare('SELECT replay_id AS id,winner_side AS winner FROM historical_coach_elo ORDER BY replay_id').all();assert.deepEqual(stored.map(x=>[x.id,x.winner]),[['gen9draft-10001','p1'],['gen9draft-10002','p1'],['gen9draft-10005','p2']]);
+  assert.equal((await syncArchivedElo(db,opts)).body.added,0);assert.equal(fetched,1);
+  // Explicitly approved guest remains distinct; unresolved names are not auto-guessed.
+  run('INSERT INTO historical_coach_aliases VALUES (?,?,?,?)',league,'unknowncoach','guest:unknowncoach','u');
+  assert.equal((await syncArchivedElo(db,opts)).body.added,1);
+  assert.equal(sql.prepare("SELECT p1_coach FROM historical_coach_elo WHERE replay_id='gen9draft-10003'").get().p1_coach,'guest:unknowncoach');
+  assert.equal((await syncArchivedElo(db,{...opts,before:null})).status,409);
+ }finally{sql.close();}
+});

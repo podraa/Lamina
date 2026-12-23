@@ -16,14 +16,15 @@ async function available(db){
  return tables.every(name=>rows.some(x=>x.name===name));
 }
 function protocolPlayers(raw){
- const sides=new Map();let winner=null;
+ const sides=new Map();let winner=null,wins=0;
  for(const line of (raw?.log||'').split('\n')){
   const [,event,side,name]=line.split('|');
-  if(event==='player'&&['p1','p2'].includes(side)&&name)sides.set(side,clean(name));
-  if(event==='win')winner=coachKey(side);
+  if(event==='player'&&['p1','p2'].includes(side)&&name){if(sides.has(side)&&sides.get(side)!==clean(name))return null;sides.set(side,clean(name));}
+  if(event==='win'){winner=coachKey(side);wins++;}
+  if(event==='tie'||event==='gametype'&&side!=='singles')return null;
  }
  const p1=sides.get('p1'),p2=sides.get('p2'),keys=[coachKey(p1),coachKey(p2)];
- return p1&&p2&&keys[0]!==keys[1]&&keys.includes(winner)?{p1,p2,keys,winner:winner===keys[0]?'p1':'p2'}:null;
+ return wins===1&&p1&&p2&&keys[0]!==keys[1]&&keys.includes(winner)?{p1,p2,keys,winner:winner===keys[0]?'p1':'p2'}:null;
 }
 export function historicalFacts(raw,parsed,id){
  const names=protocolPlayers(raw);if(!names||!parsed?.mons||Object.keys(parsed.mons).length>100)return null;
@@ -45,7 +46,7 @@ export function historicalFacts(raw,parsed,id){
   sides[side]={won:names.winner===side,used,defeated,lead:leads.length===1&&leads[0].leads===1?mon(leads[0].species):null,turns:number(Number(parsed.misc?.longestBattle))||null};
  }
  if(!sides.p1.used.length||!sides.p2.used.length)return null;
- return {players:{p1:names.p1,p2:names.p2},sides};
+ return {players:{p1:names.p1,p2:names.p2},sides,...(Number.isSafeInteger(raw.uploadtime)&&raw.uploadtime>0?{eloPlayedAt:raw.uploadtime}:{})};
 }
 async function archiveSummary(db,league){
  const list=results(await db.prepare(`SELECT a.season_label AS season,COUNT(*) AS total,

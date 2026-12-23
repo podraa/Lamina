@@ -267,7 +267,7 @@ test('all Pokémon research boards validate complete answers, preserve order and
 });
 
 test('public coach profiles allow only safe customization and automatically display imported championships',async()=>{
- const {db,raw,save}=fixture();
+ const {db,raw,save,load}=fixture();
  raw.exec(`CREATE TABLE profiles(id TEXT PRIMARY KEY,username TEXT); INSERT INTO profiles VALUES ('a','Alpha'),('b','Beta'),('c','Gamma');
  CREATE TABLE lamina_release_spotlight(singleton INTEGER,generation INTEGER); INSERT INTO lamina_release_spotlight VALUES (1,1);
  CREATE TABLE sbl_legacy_seasons(id TEXT,league_id TEXT,name TEXT,season_label TEXT,status TEXT);
@@ -282,6 +282,9 @@ test('public coach profiles allow only safe customization and automatically disp
  const a=data.find(p=>p.name==='Alpha'),b=data.find(p=>p.name==='Beta');
  assert.deepEqual(a.profile,{headline:'Strategist',bio:'Welcome to my profile.',accent:'violet'});
  assert.deepEqual(a.championships,[{season:'Season 5',franchise:'Historic A',imported:true}]);assert.deepEqual(b.championships,[]);
+ assert.deepEqual((await load('a')).body.spirit.championships,a.championships);
+ assert.deepEqual((await load('b')).body.spiritPublic.find(x=>x.franchiseId==='f1').championships,a.championships);
+ assert.equal((await load('c','l2')).body.spiritPublic,undefined);
  assert.equal((await loadSocialHub(db,'c','c@test','l1')).status,404);
 });
 

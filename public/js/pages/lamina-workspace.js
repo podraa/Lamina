@@ -126,8 +126,8 @@ const isSpiritTheme=id=>spiritUI.PALETTES.some(t=>t.id===id);
 const spiritThemeAllowed=id=>spiritAllowed()&&verifiedSpirit.allowedThemes?.includes(id);
 function spiritAllowed(){return !s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.unlocked===true;}
 function spiritById(id){return spiritPreferenceScope===currentScope()?spiritDirectory.get(id)||null:null;}
-function resetSpirit(){spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;spiritUI.syncEditionHeader(null);document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');document.querySelector('#spiritAccountCrest')?.remove();if(isSpiritTheme(s.theme))setTheme('snowfall',false);}
-function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';if(document.body.dataset.spiritVariant)document.querySelector('.header-inner .brand')?.append(n);else document.querySelector('.header-inner .league-switch')?.after(n);}}
+function resetSpirit(){spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;spiritUI.syncEditionHeader(null);document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');document.querySelector('#spiritAccountCrest')?.remove();document.querySelector('#championAccountMark')?.remove();if(isSpiritTheme(s.theme))setTheme('snowfall',false);}
+function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();document.querySelector('#championAccountMark')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()){const badge=window.LaminaChampionships?.mark(verifiedSpirit?.championships);if(badge){badge.id='championAccountMark';badge.title='Your '+badge.title;document.querySelector('.header-inner .brand')?.append(badge);}}if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';if(document.body.dataset.spiritVariant)document.querySelector('.header-inner .brand')?.append(n);else document.querySelector('.header-inner .league-switch')?.after(n);}}
 async function fetchPreferences(league=s.leagueId){
  const scope=currentScope();const p=await preferenceService.load(league);
  if(scope===currentScope()&&league===s.leagueId&&p){
@@ -884,17 +884,17 @@ function renderHome(root,data){
  const status=el('div','hub-progress');status.dataset.covenantAnchor='home-progress';status.append(el('strong','',week.allComplete?'Schedule complete':weekLabel),el('span','',ladder&&!ladder.partialReplayIndex?week.complete+' / '+week.total+' results verified':'Results not yet verified'));
  const progress=el('progress');progress.max=week.total||1;progress.value=week.complete;progress.setAttribute('aria-label','Verified results in round');status.append(progress);
  header.append(copy,status);root.append(header);
- if(active){const personal=el('div','hub-personal');personal.append(el('div','',active.franchiseName),el('span','muted',my?.season?.myParticipationStatus==='sitting_out'?'Sitting out this season':own?'Your '+weekLabel.toLowerCase()+' match is '+(own.result?'recorded':'awaiting a result'):'No personal fixture in this round'),btn('My Team',()=>setView('my-team')));root.append(personal);}
+ if(active){const personal=el('div','hub-personal');window.LaminaChampionships?.frame(personal,spiritById(active.franchiseId)?.championships);personal.append(spiritUI.appendMark(el('div','',active.franchiseName),spiritById(active.franchiseId)),el('span','muted',my?.season?.myParticipationStatus==='sitting_out'?'Sitting out this season':own?'Your '+weekLabel.toLowerCase()+' match is '+(own.result?'recorded':'awaiting a result'):'No personal fixture in this round'),btn('My Team',()=>setView('my-team')));root.append(personal);}
  const main=el('div','hub-summary-grid'),roundCard=card('Your match',weekLabel);
  const games=el('div','hub-match-list');
  for(const m of own?[own]:[]){const row=el('div','hub-match'+(m===own?' hub-own-match':'')),home=el('div','hub-team'),away=el('div','hub-team hub-away');
- home.append(crest(m.home),el('strong','',m.home));away.append(el('strong','',m.away),crest(m.away));
+ home.append(crest(m.home),spiritUI.appendMark(el('strong','',m.home),byName.get(m.home)?.spirit));away.append(spiritUI.appendMark(el('strong','',m.away),byName.get(m.away)?.spirit),crest(m.away));
  const middle=el('div','hub-score');middle.append(el('strong','',score(m)),el('small','muted',m.result?'Final':'Pending'));row.append(home,middle,away);games.append(row);}
  if(!own)games.append(el('p','muted','No personal fixture in this round.'));
  roundCard.panel.append(games);if(own&&active){const opponent=byName.get(own.home===active.franchiseName?own.away:own.home),opponentId=opponent?.franchise?.franchiseId;if(opponentId)roundCard.panel.append(btn('Prepare matchup',()=>{uiState('prep').fixtureTarget={seasonId:data.rosters?.season?.id,opponentId,week:week.week};setView('prep');},'primary-action'));}roundCard.panel.append(btn('Full fixture →',()=>{uiState('season').manualWeek=false;uiState('season').tab='fixtures';setView('season');}));
  const standing=card('Standings','Verified league results');standing.panel.dataset.covenantAnchor='home-standings';
  const groups=ladder?.groups||[];
- for(const g of groups){const list=el('div','hub-standings');if(groups.length>1)list.append(el('h4','muted',g.name));for(const t of (g.standings||[]).slice(0,4)){const row=el('div','hub-standing-row');row.append(el('span','hub-rank',t.games>0?String(t.rank):'–'),crest(t.team),el('strong','',t.team),el('span','hub-record',t.games>0?t.wins+'–'+t.losses:'No games'));list.append(row);}standing.panel.append(list);}
+ for(const g of groups){const list=el('div','hub-standings');if(groups.length>1)list.append(el('h4','muted',g.name));for(const t of (g.standings||[]).slice(0,4)){const row=el('div','hub-standing-row');row.append(el('span','hub-rank',t.games>0?String(t.rank):'–'),crest(t.team),spiritUI.appendMark(el('strong','',t.team),byName.get(t.team)?.spirit),el('span','hub-record',t.games>0?t.wins+'–'+t.losses:'No games'));list.append(row);}standing.panel.append(list);}
  if(!groups.length)standing.panel.append(el('p','muted','Standings unavailable.'));
  standing.panel.append(btn('Full ladder →',()=>setView('ladder')));
  const movements=card('Recent movements');movements.panel.dataset.covenantAnchor='home-movements';
@@ -978,7 +978,7 @@ function renderTeamPage(root,data){
  const teamId=teams.some(t=>t.franchise.franchiseId===state.layoutTeamId)?state.layoutTeamId:teams[0]?.franchise.franchiseId;
  const shown=myTeamPreviewData(data,mode,teamId);
  root.append(heading('My Team',shown?.activeFranchise?.franchiseName||seasonText()));
- if(!shown?.layoutPreview&&!s.userPreview){const a=shown?.preferences?.spirit;
+ if(!shown?.layoutPreview&&!s.userPreview){const a=shown?.preferences?.spirit||verifiedSpirit;const trophies=window.LaminaChampionships?.rail(a?.championships,{heading:true,compact:true,limit:6});if(trophies)root.append(trophies);
   if(a?.banner)root.append(spiritUI.banner(shown?.activeFranchise?.franchiseName,a,{anchors:a.anchors}));
   else if(a?.title||a?.crest)root.append(append(el('div','spirit-title-label'),spiritUI.name(spiritUI.TITLES[a.title]||'Spirit Crest',a)));
   else if(shown?.preferences?.lakeGuardian===true)root.append(lakeCovenantBanner());
@@ -1245,7 +1245,7 @@ function renderSocialHub(root,data){
   const initials=(p.name||'League member').trim().split(/\s+/).slice(0,2).map(word=>word[0]?.toUpperCase()||'').join('');
   const avatar=el('span','coach-profile-avatar',initials||'L');avatar.setAttribute('aria-hidden','true');
   const copy=el('div','coach-identity-copy'),name=el(detail?'h2':'h3','',p.name);
-  if(p.spirit?.crest)spiritUI.appendMark(name,p.spirit);copy.append(name);
+  spiritUI.appendMark(name,{...p.spirit,championships:p.championships});copy.append(name);
   if(p.own)copy.append(el('span','coach-own-label','Your profile'));
   if(p.franchise&&p.franchise!==p.name)copy.append(el('p','coach-franchise',p.franchise));
   else if(detail)copy.append(el('p','coach-franchise','League member'));
@@ -1270,7 +1270,7 @@ function renderSocialHub(root,data){
   let profile=settings(p),saving=false;
   function draw(){
    body.replaceChildren();
-   const hero=el('section','coach-profile-hero');hero.dataset.accent=profile.accent;hero.dataset.frame=profile.frame;
+   const hero=el('section','coach-profile-hero');hero.dataset.accent=profile.accent;hero.dataset.frame=profile.frame;window.LaminaChampionships?.frame(hero,p.championships);
    hero.append(profileBanner(p,profile),profileIdentity(p,profile,{detail:true}));const honor=honorMark(p,profile);if(honor)hero.append(honor);
    hero.append(profileNumbers(p));body.append(hero);
    if(p.own){
@@ -1328,11 +1328,11 @@ function renderSocialHub(root,data){
   for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.socialFilter===filter));
   for(const p of profiles){
    const profile=settings(p),card=el('article','panel social-profile-card'),identity=profileIdentity(p,profile);
-   card.dataset.accent=profile.accent;card.dataset.frame=profile.frame;
+   card.dataset.accent=profile.accent;card.dataset.frame=profile.frame;window.LaminaChampionships?.frame(card,p.championships);
    card.append(profileBanner(p,profile),identity);
    if(p.own)identity.dataset.covenantAnchor='social-own';if(p===other){const marginalia=el('div','social-fieldwork-anchor');marginalia.dataset.covenantAnchor='social-other';card.append(marginalia);}
    const honor=honorMark(p,profile);if(honor)card.append(honor);
-   card.append(profileNumbers(p));
+   card.append(profileNumbers(p));const trophies=window.LaminaChampionships?.rail(p.championships,{compact:true,limit:5});if(trophies)card.append(trophies);
    if(p.showcase?.length){
     const cabinet=el('div','social-cabinet');cabinet.append(el('h4','','Achievement showcase'));
     for(const a of p.showcase.slice(0,2)){const r=window.LaminaAchievementGallery.rarity(a),item=el('div','social-pin');item.dataset.rarity=r;item.append(el('span','',a.name),el('small','muted',window.LaminaAchievementGallery.tiers[r]||r));cabinet.append(item);}
@@ -1656,7 +1656,7 @@ async function openWorkspaceAnalysis(data,open){
 function franchiseCrest(team,name){
  const names=window.LaminaStatsUI.crestNames(team);
  const node=el('span','franchise-crest');node.setAttribute('aria-hidden','true');node.dataset.crestSprites=JSON.stringify(names);node.dataset.crestLabel=name||'?';
- paintCrest(node,names,name);return node;
+ paintCrest(node,names,name);window.LaminaChampionships?.frame(node,team?.spirit?.championships);return node;
 }
 function paintCrest(node,names,name){
  const fallback=()=>{window.LaminaVisibleSprites?.unregister(node);node.replaceChildren(el('span','ladder-initial',String(name||'?').slice(0,1).toUpperCase()));};
@@ -3166,15 +3166,30 @@ function renderSiteElo(root,data){
   const data=await r.json();if(!r.ok)throw Error(data.error||'Historical Elo unavailable');return data;
  }
  const archiveLoad=el('button','table-action','Load historical replays'),archiveCommit=el('button','primary-action','Import ready battles'),archiveStop=el('button','table-action','Stop after current battle');
- const archiveStatus=el('p','small muted'),archiveList=el('div','stats-scroll');
+ const archiveStatus=el('p','small muted'),archiveList=el('div','stats-scroll');const syncElo=el('button','primary-action','Sync processed career replays to Elo');syncElo.type='button';syncElo.disabled=true;
  archiveCommit.disabled=true;archiveStop.hidden=true;
- const toolbar=el('div','elo-toolbar'),archiveIntro=el('div','elo-intro');archiveIntro.append(el('h3','','Import from archive'),el('p','small muted','Load past battles, resolve each unique username once, then import all ready battles.'));toolbar.append(archiveLoad,archiveCommit,archiveStop);archiveList.classList.add('elo-import-table');controls.prepend(archiveIntro,toolbar,archiveStatus,archiveList);
+ const toolbar=el('div','elo-toolbar'),archiveIntro=el('div','elo-intro');archiveIntro.append(el('h3','','Import from archive'),el('p','small muted','Load past battles, resolve each unique username once, then import all ready battles.'));toolbar.append(syncElo,archiveLoad,archiveCommit,archiveStop);archiveList.classList.add('elo-import-table');controls.prepend(archiveIntro,toolbar,archiveStatus,archiveList);
  archiveLoad.disabled=true;let archiveJobs=[],identityRows=new Map(),archiveBusy=false,archiveCancelled=false,archiveLimited=false;
  const visible=()=>history.panel.isConnected&&s.leagueId===league&&canSiteAdmin();
  const keyFor=name=>String(name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
  const ready=j=>j.outcome&&!j.imported&&j.p1?.value&&j.p2?.value&&j.p1.value!==j.p2.value;
- const setBusy=busy=>{archiveBusy=busy;archiveLoad.disabled=busy||!historyData||historyData.before===null;archiveCommit.disabled=busy||!archiveJobs.some(ready);archiveStop.hidden=!busy;inspect.disabled=busy||!historyData||historyData.before===null||!link.value.trim();add.disabled=busy||!preview;link.disabled=busy;for(const row of identityRows.values())if(row.select)row.select.disabled=busy;};
+ const setBusy=busy=>{archiveBusy=busy;syncElo.disabled=busy||!historyData||historyData.before===null;archiveLoad.disabled=busy||!historyData||historyData.before===null;archiveCommit.disabled=busy||!archiveJobs.some(ready);archiveStop.hidden=!busy;inspect.disabled=busy||!historyData||historyData.before===null||!link.value.trim();add.disabled=busy||!preview;link.disabled=busy;for(const row of identityRows.values())if(row.select)row.select.disabled=busy;};
  archiveStop.addEventListener('click',()=>{archiveCancelled=true;archiveStop.disabled=true;});
+ syncElo.addEventListener('click',async()=>{
+  if(archiveBusy||!historyData||historyData.before===null||!confirm('Sync parsed historical battles with verified dated outcomes and two matched coaches to private Elo? Existing imported matches are kept.'))return;
+  archiveCancelled=false;archiveStop.disabled=false;setBusy(true);let cursor='',scanned=0,added=0,unmapped=0,unavailable=0,ineligible=0;
+  try{
+   archiveStatus.textContent='Checking processed historical career replays…';
+   while(!archiveCancelled&&visible()){
+    const x=await call({action:'career-archive-sync',cursor,confirm:true});
+    scanned+=x.scanned;added+=x.added;unmapped+=x.unmapped;unavailable+=x.unavailable;ineligible+=x.ineligible;
+    archiveStatus.textContent=scanned+' checked · '+added+' added to Elo · '+unmapped+' unresolved · '+(unavailable+ineligible)+' unavailable or ineligible';
+    if(x.done)break;if(!x.cursor||x.cursor===cursor)throw Error('Sync made no progress. Retry safely.');cursor=x.cursor;
+   }
+   if(visible()){await refresh();archiveStatus.textContent=scanned===0?'No new processed career replays. Check Historical career import if the archive has not been processed; otherwise all eligible battles may already be synced.':(archiveCancelled?'Paused. ':'Finished. ')+added+' added to Elo; '+unmapped+' need two confirmed identities; '+(unavailable+ineligible)+' unavailable or ineligible. Resolve replay usernames in Historical career import, then sync again. Reload to see refreshed ratings.';}
+  }catch(e){archiveStatus.textContent=added+' saved before stopping. '+e.message;}
+  finally{setBusy(false);}
+ });
  function archiveSelect(name,id){
   const select=el('select');select.setAttribute('aria-label',name+' coach');
   const empty=el('option','','Select coach');empty.value='';select.append(empty);
