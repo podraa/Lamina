@@ -126,8 +126,8 @@ const isSpiritTheme=id=>spiritUI.PALETTES.some(t=>t.id===id);
 const spiritThemeAllowed=id=>spiritAllowed()&&verifiedSpirit.allowedThemes?.includes(id);
 function spiritAllowed(){return !s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.unlocked===true;}
 function spiritById(id){return spiritPreferenceScope===currentScope()?spiritDirectory.get(id)||null:null;}
-function resetSpirit(){spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');document.querySelector('#spiritAccountCrest')?.remove();if(isSpiritTheme(s.theme))setTheme('snowfall',false);}
-function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';document.querySelector('.header-inner .league-switch')?.after(n);}}
+function resetSpirit(){spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;spiritUI.syncEditionHeader(null);document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');document.querySelector('#spiritAccountCrest')?.remove();if(isSpiritTheme(s.theme))setTheme('snowfall',false);}
+function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';if(document.body.dataset.spiritVariant)document.querySelector('.header-inner .brand')?.append(n);else document.querySelector('.header-inner .league-switch')?.after(n);}}
 async function fetchPreferences(league=s.leagueId){
  const scope=currentScope();const p=await preferenceService.load(league);
  if(scope===currentScope()&&league===s.leagueId&&p){
@@ -166,7 +166,7 @@ function setTheme(value,sync=true){
   }).catch(()=>{});return;
  }
  const palette=spiritUI.PALETTES.find(t=>t.id===value)||window.SBLTheme.resolve(value==='custom'?'snowfall':legacy[value]||value||'snowfall');
- s.theme=palette.id;document.body.dataset.theme='palette';if(isSpiritTheme(palette.id)&&spiritThemeAllowed(palette.id)){document.body.dataset.spiritTheme='true';document.body.dataset.spiritVariant=palette.variant;}else{document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');}
+ s.theme=palette.id;document.body.dataset.theme='palette';if(isSpiritTheme(palette.id)&&spiritThemeAllowed(palette.id)){document.body.dataset.spiritTheme='true';document.body.dataset.spiritVariant=palette.variant;spiritUI.syncEditionHeader(palette);}else{document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');spiritUI.syncEditionHeader(null);}
  const {roles,dark}=window.SBLTheme.workspacePalette(palette);
  const design=window.SBLTheme.designPalette(palette);
  for(const [key,color] of Object.entries(design.roles))document.body.style.setProperty('--dv-'+key,color);
