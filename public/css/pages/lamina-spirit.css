@@ -282,7 +282,7 @@ body[data-spirit-variant] .mobile-dock{background:var(--cv-inlay)}
 [data-palette-id=threefold-spirit-jade] .palette-nav{background:linear-gradient(90deg,#f1d08b,#be8a40)!important}
 
 
-/* Covenant III: three original ceremonial sanctuaries, each with its own
+/* Covenant III: three original lore-inspired lake landscapes, each with its own
    material and atmosphere. These are private equipped-theme visuals, not
    additional reward entitlements or public profile badges. */
 [data-spirit-variant=onyx]{--cv-art:url('/assets/cosmetics/covenant/v3/onyx-lake.webp');--cv-art-wash:linear-gradient(90deg,#09090bef 0%,#0b0b0dd9 35%,#09090b70 66%,#09090b10 100%);--cv-art-wash-mobile:linear-gradient(90deg,#09090bf5 0%,#0b0b0de0 36%,#09090b83 70%,#09090b35 100%);--cv-frame:linear-gradient(105deg,#54545a 0%,#eae8e2 15%,#89898d 40%,#313135 65%,#c9c7c2 87%,#555559);--cv-nav-gloss:linear-gradient(180deg,#eeeeeb,#b6b6b9)}
@@ -306,7 +306,7 @@ body[data-spirit-variant] .view-content>.view-header,body[data-spirit-variant] #
 body[data-spirit-variant] .view-content>.view-header h2,body[data-spirit-variant] #viewRoot>.view-header h2,.spirit-preview-theme[data-spirit-variant] .view-header h2{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(1.85rem,3.1vw,2.7rem);letter-spacing:-.024em;line-height:1.12;max-width:26ch;color:var(--cv-ink)}
 body[data-spirit-variant] .view-content>.view-header p,body[data-spirit-variant] #viewRoot>.view-header p,.spirit-preview-theme[data-spirit-variant] .view-header p{max-width:56ch;line-height:1.5;color:var(--cv-muted)}
 body[data-spirit-variant] .view-content>.view-header::after,body[data-spirit-variant] #viewRoot>.view-header::after,.spirit-preview-theme[data-spirit-variant] .view-header::after{left:32px;bottom:15px;width:112px;height:2px;background:var(--cv-frame)}
-/* A different edge treatment for each sanctuary: polished metal, delicate
+/* A different edge treatment for each lake: polished metal, delicate
    marble engraving, and heavy gilded inlay. Do not place ornaments on data. */
 body[data-spirit-variant=onyx] .view-content>.view-header,body[data-spirit-variant=onyx] #viewRoot>.view-header,.spirit-preview-theme[data-spirit-variant=onyx] .view-header{border-color:#a5a4a6;border-radius:3px;box-shadow:inset 0 0 0 4px #1b1b1d,inset 0 0 0 5px #6f6f73,0 10px 26px #0007}
 body[data-spirit-variant=ivory] .view-content>.view-header,body[data-spirit-variant=ivory] #viewRoot>.view-header,.spirit-preview-theme[data-spirit-variant=ivory] .view-header{border-color:#b5a074;border-radius:2px;box-shadow:inset 0 0 0 4px #fff9ef,inset 0 0 0 5px #c5b28b,0 8px 22px #5f50391b}
