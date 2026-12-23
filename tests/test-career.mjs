@@ -111,6 +111,17 @@ test('admin historical import: validation, preview, atomic replacement, scope an
   assert.equal((await careerHistoryAdmin(db,league,'u',{action:'clear',ref:saved.body.ref,revision:1,confirm:true})).status,409);
   assert.equal((await careerHistoryAdmin(db,league,'u',{action:'clear',ref:saved.body.ref,revision:2,confirm:true})).body.saved,true);
   assert.ok(!(await loadCareer(db,'u','u@example.test',league)).body.pokemon.some(m=>m.name==='Charizard-Mega-Y'));
+  sql.exec("UPDATE league_members SET status='removed' WHERE user_id='v'");
+  const partial={ref:'new',name:'Partial season',partial:true,rows:[records[0],{...records[0],coach:'unmatched',team:'Other team'},{...records[0],pokemon:'Unknown form'},records[3]]};
+  const preview=await careerHistoryAdmin(db,league,'u',{action:'preview',...partial});
+  assert.equal(preview.body.valid,true,JSON.stringify(preview.body));assert.equal(preview.body.records.length,1);assert.equal(preview.body.pending.length,2);assert.equal(preview.body.skipped.length,1);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...partial,token:preview.body.token,revision:0,confirm:true})).body.saved,true);
+  const loaded=await careerHistoryAdmin(db,league,'u',{action:'load',ref:'manual:partialseason'});
+  assert.equal(loaded.body.records.filter(x=>x.type==='pending').length,2);assert.ok(loaded.body.records.filter(x=>x.type==='pending').every(x=>!x.userId));
+  assert.equal((await careerHistoryAdmin(db,league,'u')).body.seasons.find(s=>s.ref==='manual:partialseason').saved.recordCount,1);
+  assert.equal((await loadCareer(db,'u','u@example.test',league)).body.pokemon.find(m=>m.name==='Charizard-Mega-Y').drafted,1);
+  const officialPartial=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s1',partial:true,rows:records.filter(x=>x.coach!=='Rival')});
+  assert.equal(officialPartial.body.valid,true);assert.ok(officialPartial.body.records.every(x=>!['draft','champion'].includes(x.type)));
   sql.exec("UPDATE league_members SET status='removed' WHERE user_id='u'");
   assert.equal((await careerHistoryAdmin(db,league,'u')).status,404);
  }finally{sql.close();}

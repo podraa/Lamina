@@ -2480,7 +2480,7 @@ function renderCareerHistoryAdmin(root){
  const league=s.leagueId,scope=currentScope(),endpoint='/api/pilot/admin/career-history/'+encodeURIComponent(league);
  const valid=()=>root.isConnected&&scope===currentScope()&&canLeagueAdmin();
  const call=async (body)=>{const response=await fetch(endpoint,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'content-type':'application/json',accept:'application/json'}:{accept:'application/json'},...(body?{body:JSON.stringify(body)}:{})});const x=await response.json();if(!response.ok)throw Error(x.error||'Historical import unavailable');return x;};
- window.LaminaCareerHistory.render(root,{valid,load:()=>call(),post:call,onSaved:()=>{readCache.clear();renderedViews.clear();}});
+ window.LaminaCareerHistory.render(root,{valid,load:()=>call(),post:call,canArchive:canSiteAdmin(),onSaved:()=>{readCache.clear();renderedViews.clear();}});
 }
 function renderLeaguePermissions(root){
  const league=s.leagueId, generation=s.renderId;
