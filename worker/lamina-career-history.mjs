@@ -38,19 +38,20 @@ async function memberDirectory(db,league){
 export function validateHistoryRows(input,members,catalog){
  const errors=[],records=[],seen=new Set(),teamOwners=new Map(),coachTeams=new Map();let champion=false;
  if(!Array.isArray(input)||input.length<1||input.length>limits.rows)return {records,errors:['Provide between 1 and '+limits.rows+' rows.']};
- const names=new Map();
+ const names=new Map(),showdownNames=new Map();
+ for(const m of members)for(const alias of m.aliases||[]){const k=key(alias).replace(/[^a-z0-9]/g,'');if(!k)continue;if(!showdownNames.has(k))showdownNames.set(k,new Set());showdownNames.get(k).add(m.id);}
  for(const m of members)for(const x of [m.id,m.name,...m.aliases]){const k=key(x);if(!k)continue;if(!names.has(k))names.set(k,new Set());names.get(k).add(m.id);}
  const mons=new Map();
  for(const p of catalog){const k=formId(p.name);if(!mons.has(k))mons.set(k,new Map());mons.get(k).set(p.id,p.name);}
  for(let i=0;i<input.length;i++){
   const x=input[i],fail=message=>errors.push('Row '+(i+2)+': '+message);
   const type=key(x?.type),coach=clean(x?.coach,160),team=clean(x?.team,160),pokemon=clean(x?.pokemon,120);
-  if(!['draft','champion','mvp'].includes(type)){fail('Type must be draft, champion or mvp.');continue;}
+  if(!['draft','roster','champion','mvp'].includes(type)){fail('Type must be draft, roster, champion or mvp.');continue;}
   if(!coach||!team){fail('Coach and historical team are required.');continue;}
-  const exact=members.find(m=>m.id===coach),matches=names.get(key(coach)),id=exact?.id||(matches?.size===1?[...matches][0]:null);
+  const exact=members.find(m=>m.id===coach),matches=names.get(key(coach))||showdownNames.get(key(coach).replace(/[^a-z0-9]/g,'')),id=exact?.id||(matches?.size===1?[...matches][0]:null);
   if(!id){fail('Coach not found or ambiguous. Use the member ID shown in the directory.');continue;}
   const member=members.find(m=>m.id===id);
-  if(type==='draft'&&!pokemon){fail('A Pokémon is required for each draft pick.');continue;}
+  if(['draft','roster'].includes(type)&&!pokemon){fail('A Pokémon is required for each draft pick or historical roster entry.');continue;}
   if(type==='champion'&&x.pokemon){fail('The champion row must not include a Pokémon.');continue;}
   if(x.pokemon&&!pokemon){fail('Invalid Pokémon name.');continue;}
   let mon=null;

@@ -1,4 +1,4 @@
-// Site-admin-only, read-only parser tests. Never call the season import,
+// Site-admin-only parser tests, with a separate test-reference archive. Never call the season import,
 // activation, reconciliation or persistence paths.
 import {calculateAchievementPreview} from './lamina-achievement-testing.mjs';
 import {siteAdminFor} from './lamina-admin.mjs';
@@ -6,6 +6,7 @@ import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {parsers,reviewedParsers} from './generated-parsers/index.mjs';
 import {compareParsed} from './lamina-parser-audit.mjs';
 import {replayId,fetchReplay,activeParser} from './lamina-replay-import.mjs';
+import {addHistoricalTestLinks} from './lamina-historical-testing-corpus.mjs';
 const MAX_BYTES=512*1024, MAX_ARCHIVE=1500;
 const response=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'private, no-store','vary':'Cookie','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});
 const bytes=x=>new TextEncoder().encode(x);
@@ -52,10 +53,10 @@ export async function compareTest(payload,{fetcher=fetch,versions=reviewedParser
  }catch{return {status:422,body:{error:'Reviewed parser could not process this log. No stored records changed.'}};}
 }
 export async function archiveIds(db,league=null){
- const ids=new Map(),sources=[],tables=[['replays',false],['sbl_legacy_replays',true]];
+ const ids=new Map(),sources=[],tables=[['replays',false],['sbl_legacy_replays',true],['lamina_historical_test_replays',true]];
  for(const [table,hasUrl] of tables){
   const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
-  if(!exists){sources.push({table,available:false,count:0});continue;}
+  if(!exists){if(table!=='lamina_historical_test_replays')sources.push({table,available:false,count:0});continue;}
   const stmt=db.prepare('SELECT replay_id AS replayId'+(hasUrl?',replay_url AS replayUrl':'')+' FROM '+table+(league?' WHERE league_id=?':'')+' ORDER BY replay_id LIMIT '+(MAX_ARCHIVE+1));
   const rows=(await (league?stmt.bind(league):stmt).all()).results||[];
   sources.push({table,available:true,count:Math.min(rows.length,MAX_ARCHIVE),limited:rows.length>MAX_ARCHIVE});
@@ -109,6 +110,6 @@ export async function handleParserTesting(req,env,ctx,getSession){
    return response(400,{error:'Invalid test corpus selection'});
   }
   let p;try{p=await body(req);}catch{return response(400,{error:'Invalid or oversized JSON request'});}
-  const r=p?.action==='achievement-preview'?await achievementTest(p,{db:env.AUTH_DB}):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
+  const r=p?.action==='archive-add'?await addHistoricalTestLinks(env.AUTH_DB,p):p?.action==='achievement-preview'?await achievementTest(p,{db:env.AUTH_DB}):p?.action==='acquire-log'?await acquireTestLog(p):await compareTest(p);return response(r.status,r.body);
  }catch{return response(503,{error:'Parser Testing Hub unavailable'});}
 }

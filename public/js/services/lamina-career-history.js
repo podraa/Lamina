@@ -25,12 +25,12 @@ function parseCSV(source){
  return table.map((r,i)=>{if(r.length!==4)throw Error('Row '+(i+2)+' must have four columns.');return Object.fromEntries(headers.map((k,j)=>[k,r[j]]));});
 }
 function render(root,{valid,load,post,onSaved}){
- const panel=n('section','panel ch-panel'),h=n('div','panel-title');h.append(n('h3','','Historical career import'));panel.append(h,n('p','subtitle','Add historical drafts, champions and season MVPs to personal careers. Official standings, active drafts, replay statistics and achievements are not changed.'));
+ const panel=n('section','panel ch-panel'),h=n('div','panel-title');h.append(n('h3','','Historical career import'));panel.append(h,n('p','subtitle','Add historical rosters, drafts, champions and season MVPs to personal careers. Official standings, active drafts, replay statistics and achievements are not changed.'));
  const status=n('p','ch-status');status.setAttribute('role','status');panel.append(status);root.append(panel);
  const content=n('div','ch-content');panel.append(content);let generation=0,busy=false,preview=null,data;
  const invalidate=()=>{preview=null;review.replaceChildren();save.disabled=true;};
  const season=n('select'),name=n('input'),csv=n('textarea'),file=n('input'),review=n('div','ch-review'),save=button('Save verified history',()=>void commit(),'primary-action'),clear=button('Remove saved import',()=>void remove()),previewBtn=button('Preview import',()=>void inspect(),'primary-action');
- name.maxLength=100;name.placeholder='e.g. Season 2';csv.rows=10;csv.placeholder='type,coach,team,pokemon\ndraft,coach-name,Historical team,Pikachu\nchampion,coach-name,Historical team,\nmvp,coach-name,Historical team,Pikachu';
+ name.maxLength=100;name.placeholder='e.g. Season 2';csv.rows=10;csv.placeholder='type,coach,team,pokemon\nroster,coach-name,Historical team,Pikachu\nchampion,coach-name,Historical team,\nmvp,coach-name,Historical team,Pikachu';
  file.type='file';file.accept='.csv,.tsv,text/csv,text/tab-separated-values';const nameField=field('Historical season name',name);
  const directory=n('details','ch-directory');directory.append(n('summary','','Coach directory'));const search=n('input');search.type='search';search.placeholder='Find a coach';search.setAttribute('aria-label','Search coach directory');const people=n('div','ch-people');directory.append(search,people);
  const official=n('p','ch-note');const fields=n('div','ch-fields');fields.append(field('Season',season),nameField,official,field('Upload CSV or TSV',file),field('Historical records',csv));
@@ -61,8 +61,8 @@ function render(root,{valid,load,post,onSaved}){
   try{const x=await post({action:'preview',...p});if(!active())return;
    if(!x.valid){status.textContent='Correct these issues before saving.';const ul=n('ul','ch-errors');for(const e of x.errors||[])ul.append(n('li','',e));review.append(ul);return;}
    preview={...p,token:x.token,revision:x.season.revision};status.textContent=x.records.length+' validated records for '+x.season.name+'. Review before saving.';
-   const counts=n('div','ch-counts');for(const t of ['draft','champion','mvp']){const box=n('div','ch-count');box.append(n('strong','',x.records.filter(y=>y.type===t).length),n('span','',t==='draft'?'Draft picks':t==='champion'?'Champions':'MVP winners'));counts.append(box);}
-   const list=n('div','ch-list');for(const rec of x.records){const row=n('div','ch-record');row.append(n('strong','',rec.type==='mvp'?'MVP':rec.type==='draft'?'Draft pick':'Champion'),n('span','',rec.coach+' · '+rec.team),n('span','',rec.pokemon?.name||''));list.append(row);}review.append(n('h4','','Review historical records'),counts,list);
+   const counts=n('div','ch-counts');for(const t of ['draft','roster','champion','mvp']){const box=n('div','ch-count');box.append(n('strong','',x.records.filter(y=>y.type===t).length),n('span','',t==='draft'?'Draft picks':t==='roster'?'Roster entries':t==='champion'?'Champions':'MVP winners'));counts.append(box);}
+   const list=n('div','ch-list');for(const rec of x.records){const row=n('div','ch-record');row.append(n('strong','',rec.type==='mvp'?'MVP':rec.type==='draft'?'Draft pick':rec.type==='roster'?'Historical roster':'Champion'),n('span','',rec.coach+' · '+rec.team),n('span','',rec.pokemon?.name||''));list.append(row);}review.append(n('h4','','Review historical records'),counts,list);
   }catch(e){if(active())status.textContent=e.message;}
   finally{if(active())disabled(false);}
  }

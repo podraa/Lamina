@@ -2855,6 +2855,22 @@ function renderParserTestingHub(root,data){
   }catch(e){if(visible())status.textContent=safeMsg(e);}finally{loadingArchive=false;refresh();}
  }
  const archive=btn('Load historical replay IDs',()=>loadCorpus('historical'));
+ const historySeason=el('input');historySeason.placeholder='e.g. Season 10';historySeason.maxLength=100;
+ const persistHistory=btn('Save to historical testing corpus',async()=>{
+  if(running||loadingFiles||loadingArchive||!visible())return;
+  const links=input.value.trim().split(/\s+/).filter(Boolean),season=historySeason.value.trim();
+  if(!league.value||!season||!links.length){status.textContent='Select a league and season label, then paste the replay links.';return;}
+  if(links.length>500){status.textContent='Import at most 500 replay links per batch.';return;}
+  if(!window.confirm('Store '+links.length+' replay references in the private historical testing corpus for '+season+'? No live records will change.'))return;
+  loadingArchive=true;refresh();
+  try{
+   const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'archive-add',league:league.value,season,replays:links})}),x=await response.json();
+   if(!response.ok||!x.saved)throw Error(x.error||'Historical corpus import could not be verified.');
+   if(!visible())return;
+   for(const link of links)addLink(link,'historical');input.value='';status.textContent=x.count+' historical replay references saved for '+x.season+'. Available to future parser tests; no live records changed.';
+  }catch(e){if(visible())status.textContent=safeMsg(e);}finally{loadingArchive=false;refresh();}
+ },'small-button');
+
  const current=btn('Load current season replays',()=>loadCorpus('current'));
  async function loadSeasons(){
   try{
@@ -2865,7 +2881,7 @@ function renderParserTestingHub(root,data){
   }catch{/* All active leagues remains usable if the optional list fails. */}
  }
  const clear=btn('Clear test queue',()=>{if(running)return;jobs.clear();logCache.clear();cacheBytes=0;results=[];lastSelection='';report.replaceChildren();luckAudit.replaceChildren();luckAuditSerial++;nonLuckAudit.replaceChildren();nonLuckSerial++;status.textContent='Test queue cleared. No live records changed.';refresh();});
- function refresh(){const counts={current:0,historical:0,custom:0};for(const job of jobs.values())for(const source of job.corpora||[])counts[source]++;queue.textContent=jobs.size+' unique replay(s) queued · '+counts.current+' current · '+counts.historical+' historical · '+counts.custom+' custom (overlap counted once in queue). Maximum '+cap+'. Page session only.';const busy=running||loadingFiles||loadingArchive;start.disabled=busy||!jobs.size;retry.disabled=busy||!results.length||(!results.some(x=>x.error)&&results.length>=jobs.size)||lastSelection!==base.value+'|'+candidate.value;current.disabled=league.disabled=archive.disabled=add.disabled=clear.disabled=files.disabled=input.disabled=base.disabled=candidate.disabled=busy;stop.hidden=!running;download.hidden=running||!results.length;privateExport.hidden=running||!results.length;privateExport.disabled=busy;if(!busy){void paintLuckAudit();void paintNonLuck();}}
+ function refresh(){const counts={current:0,historical:0,custom:0};for(const job of jobs.values())for(const source of job.corpora||[])counts[source]++;queue.textContent=jobs.size+' unique replay(s) queued · '+counts.current+' current · '+counts.historical+' historical · '+counts.custom+' custom (overlap counted once in queue). Maximum '+cap+'. Page session only.';const busy=running||loadingFiles||loadingArchive;start.disabled=busy||!jobs.size;retry.disabled=busy||!results.length||(!results.some(x=>x.error)&&results.length>=jobs.size)||lastSelection!==base.value+'|'+candidate.value;current.disabled=league.disabled=archive.disabled=add.disabled=clear.disabled=files.disabled=input.disabled=base.disabled=candidate.disabled=historySeason.disabled=persistHistory.disabled=busy;stop.hidden=!running;download.hidden=running||!results.length;privateExport.hidden=running||!results.length;privateExport.disabled=busy;if(!busy){void paintLuckAudit();void paintNonLuck();}}
  function addLink(value,corpus='custom'){if(typeof value!=='string')return;let id=value.trim();if(!id)return;if(id.startsWith('https://')){try{const u=new URL(id);if(u.origin!=='https://replay.pokemonshowdown.com'||u.username||u.password||u.search||u.hash)return;id=u.pathname.slice(1);}catch{return;}}if(!/^[a-z0-9][a-z0-9-]{4,179}$/i.test(id))return;const key=redact(id.toLowerCase()),old=jobs.get(key);if(!old&&jobs.size>=cap)return;const corpora=[...new Set([...(old?.corpora||[]),corpus])];jobs.set(key,{replay:!old||id.length>(old.replay||'').length?id:old.replay,title:key,corpora});}
  function addRaw(raw){if(jobs.size>=cap||typeof raw?.log!=='string'||new TextEncoder().encode(raw.log).length>512*1024)return;jobs.set('file-'+(++serial),{raw:{log:raw.log,format:typeof raw.format==='string'?raw.format:'',formatid:typeof raw.formatid==='string'?raw.formatid:''},title:'Uploaded log '+serial,corpora:['custom']});}
  function ingest(x){if(typeof x==='string'){if(x.includes('|win|'))addRaw({log:x});else for(const id of x.split(/\s+/))addLink(id);}else if(Array.isArray(x)){for(const row of x){if(jobs.size>=cap)break;ingest(row);}}else if(x&&typeof x==='object'){if(typeof x.log==='string')addRaw(x);else if(typeof x.replayId==='string')addLink(x.replayId);else if(typeof x.id==='string')addLink(x.id);else if(Array.isArray(x.replays))ingest(x.replays);}}
@@ -2930,7 +2946,7 @@ function renderParserTestingHub(root,data){
   }}catch(e){if(visible())report.append(el('p','alert',safeMsg(e)));}finally{prefetch?.close();batchAbort?.abort();batchAbort=null;localWorker?.terminate();localWorker=null;running=false;refresh();const elapsed=(performance.now()-started)/1000;status.textContent=results.length+' / '+jobs.size+' checked · '+review+' need review · '+failed+' failed. '+(results.length<jobs.size?'Batch paused; retry failed / resume continues without repeating successful tests. ':'')+'Elapsed '+elapsed.toFixed(1)+'s · download wait '+(timing.waitMs/1000).toFixed(1)+'s · local compare '+(timing.parseMs/1000).toFixed(1)+'s. No live records changed.';}
  }
  const imports=el('div','admin-test-step'),runStep=el('div','admin-test-step'),resultsStep=el('div','admin-test-step');
- imports.append(el('h3','','1. Add test replays'),el('p','muted small','Paste links, upload raw logs or combine current-season and historical replay IDs. Private replay passwords are excluded from audit exports.'),input,append(el('div','toolbar'),add,archive),label('Current season league',league),current,label('Upload replay files or JSON manifest',files),append(el('div','admin-queue-bar'),queue,clear));
+ imports.append(el('h3','','1. Add test replays'),el('p','muted small','Paste links, upload raw logs or combine current-season and historical replay IDs. Private replay passwords are excluded from audit exports.'),input,append(el('div','toolbar'),add,archive),label('Current season league',league),current,label('Historical season label',historySeason),persistHistory,el('p','small muted','Save pasted links for future testing without creating live battle records. Raw logs are fetched when tests run.'),label('Upload replay files or JSON manifest',files),append(el('div','admin-queue-bar'),queue,clear));
  runStep.append(el('h3','','2. Compare parsers'),append(el('div','admin-test-selects'),label('Baseline parser',base),label('Candidate parser',candidate)),append(el('div','toolbar'),start,retry,stop),status);
  resultsStep.append(el('h3','','3. Review and export'),el('p','muted small','Expand a replay to inspect its numeric changes and attribution evidence.'),download,privateExport,el('p','small muted','Private review bundle includes checksum-verified original battle logs, not replay access tokens. Keep it private.'),nonLuckAudit,luckAudit,report);
  p.panel.append(imports,runStep,resultsStep);refresh();void loadSeasons();
