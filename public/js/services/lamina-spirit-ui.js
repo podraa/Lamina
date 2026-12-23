@@ -20,6 +20,15 @@ function themeSample(t){
  for(const [label,value] of [['Wins','8'],['Losses','2'],['Record','80%']]){const item=el('div','spirit-theme-sample-metric');item.append(el('small','',label),el('strong','',value));metrics.append(item);}
  sample.append(top,mast,tabs,metrics);return sample;
 }
+function previewTheme(t){
+ if(!PALETTES.some(p=>p.id===t?.id))return;
+ document.querySelector('.spirit-theme-preview-dialog')?.remove();
+ const dialog=el('dialog','spirit-theme-preview-dialog');dialog.dataset.spiritVariant=t.variant;dialog.setAttribute('aria-label',t.name+' preview');
+ const head=el('header','spirit-theme-preview-dialog-head'),close=el('button','','Close preview');close.type='button';close.addEventListener('click',()=>dialog.close());
+ head.append(el('h3','',t.name),close);const body=el('div','spirit-theme-preview-dialog-body');body.append(themeSample(t));
+ dialog.append(head,body,el('p','spirit-theme-preview-caption','Preview only. Your current theme and permanent reward choice are unchanged.'));
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+}
 function crest(large=false,adminGranted=false){
  const img=el('img','spirit-crest'+(large?' spirit-crest-large':''));img.src=ASSET+(large?'crest.webp':'crest-small.webp');img.alt='Spirit Crest';img.width=large?120:24;img.height=large?120:24;img.decoding='async';img.title=adminGranted?'Spirit Crest · Administrator-issued':'Spirit Crest · Guardian of the Three Lakes';if(adminGranted)img.alt='Administrator-issued Spirit Crest';return img;
 }
@@ -251,5 +260,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,themeSample,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
