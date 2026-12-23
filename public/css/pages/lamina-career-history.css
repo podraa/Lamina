@@ -16,3 +16,15 @@
 /* The career legacy view has five metrics now; other collection views retain four. */
 @media(min-width:850px){.lc-metrics:has(> .lc-metric:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:849px){.lc-metrics:has(> .lc-metric:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr))}.lc-metrics:has(> .lc-metric:nth-child(5))>.lc-metric:last-child{grid-column:1/-1}}
+
+.ch-panel [hidden]{display:none!important}
+.ch-tracker:has(.ch-status:not(:empty)){position:sticky;top:0;z-index:4;display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2)}
+.ch-progress{width:100%;height:10px;accent-color:var(--accent)}
+.ch-receipt,.ch-resolver,.ch-resolve-groups{display:grid;gap:12px;min-width:0}
+.ch-receipt h4,.ch-resolver h4{margin:0}
+.ch-status-row{display:grid;gap:5px;border-bottom:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.ch-status-row:last-child{border:0}
+.ch-resolve-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px;border:1px solid var(--line);border-radius:8px;align-items:center}
+.ch-resolve-row>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.ch-resolve-row input,.ch-resolve-row select{width:100%;min-width:0}
+@media(max-width:650px){.ch-resolve-row{grid-template-columns:minmax(0,1fr)}}

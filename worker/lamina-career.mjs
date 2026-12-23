@@ -175,7 +175,7 @@ export function mergeImportedCareer(projections,imports,userId){
  }
  return linkedLegacy;
 }
-async function importedHistory(db,leagueId,userId){
+export async function importedHistory(db,leagueId,userId){
  // Old deployments keep the original career view until the migration is applied.
  const available=await db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='lamina_career_history_imports'").bind().first();
  if(!available)return [];
