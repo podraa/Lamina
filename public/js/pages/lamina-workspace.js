@@ -1200,7 +1200,7 @@ function renderTeamsNavigation(root,active){
  root.append(bar);
 }
 function renderSocialHub(root,data){
- root.append(heading('Social hub','Coach profiles, showcases and league history'));appendDiscoveryMark(root,'social');
+ root.append(heading('Social hub'));appendDiscoveryMark(root,'social');
  if(!discoveryAllowed()){childrenEmpty(root,'Account preview','The social gallery reflects your real league account.');return;}
  const scope=currentScope(),league=s.leagueId,valid=()=>root.isConnected&&currentScope()===scope&&s.view==='social'&&discoveryAllowed();
  const mine=data.profiles.find(p=>p.own),other=data.profiles.filter(p=>!p.own).at(-1)||mine;
@@ -1314,7 +1314,7 @@ function renderSocialHub(root,data){
   draw();document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();close.focus();
  }
  function artifact(item){
-  const tile=el('div','social-artifact'),mark=el('span','archive-artifact-mark');mark.setAttribute('aria-hidden','true');
+  const tile=el('div','social-artifact'),mark=el('span','social-mini-artifact-mark');mark.setAttribute('aria-hidden','true');
   if(['spirit','acuity','verity','valor'].includes(item.mark)){
    mark.className='social-seal';if(item.mark==='spirit')mark.append(spiritUI.crest());else{const img=el('img','spirit-seal');img.src='/assets/cosmetics/covenant/v2/'+item.mark+'.webp';img.alt='';mark.append(img);}
   }else mark.dataset.mark=['layers','anomaly','page','visitor','origin'].includes(item.mark)?item.mark:'anomaly';
