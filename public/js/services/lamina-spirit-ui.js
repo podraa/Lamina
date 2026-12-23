@@ -4,34 +4,35 @@
 const TITLES=Object.freeze({'acuity-title':'Sage of Acuity','verity-title':'Heart of Verity','valor-title':'Will of Valor','guardian-title':'Guardian of the Three Lakes'});
 // Keep the original entitlement IDs stable. Only the visual identities change.
 const PALETTES=Object.freeze([
- Object.freeze({id:'threefold-spirit',variant:'onyx',name:'Onyx Black',lake:'Lake Valor',gift:'Willpower',description:'Lake Valor at midnight: obsidian rock, silver moonlight and the quiet resolve of willpower.',group:'Earned',bg:'#09090b',panel:'#151518',panelAlt:'#222226',border:'#46464a',text:'#f5f4f0',textDim:'#b7b6b3',accent:'#e4e1db',accentText:'#141416',accent2:'#9b9b9f'}),
- Object.freeze({id:'threefold-spirit-amethyst',variant:'ivory',name:'Ivory White',lake:'Lake Acuity',gift:'Knowledge',description:'Lake Acuity in winter: snowy pines, porcelain-white water and the clarity of knowledge.',group:'Earned',bg:'#f4f1eb',panel:'#fffdfa',panelAlt:'#ebe5d9',border:'#c8bfad',text:'#20201e',textDim:'#615b51',accent:'#78602c',accentText:'#ffffff',accent2:'#443c31'}),
- Object.freeze({id:'threefold-spirit-jade',variant:'crimson',name:'Crimson Verity',lake:'Lake Verity',gift:'Emotion',description:'A deep ruby sanctuary, rose-lit water and a ceremonial reflection of emotion.',group:'Earned',bg:'#160a12',panel:'#2b1423',panelAlt:'#401c31',border:'#754052',text:'#fff1f4',textDim:'#dcb6c4',accent:'#f2a5bd',accentText:'#340e23',accent2:'#c84d77'})
+ Object.freeze({id:'threefold-spirit',variant:'onyx',name:'Onyx Black',lake:'Lake Valor',gift:'Willpower',description:'Lake Valor: brushed obsidian, platinum edges and Azelf’s angular willpower motif.',group:'Earned',bg:'#08090b',panel:'#15171b',panelAlt:'#23262c',border:'#3e434c',text:'#f1f2f4',textDim:'#adb4bf',accent:'#dfe4eb',accentText:'#11151b',accent2:'#929ca8'}),
+ Object.freeze({id:'threefold-spirit-amethyst',variant:'ivory',name:'Ivory White',lake:'Lake Acuity',gift:'Knowledge',description:'Lake Acuity: luminous porcelain, glacial silver-blue and Uxie’s concentric knowledge motif.',group:'Earned',bg:'#f3f2ef',panel:'#fffefa',panelAlt:'#e9edf0',border:'#ced4d8',text:'#20262c',textDim:'#57636d',accent:'#35617b',accentText:'#ffffff',accent2:'#7694a7'}),
+ Object.freeze({id:'threefold-spirit-jade',variant:'crimson',name:'Crimson Verity',lake:'Lake Verity',gift:'Emotion',description:'Lake Verity: charcoal wine, satin rose-metal and Mesprit’s flowing emotion motif.',group:'Earned',bg:'#140f16',panel:'#221b25',panelAlt:'#322432',border:'#594252',text:'#f8eff4',textDim:'#cfb8c6',accent:'#f0a6bd',accentText:'#321121',accent2:'#c36b8b'})
 ]);
 const PALETTE=PALETTES[0];
 const ASSET='/assets/cosmetics/covenant/v2/';
 const el=(tag,cls='',text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
 // The edition label belongs to the viewer's verified equipped skin, never to public awards.
+function editionSigil(){const sigil=el('span','spirit-edition-sigil');sigil.setAttribute('aria-hidden','true');return sigil;}
 function syncEditionHeader(t){
- const brand=document.querySelector('.site-header .header-inner .brand'),word=brand?.querySelector('span'),crest=document.getElementById('spiritAccountCrest');
- brand?.querySelector('.spirit-edition-mark')?.remove();
+ const brand=document.querySelector('.site-header .header-inner .brand'),crest=document.getElementById('spiritAccountCrest');
+ brand?.querySelector('.spirit-edition-sigil')?.remove();brand?.querySelector('.spirit-edition-mark')?.remove();const word=brand?.querySelector('span');
  if(t&&PALETTES.some(p=>p.id===t.id)){
-   word?.append(el('small','spirit-edition-mark',t.lake+' · '+t.gift));
+   word?.append(el('small','spirit-edition-mark',t.lake+' · '+t.gift));if(word)word.before(editionSigil());
    if(crest&&brand)brand.append(crest);
  }else if(crest&&brand?.contains(crest))document.querySelector('.header-inner .league-switch')?.after(crest);
 }
 function themeSample(t,expanded=false){
  const sample=el('div','spirit-theme-sample'+(expanded?' spirit-theme-sample-expanded':''));sample.dataset.spiritVariant=t.variant;
- const top=el('div','spirit-theme-sample-brand'),identity=el('div','spirit-theme-sample-wordmark');identity.append(el('strong','','LAMINA'),el('small','spirit-edition-mark',t.lake+' · '+t.gift));top.append(el('span','spirit-theme-sample-mark',''),identity);
- const mast=el('div','spirit-theme-sample-mast');mast.append(el('small','spirit-sample-lake',t.lake),el('span','','Season overview'),el('small','', 'Champions National Dex'));
+ const top=el('div','spirit-theme-sample-brand'),identity=el('div','spirit-theme-sample-wordmark');identity.append(el('strong','','LAMINA'),el('small','spirit-edition-mark',t.lake+' · '+t.gift));top.append(editionSigil(),identity);
+ const mast=el('header','spirit-theme-sample-mast view-header'),mastCopy=el('div');mastCopy.append(el('h2','','Season overview'),el('p','','SBL · Champions National Dex'));mast.append(mastCopy);
  const tabs=el('div','spirit-theme-sample-tabs');tabs.append(el('span','selected','Overview'),el('span','','My Team'),el('span','','Season'),el('span','','Teams'),el('span','','Stats'),el('span','','Social'));
  const metrics=el('div','spirit-theme-sample-metrics');
- for(const [label,value] of [['Wins','8'],['Losses','2'],['Record','80%']]){const item=el('div','spirit-theme-sample-metric');item.append(el('small','',label),el('strong','',value));metrics.append(item);}
+ for(const [label,value] of [['Wins','8'],['Losses','2'],['Record','80%']]){const item=el('div','spirit-theme-sample-metric metric');item.append(el('small','label',label),el('strong','number',value));metrics.append(item);}
  const chrome=el('div','spirit-theme-sample-chrome'),main=el('div','spirit-theme-sample-main');chrome.append(top,tabs);main.append(mast,metrics);sample.append(chrome,main);
  if(expanded){
-   const panel=el('section','spirit-theme-sample-panel'),title=el('h4','','Standings'),table=el('table','spirit-theme-sample-table'),thead=el('thead'),header=el('tr');
+   const panel=el('section','spirit-theme-sample-panel panel'),title=el('div','panel-title');title.append(el('h3','','Standings'));const table=el('table','spirit-theme-sample-table'),thead=el('thead'),header=el('tr');
    for(const label of ['Franchise','W','L','Diff'])header.append(el('th','',label));thead.append(header);const tbody=el('tbody');
-   for(const row of [['Northstar','8','2','+24'],['Emberfall','6','4','+11'],['Silverwood','5','5','+3']]){const tr=el('tr');for(const value of row)tr.append(el('td','',value));tbody.append(tr);}table.append(thead,tbody);panel.append(title,table);main.append(panel);
+   for(const row of [['Northstar','8','2','+24'],['Emberfall','6','4','+11'],['Silverwood','5','5','+3']]){const tr=el('tr');for(const value of row)tr.append(el('td','',value));tbody.append(tr);}table.append(thead,tbody);panel.append(title,table);main.append(panel);const roster=el('div','spirit-theme-sample-roster');for(const [mon,type] of [['Garchomp','Dragon · Ground'],['Milotic','Water'],['Corviknight','Flying · Steel']]){const tile=el('div','selected-mon');tile.append(el('strong','',mon),el('span','',type));roster.append(tile);}main.append(roster);
  }
  return sample;
 }
