@@ -3,6 +3,8 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
+const workspaceHtml=await readFile('public/lamina-workspace.html','utf8');
+const chromeMarkup=workspaceHtml.match(/<header class="site-header"[\s\S]*?<\/header>/)?.[0]+'\n'+workspaceHtml.match(/<nav class="mobile-dock"[\s\S]*?<\/nav>/)?.[0];
 const start=workspace.indexOf('let discoveryMarkRevision=0,'),end=workspace.indexOf('function renderHome(',start);
 if(start<0||end<=start)throw Error('archive rendering missing');
 const socialStart=workspace.indexOf('function renderSocialHub('),socialEnd=workspace.indexOf('function renderRosters(',socialStart);
@@ -75,6 +77,30 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   const pub=group('Another coach’s public profile');pub.append(spiritUI.banner('A longer franchise name', {banner:true,crest:true,title:'guardian-title'}));check(pub.textContent.includes('Guardian of the Three Lakes'),'public banner missing');check(!pub.textContent.includes('Milotic'),'private anchors leaked');
   spiritUI.reveal();await wait();check(document.querySelector('dialog.spirit-reveal[open]'),'unlock reveal missing');document.querySelector('dialog.spirit-reveal button').click();await wait();check(!document.querySelector('dialog.spirit-reveal'),'reveal did not close');
   const img=pub.querySelector('.spirit-crest');check(img.complete&&img.naturalWidth>0,'crest image missing');
+ }else if(screen.startsWith('regalia-')){
+  const variant=screen.slice(8),t=spiritUI.PALETTES.find(p=>p.variant===variant);check(t,'unknown regalia variant');
+  // Use the real workspace header and dock markup and their production CSS.
+  for(const path of ['/css/pages/lamina-layout.css','/css/pages/lamina-header.css']){
+   const style=el('link');style.rel='stylesheet';style.href=path;const loaded=new Promise((resolve,reject)=>{style.onload=resolve;style.onerror=reject;});document.head.insertBefore(style,document.querySelector('link[href*="lamina-spirit.css"]'));await loaded;
+  }
+  const script=el('script');script.src='/js/sbl-themes.js';script.dataset.paletteOnly='true';const jsLoaded=new Promise((resolve,reject)=>{script.onload=resolve;script.onerror=reject;});document.head.append(script);await jsLoaded;
+  const chrome=el('div');chrome.innerHTML=await (await fetch('/chrome.html')).text();const header=chrome.querySelector('.site-header'),dock=chrome.querySelector('.mobile-dock');
+  check(header&&dock,'production chrome missing');
+  root.before(header);const shell=el('div','main-shell');root.after(shell);shell.append(root);document.body.append(dock);root.className='content-wrap';root.style.cssText='width: min(calc(100% - 28px),1480px);margin:0 auto;display:block';if(innerWidth<=780)root.style.width='100%';
+  const league=header.querySelector('#leagueSelect');league.replaceChildren(new Option('SBL','SBL'));header.querySelector('#sideSeason').textContent='Season 16: Champions National Dex';header.querySelector('[data-view="stats"]').setAttribute('aria-current','page');dock.querySelector('[data-mobile-view="stats"]').setAttribute('aria-current','page');header.querySelector('.workspace-menu-sources').hidden=true;
+  if(innerWidth<=780)header.querySelector('.page-navigation').hidden=true;
+  document.body.dataset.theme='palette';document.body.dataset.spiritTheme='true';document.body.dataset.spiritVariant=variant;
+  const {roles,dark}=window.SBLTheme.workspacePalette(t);const {roles:design}=window.SBLTheme.designPalette(t);for(const [key,value] of Object.entries(roles))document.body.style.setProperty('--'+key,value);for(const [key,value] of Object.entries(design))document.body.style.setProperty('--dv-'+key,value);document.body.dataset.paletteMode=dark?'dark':'light';document.documentElement.style.colorScheme=dark?'dark':'light';
+  spiritUI.syncEditionHeader(t);check(header.querySelector('.spirit-edition-mark')?.textContent.includes(t.lake),'verified edition label missing');spiritUI.syncEditionHeader(null);check(!header.querySelector('.spirit-edition-mark'),'edition label leaked after reset');spiritUI.syncEditionHeader(t);
+  const view=el('div','view-content'),mast=el('header','view-header'),copy=el('div');copy.append(el('h2','','Season overview'),el('p','','Season 16: Champions National Dex'));mast.append(copy);view.append(mast);
+  const tabBar=el('div','section-tabs');for(const label of ['Overview','Pokémon','Teams','Battles','Records']){const b=btn(label,()=>{},'section-tab');b.setAttribute('aria-pressed',String(label==='Overview'));tabBar.append(b);}view.append(tabBar);
+  const metrics=el('div','metrics');for(const [label,value] of [['Played','36'],['Win rate','72%'],['Differential','+24']]){const m=el('div','metric');m.append(el('span','label',label),el('strong','number',value));metrics.append(m);}view.append(metrics);
+  const p=card('Season standings'),table=el('table','stat-table'),thead=el('thead'),tr=el('tr');for(const v of ['Franchise','W','L','Diff'])tr.append(el('th','',v));thead.append(tr);table.append(thead);
+  const tbody=el('tbody');for(const row of [['Northstar','8','2','+24'],['Emberfall','6','4','+11'],['Silverwood','5','5','+3'],['Aurelia','4','6','−9']]){const tr=el('tr');for(const v of row)tr.append(el('td','',v));tbody.append(tr);}table.append(tbody);p.panel.append(table);view.append(p.panel);root.append(view);
+  await wait();check(getComputedStyle(mast).backgroundImage.includes(variant+'-lake.webp'),'regalia masthead artwork missing');check(getComputedStyle(copy,'::before').content.includes(t.lake.toUpperCase()),'lake identity not in masthead');
+  check(getComputedStyle(header).backgroundImage.includes('linear-gradient'),'edition chrome missing');check(header.scrollWidth<=header.clientWidth+2,'regalia header overflows');check(document.documentElement.scrollWidth<=innerWidth+2,'regalia page overflows');
+  if(innerWidth>780){const a=header.querySelector('.header-inner .brand').getBoundingClientRect(),b=header.querySelector('.page-navigation').getBoundingClientRect();check(b.top>=a.bottom,'desktop ceremonial navigation is not on its own row');}
+  if(variant==='gold')check(getComputedStyle(header.querySelector('.brand')).color==='rgb(40, 27, 13)','Imperial header needs readable dark ink on gold');
  }else if(screen==='prestige'){
   const p=group('Covenant prestige themes');const choices=el('div','spirit-theme-choices');p.append(choices);
   for(const t of spiritUI.PALETTES){const tile=el('article','spirit-theme-choice');tile.append(spiritUI.themeSample(t),el('h3','',t.name),el('p','muted',t.description));choices.append(tile);const frame=el('div','spirit-preview-theme');frame.dataset.spiritVariant=t.variant;const mast=heading('Season overview','Champions National Dex');frame.append(mast);p.append(frame);check(getComputedStyle(mast).backgroundImage.includes(t.variant+'-lake.webp'),'prestige art missing');}
@@ -160,9 +186,10 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(html);}
+ if(url.pathname==='/chrome.html'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(chromeMarkup);}
  if(url.pathname==='/archive.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(workspace.slice(start,end)+'\n'+workspace.slice(socialStart,socialEnd));}
  if(url.pathname==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(fixture);}
- const permitted=css.some(x=>url.pathname==='/css/pages/'+x+'.css')||js.some(x=>url.pathname==='/js/services/'+x+'.js');
+ const permitted=css.some(x=>url.pathname==='/css/pages/'+x+'.css')||js.some(x=>url.pathname==='/js/services/'+x+'.js')||['/css/pages/lamina-layout.css','/css/pages/lamina-header.css','/js/sbl-themes.js'].includes(url.pathname);
  if(/^\/assets\/cosmetics\/covenant\/v[23]\/[a-z-]+\.webp$/.test(url.pathname)){res.writeHead(200,{'content-type':'image/webp'});return res.end(await readFile('public'+url.pathname));}
  if(!permitted){res.writeHead(404);return res.end();}
  res.writeHead(200,{'content-type':url.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});res.end(await readFile('public'+url.pathname));
@@ -170,7 +197,7 @@ const server=createServer(async(req,res)=>{try{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
  for(const [size,theme] of [['390,844','trainer'],['1440,900','clubhouse']]){
-  for(const screen of ['archive','spirit','prestige','spirit-admin','social','career','analytics','reveal','history']){
+  for(const screen of ['archive','spirit','prestige','regalia-onyx','regalia-ivory','regalia-gold','spirit-admin','social','career','analytics','reveal','history']){
    await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/?screen='+screen+'&theme='+theme,size,markers:['data-collection-design="passed"'],screenshotPath:'artifacts/broadcast-grid/collection-review/'+screen+'-'+size.split(',')[0]+'.png'});
    console.log('Collection design fixture passed:',screen,size,theme);
   }

@@ -11,21 +11,36 @@ const PALETTES=Object.freeze([
 const PALETTE=PALETTES[0];
 const ASSET='/assets/cosmetics/covenant/v2/';
 const el=(tag,cls='',text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
-function themeSample(t){
- const sample=el('div','spirit-theme-sample');sample.dataset.spiritVariant=t.variant;
- const top=el('div','spirit-theme-sample-brand');top.append(el('span','spirit-theme-sample-mark',''),el('strong','','LAMINA'));
- const mast=el('div','spirit-theme-sample-mast');mast.append(el('span','','Season overview'),el('small','',t.lake+' · '+t.gift));
+// The edition label belongs to the viewer's verified equipped skin, never to public awards.
+function syncEditionHeader(t){
+ const brand=document.querySelector('.site-header .header-inner .brand'),word=brand?.querySelector('span'),crest=document.getElementById('spiritAccountCrest');
+ brand?.querySelector('.spirit-edition-mark')?.remove();
+ if(t&&PALETTES.some(p=>p.id===t.id)){
+   word?.append(el('small','spirit-edition-mark',t.lake+' · '+t.gift));
+   if(crest&&brand)brand.append(crest);
+ }else if(crest&&brand?.contains(crest))document.querySelector('.header-inner .league-switch')?.after(crest);
+}
+function themeSample(t,expanded=false){
+ const sample=el('div','spirit-theme-sample'+(expanded?' spirit-theme-sample-expanded':''));sample.dataset.spiritVariant=t.variant;
+ const top=el('div','spirit-theme-sample-brand'),identity=el('div','spirit-theme-sample-wordmark');identity.append(el('strong','','LAMINA'),el('small','spirit-edition-mark',t.lake+' · '+t.gift));top.append(el('span','spirit-theme-sample-mark',''),identity);
+ const mast=el('div','spirit-theme-sample-mast');mast.append(el('small','spirit-sample-lake',t.lake),el('span','','Season overview'),el('small','', 'Champions National Dex'));
  const tabs=el('div','spirit-theme-sample-tabs');tabs.append(el('span','selected','Overview'),el('span','','Teams'),el('span','','Stats'));
  const metrics=el('div','spirit-theme-sample-metrics');
  for(const [label,value] of [['Wins','8'],['Losses','2'],['Record','80%']]){const item=el('div','spirit-theme-sample-metric');item.append(el('small','',label),el('strong','',value));metrics.append(item);}
- sample.append(top,mast,tabs,metrics);return sample;
+ sample.append(top,tabs,mast,metrics);
+ if(expanded){
+   const panel=el('section','spirit-theme-sample-panel'),title=el('h4','','Standings'),table=el('table','spirit-theme-sample-table'),thead=el('thead'),header=el('tr');
+   for(const label of ['Franchise','W','L','Diff'])header.append(el('th','',label));thead.append(header);const tbody=el('tbody');
+   for(const row of [['Northstar','8','2','+24'],['Emberfall','6','4','+11'],['Silverwood','5','5','+3']]){const tr=el('tr');for(const value of row)tr.append(el('td','',value));tbody.append(tr);}table.append(thead,tbody);panel.append(title,table);sample.append(panel);
+ }
+ return sample;
 }
 function previewTheme(t){
  if(!PALETTES.some(p=>p.id===t?.id))return;
  document.querySelector('.spirit-theme-preview-dialog')?.remove();
  const dialog=el('dialog','spirit-theme-preview-dialog');dialog.dataset.spiritVariant=t.variant;dialog.setAttribute('aria-label',t.name+' preview');
  const head=el('header','spirit-theme-preview-dialog-head'),close=el('button','','Close preview');close.type='button';close.addEventListener('click',()=>dialog.close());
- head.append(el('h3','',t.name),close);const body=el('div','spirit-theme-preview-dialog-body');body.append(themeSample(t));
+ head.append(el('h3','',t.name),close);const body=el('div','spirit-theme-preview-dialog-body');body.append(themeSample(t,true));
  dialog.append(head,body,el('p','spirit-theme-preview-caption','Preview only. Your current theme and permanent reward choice are unchanged.'));
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
 }
@@ -260,5 +275,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={TITLES,PALETTE,PALETTES,syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
