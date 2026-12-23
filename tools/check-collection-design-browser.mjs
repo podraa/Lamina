@@ -5,7 +5,6 @@ import {browserDOM} from './analytics-browser-runner.mjs';
 const workspace=await readFile('public/js/pages/lamina-workspace.js','utf8');
 const workspaceHtml=await readFile('public/lamina-workspace.html','utf8');
 const chromeMarkup=workspaceHtml.match(/<header class="site-header"[\s\S]*?<\/header>/)?.[0]+'\n'+workspaceHtml.match(/<nav class="mobile-dock"[\s\S]*?<\/nav>/)?.[0];
-const presenceMarkup=workspaceHtml.match(/<div id="presenceNotice"[\s\S]*?<\/div>/)?.[0];
 const workspaceStyles=[...workspaceHtml.matchAll(/<link rel="stylesheet" href="([^"?]+)(?:\?[^"]*)?">/g)].map(m=>m[1]);
 const start=workspace.indexOf('let discoveryMarkRevision=0,'),end=workspace.indexOf('function renderHome(',start);
 if(start<0||end<=start)throw Error('archive rendering missing');
@@ -85,8 +84,8 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   // Use all production styles in their real order, and the actual workspace shell.
   const script=el('script');script.src='/js/sbl-themes.js';script.dataset.paletteOnly='true';const jsLoaded=new Promise((resolve,reject)=>{script.onload=resolve;script.onerror=reject;});document.head.append(script);await jsLoaded;
   const chrome=el('div');chrome.innerHTML=await (await fetch('/chrome.html')).text();const header=chrome.querySelector('.site-header'),dock=chrome.querySelector('.mobile-dock');
-  check(header&&dock,'production chrome missing');
-  const app=el('div','app-shell'),shell=el('div','main-shell'),main=el('main'),wrap=el('div','content-wrap'),notice=chrome.querySelector('.presence-notice');main.id='main';root.before(app);app.append(header,shell);shell.append(main);main.append(wrap);notice.hidden=false;wrap.append(notice,root);document.body.append(dock);root.id='viewRoot';root.className='view-root';
+  check(header&&dock,'production chrome missing');check(!chrome.querySelector('#presenceNotice'),'activity notice must not appear in workspace chrome');
+  const app=el('div','app-shell'),shell=el('div','main-shell'),main=el('main'),wrap=el('div','content-wrap');main.id='main';root.before(app);app.append(header,shell);shell.append(main);main.append(wrap);wrap.append(root);document.body.append(dock);root.id='viewRoot';root.className='view-root';
   const league=header.querySelector('#leagueSelect');league.replaceChildren(new Option('SBL','SBL'));header.querySelector('#sideSeason').textContent='Season 16: Champions National Dex';header.querySelector('[data-view="my-team"]').setAttribute('aria-current','page');dock.querySelector('[data-mobile-view="my-team"]').setAttribute('aria-current','page');header.querySelector('.workspace-menu-sources').hidden=true;for(const b of header.querySelectorAll('[data-view=prep],[data-view=admin]'))b.hidden=false;for(const b of dock.querySelectorAll('[data-mobile-view=prep],[data-mobile-view=admin]'))b.hidden=false;
   if(innerWidth<=780)header.querySelector('.page-navigation').hidden=true;
   document.body.dataset.theme='palette';document.body.dataset.spiritTheme='true';document.body.dataset.spiritVariant=variant;
@@ -189,7 +188,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(url.searchParams.get('screen')?.startsWith('regalia-')?html.replace(fixtureStyles,workspaceStyles.map(x=>'<link rel="stylesheet" href="'+x+'">').join('')).replace('<main id="root"></main>','<div id="root"></div>'):html);}
- if(url.pathname==='/chrome.html'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(chromeMarkup+'\n'+presenceMarkup);}
+ if(url.pathname==='/chrome.html'){res.writeHead(200,{'content-type':'text/html; charset=utf-8'});return res.end(chromeMarkup);}
  if(url.pathname==='/archive.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(workspace.slice(start,end)+'\n'+workspace.slice(socialStart,socialEnd));}
  if(url.pathname==='/fixture.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8'});return res.end(fixture);}
  const permitted=workspaceStyles.includes(url.pathname)||css.some(x=>url.pathname==='/css/pages/'+x+'.css')||js.some(x=>url.pathname==='/js/services/'+x+'.js')||['/css/pages/lamina-layout.css','/css/pages/lamina-header.css','/js/sbl-themes.js'].includes(url.pathname);

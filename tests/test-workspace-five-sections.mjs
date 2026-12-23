@@ -57,3 +57,23 @@ test('Social preferences service uses the registered read path and drops stale a
  finish({ok:true,json:async()=>data});assert.equal(await stale,null);
  const wrong=service.loadSocial('league-2');assert.equal(await wrong,null);
 });
+
+
+test('Activity sharing is accessible from account settings, not a persistent workspace notice',async()=>{
+ assert.doesNotMatch(html,/id="presence(?:Notice|Sharing|Description)"/);
+ assert.match(js,/renderActivitySharing\(root\);\s*renderPaletteLibrary\(root\)/);
+ const start=js.indexOf('let presenceBusy=false'),end=js.indexOf(' function renderSettings(root)',start);
+ assert.ok(start>=0&&end>start);
+ const nodes=new Map(),prefs=new Map(),requests=[];
+ function node(){return {children:[],attributes:{},append(...children){this.children.push(...children);},setAttribute(k,v){this.attributes[k]=v;},set id(v){nodes.set(v,this);}};}
+ const ctx={s:{profile:{accountId:'a'},leagueId:'league',view:'settings'},store:{get:(k,v)=>prefs.get(k)??v,set:(k,v)=>prefs.set(k,v)},accountKey:k=>'a:'+k,$:id=>nodes.get(id),document:{visibilityState:'visible'},card:()=>({panel:node()}),el:()=>node(),btn:(text,click)=>Object.assign(node(),{textContent:text,click}),fetch:async(url,options)=>{requests.push(JSON.parse(options.body));return {ok:true};},setTimeout};
+ vm.runInNewContext(js.slice(start,end),ctx);
+ const root=node();ctx.renderActivitySharing(root);
+ const control=nodes.get('presenceSharing'),description=nodes.get('presenceDescription');
+ assert.equal(root.children.length,1);assert.equal(control.textContent,'Turn off');assert.equal(control.attributes['aria-pressed'],'true');assert.match(description.textContent,/retained for 90 days/);
+ await ctx.togglePresence();
+ assert.equal(control.textContent,'Turn on');assert.equal(control.attributes['aria-pressed'],'false');assert.equal(prefs.get('a:presence-sharing'),'off');assert.equal(requests.at(-1).action,'stop');assert.match(description.textContent,/No new usage samples/);
+ await ctx.togglePresence();await Promise.resolve();
+ assert.equal(control.textContent,'Turn off');assert.equal(requests.at(-1).action,'heartbeat');
+ nodes.clear();const revisit=node();ctx.renderActivitySharing(revisit);assert.equal(nodes.get('presenceSharing').textContent,'Turn off');
+});

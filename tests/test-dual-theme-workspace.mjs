@@ -12,8 +12,10 @@ test('dual-theme workspace JavaScript parses',()=>{
   const path=new URL('../public/js/pages/lamina-workspace.js',import.meta.url);
   execFileSync(process.execPath,['--check',path.pathname],{stdio:'pipe'});
 });
-test('every scripting id resolves in markup',()=>{
+test('every scripting id resolves in markup or in the activity settings renderer',()=>{
   const ids=new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]));
+  const activitySettings=js.slice(js.indexOf(' function renderActivitySharing(root)'),js.indexOf(' function renderSettings(root)'));
+  for(const m of activitySettings.matchAll(/\.id='([^']+)'/g))ids.add(m[1]);
   for(const m of js.matchAll(/\$\('([a-zA-Z][\w-]*)'\)/g)){
     assert.ok(ids.has(m[1]),'Missing DOM element '+m[1]);
   }
@@ -89,3 +91,4 @@ test('main navigation is centred and account lives outside My Team',()=>{assert.
  test('site admin navigation separates testing, registry, accounts, infrastructure and MVP setup',()=>{const nav=readFileSync(new URL('../public/js/services/lamina-admin-hub.js',import.meta.url),'utf8');for(const tab of ['parser-testing','parser-registry','accounts','infrastructure','mvp-setup'])assert.ok(nav.includes("['"+tab+"',"));assert.match(js,/navigation:window\.LaminaAdminHub\.navigation/);assert.match(js,/Previous versions and rollback/);assert.match(css,/\.admin-test-selects/);assert.match(js,/loadingFiles\|\|loadingArchive/);});
 
  test('parser testing is exclusive to Site Admin; league replay reprocessing is retained',()=>{assert.doesNotMatch(js,/renderReplayValidation|Replay Parser Lab|action:'validate-replay'/);assert.match(js,/function renderParserTestingHub/);assert.match(js,/function renderReplayReprocess/);});
+
