@@ -20,7 +20,7 @@ function legacy(data){
   record.append(n('strong','',s.games?fmt(s.wins)+'–'+fmt(s.losses):'—'),n('small','lc-muted',s.games?fmt(s.games)+' verified battles':s.partial?'Evidence unavailable':'No verified battles'));
   row.append(title,record);if(s.champion)title.append(n('span','lc-season-title-won','Champion'+(s.importedChampion?' · Admin-imported':'')));
   if(s.mvpAwards?.length)title.append(n('small','lc-muted','Season MVP'+(s.mvpAwards.length>1?' ×'+s.mvpAwards.length:'')+' · Admin-imported'));
-  if(s.importedHistory)title.append(n('small','lc-muted','Historical import'+(s.importedDraftPicks?' · '+s.importedDraftPicks+' draft picks':'')));
+  if(s.importedHistory)title.append(n('small','lc-muted','Historical import'+(s.importedDraftPicks?' · '+s.importedDraftPicks+' draft picks':'')+(s.rosterEntries?' · '+s.rosterEntries+' roster entries':'')));
   else if(s.partial)title.append(n('small','lc-muted','Partial record'));p.append(row);
  }
  root.append(p);return root;
@@ -28,24 +28,24 @@ function legacy(data){
 function pokedex(data,sprite){
  const root=n('div','lc-section'),t=data.totals;
  root.append(metrics([['Discovered forms',fmt(t.discovered)],['Drafted',fmt(t.drafted)],['Used',fmt(t.used)],['Defeated',fmt(t.defeated)]]));
- const p=section('Personal Pokédex','Competitive forms remain distinct. Defeated means an opposing Pokémon fainted in your verified battle, not necessarily a direct KO credited to yours.');
+ const p=section('Personal Pokédex','Historical roster records reveal forms without counting them as original draft picks or verified battle use. Defeated means an opposing Pokémon fainted in your verified battle, not necessarily a direct KO credited to yours.');
  const controls=n('div','lc-controls'),search=n('input'),filter=n('select'),sort=n('select');
- search.type='search';search.placeholder='Find a Pokémon';for(const [label,value] of [['All forms','all'],['Drafted','drafted'],['Used','used'],['Defeated','defeated']])option(filter,label,value);
- for(const [label,value] of [['Most used','used'],['Most drafted','drafted'],['Most defeated','defeated'],['Name A–Z','name']])option(sort,label,value);
+ search.type='search';search.placeholder='Find a Pokémon';for(const [label,value] of [['All forms','all'],['Drafted','drafted'],['Historical roster','rostered'],['Used','used'],['Defeated','defeated']])option(filter,label,value);
+ for(const [label,value] of [['Most used','used'],['Most drafted','drafted'],['Most rostered','rostered'],['Most defeated','defeated'],['Name A–Z','name']])option(sort,label,value);
  controls.append(control('Search',search),control('Collection',filter),control('Sort',sort));p.append(controls);
  const grid=n('div','lc-dex-grid'),nav=n('div','lc-pager'),prev=n('button','small-button','Previous'),next=n('button','small-button','Next'),counter=n('span','lc-muted');
  prev.type=next.type='button';nav.append(prev,counter,next);p.append(grid,nav);root.append(p);let page=0;
  function paint(){
   if(filter.value==='drafted')p.dataset.covenantAnchor='career-drafted';else delete p.dataset.covenantAnchor;
-  const q=search.value.trim().toLowerCase(),rows=data.pokemon.filter(m=>(filter.value==='all'||m[filter.value]>0)&&(!q||m.name.toLowerCase().includes(q)||m.formId.includes(q))).sort((a,b)=>sort.value==='name'?a.name.localeCompare(b.name):b[sort.value]-a[sort.value]||a.name.localeCompare(b.name));
+  const q=search.value.trim().toLowerCase(),rows=data.pokemon.filter(m=>(filter.value==='all'||m[filter.value]>0)&&(!q||m.name.toLowerCase().includes(q)||m.formId.includes(q))).sort((a,b)=>sort.value==='name'?a.name.localeCompare(b.name):(b[sort.value]||0)-(a[sort.value]||0)||a.name.localeCompare(b.name));
   const size=24,max=Math.max(0,Math.ceil(rows.length/size)-1);page=Math.min(page,max);grid.replaceChildren();
   for(const m of rows.slice(page*size,(page+1)*size)){
    const card=n('details','lc-mon'),summary=n('summary','lc-mon-summary'),portrait=n('div','lc-portrait');
    portrait.append(sprite(m.name));const title=n('strong','',m.name);summary.append(portrait,title);
    const stamps=n('div','lc-stamps');
-   for(const [label,value] of [['Drafted',m.drafted],['Used',m.used],['Defeated',m.defeated]]){const stamp=n('span',value?'lc-stamp is-earned':'lc-stamp',label);if(value)stamp.title=String(value);stamps.append(stamp);}
+   for(const [label,value] of [['Drafted',m.drafted],...(m.rostered?[['Rostered',m.rostered]]:[]),['Used',m.used],['Defeated',m.defeated]]){const stamp=n('span',value?'lc-stamp is-earned':'lc-stamp',label);if(value)stamp.title=String(value);stamps.append(stamp);}
    summary.append(stamps);const info=n('div','lc-mon-info');
-   for(const [label,value] of [['Draft picks',m.drafted],['Battles entered',m.used],['Opponent battles fainted',m.defeated],['Kills credited',m.kills],['Own faints',m.deaths]]){const line=n('div','lc-info-row');line.append(n('span','lc-muted',label),n('strong','',fmt(value)));info.append(line);}
+   for(const [label,value] of [['Draft picks',m.drafted],['Historical roster seasons',m.rostered||0],['Battles entered',m.used],['Opponent battles fainted',m.defeated],['Kills credited',m.kills],['Own faints',m.deaths]]){const line=n('div','lc-info-row');line.append(n('span','lc-muted',label),n('strong','',fmt(value)));info.append(line);}
    info.append(n('p','lc-muted',m.seasons.join(' · ')));card.append(summary,info);grid.append(card);
   }
   if(!rows.length)empty(grid,'No Pokémon match this collection yet.');
