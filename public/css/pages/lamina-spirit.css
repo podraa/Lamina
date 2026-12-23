@@ -511,7 +511,7 @@ body[data-spirit-variant] .site-footer{border-top:1px solid var(--cv-edition-edg
  --cv-art-wash:linear-gradient(0deg,#160a12e6 0%,#3b1429a0 38%,#54152f22 80%),linear-gradient(90deg,#230e20a0,#b94c7840 60%,#3a1028a0);--cv-art-wash-mobile:linear-gradient(0deg,#160a12ed,#3b1429ad 46%,#711b483a);
 }
 /* Crimson uses the original Verity landscape as a ruby monochrome duotone. */
-body[data-spirit-variant=crimson] .main-shell{background-color:#732b4e;background-blend-mode:normal,luminosity}
+body[data-spirit-variant=crimson] .main-shell{background-color:var(--cv-base);background-blend-mode:normal,luminosity}
 body[data-spirit-variant=crimson] .site-header .header-utilities button,body[data-spirit-variant=crimson] .site-header .league-switch select{background:#3d142d;color:#fff0f5;border-color:#c06b8a;box-shadow:inset 0 1px #e6a1bb38}
 body[data-spirit-variant=crimson] .site-header .header-utilities button:hover{background:#772443;color:#fff}
 body[data-spirit-variant=crimson] .site-header .page-navigation{border-radius:0;background:#290f20}
