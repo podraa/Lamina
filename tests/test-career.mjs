@@ -112,7 +112,7 @@ test('admin historical import: validation, preview, atomic replacement, scope an
   assert.equal((await careerHistoryAdmin(db,league,'u',{action:'clear',ref:saved.body.ref,revision:2,confirm:true})).body.saved,true);
   assert.ok(!(await loadCareer(db,'u','u@example.test',league)).body.pokemon.some(m=>m.name==='Charizard-Mega-Y'));
   sql.exec("UPDATE league_members SET status='removed' WHERE user_id='v'");
-  const partial={ref:'new',name:'Partial season',partial:true,rows:[records[0],{...records[0],coach:'unmatched',team:'Other team'},{...records[0],pokemon:'Unknown form'},records[3]]};
+  const partial={ref:'new',name:'Partial season',partial:true,rows:[records[0],{...records[0],coach:'unmatched',team:'Old renamed team',pokemon:'Bulbasaur'},{...records[0],pokemon:'Unknown form'},records[3]]};
   const preview=await careerHistoryAdmin(db,league,'u',{action:'preview',...partial});
   assert.equal(preview.body.valid,true,JSON.stringify(preview.body));assert.equal(preview.body.records.length,1);assert.equal(preview.body.pending.length,2);assert.equal(preview.body.skipped.length,1);
   assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...partial,token:preview.body.token,revision:0,confirm:true})).body.saved,true);
@@ -120,6 +120,26 @@ test('admin historical import: validation, preview, atomic replacement, scope an
   assert.equal(loaded.body.records.filter(x=>x.type==='pending').length,2);assert.ok(loaded.body.records.filter(x=>x.type==='pending').every(x=>!x.userId));
   assert.equal((await careerHistoryAdmin(db,league,'u')).body.seasons.find(s=>s.ref==='manual:partialseason').saved.recordCount,1);
   assert.equal((await loadCareer(db,'u','u@example.test',league)).body.pokemon.find(m=>m.name==='Charizard-Mega-Y').drafted,1);
+  // Resolve pending by stable account identity, not the historical franchise.
+  const receiptBefore=(await careerHistoryAdmin(db,league,'u')).body.receipt.seasons.find(s=>s.ref==='manual:partialseason');
+  assert.deepEqual([receiptBefore.saved,receiptBefore.career,receiptBefore.pending],[1,1,2]);
+  run('INSERT INTO admin_logs(action_type,message,metadata,league_id) VALUES (?,?,?,?)','showdown_alias_remove','Previous name',JSON.stringify({username:'unmatched',userId:'u'}),league);
+  const pending=(await careerHistoryAdmin(db,league,'u',{action:'pending-list'})).body;
+  assert.equal(pending.coaches[0].from,'unmatched');assert.deepEqual(pending.coaches[0].suggested,['u']);assert.equal(pending.forms[0].from,'Unknown form');
+  const resolution={ref:'manual:partialseason',revision:loaded.body.revision,coaches:[{from:'unmatched',to:'u'}],forms:[{from:'Unknown form',to:'Pikachu'}]};
+  const rp=await careerHistoryAdmin(db,league,'u',{action:'resolve-preview',...resolution});
+  assert.equal(rp.status,200);assert.equal(rp.body.added.length,2);assert.equal(rp.body.remaining,0);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'resolve-save',...resolution,confirm:true,token:'forged'})).status,409);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'resolve-save',...resolution,confirm:true,token:rp.body.token})).body.saved,true);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'resolve-save',...resolution,confirm:true,token:rp.body.token})).status,409);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'remember-coaches',coaches:resolution.coaches,confirm:true})).body.added,1);
+  const receiptAfter=(await careerHistoryAdmin(db,league,'u')).body.receipt.seasons.find(s=>s.ref==='manual:partialseason');
+  assert.deepEqual([receiptAfter.saved,receiptAfter.career,receiptAfter.pending],[3,3,0]);
+  const resolvedCareer=(await loadCareer(db,'u','u@example.test',league)).body;
+  assert.equal(resolvedCareer.history.find(s=>s.name==='Partial season').draftPicks,3);
+  assert.ok(resolvedCareer.pokemon.some(m=>m.name==='Charizard-Mega-Y'&&m.drafted));
+  const aliasPreview=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'new',name:'Another season',partial:true,rows:[{...records[0],coach:'Un-Matched',team:'Totally different team'}]});
+  assert.equal(aliasPreview.body.records[0].userId,'u');assert.equal(aliasPreview.body.pending.length,0);
   const officialPartial=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s1',partial:true,rows:records.filter(x=>x.coach!=='Rival')});
   assert.equal(officialPartial.body.valid,true);assert.ok(officialPartial.body.records.every(x=>!['draft','champion'].includes(x.type)));
   sql.exec("UPDATE league_members SET status='removed' WHERE user_id='u'");

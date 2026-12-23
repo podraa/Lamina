@@ -1,5 +1,6 @@
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
 import {formId} from './lamina-replay-facts.mjs';
+import {importedHistory,mergeImportedCareer} from './lamina-career.mjs';
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const clean=(value,max=160)=>typeof value==='string'&&value.trim().length>0&&value.trim().length<=max?value.trim():null;
 const key=x=>String(x??'').trim().toLowerCase();
@@ -27,22 +28,42 @@ async function seasonDirectory(db,league){
  for(const x of saved.filter(s=>s.ref.startsWith('manual:')))entries.push({...x,source:'Imported history',saved:x});
  return {seasons,entries,saved};
 }
+const coachKey=x=>key(x).replace(/[^a-z0-9]/g,'');
+const historicalAliasAction='career_history_coach_aliases';
 async function memberDirectory(db,league){
- const [members,aliases,catalog]=await db.batch([
+ const [members,aliases,catalog,legacy,history]=await db.batch([
   db.prepare("SELECT m.user_id AS id,p.username,m.status FROM league_members m LEFT JOIN profiles p ON p.id=m.user_id WHERE m.league_id=? AND m.status IN ('active','removed') ORDER BY m.user_id LIMIT ?").bind(league,limits.members+1),
   db.prepare("SELECT user_id AS id,showdown_username AS name FROM showdown_account_aliases WHERE league_id=? ORDER BY id LIMIT ?").bind(league,limits.aliases+1),
-  db.prepare("SELECT DISTINCT pokemon_id AS id,name FROM pokemon_catalog ORDER BY id,name LIMIT ?").bind(limits.catalog+1)
+  db.prepare("SELECT DISTINCT pokemon_id AS id,name FROM pokemon_catalog ORDER BY id,name LIMIT ?").bind(limits.catalog+1),
+  db.prepare("SELECT DISTINCT account_user_id AS id,showdown_username AS name FROM sbl_legacy_username_mappings WHERE league_id=? AND status='approved' AND account_user_id IS NOT NULL LIMIT ?").bind(league,limits.aliases+1),
+  db.prepare("SELECT action_type AS action,metadata FROM admin_logs WHERE league_id=? AND action_type IN ('career_history_coach_aliases','showdown_alias_add','showdown_alias_remove') ORDER BY id DESC LIMIT ?").bind(league,limits.aliases+1)
  ]);
- if(rows(members).length>limits.members||rows(aliases).length>limits.aliases||rows(catalog).length>limits.catalog)throw Error('Directory exceeds safe import limit');
- const all=rows(members).map(m=>({...m,aliases:rows(aliases).filter(a=>a.id===m.id).map(a=>a.name)}));
- return {members:all.map(m=>({id:m.id,name:m.username||m.aliases[0]||m.id,aliases:m.aliases,status:m.status})),catalog:rows(catalog)};
+ if(rows(members).length>limits.members||rows(aliases).length>limits.aliases||rows(catalog).length>limits.catalog||rows(legacy).length>limits.aliases||rows(history).length>limits.aliases)throw Error('Directory exceeds safe import limit');
+ const approved=[],hints=[];
+ for(const event of rows(history)){
+  const meta=parse(event.metadata);
+  const entries=event.action==='showdown_alias_remove'?[meta]:meta?.aliases;
+  if(!Array.isArray(entries))continue;
+  for(const e of entries){if(!clean(e?.username)||!clean(e?.userId))continue;(event.action===historicalAliasAction?approved:hints).push({id:e.userId,name:e.username});}
+ }
+ const verified=[...rows(aliases),...rows(legacy),...approved];
+ const all=rows(members).map(m=>({...m,aliases:[...new Set(verified.filter(a=>a.id===m.id).map(a=>a.name))],previousNames:[...new Set(hints.filter(a=>a.id===m.id).map(a=>a.name))]}));
+ return {members:all.map(m=>({id:m.id,name:m.username||m.aliases[0]||m.id,aliases:m.aliases,previousNames:m.previousNames,status:m.status})),catalog:rows(catalog)};
 }
-export function validateHistoryRows(input,members,catalog,{partial=false}={}){
+function coachMatches(coach,members){
+ const exact=members.find(m=>m.id===coach);if(exact)return [exact];
+ const k=coachKey(coach);if(!k)return [];
+ return members.filter(m=>[m.name,...m.aliases].some(x=>coachKey(x)===k));
+}
+function uniqueForm(pokemon,catalog){
+ const matches=new Map(catalog.filter(p=>formId(p.name)===formId(pokemon)).map(p=>[p.id,p]));
+ return matches.size===1?[...matches.values()][0]:null;
+}
+export function validateHistoryRows(input,members,catalog,{partial=false,prior=[]}={}){
  const errors=[],records=[],pending=[],skipped=[],seen=new Set(),teamOwners=new Map(),coachTeams=new Map();let champion=false;
  if(!Array.isArray(input)||input.length<1||input.length>limits.rows)return {records,errors:['Provide between 1 and '+limits.rows+' rows.'],pending,skipped};
- const names=new Map(),showdownNames=new Map();
- for(const m of members)for(const alias of m.aliases||[]){const k=key(alias).replace(/[^a-z0-9]/g,'');if(!k)continue;if(!showdownNames.has(k))showdownNames.set(k,new Set());showdownNames.get(k).add(m.id);}
- for(const m of members)for(const x of [m.id,m.name,...m.aliases]){const k=key(x);if(!k)continue;if(!names.has(k))names.set(k,new Set());names.get(k).add(m.id);}
+ const identityOf=(type,id,team,mon)=>JSON.stringify(partial?[type,id,mon?.id||null]:[type,id,key(team),mon?.id||null]);
+ for(const rec of prior){seen.add(identityOf(rec.type,rec.userId,rec.team,rec.pokemon));if(rec.type==='champion')champion=true;}
  const mons=new Map();
  for(const p of catalog){const k=formId(p.name);if(!mons.has(k))mons.set(k,new Map());mons.get(k).set(p.id,p.name);}
  for(let i=0;i<input.length;i++){
@@ -54,7 +75,7 @@ export function validateHistoryRows(input,members,catalog,{partial=false}={}){
   if(['draft','roster'].includes(type)&&!pokemon){fail('A Pokémon is required for each draft pick or historical roster entry.');continue;}
   if(type==='champion'&&x.pokemon){fail('The champion row must not include a Pokémon.');continue;}
   if(x.pokemon&&!pokemon){fail('Invalid Pokémon name.');continue;}
-  const exact=members.find(m=>m.id===coach),matches=names.get(key(coach))||showdownNames.get(key(coach).replace(/[^a-z0-9]/g,'')),id=exact?.id||(matches?.size===1?[...matches][0]:null);
+  const matches=coachMatches(coach,members),id=matches.length===1?matches[0].id:null;
   if(!id){defer('Coach not found or ambiguous. Use the member ID shown in the directory.');continue;}
   const member=members.find(m=>m.id===id);
   if(partial&&member.status==='removed'){defer('Departed coach; excluded from personal career import.',true);continue;}
@@ -63,11 +84,11 @@ export function validateHistoryRows(input,members,catalog,{partial=false}={}){
   // A coach can have several historical franchises, but a team cannot be
   // assigned to different coaches in this import. Avoid guessed co-ownership.
   const owner=teamOwners.get(key(team));
-  if(owner&&owner!==id){fail('Historical team is assigned to different coaches.');continue;}
+  if(!partial&&owner&&owner!==id){fail('Historical team is assigned to different coaches.');continue;}
   const coachTeam=coachTeams.get(id);
-  if(coachTeam&&key(coachTeam)!==key(team)){fail('Use one historical team per coach in this season.');continue;}
+  if(!partial&&coachTeam&&key(coachTeam)!==key(team)){fail('Use one historical team per coach in this season.');continue;}
   if(type==='champion'&&champion){fail('Only one season champion is supported.');continue;}
-  const identity=JSON.stringify([type,id,key(team),mon?.id||null]);
+  const identity=identityOf(type,id,team,mon);
   if(seen.has(identity)){fail('Duplicate record.');continue;}
   if(type==='champion')champion=true;
   teamOwners.set(key(team),id);coachTeams.set(id,team);seen.add(identity);
@@ -99,6 +120,68 @@ function resolveSeason(directory,ref,name){
  return {ref,name:entry.name,revision:entry.saved?.revision||0};
 }
 async function getImport(db,league,ref){return await db.prepare("SELECT season_ref AS ref,season_name AS name,records,revision FROM lamina_career_history_imports WHERE league_id=? AND season_ref=?").bind(league,ref).first();}
+function parseMapping(input,members,catalog){
+ const coaches=new Map(),forms=new Map();
+ if(!Array.isArray(input.coaches)||!Array.isArray(input.forms)||input.coaches.length>500||input.forms.length>500)return null;
+ for(const e of input.coaches){
+  const old=clean(e?.from),id=clean(e?.to),k=coachKey(old),member=members.find(m=>m.id===id&&m.status==='active');
+  if(!old||!member||!k||coaches.has(k))return null;
+  coaches.set(k,{from:old,to:id});
+ }
+ for(const e of input.forms){
+  const from=clean(e?.from,120),to=clean(e?.to,120),match=to&&uniqueForm(to,catalog);
+  if(!from||!match||forms.has(key(from)))return null;
+  forms.set(key(from),match.name);
+ }
+ return {coaches,forms};
+}
+export function resolvePendingRows(stored,members,catalog,mapping,officialFlags={}){
+ const next=[],verified=stored.filter(x=>x?.type!=='pending'),added=[],excluded=[];
+ for(const rec of stored){
+  if(rec?.type!=='pending'){next.push(rec);continue;}
+  const original=rec.original||{},coach=mapping.coaches.get(coachKey(original.coach)),pokemon=mapping.forms.get(key(original.pokemon));
+  const row={...original,coach:coach?.to||original.coach,pokemon:pokemon||original.pokemon};
+  if((row.type==='draft'&&officialFlags.draft)||(row.type==='champion'&&officialFlags.champion)){excluded.push({original:row,reason:'Official history is already recorded.'});continue;}
+  const v=validateHistoryRows([row],members,catalog,{partial:true,prior:[...verified,...added]});
+  if(v.records.length){added.push(v.records[0]);next.push(v.records[0]);}
+  else if(v.skipped.length)excluded.push(...v.skipped);
+  else next.push({type:'pending',original:row,reason:v.pending[0]?.reason||(v.errors[0]||rec.reason).replace(/^Row \d+: /,'')});
+ }
+ return {stored:next,added,excluded,remaining:next.filter(x=>x?.type==='pending').length,changed:JSON.stringify(next)!==JSON.stringify(stored)};
+}
+async function historyReceipt(db,league,directory,members){
+ const eligible=await importedHistory(db,league,null),byRef=new Map(eligible.map(x=>[x.ref,x])),active=new Map(members.filter(m=>m.status==='active').map(m=>[m.id,m]));
+ const seasons=[],coaches=new Map();
+ for(const item of directory.saved){
+  const permitted=byRef.get(item.ref),e={ref:item.ref,name:item.name,saved:item.recordCount,pending:item.pendingCount||0,career:0,draft:0,mvp:0,champion:0,roster:0,updatedAt:item.updatedAt};
+  if(permitted){
+   const records=parse(permitted.records)||[],ids=new Set(records.map(x=>x.userId).filter(id=>active.has(id)));
+   for(const id of ids){
+    const projections=[];mergeImportedCareer(projections,[permitted],id);const p=projections[0];if(!p)continue;
+    const d=p.importedDraftPicks||0,roster=(p.rostered||[]).length,mvp=(p.mvpAwards||[]).length,champion=p.importedChampion?1:0,count=d+roster+mvp+champion;
+    e.draft+=d;e.roster+=roster;e.mvp+=mvp;e.champion+=champion;e.career+=count;
+    const coach=coaches.get(id)||{id,name:active.get(id).name,draft:0,roster:0,mvp:0,champion:0,seasons:0};coach.draft+=d;coach.roster+=roster;coach.mvp+=mvp;coach.champion+=champion;coach.seasons++;coaches.set(id,coach);
+   }
+  }
+  seasons.push(e);
+ }
+ return {seasons,coaches:[...coaches.values()].sort((a,b)=>a.name.localeCompare(b.name))};
+}
+async function pendingDirectory(db,league,directory,members,catalog){
+ const seasons=[],coaches=new Map(),forms=new Map();
+ const entries=directory.entries.filter(s=>s.saved?.pendingCount>0);
+ for(const item of entries){
+  const found=await getImport(db,league,item.ref),records=parse(found?.records)||[],pending=records.filter(x=>x?.type==='pending');
+  if(!pending.length)continue;
+  seasons.push({ref:item.ref,name:item.name,revision:found.revision,count:pending.length});
+  for(const rec of pending){
+   const row=rec.original,coach=clean(row?.coach),pokemon=clean(row?.pokemon,120);if(!coach)continue;
+   if(coachMatches(coach,members).length!==1){const k=coachKey(coach),g=coaches.get(k)||{from:coach,count:0,seasons:[],teams:[],suggested:[]};g.count++;if(!g.seasons.includes(item.name))g.seasons.push(item.name);if(row.team&&!g.teams.includes(row.team))g.teams.push(row.team);g.suggested=members.filter(m=>m.status==='active'&&m.previousNames?.some(x=>coachKey(x)===k)).map(m=>m.id);coaches.set(k,g);}
+   if(pokemon&&!uniqueForm(pokemon,catalog)){const k=key(pokemon),g=forms.get(k)||{from:pokemon,count:0};g.count++;forms.set(k,g);}
+  }
+ }
+ return {seasons,coaches:[...coaches.values()].sort((a,b)=>b.count-a.count||a.from.localeCompare(b.from)),forms:[...forms.values()].sort((a,b)=>b.count-a.count||a.from.localeCompare(b.from)),catalog:[...new Set(catalog.map(p=>p.name))].sort((a,b)=>a.localeCompare(b))};
+}
 export async function careerHistoryAdmin(db,league,actor,input=null){
  if(!await admin(db,league,actor))return r(404,{error:'League administration not available'});
  const directory=await seasonDirectory(db,league);
@@ -115,7 +198,32 @@ export async function careerHistoryAdmin(db,league,actor,input=null){
   return r(200,{records:found?parse(found.records):[],revision:found?.revision||0,official:await official(db,league,entry.ref)});
  }
  const {members,catalog}=await memberDirectory(db,league);
- if(!input){const l=await db.prepare('SELECT name FROM leagues WHERE id=?').bind(league).first();return r(200,{ready:true,leagueId:league,leagueName:l?.name||'',seasons:directory.entries,members});}
+ if(!input){const l=await db.prepare('SELECT name FROM leagues WHERE id=?').bind(league).first();return r(200,{ready:true,leagueId:league,leagueName:l?.name||'',seasons:directory.entries,members,receipt:await historyReceipt(db,league,directory,members)});}
+ if(input.action==='pending-list')return r(200,await pendingDirectory(db,league,directory,members,catalog));
+ if(input.action==='remember-coaches'){
+  if(input.confirm!==true)return r(400,{error:'Confirm historical coach aliases first.'});
+  const mapping=parseMapping({...input,forms:[]},members,catalog);if(!mapping)return r(400,{error:'A coach mapping conflicts with another account or the account is no longer active.'});
+  const selected=[...mapping.coaches.values()],conflicts=selected.filter(e=>coachMatches(e.from,members).some(m=>m.id!==e.to));
+  const aliases=selected.filter(e=>coachMatches(e.from,members).length===0).map(e=>({username:e.from,userId:e.to}));
+  if(!aliases.length)return r(200,{saved:true,added:0,conflicts:conflicts.map(e=>e.from)});
+  const q=await db.prepare("INSERT INTO admin_logs(admin_id,action_type,message,metadata,league_id) SELECT ?,?,'Historical coach names confirmed',?,? WHERE "+adminGuard).bind(actor,historicalAliasAction,JSON.stringify({aliases}),league,league,actor).run();
+  return q.meta?.changes===1?r(200,{saved:true,added:aliases.length,conflicts:conflicts.map(e=>e.from)}):r(409,{error:'Permission changed. Refresh.'});
+ }
+ if(['resolve-preview','resolve-save'].includes(input.action)){
+  const season=resolveSeason(directory,input.ref,input.name);if(season.error||!season.revision)return r(400,{error:season.error||'Select saved historical records.'});
+  const old=await getImport(db,league,season.ref);if(!old||old.revision!==input.revision)return r(409,{error:'Saved history changed. Refresh pending records.'});
+  const mapping=parseMapping(input,members,catalog);if(!mapping)return r(400,{error:'A coach or Pokémon mapping is invalid or ambiguous.'});
+  const oldRows=parse(old.records);if(!Array.isArray(oldRows)||oldRows.length>limits.rows)return r(400,{error:'Saved history requires review.'});
+  const outcome=resolvePendingRows(oldRows,members,catalog,mapping,await official(db,league,season.ref));
+  const token=await hash({league,actor,season,records:outcome.stored,excluded:outcome.excluded});
+  const summary={ref:season.ref,name:season.name,revision:season.revision,added:outcome.added,remaining:outcome.remaining,excluded:outcome.excluded.length,changed:outcome.changed,token};
+  if(input.action==='resolve-preview')return r(200,summary);
+  if(input.confirm!==true||input.token!==token)return r(409,{error:'Resolution changed. Preview again.'});
+  if(!outcome.changed)return r(200,{saved:true,...summary});
+  const guard=season.ref.startsWith('season:')?" AND EXISTS(SELECT 1 FROM league_seasons s WHERE s.id=? AND s.league_id=? AND s.status NOT IN ('active','draft'))":season.ref.startsWith('legacy:')?" AND EXISTS(SELECT 1 FROM sbl_legacy_seasons s WHERE s.id=? AND s.league_id=? AND s.status NOT IN ('active','draft'))":"";
+  const q=await db.prepare("UPDATE lamina_career_history_imports SET records=?,revision=revision+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE league_id=? AND season_ref=? AND revision=? AND "+adminGuard+guard).bind(JSON.stringify(outcome.stored),actor,league,season.ref,season.revision,league,actor,...(guard?[season.ref.split(':')[1],league]:[])).run();
+  return q.meta?.changes===1?r(200,{saved:true,...summary}):r(409,{error:'Saved history changed. Preview again.'});
+ }
  if(!['preview','save'].includes(input.action))return r(400,{error:'Invalid import action'});
  const season=resolveSeason(directory,input.ref,input.name);
  if(season.error)return r(400,{error:season.error});
