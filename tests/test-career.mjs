@@ -142,6 +142,13 @@ test('admin historical import: validation, preview, atomic replacement, scope an
   assert.equal(aliasPreview.body.records[0].userId,'u');assert.equal(aliasPreview.body.pending.length,0);
   const officialPartial=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s1',partial:true,rows:records.filter(x=>x.coach!=='Rival')});
   assert.equal(officialPartial.body.valid,true);assert.ok(officialPartial.body.records.every(x=>!['draft','champion'].includes(x.type)));
+  const hall={ref:'manual:partialseason',honorsOnly:true,rows:[{type:'champion',coach:'u',team:'Unrecorded franchise (Test Coach)',pokemon:''},{type:'mvp',coach:'u',team:'Unrecorded franchise (Test Coach)',pokemon:'Pikachu'}]};
+  const hp=await careerHistoryAdmin(db,league,'u',{action:'preview',...hall});assert.equal(hp.body.valid,true,JSON.stringify(hp.body));assert.equal(hp.body.records.length,2);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...hall,token:hp.body.token,revision:hp.body.season.revision,confirm:true})).body.saved,true);
+  const newHistory=(await careerHistoryAdmin(db,league,'u',{action:'load',ref:hall.ref})).body.records;assert.equal(newHistory.filter(r=>r.type==='draft').length,3);assert.equal(newHistory.filter(r=>r.type==='champion').length,1);assert.equal(newHistory.filter(r=>r.type==='mvp').length,1);
+  const again=await careerHistoryAdmin(db,league,'u',{action:'preview',...hall});assert.equal(again.body.valid,true);assert.equal(again.body.records.length,0);assert.equal(again.body.skipped.length,2);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'save',...hall,token:again.body.token,revision:again.body.season.revision,confirm:true})).body.unchanged,true);
+  assert.equal((await careerHistoryAdmin(db,league,'u',{action:'preview',...hall,rows:[records[0]]})).status,400);
   sql.exec("UPDATE league_members SET status='removed' WHERE user_id='u'");
   assert.equal((await careerHistoryAdmin(db,league,'u')).status,404);
  }finally{sql.close();}

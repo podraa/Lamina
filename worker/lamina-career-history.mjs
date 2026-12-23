@@ -206,7 +206,12 @@ export async function careerHistoryAdmin(db,league,actor,input=null){
  if(!['preview','save'].includes(input.action))return r(400,{error:'Invalid import action'});
  const season=resolveSeason(directory,input.ref,input.name);
  if(season.error)return r(400,{error:season.error});
- const partial=input.partial===true;
+ const honorsOnly=input.honorsOnly===true;
+ if(honorsOnly&&(!Array.isArray(input.rows)||input.rows.some(x=>!['champion','mvp'].includes(key(x?.type)))))return r(400,{error:'Hall of Fame backfill accepts only champion and MVP records.'});
+ const partial=honorsOnly||input.partial===true;
+ const old=honorsOnly&&season.revision?await getImport(db,league,season.ref):null;
+ const prior=old?parse(old.records):[];
+ if(honorsOnly&&(!Array.isArray(prior)||prior.length>limits.rows||season.revision&&old?.revision!==season.revision))return r(409,{error:'Saved history changed or requires review.'});
  const existing=await official(db,league,season.ref);
  const {records,errors,pending,skipped}=validateHistoryRows(input.rows,members,catalog,{partial});
  const officialReason=type=>type==='draft'&&existing.draft?'Official draft picks already exist for this season.':type==='champion'&&existing.champion?'An official frozen champion already exists.':null;
@@ -220,11 +225,38 @@ export async function careerHistoryAdmin(db,league,actor,input=null){
  if(errors.length)return r(200,{valid:false,errors,records:[],pending,skipped});
  // Pending evidence stays in the admin-only history document without a userId.
  // Career and trophy projections only read verified record types/owner IDs.
- const stored=[...records,...pending.map(x=>({type:'pending',original:x.original,reason:x.reason}))];
- if(!stored.length)return r(200,{valid:false,errors:['No verified or pending records to save.'],records:[],pending,skipped});
- const token=await hash({league,actor,season,stored,skipped});
+ let preserved=prior;
+ if(honorsOnly){
+  const original=r=>({type:r.type,coach:r.coach,team:r.team,pokemon:r.pokemon?.name||''});
+  const same=(a,b)=>a.type===b.type&&a.userId===b.userId&&(a.pokemon?.id||null)===(b.pokemon?.id||null);
+  for(let i=records.length-1;i>=0;i--){
+   const rec=records[i],duplicate=prior.some(x=>same(x,rec)),champion=rec.type==='champion'&&prior.some(x=>x.type==='champion');
+   if(duplicate||champion){skipped.push({original:original(rec),reason:duplicate?'Award already recorded.':'A different verified champion is already recorded. Review separately.'});records.splice(i,1);continue;}
+   if(/^Unrecorded franchise/i.test(rec.team)){
+    const known=[...new Set(prior.filter(x=>x.userId===rec.userId&&x.team&&!/^Unrecorded franchise/i.test(x.team)).map(x=>x.team))];
+    if(known.length===1)rec.team=known[0];
+   }
+  }
+  const pendingKey=row=>JSON.stringify([key(row.type),coachKey(row.coach),formId(row.pokemon||'')]);
+  const verified=[...prior.filter(x=>x.type!=='pending'),...records];
+  preserved=prior.filter(x=>{
+   if(x.type!=='pending'||!['champion','mvp'].includes(x.original?.type))return true;
+   const ids=coachMatches(x.original.coach,members);
+   return !(ids.length===1&&verified.some(v=>v.type===x.original.type&&v.userId===ids[0].id&&(v.pokemon?.id||'')===formId(x.original.pokemon||'')));
+  });
+  const pendingSeen=new Set(preserved.filter(x=>x.type==='pending').map(x=>pendingKey(x.original)));
+  for(let i=pending.length-1;i>=0;i--){
+   const p=pending[i],k=pendingKey(p.original),champion=p.original.type==='champion'&&verified.some(v=>v.type==='champion');
+   if(pendingSeen.has(k)||champion){skipped.push({...p,reason:champion?'A verified champion is already recorded.':'Already pending review.'});pending.splice(i,1);}else pendingSeen.add(k);
+  }
+ }
+ const stored=[...(honorsOnly?preserved:[]),...records,...pending.map(x=>({type:'pending',original:x.original,reason:x.reason}))];
+ if(stored.length>limits.rows)return r(200,{valid:false,errors:['Combined history exceeds '+limits.rows+' records.'],records:[],pending,skipped});
+ if(!stored.length&&!honorsOnly)return r(200,{valid:false,errors:['No verified or pending records to save.'],records:[],pending,skipped});
+ const token=await hash({league,actor,season,stored,skipped,honorsOnly});
  if(input.action==='preview')return r(200,{valid:true,errors:[],season,records,pending,skipped,token});
  if(input.confirm!==true||input.token!==token||input.revision!==season.revision)return r(409,{error:'The import or directory changed. Preview the records again.'});
+ if(honorsOnly&&JSON.stringify(stored)===JSON.stringify(prior))return r(200,{saved:true,ref:season.ref,unchanged:true});
  // One atomic upsert, guarded against role removal, season changes and
  // concurrent editors. Never changes official drafts, standings or awards.
  const existsGuard=season.ref.startsWith('season:')?" AND EXISTS (SELECT 1 FROM league_seasons s WHERE s.id=? AND s.league_id=? AND s.status NOT IN ('active','draft'))":season.ref.startsWith('legacy:')?" AND EXISTS (SELECT 1 FROM sbl_legacy_seasons s WHERE s.id=? AND s.league_id=? AND s.status NOT IN ('active','draft'))":"";

@@ -35,7 +35,9 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
  name.maxLength=100;name.placeholder='e.g. Season 2';csv.rows=10;csv.placeholder='type,coach,team,pokemon\nroster,coach-name,Historical team,Pikachu\nchampion,coach-name,Historical team,\nmvp,coach-name,Historical team,Pikachu';
  file.type='file';file.multiple=true;file.accept='.xlsx,.xls,.csv,.tsv,.json';const nameField=field('Historical season name',name);
  const directory=n('details','ch-directory');directory.append(n('summary','','Coach directory'));const search=n('input');search.type='search';search.placeholder='Find a coach';search.setAttribute('aria-label','Search coach directory');const people=n('div','ch-people');directory.append(search,people);
- const official=n('p','ch-note');const fields=n('div','ch-fields');fields.append(field('Season',season),nameField,official,field('Upload season workbooks, import pack or CSV',file),field('Historical records',csv));
+ const official=n('p','ch-note'),honorsOnly=n('input');honorsOnly.type='checkbox';
+ const honorMode=n('label','ch-note ch-honors-mode');honorMode.append(honorsOnly,n('span','',' Hall of Fame only (add missing awards, preserve saved history)'));
+ const fields=n('div','ch-fields');fields.append(field('Season',season),nameField,official,honorMode,field('Upload season workbooks, import pack or CSV',file),field('Historical records',csv));
  const download=button('Download CSV template',()=>{const a=n('a');a.href=URL.createObjectURL(new Blob(['type,coach,team,pokemon\n'],{type:'text/csv;charset=utf-8'}));a.download='lamina-career-history-template.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);});
  const batchSelect=n('select'),batchField=field('Workbook season',batchSelect),batchNotes=n('div','ch-note'),batchReview=n('div','ch-review');
  const previewAllBtn=button('Preview all seasons',()=>void previewAll()),saveAllBtn=button('Save verified seasons',()=>void saveAll(),'primary-action');
@@ -58,7 +60,7 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
  save.disabled=true;clear.disabled=true;content.hidden=true;
  const active=()=>valid()&&root.isConnected;
  function paintPeople(){people.replaceChildren();const q=search.value.trim().toLowerCase();for(const m of (data?.members||[]).filter(m=>[m.name,m.id,...m.aliases,...(m.previousNames||[])].some(x=>String(x).toLowerCase().includes(q)))){const row=n('div','ch-person'),copy=n('div');copy.append(n('strong','',m.name),n('small','ch-note',[...m.aliases,...(m.previousNames||[]).map(x=>x+' (former alias)'), m.status==='removed'?'Former member':'Active member'].join(' · ')),n('code','',m.id));row.append(copy,button('Copy ID',async()=>{try{await navigator.clipboard.writeText(m.id);status.textContent='Member ID copied.';}catch{status.textContent='Select and copy the ID shown in the directory.';}}));people.append(row);}if(!people.children.length)people.append(n('p','ch-note','No matching members.'));}
- function disabled(value){busy=value;if(!value)meter.hidden=true;for(const x of [season,name,csv,file,previewBtn,batchSelect,archiveBtn,previewAllBtn,resolveBtn,resolvePreviewBtn,closeResolverBtn,...groupArea.querySelectorAll('select,input')])x.disabled=value;save.disabled=value||!preview;saveAllBtn.disabled=value||!batchPreview?.length;resolveSaveBtn.disabled=value||!resolution?.work?.length;clear.disabled=value||!data?.seasons.find(s=>s.ref===season.value)?.saved;}
+ function disabled(value){busy=value;if(!value)meter.hidden=true;for(const x of [season,name,csv,file,honorsOnly,previewBtn,batchSelect,archiveBtn,previewAllBtn,resolveBtn,resolvePreviewBtn,closeResolverBtn,...groupArea.querySelectorAll('select,input')])x.disabled=value;save.disabled=value||!preview;saveAllBtn.disabled=value||!batchPreview?.length;resolveSaveBtn.disabled=value||!resolution?.work?.length;clear.disabled=value||!data?.seasons.find(s=>s.ref===season.value)?.saved;}
  function paintReceipt(){
   receipt.replaceChildren();const entries=data?.receipt?.seasons||[],coaches=data?.receipt?.coaches||[],sum=k=>entries.reduce((n,e)=>n+(Number(e[k])||0),0);
   const saved=sum('saved'),visible=sum('career'),pending=sum('pending');resolveBtn.hidden=!pending;
@@ -198,7 +200,7 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
   }catch(e){if(active()&&g===generation)status.textContent=e.message;}
   finally{if(active()&&g===generation)disabled(false);}
  }
- function payload(){return {ref:season.value,name:name.value,rows:parseCSV(csv.value),partial:true};}
+ function payload(){return {ref:season.value,name:name.value,rows:parseCSV(csv.value),partial:true,honorsOnly:honorsOnly.checked===true};}
  async function inspect(){
   if(busy||!active())return;invalidate();let p;try{p=payload();}catch(e){status.textContent=e.message;return;}
   disabled(true);progress('Validating coach identities and forms…');
@@ -219,7 +221,7 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
  }
  async function commit(){
   if(busy||!preview||!active())return;
-  if(!confirm(preview.revision?'Replace the saved historical import with this preview? Unmatched rows remain separately pending.':'Save verified records and keep unmatched rows pending?'))return;
+  if(!confirm(preview.honorsOnly?'Add missing Hall of Fame awards? All saved drafts, rosters and existing awards remain unchanged.':preview.revision?'Replace the saved historical import with this preview? Unmatched rows remain separately pending.':'Save verified records and keep unmatched rows pending?'))return;
   const p=preview;disabled(true);progress('Saving and verifying historical records…');try{const x=await post({action:'save',...p,confirm:true});if(!x.saved)throw Error('Save was not verified.');if(active()){onSaved();resetBatchPreview();await loadPage(x.ref);status.textContent='Historical careers updated. Unmatched rows remain pending; departed coaches were excluded.';}}
   catch(e){if(active()){invalidate();status.textContent=e.message;}}
   finally{if(active())disabled(false);}
@@ -258,10 +260,11 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
     if(!active())return;progress('Validating '+e.name+' ('+(i+1)+' of '+batch.length+')…',i,batch.length);const line=n('div','ch-record');line.append(n('strong','',e.name));batchReview.append(line);
     try{
      if(!e.rows.length)throw Error('No career records in the source.');
-     const p={...target(e),rows:e.rows,partial:true};const x=await post({action:'preview',...p});
+     const p={...target(e),rows:e.rows,partial:true,honorsOnly:honorsOnly.checked===true||e.honorsOnly===true};const x=await post({action:'preview',...p});
      if(!x.valid)throw Error((x.errors||['Preview unavailable']).slice(0,3).join(' '));
      ready.push({...p,token:x.token,revision:x.season.revision});verified+=x.records.length;pending+=x.pending?.length||0;excluded+=x.skipped?.length||0;
-     line.append(n('span','',x.records.length+' verified · '+(x.pending?.length||0)+' pending · '+(x.skipped?.length||0)+' excluded'));
+     line.append(n('span','',x.records.length+(p.honorsOnly?' new awards':' verified')+' · '+(x.pending?.length||0)+' pending · '+(x.skipped?.length||0)+' excluded'));
+     if(p.honorsOnly&&x.records.length){const detail=n('details','ch-directory');detail.append(n('summary','','Review missing awards'));for(const a of x.records)detail.append(n('p','ch-note',(a.type==='champion'?'Champion: ':'MVP: ')+a.coach+(a.pokemon?' · '+a.pokemon.name:'')));batchReview.append(detail);}
      if(x.pending?.length||x.skipped?.length){const details=n('details','ch-directory');details.append(n('summary','','Review excluded or unresolved records'));const list=n('ul','ch-errors');for(const q of [...(x.pending||[]),...(x.skipped||[])])list.append(n('li','',q.original.coach+' · '+(q.original.pokemon||q.original.type)+': '+q.reason));details.append(list);batchReview.append(details);}
     }catch(error){line.append(n('span','ch-errors','Not ready: '+error.message));}
    }
@@ -270,15 +273,15 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
  }
  async function saveAll(){
   if(busy||!active()||!batchPreview?.length)return;
-  if(!confirm('Save '+batchPreview.length+' reviewed seasons? Matching historical imports will be replaced, unresolved rows remain pending, and official records stay unchanged.'))return;
-  const work=batchPreview;disabled(true);let saved=0,failed=[];
+  if(!confirm(batchPreview.every(p=>p.honorsOnly)?'Add missing Hall of Fame awards across '+batchPreview.length+' reviewed seasons? Existing history is preserved.':'Save '+batchPreview.length+' reviewed seasons? Matching historical imports will be replaced, unresolved rows remain pending, and official records stay unchanged.'))return;
+  const work=batchPreview;disabled(true);let saved=0,unchanged=0,failed=[];
   try{
    for(const [i,p] of work.entries()){
     if(!active())return;progress('Saving '+p.name+' ('+(i+1)+' of '+work.length+')…',i,work.length);
-    try{const x=await post({action:'save',...p,confirm:true});if(!x.saved)throw Error('Save not verified.');saved++;}
+    try{const x=await post({action:'save',...p,confirm:true});if(!x.saved)throw Error('Save not verified.');if(x.unchanged)unchanged++;else saved++;}
     catch(error){failed.push(p.name+': '+error.message);}
    }
-   if(active()){onSaved();resetBatchPreview();await loadPage();status.textContent=saved+' of '+work.length+' seasons saved.'+(failed.length?' Preview again for failed seasons: '+failed.join('; '):' Pending rows are retained in each season.');}
+   if(active()){onSaved();resetBatchPreview();await loadPage();status.textContent=saved+' seasons updated'+(unchanged?' · '+unchanged+' already up to date':'')+' of '+work.length+' reviewed.'+(failed.length?' Preview again for failed seasons: '+failed.join('; '):' Pending rows are retained in each season.');}
   }finally{if(active())disabled(false);}
  }
  async function archiveBatch(){
@@ -295,6 +298,7 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
   finally{if(active())disabled(false);}
  }
  batchSelect.addEventListener('change',()=>void selectBatch(Number(batchSelect.value)));
+ honorsOnly.addEventListener('change',()=>{activateBatch([]);invalidate();status.textContent=honorsOnly.checked?'Upload the newest workbook with a Hall of Fame sheet. All listed seasons will be reviewed.':'Select workbooks for a full season import.';});
  file.addEventListener('change',async()=>{
   const selected=[...file.files||[]];if(!selected.length)return;
   if(selected.length>20||selected.some(f=>f.size>5000000)){status.textContent='Select at most 20 files, each up to 5 MB.';return;}
@@ -303,12 +307,12 @@ function render(root,{valid,load,post,onSaved,canArchive=false}){
    if(selected.every(f=>/\.xlsx?$/i.test(f.name))){
     if(!global.XLSX||!global.LaminaHistoryWorkbook)throw Error('Excel reader unavailable. Refresh and retry.');
     const books=[];for(const [i,f] of selected.entries()){progress('Reading '+f.name+' ('+(i+1)+' of '+selected.length+')…',i,selected.length);await new Promise(resolve=>setTimeout(resolve,0));const b=global.XLSX.read(await f.arrayBuffer(),{type:'array',cellFormula:true});books.push(global.LaminaHistoryWorkbook.fromXlsx(global.XLSX,b,f.name));}
-    if(!active()||g!==generation)return;progress('Extracting season rows and replay links…',selected.length,selected.length);await new Promise(resolve=>setTimeout(resolve,0));activateBatch(global.LaminaHistoryWorkbook.parseWorkbooks(books));await selectBatch(0);
+    if(!active()||g!==generation)return;progress('Extracting season rows and replay links…',selected.length,selected.length);await new Promise(resolve=>setTimeout(resolve,0));const entries=honorsOnly.checked?global.LaminaHistoryWorkbook.parseHallOfFame(books):global.LaminaHistoryWorkbook.parseWorkbooks(books);if(!entries.length)throw Error('No confirmed historical awards found.');activateBatch(entries);await selectBatch(0);
    }else if(selected.length===1&&/\.json$/i.test(selected[0].name)){
     const pack=JSON.parse(await selected[0].text());const entries=pack.seasons;
     if(pack.format!=='lamina-history-pack-v1'||!Array.isArray(entries)||!entries.length||entries.length>20||entries.some(e=>!Number.isInteger(e.number)||e.name!=='Season '+e.number||!Array.isArray(e.rows)||e.rows.length>800||!Array.isArray(e.replays)||e.replays.length>1500||!Array.isArray(e.notes)||!Array.isArray(e.unverified)))throw Error('Invalid historical import pack.');
     if(pack.league&&data.leagueName&&String(pack.league).trim().toLowerCase()!==data.leagueName.trim().toLowerCase())throw Error('This pack belongs to '+pack.league+'. Switch to that league before importing.');
-    if(!active()||g!==generation)return;activateBatch(entries);await selectBatch(0);
+    if(!active()||g!==generation)return;if(entries.some(e=>e.honorsOnly===true)&&!entries.every(e=>e.honorsOnly===true))throw Error('Do not mix full-season and Hall of Fame-only packs.');if(entries.every(e=>e.honorsOnly===true))honorsOnly.checked=true;activateBatch(entries);await selectBatch(0);
    }else if(selected.length===1){
     const f=selected[0];if(/unresolved/i.test(f.name))throw Error('Use Resolve pending history for unresolved rows. Uploading a partial CSV could replace previously saved history.');const value=await f.text(),number=global.LaminaHistoryWorkbook?.seasonNumber(f.name);
     if(!active()||g!==generation)return;activateBatch([]);

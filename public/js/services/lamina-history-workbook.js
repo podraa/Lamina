@@ -85,6 +85,19 @@ function parseWorkbooks(inputs){
   return {name:'Season '+x.number,number:x.number,source:x.name,rows:[...extracted.rows,...awards.rows],notes:[...extracted.notes,...awards.notes],...refs};
  });
 }
+// Hall of Fame ledgers span seasons for which there may be no Teams workbook.
+function parseHallOfFame(inputs){
+ const books=inputs.map(({name,sheets})=>{const number=seasonNumber(name);if(!number)throw Error('Cannot identify season number from '+name);const find=label=>Object.entries(sheets).find(([k])=>key(k)===key(label))?.[1];return {name,number,hof:find('Hall Of Fame'),teams:find('Teams')};});
+ const source=books.filter(b=>b.hof).sort((a,b)=>b.number-a.number)[0];
+ if(!source)throw Error('No Hall of Fame sheet found in the selected workbooks.');
+ const numbers=[...new Set(source.hof.map((_,i)=>Number(v(source.hof,i,0))).filter(n=>Number.isInteger(n)&&n>0&&n<=source.number))].sort((a,b)=>a-b);
+ return numbers.flatMap(number=>{
+  const book=books.find(b=>b.number===number),teams=book?getTeams(book.teams,number).teams:[];
+  const award=honors(source.hof,number,teams);
+  if(!award.rows.length)return [];
+  return [{name:'Season '+number,number,source:source.name+' · Hall of Fame',rows:award.rows,notes:award.notes,replays:[],unverified:[],honorsOnly:true}];
+ });
+}
 function fromXlsx(xlsx,book,name){
  const sheets={};for(const title of book.SheetNames){
   const sheet=book.Sheets[title];if(!sheet?.['!ref'])continue;
@@ -94,5 +107,5 @@ function fromXlsx(xlsx,book,name){
  }
  return {name,sheets};
 }
-global.LaminaHistoryWorkbook={parseWorkbooks,fromXlsx,seasonNumber,pokemon,replayReferences};
+global.LaminaHistoryWorkbook={parseWorkbooks,parseHallOfFame,fromXlsx,seasonNumber,pokemon,replayReferences};
 })(globalThis);

@@ -178,7 +178,7 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   window.confirm=()=>true;
   LaminaCareerHistory.render(p,{valid:()=>true,load:async()=>data,post:async x=>{
    if(x.action==='load')return {records:[],revision:0,official:{}};
-   if(x.action==='preview')return {valid:true,season:{name:'Season 0',revision:0},token:'test-token',records:[{type:'draft',coach:'Example coach',team:'Old Team',pokemon:{name:'Charizard-Mega-Y'}},{type:'champion',coach:'Example coach',team:'Old Team',pokemon:null}]};
+   if(x.action==='preview')return {valid:true,season:{name:'Season 0',revision:0},token:'test-token',records:[...(x.honorsOnly?[]:[{type:'draft',coach:'Example coach',team:'Old Team',pokemon:{name:'Charizard-Mega-Y'}}]),{type:'champion',coach:'Example coach',team:'Old Team',pokemon:null}]};
    if(x.action==='save'){saves++;submitted=x;return {saved:true,ref:'manual:season0'};}
   },onSaved:()=>{}});
   await wait();const csv=p.querySelector('textarea'),name=p.querySelector('input[placeholder="e.g. Season 2"]');name.value='Season 0';
@@ -187,6 +187,8 @@ const check=(v,msg)=>{if(!v)throw Error(msg)};
   byText('Preview import').click();await wait();check(p.querySelectorAll('.ch-record').length===2,'historical preview missing');check(saves===0,'preview wrote records');check(!byText('Save verified history').disabled,'verified save unavailable');
   csv.dispatchEvent(new Event('input'));check(byText('Save verified history').disabled,'editing did not invalidate preview');byText('Preview import').click();await wait();
   byText('Save verified history').click();await wait();check(saves===1&&submitted.confirm&&submitted.token==='test-token','explicit verified save failed');
+  const honors=p.querySelector('.ch-honors-mode input');check(honors&&honors.type==='checkbox','Hall of Fame-only mode missing');honors.click();name.value='Season 0';csv.value='type,coach,team,pokemon\nchampion,coach-a,Old Team,';byText('Preview import').click();await wait();check(p.querySelectorAll('.ch-record').length===1,'honors-only preview contains unrelated records');byText('Save verified history').click();await wait();check(saves===2&&submitted.honorsOnly===true,'honors-only save lost append mode');honors.click();
+
   name.value='Season 0';csv.value='type,coach,team,pokemon\ndraft,coach-a,Old Team,Charizard-Mega-Y\nchampion,coach-a,Old Team,';byText('Preview import').click();await wait();p.querySelector('summary').click();
  }else if(screen==='reveal'){
   const p=group('Achievement animation');p.append(el('p','muted','Preview of a rare unlock using the selected workspace palette.'));
