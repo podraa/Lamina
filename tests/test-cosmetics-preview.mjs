@@ -32,8 +32,8 @@ test('all 16 real trophy designs, sample champion borders, and future seasons ar
 test('preview categories reuse live cosmetics and remain local to the preview',()=>{
  const {ctx,root,options,previews,deny}=load();ctx.LaminaCosmeticsPreview.render(root,options);
  const pick=id=>find(root,n=>n.dataset.previewCategory===id)[0].dispatch('click');
- pick('profiles');assert.equal(cls(root,'coach-banner-art').length,13);
- assert.equal(cls(root,'coach-banner-champion').length,3);
+ pick('profiles');assert.equal(cls(root,'coach-banner-art').length,29);
+ assert.equal(cls(root,'coach-banner-champion').length,19);
  assert.equal(cls(root,'coach-banner-guardian').length,3);
  const live=ctx.LaminaSpiritUI.profileBanner({}, {banner:'covenant-acuity',accent:'slate'});
  assert.equal(live.dataset.banner,'arena');assert.equal(cls(live,'coach-banner-guardian').length,0);
@@ -192,6 +192,18 @@ test('champion banners display actual earned trophies and deny an unearned previ
   assert.equal(cls(banner,'championship-art').length,2);
   assert.equal(spirit.profileBanner({},{banner:id,accent:'slate'}).dataset.banner,'arena');
  }
- assert.equal(spirit.profileBanner(p,{banner:'auto'}).dataset.banner,'champion-gilded');
+ assert.equal(spirit.profileBanner(p,{banner:'auto'}).dataset.banner,'champion-season-16');
+ assert.deepEqual(Array.from(spirit.seasonBanners(p.championships),item=>item[0]),['champion-season-16','champion-season-9']);
+ const chosen=spirit.profileBanner(p,{banner:'champion-season-9'});
+ assert.equal(chosen.dataset.trophyDesign,'8');assert.equal(cls(chosen,'championship-art').length,1);
+ assert.equal(cls(chosen,'championship-art')[0].dataset.design,'8');
+ assert.ok(chosen.textContent.includes('Tempest'));
+ assert.equal(spirit.profileBanner(p,{banner:'champion-season-5'}).dataset.banner,'champion-season-16');
+ assert.equal(spirit.profileBanner({},{banner:'champion-season-5'}).dataset.banner,'arena');
+ const custom={season:'Season 9',trophyName:'My trophy'};
+ assert.ok(spirit.profileBanner({championships:[custom]},{banner:'champion-season-9'}).textContent.includes('My trophy'));
+ const named={season:'Winter League'};
+ const id=ctx.LaminaChampionships.bannerId(named.season);assert.ok(ctx.LaminaChampionships.isSeasonBanner(id));
+ assert.equal(spirit.profileBanner({championships:[named]},{banner:id}).dataset.banner,id);
  assert.equal(spirit.profileBanner(p,{banner:'arena'}).dataset.banner,'arena');
 });

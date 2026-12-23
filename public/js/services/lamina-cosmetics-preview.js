@@ -11,6 +11,7 @@ const select=(items,value,change)=>{const s=el('select');for(const [key,label] o
 const panel=(title,subtitle)=>add(el('section','panel cosmetic-preview-panel'),el('h3','',title),...(subtitle?[el('p','small muted',subtitle)]:[]));
 const grid=()=>el('div','cosmetic-preview-grid');
 const season=n=>({season:'Season '+n,franchise:'Preview franchise'});
+const previewSeasons=()=>Array.from({length:16},(_,i)=>season(i+1));
 const profileBase={name:'Example coach',franchise:'Preview franchise',profileRewards:{guardian:true},covenantHonor:'earned'};
 function profileCard({accent='slate',banner='arena',frame='standard',title='',crest=false,championships=[],legacy=false,firstVictor=false,admin=false},spirit,legacyBanner){
  const p={...profileBase,firstVictor,covenantHonor:admin?'admin':'earned',profileRewards:{guardian:true,adminIssued:admin},lakeGuardian:legacy,spirit:{crest,title,banner:banner==='auto'&&!legacy,adminGranted:admin},championships};
@@ -34,7 +35,7 @@ register('championships','Championships',(host,{allowed,legacyBanner,loadTrophyN
  const c=global.LaminaChampionships,spirit=global.LaminaSpiritUI;
  let names={},ready=!loadTrophyNames,busy=false;
  const named=n=>({...season(n),trophyName:names[n]||null});
- const gallery=panel('Season trophies','All 16 current designs, rendered by the same component used in Career and Social.');
+ const gallery=panel('Season trophies','All 16 current designs, rendered by the same component used in Career and Social. Each has a matching exclusive banner.');
  const galleryStage=el('div');gallery.append(galleryStage);host.append(gallery);
  const sample=panel('Trophy names and championship honours','Name each season’s trophy for the selected league. Only the name changes; no championship or reward is granted.');
  const controls=el('div','cosmetic-preview-controls'),preview=grid(),number=el('input'),name=el('input'),status=el('p','small muted');
@@ -46,7 +47,7 @@ register('championships','Championships',(host,{allowed,legacyBanner,loadTrophyN
  const update=()=>{if(!allowed())return;const n=seasonNo();if(!n)return;
   preview.replaceChildren();
   const selected={...named(n),trophyName:name.value.trim()||null},single=panel('Single championship'),repeat=panel('Multiple championships');
-  single.append(c.trophy(selected),profileCard({championships:[selected],banner:'champion-gilded'},spirit,legacyBanner));
+  single.append(c.trophy(selected),profileCard({championships:[selected],banner:c.bannerId(selected.season)},spirit,legacyBanner));
   const list=[selected,named(n===1?2:n-1),named(n<=2?3:n-2)];
   repeat.append(c.rail(list,{compact:true}),profileCard({championships:list,banner:'champion-platinum'},spirit,legacyBanner));
   preview.append(single,repeat);
@@ -65,23 +66,23 @@ register('championships','Championships',(host,{allowed,legacyBanner,loadTrophyN
  if(loadTrophyNames){status.textContent='Loading saved trophy names…';Promise.resolve().then(loadTrophyNames).then(result=>{if(valid()){names=result||{};ready=true;drawGallery();status.textContent='';sync();}}).catch(e=>{if(valid())status.textContent=e.message||'Could not load saved trophy names.';});}
 });
 register('profiles','Profiles & banners',(host,{allowed,legacyBanner})=>{
- const spirit=global.LaminaSpiritUI,config={accent:'slate',banner:'arena',frame:'standard',title:'',crest:false,championships:[],legacy:false,firstVictor:false,admin:false};
+ const spirit=global.LaminaSpiritUI,c=global.LaminaChampionships,awards=previewSeasons(),specificBanners=spirit.seasonBanners(awards),selectedAward=id=>awards.find(a=>c.bannerId(a.season)===id),config={accent:'slate',banner:'arena',frame:'standard',title:'',crest:false,championships:[],legacy:false,firstVictor:false,admin:false};
  const editor=panel('Profile preview','Mix cosmetics freely in a sample Social card. Nothing is saved or granted.');
  const controls=el('div','cosmetic-preview-controls'),preview=el('div','cosmetic-preview-profile-stage');
  const paint=()=>{if(allowed())preview.replaceChildren(profileCard(config,spirit,legacyBanner));};
  const choose=(label,key,values,convert=x=>x)=>controls.append(field(label,select(values,config[key],v=>{config[key]=convert(v);paint();})));
- choose('Banner','banner',[...spirit.freeBanners,...spirit.championBanners,...spirit.guardianBanners],v=>{if(spirit.isChampionBanner(v)&&!config.championships.length){config.championships=[season(16)];count.value='1';}return v;});
+ choose('Banner','banner',[...spirit.freeBanners,...specificBanners,...spirit.championBanners,...spirit.guardianBanners],v=>{const award=selectedAward(v);if(award&&!config.championships.some(a=>a.season===award.season)){config.championships=[award,...config.championships.filter(a=>a.season!==award.season)].slice(0,config.championships.length||1);count.value=String(config.championships.length);}else if(spirit.isChampionBanner(v)&&!config.championships.length){config.championships=[season(16)];count.value='1';}return v;});
  choose('Accent','accent',[['slate','Slate'],['gold','Gold'],['blue','Ocean'],['green','Forest'],['rose','Rose'],['violet','Amethyst']].map(([id,name])=>[id,spirit.label('accent.'+id+'.name',name)]));
  choose('Frame','frame',[['standard',spirit.label('frame.standard.name','Standard')],['guardian',spirit.label('frame.guardian.name','Guardian')]]);
  choose('Title','title',[['','No title'],...Object.entries(spirit.TITLES)]);
  choose('Crest','crest',[['false','Hidden'],['true','Visible']],v=>v==='true');
- const count=select([['0','None'],['1','Champion'],['3','Three-time champion']],0,v=>{config.championships=Array.from({length:Number(v)},(_,i)=>season(16-i));paint();});count.dataset.championCount='true';controls.append(field('Championships',count));
+ const count=select([['0','None'],['1','Champion'],['3','Three-time champion']],0,v=>{const award=selectedAward(config.banner);config.championships=(award?[award,...awards.slice().reverse().filter(a=>a.season!==award.season)]:awards.slice().reverse()).slice(0,Number(v));paint();});count.dataset.championCount='true';controls.append(field('Championships',count));
  choose('Honour','firstVictor',[['false','Standard'],['true',spirit.label('title.first-victor.name','First Victor')]],v=>v==='true');
  choose('Appearance source','admin',[['false','Earned'],['true','Administrator-issued']],v=>v==='true');
  editor.append(controls,preview);host.append(editor);paint();
  const banners=panel('Banner catalogue','Default banners, championship-exclusive editions and Covenant lake banners.'),gallery=grid();
- for(const [id,label] of [...spirit.freeBanners,...spirit.championBanners,...spirit.guardianBanners]){
-  const cell=el('div','cosmetic-preview-tile');cell.append(el('strong','',label),spirit.profileBanner({...profileBase,championships:spirit.isChampionBanner(id)?[season(16),season(15)]:[],spirit:{banner:id==='auto',crest:id==='auto',title:'guardian-title'}},{accent:'slate',banner:id,frame:'standard'},{legacyBanner}));gallery.append(cell);
+ for(const [id,label] of [...spirit.freeBanners,...specificBanners,...spirit.championBanners,...spirit.guardianBanners]){
+  const cell=el('div','cosmetic-preview-tile');cell.append(el('strong','',label),spirit.profileBanner({...profileBase,championships:selectedAward(id)?[selectedAward(id)]:spirit.isChampionBanner(id)?[season(16),season(15)]:[],spirit:{banner:id==='auto',crest:id==='auto',title:'guardian-title'}},{accent:'slate',banner:id,frame:'standard'},{legacyBanner}));gallery.append(cell);
  }
  const legacy=el('div','cosmetic-preview-tile');legacy.append(el('strong','',spirit.label('title.keeper.name','Keeper of the Three Lakes')),legacyBanner());gallery.append(legacy);banners.append(gallery);host.append(banners);
 });

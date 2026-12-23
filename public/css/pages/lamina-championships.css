@@ -99,3 +99,22 @@
 .coach-banner-compact .champion-banner-copy{display:none}
 .coach-banner-compact .champion-banner-trophies{max-width:100%;margin-inline:auto}
 @media(max-width:600px){.championship-honour-mark .championship-art-mini{width:23px;height:23px}.coach-profile-hero .coach-banner-champion{--champ-trophy-size:clamp(48px,18cqw,89px);padding:12px 16px}}
+
+/* Each earned season uses its own illustrated arena and matching trophy. */
+.coach-banner-art.coach-banner-season {background-position:center,right center,center;}
+.coach-banner-art.coach-banner-season[data-trophy-design="0"]{--champ-metal:#dcb17a;}
+.coach-banner-art.coach-banner-season[data-trophy-design="1"]{--champ-metal:#e3ae77;}
+.coach-banner-art.coach-banner-season[data-trophy-design="2"]{--champ-metal:#d9d5c5;}
+.coach-banner-art.coach-banner-season[data-trophy-design="3"]{--champ-metal:#bfacf8;}
+.coach-banner-art.coach-banner-season[data-trophy-design="4"]{--champ-metal:#f2be78;}
+.coach-banner-art.coach-banner-season[data-trophy-design="5"]{--champ-metal:#bcd9a0;}
+.coach-banner-art.coach-banner-season[data-trophy-design="6"]{--champ-metal:#e6cde8;}
+.coach-banner-art.coach-banner-season[data-trophy-design="7"]{--champ-metal:#e18e88;}
+.coach-banner-art.coach-banner-season[data-trophy-design="8"]{--champ-metal:#98d6ee;}
+.coach-banner-art.coach-banner-season[data-trophy-design="9"]{--champ-metal:#f3d79a;}
+.coach-banner-art.coach-banner-season[data-trophy-design="10"]{--champ-metal:#b5c5d7;}
+.coach-banner-art.coach-banner-season[data-trophy-design="11"]{--champ-metal:#c6b5ea;}
+.coach-banner-art.coach-banner-season[data-trophy-design="12"]{--champ-metal:#b4dce1;}
+.coach-banner-art.coach-banner-season[data-trophy-design="13"]{--champ-metal:#9ed5c2;}
+.coach-banner-art.coach-banner-season[data-trophy-design="14"]{--champ-metal:#e1a596;}
+.coach-banner-art.coach-banner-season[data-trophy-design="15"]{--champ-metal:#d7c68f;}

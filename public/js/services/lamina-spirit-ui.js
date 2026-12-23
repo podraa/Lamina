@@ -86,22 +86,31 @@ function banner(franchiseLabel,appearance,{anchors}={}){
  const freeBanners=[['auto','Equipped appearance'],['arena','Arena'],['spectrum','Spectrum'],['summit','Summit'],['midnight','Midnight'],['verdant','Verdant']];
  const guardianBanners=[['covenant-acuity','Lake Acuity'],['covenant-verity','Lake Verity'],['covenant-valor','Lake Valor']];
  const championBanners=[['champion-gilded','Gilded Arena'],['champion-platinum','Platinum Stage'],['champion-crimson','Crimson Court']];
- const isChampionBanner=id=>championBanners.some(([key])=>key===id);
+ const isChampionBanner=id=>championBanners.some(([key])=>key===id)||!!global.LaminaChampionships?.isSeasonBanner(id);
+ const seasonBanners=input=>{const c=global.LaminaChampionships;if(!c)return [];const ids=new Set();return c.awards(input).filter(a=>{const id=c.bannerId(a.season);if(ids.has(id))return false;ids.add(id);return true;}).map(a=>[c.bannerId(a.season),a.season+' · '+(a.trophyName||c.design(a.season).name)]);};
  const isGuardianBanner=id=>guardianBanners.some(([key])=>key===id);
  const namedBanners=items=>items.map(([id,name])=>[id,label('banner.'+id+'.name',name)]);
 function profileBanner(p,profile,{compact=false,legacyBanner}={}){
   let id=profile.banner||'auto';
   const trophies=global.LaminaChampionships?.awards(p.championships)||[];
-  if(isChampionBanner(id)&&!trophies.length)id='auto';
-  if(id==='auto'&&trophies.length&&!p.spirit?.banner&&!p.lakeGuardian)id='champion-gilded';
+  const c=global.LaminaChampionships;
+  let selected=c?.isSeasonBanner(id)?trophies.find(a=>c.bannerId(a.season)===id):null;
+  if(isChampionBanner(id)&&(!trophies.length||c?.isSeasonBanner(id)&&!selected))id='auto';
+  if(id==='auto'&&trophies.length&&!p.spirit?.banner&&!p.lakeGuardian){selected=trophies[0];id=c.bannerId(selected.season);}
   const visual=el('div','coach-banner-art'+(compact?' coach-banner-compact':''));visual.dataset.accent=profile.accent;visual.dataset.banner=id==='auto'?'arena':id;
   if(isChampionBanner(id)&&trophies.length){
    visual.classList.add('coach-banner-champion');
    const copy=el('div','champion-banner-copy'),title=label('honour.champion.name','Champion');
    const seasonText=trophies.length===1?trophies[0].season:trophies.length+' championships';
-   copy.append(el('span','champion-banner-kicker',title),el('strong','champion-banner-title',seasonText));
+   if(selected){
+    const d=c.design(selected.season);
+    visual.classList.add('coach-banner-season');visual.dataset.trophyDesign=String(d.index);
+    visual.style.setProperty('--champ-art',"url('/assets/cosmetics/championships/season-banner-"+String(d.index+1).padStart(2,'0')+".webp')");
+    if(d.edition)visual.style.setProperty('--champ-metal','hsl('+((d.index*29+d.edition*47)%360)+' 54% 75%)');
+    copy.append(el('span','champion-banner-kicker',title+' · '+selected.season),el('strong','champion-banner-title',selected.trophyName||d.name));
+   }else copy.append(el('span','champion-banner-kicker',title),el('strong','champion-banner-title',seasonText));
    const display=el('div','champion-banner-trophies');
-   for(const award of trophies.slice(0,2)){const art=global.LaminaChampionships.artwork(award);art.title=award.trophyName||award.season;display.append(art);}
+   for(const award of selected?[selected]:trophies.slice(0,2)){const art=c.artwork(award);art.title=award.trophyName||award.season;display.append(art);}
    visual.append(copy,display);return visual;
   }
   const showGuardian=isGuardianBanner(id)&&!!(p.covenantHonor||p.profileRewards?.guardian);
@@ -364,5 +373,5 @@ function renderAdmin(root,{call,allowed,onGrantChanged,onExplore}){
  root.addEventListener('lamina-spirit-admin-reopen',()=>{if(valid())void status();});
  queueMicrotask(initial);
 }
-global.LaminaSpiritUI={label,titleName,artifactName,artifactDescription,get freeBanners(){return namedBanners(freeBanners);},get guardianBanners(){return namedBanners(guardianBanners);},get championBanners(){return namedBanners(championBanners);},isGuardianBanner,isChampionBanner,profileBanner,profileArtifact,profileIdentity,profileHonor,profileNumbers,profileHero,get TITLES(){return namedTitles();},get PALETTE(){return namedPalettes()[0];},get PALETTES(){return namedPalettes();},syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
+global.LaminaSpiritUI={label,titleName,artifactName,artifactDescription,get freeBanners(){return namedBanners(freeBanners);},get guardianBanners(){return namedBanners(guardianBanners);},get championBanners(){return namedBanners(championBanners);},isGuardianBanner,isChampionBanner,seasonBanners,profileBanner,profileArtifact,profileIdentity,profileHonor,profileNumbers,profileHero,get TITLES(){return namedTitles();},get PALETTE(){return namedPalettes()[0];},get PALETTES(){return namedPalettes();},syncEditionHeader,themeSample,previewTheme,crest,name,appendMark,banner,reveal,renderAdmin,puzzlePanel,storyClue,openPuzzle,archivePanel,casebook,profileTrophies,fieldNote};
 })(window);
