@@ -1016,7 +1016,7 @@ function renderCareer(root){
  const league=s.leagueId,scope=currentScope(),id=s.renderId;
  const valid=()=>root.isConnected&&currentScope()===scope&&s.renderId===id&&s.view==='my-team'&&s.subview==='career'&&(!actualSiteAdmin()||!['coach','spectator'].includes(uiState('my-team').layoutPreview));
  const content=el('div');root.append(content);appendDiscoveryMark(root,'career');
- window.LaminaCareer.render(content,{league,valid,load:()=>request('/api/pilot/career/'+encodeURIComponent(league)),sprite:name=>icon('taken',name)});
+ window.LaminaCareer.render(content,{league,valid,load:()=>request('/api/pilot/career/'+encodeURIComponent(league)),loadCatalogue:()=>request('/api/pilot/catalogue?all=1'),sprite:name=>icon('taken',name)});
 }
 function renderSeasonHistory(root){
  const league=s.leagueId,scope=currentScope(),valid=()=>root.isConnected&&s.leagueId===league&&scope===currentScope()&&s.view==='season';
@@ -1025,11 +1025,18 @@ function renderSeasonHistory(root){
  void request('/api/pilot/season-history/'+encodeURIComponent(league)).then(data=>{
   if(!valid())return;if(data.league?.leagueId!==league||data.readOnly!==true)throw Error('History scope check failed');
   status.textContent=data.note;
-  if(!data.seasons?.length&&!data.legacy?.length){p.panel.append(el('p','muted','No historical seasons recorded yet.'));p.panel.dataset.covenantAnchor='history-final';return;}
-  for(const [title,items] of [['Past seasons',data.seasons],['Imported legacy seasons',data.legacy]]){
+  if(!data.seasons?.length&&!data.legacy?.length&&!data.imported?.length){p.panel.append(el('p','muted','No historical seasons recorded yet.'));p.panel.dataset.covenantAnchor='history-final';return;}
+  for(const [title,items] of [['Past seasons',data.seasons],['Imported legacy seasons',data.legacy],['Historical career imports',data.imported]]){
    if(!items?.length)continue;const section=card(title);
    for(const item of items){
     section.panel.append(smallLine(item.name,[item.seasonKey?'Season '+item.seasonKey:'',item.status,item.snapshotAvailable?'Frozen snapshot retained':''].filter(Boolean).join(' · ')));
+    if(item.history){
+     const archive=el('details','lc-history-archive');archive.append(el('summary','','Historical records'));
+     if(item.history.champion)archive.append(smallLine('Champion',item.history.champion));
+     for(const mvp of item.history.mvps||[])archive.append(smallLine('Season MVP',mvp.pokemon+' · '+mvp.team));
+     for(const team of item.history.teams||[]){const group=el('section','lc-season-block'),grid=el('div','lc-season-roster');group.append(el('h4','',team.name));for(const m of team.pokemon||[]){const tile=el('div','lc-season-mon');tile.append(icon('taken',m.name),el('span','',m.name),el('small','muted',m.drafted?'Drafted':'Roster record'));grid.append(tile);}group.append(grid);archive.append(group);}
+     section.panel.append(archive);
+    }
     if(item.summary){
      const detail=el('details');detail.append(el('summary','','Final standings'));
      if(item.summary.champion)detail.append(smallLine('Champion',item.summary.champion));
@@ -1040,7 +1047,7 @@ function renderSeasonHistory(root){
    }
    p.panel.append(section.panel);
   }
-  (p.panel.querySelector('details')||p.panel).dataset.covenantAnchor='history-final';
+  (p.panel.querySelector('details:not(.lc-history-archive)')||p.panel.querySelector('details')||p.panel).dataset.covenantAnchor='history-final';
  }).catch(e=>{if(valid()){status.textContent=safeMsg(e);p.panel.dataset.covenantAnchor='history-final';}});
 }
 function renderSeasonPage(root,data){

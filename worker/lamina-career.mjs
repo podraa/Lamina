@@ -132,20 +132,27 @@ export function combineCareer(seasons,{partial=false,legacyCount=0}={}){
  const idCounts=new Map();
  for(const s of seasons)for(const g of s.games)idCounts.set(g.id,(idCounts.get(g.id)||0)+1);
  const dex=new Map(),games=[],history=[];
- const touch=(m,season)=>{const old=dex.get(m.id)||{formId:m.id,name:m.name,drafted:0,rostered:0,used:0,defeated:0,kills:0,deaths:0,opponentFaints:0,seasons:new Set()};old.seasons.add(season.name);dex.set(m.id,old);return old;};
+ const fields=['drafted','rostered','used','defeated','kills','deaths','opponentFaints'];
+ const zeros=()=>Object.fromEntries(fields.map(k=>[k,0]));
+ const record=(m,season,counts)=>{
+  const old=dex.get(m.id)||{formId:m.id,name:m.name,...zeros(),seasons:new Set(),bySeason:new Map()};
+  old.seasons.add(season.name);const entry=old.bySeason.get(season.seasonId)||{seasonId:season.seasonId,name:season.name,...zeros()};
+  for(const k of fields){const value=counts[k]||0;old[k]+=value;entry[k]+=value;}
+  old.bySeason.set(season.seasonId,entry);dex.set(m.id,old);
+ };
  for(const s of seasons){
   const valid=s.games.filter(g=>idCounts.get(g.id)===1),wins=valid.filter(g=>g.won).length;
   const dup=valid.length!==s.games.length;partial||=s.partial||dup;
-  for(const m of s.drafted)touch(m,s).drafted++;
-  for(const m of s.rostered||[])touch(m,s).rostered++;
+  for(const m of s.drafted)record(m,s,{drafted:1});
+  for(const m of s.rostered||[])record(m,s,{rostered:1});
   for(const g of valid){
    games.push(g);
-   for(const m of g.used){const entry=touch(m,s);entry.used++;entry.kills+=m.kills;entry.deaths+=m.deaths;}
-   for(const m of g.defeated){const entry=touch(m,s);entry.defeated++;entry.opponentFaints+=m.faints;}
+   for(const m of g.used)record(m,s,{used:1,kills:m.kills,deaths:m.deaths});
+   for(const m of g.defeated)record(m,s,{defeated:1,opponentFaints:m.faints});
   }
   history.push({seasonId:s.seasonId,name:s.name,status:s.status,teams:s.teams,participating:s.participating,games:valid.length,archivedBattleCount:valid.filter(g=>g.archived).length,wins,losses:valid.length-wins,draftPicks:s.drafted.length,champion:s.champion,importedChampion:!!s.importedChampion,importedDraftPicks:s.importedDraftPicks||0,rosterEntries:(s.rostered||[]).length,mvpAwards:s.mvpAwards||[],importedHistory:!!s.importedHistory,partial:s.partial||dup});
  }
- const pokemon=[...dex.values()].map(r=>({...r,seasons:[...r.seasons]})).sort((a,b)=>b.used-a.used||b.drafted-a.drafted||b.defeated-a.defeated||a.name.localeCompare(b.name));
+ const pokemon=[...dex.values()].map(r=>({...r,seasons:[...r.seasons],bySeason:[...r.bySeason.values()]})).sort((a,b)=>b.used-a.used||b.drafted-a.drafted||b.defeated-a.defeated||a.name.localeCompare(b.name));
  const wins=games.filter(g=>g.won).length;
  const totals={games:games.length,wins,losses:games.length-wins,winRate:games.length?wins/games.length*100:null,playedSeasons:history.filter(s=>s.games>0).length,championships:history.filter(s=>s.champion).length,mvpAwards:history.reduce((n,s)=>n+s.mvpAwards.length,0),
   drafted:pokemon.filter(p=>p.drafted>0).length,rostered:pokemon.filter(p=>p.rostered>0).length,used:pokemon.filter(p=>p.used>0).length,defeated:pokemon.filter(p=>p.defeated>0).length,discovered:pokemon.length};

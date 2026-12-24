@@ -43,3 +43,48 @@
 .archive-event-preview .archive-event-actions{display:flex;justify-content:space-between;gap:8px}
 .archive-event-preview .archive-artifact{min-width:0}
 .archive-event-preview input{width:100%;min-width:0}
+
+/* Career collection: a compact, browsable field guide with a stable dossier. */
+.lc-dex-header{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:1rem;display:grid;gap:1rem}
+.lc-dex-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.lc-dex-heading h3{font-size:1.25rem;margin:0 0 .2rem}.lc-dex-heading p{margin:0}
+.lc-dex-progress{display:grid;gap:.25rem;flex:0 1 240px}.lc-dex-progress strong{font-size:1.1rem;line-height:1.25}.lc-dex-progress .lc-progress{margin-top:.25rem;height:6px}
+.lc-dex-metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border-top:1px solid var(--line);padding-top:.65rem}
+.lc-dex-metrics .lc-metric{padding:.3rem .65rem;background:none;border:0;border-radius:0;border-inline-end:1px solid var(--line);gap:.25rem}
+.lc-dex-metrics .lc-metric:last-child{border-inline-end:0}.lc-dex-metrics .lc-metric strong{font-size:1.3rem}
+.lc-dex-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,30%);align-items:start;gap:1rem}
+.lc-dex-list{min-width:0;display:grid;gap:.65rem}.lc-dex-result{margin:0}
+.lc-pokedex .lc-dex-grid{grid-template-columns:repeat(auto-fill,minmax(min(112px,100%),1fr));gap:.5rem;align-items:stretch}
+.lc-dex-entry{font:inherit;color:var(--ink);cursor:pointer;display:grid;grid-template-rows:83px minmax(2.2em,auto) auto auto;gap:.2rem;padding:.45rem .3rem .5rem;text-align:center;min-width:0;position:relative;align-content:start;border-radius:8px}
+.lc-dex-entry>strong{font-size:.8rem;font-weight:650;line-height:1.2;align-self:center;overflow-wrap:anywhere;min-width:0}
+.lc-dex-entry .lc-portrait{height:83px;min-width:0}.lc-dex-entry:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lc-dex-entry[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--surface-2) 88%,var(--accent))}
+.lc-dex-entry:hover{border-color:var(--accent)}.lc-entry-status{font-size:.65rem;color:var(--muted);font-weight:600;margin-top:.2rem}
+.lc-dex-entry[data-status=used] .lc-entry-status,.lc-dex-entry[data-status=drafted] .lc-entry-status{color:var(--accent)}
+.lc-unrecorded .lc-portrait{filter:grayscale(1);opacity:.4}.lc-unrecorded .lc-entry-status{font-weight:400}
+.lc-types{display:flex;justify-content:center;gap:3px;flex-wrap:wrap;min-height:1px}
+.lc-type{font-size:.61rem;line-height:1.2;padding:.16rem .32rem;border-radius:4px;color:#fff;background:#596574;white-space:nowrap}
+.lc-type[data-type=fire]{background:#a94829}.lc-type[data-type=water]{background:#285d9b}.lc-type[data-type=grass]{background:#386640}.lc-type[data-type=electric]{background:#8a6913}.lc-type[data-type=ice]{background:#36777e}.lc-type[data-type=fighting]{background:#a24338}.lc-type[data-type=poison]{background:#824a99}.lc-type[data-type=ground]{background:#8d6439}.lc-type[data-type=flying]{background:#546fa2}.lc-type[data-type=psychic]{background:#a43d70}.lc-type[data-type=bug]{background:#5e722e}.lc-type[data-type=rock]{background:#827144}.lc-type[data-type=ghost]{background:#605080}.lc-type[data-type=dragon]{background:#5944af}.lc-type[data-type=dark]{background:#52494c}.lc-type[data-type=steel]{background:#596d7d}.lc-type[data-type=fairy]{background:#a94f81}
+.lc-dex-detail{display:grid;gap:.8rem;min-width:0;border:1px solid var(--line);border-radius:9px;padding:.85rem;background:var(--surface)}
+.lc-dex-layout>.lc-dex-detail{position:sticky;top:80px}
+.lc-detail-head{display:grid;justify-items:center;gap:.35rem;text-align:center;min-width:0;border-bottom:1px solid var(--line);padding-bottom:.8rem}
+.lc-detail-head h3{font-size:1.15rem;margin:0;overflow-wrap:anywhere}.lc-detail-head .lc-portrait-large{height:148px;width:100%}
+.lc-portrait-large [data-sprite-name]{width:140px!important;height:140px!important}.lc-detail-head .lc-portrait-large img{max-width:140px;max-height:140px}.lc-detail-status{font-size:.75rem;color:var(--accent);font-weight:650}
+.lc-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}.lc-detail-metrics .lc-metric{padding:.48rem;background:var(--surface-2);gap:.2rem}.lc-detail-metrics .lc-metric strong{font-size:1.05rem}.lc-detail-metrics .lc-muted{font-size:.69rem}
+.lc-dex-seasons,.lc-base-stats{display:grid;gap:.4rem;min-width:0}.lc-dex-seasons h4,.lc-base-stats h4{margin:0 0 .15rem;font-size:.83rem}
+.lc-dex-season-line{display:grid;gap:.15rem;border-top:1px solid var(--line);padding:.4rem 0;min-width:0}
+.lc-season-link{font:inherit;color:var(--ink);font-weight:650;text-align:left;background:none;border:0;padding:0;cursor:pointer;overflow-wrap:anywhere}
+.lc-season-link:hover{color:var(--accent);text-decoration:underline}
+.lc-stat-line{display:grid;grid-template-columns:53px minmax(0,1fr) 28px;gap:.3rem;align-items:center;font-size:.73rem}.lc-stat-line strong{text-align:right;font-variant-numeric:tabular-nums}
+.lc-stat-bar{background:var(--line);height:5px;border-radius:4px;overflow:hidden}.lc-stat-bar i{height:100%;display:block;background:var(--accent)}
+.lc-season-block{border:1px solid var(--line);border-radius:8px;padding:.65rem;display:grid;gap:.6rem}
+.lc-season-block[data-focus=true]{border-color:var(--accent)}.lc-season-block .lc-season{border:0;padding:0}
+.lc-season-block>.small-button{justify-self:start}.lc-season-roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(91px,1fr));gap:.4rem}
+.lc-season-mon{border:1px solid var(--line);border-radius:6px;color:var(--ink);background:var(--surface-2);padding:.35rem .2rem;cursor:pointer;display:grid;justify-items:center;gap:.3rem;min-width:0;font:inherit;font-size:.72rem;overflow-wrap:anywhere}
+.lc-season-mon [data-sprite-name]{width:48px!important;height:48px!important;max-width:100%;display:grid;place-items:center}.lc-season-mon img{max-width:100%;max-height:100%;object-fit:contain}
+.lc-dex-dialog{width:min(440px,calc(100% - 24px));max-height:88dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:.8rem}
+.lc-dex-dialog::backdrop{background:#0009}.lc-dex-dialog>.small-button{display:block;margin:0 0 .6rem auto}.lc-dex-dialog-content{border:0;padding:.3rem}
+@media(max-width:760px){.lc-dex-layout{grid-template-columns:minmax(0,1fr)}.lc-dex-layout>.lc-dex-detail{display:none}.lc-pokedex .lc-dex-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.lc-dex-entry{grid-template-rows:66px minmax(2.2em,auto) auto auto}.lc-dex-entry .lc-portrait{height:66px}.lc-dex-entry .lc-portrait [data-sprite-name]{width:64px!important;height:64px!important}.lc-dex-header{padding:.7rem;gap:.65rem}.lc-dex-metrics{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:.5rem}.lc-dex-metrics .lc-metric:nth-child(3){border-inline-end:0}.lc-dex-metrics .lc-metric{padding:.25rem .4rem}.lc-dex-metrics .lc-metric strong{font-size:1.15rem}.lc-dex-progress{flex:1 1 100%}}
+@media(max-width:360px){.lc-pokedex .lc-dex-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.lc-history-archive{border:1px solid var(--line);border-radius:9px;padding:.75rem;min-width:0}.lc-history-archive>summary{font-weight:650;cursor:pointer}.lc-history-archive[open]>summary{margin-bottom:.8rem}.lc-history-archive .lc-season-block{margin-top:.65rem}.lc-history-archive .lc-season-block h4{margin:0}.lc-history-archive .lc-season-mon{cursor:default}.lc-history-archive .lc-season-mon small{font-size:.65rem;line-height:1.2}
