@@ -1,3 +1,4 @@
+import {PATHS,REWARDS,LEDGER_KEY,normalizeLedger,recordPreviewClear,masteryEarned,newJourney,visitStage,appendTrial,verifyVictorClear,paintRewardBanner,paintRewardCrest} from './victors-sorrow-rewards.js';
 import {createFractalRun,createFusionRun,convergenceScouting,convergenceTile,convergenceTransition,convergenceActionLabel,convergenceObjective,convergenceFindPath,convergenceChart,convergenceGateInfo,fractalDialInfo,fusionStatus,convergenceSurvey,CONVERGENCE_ENDING} from './victors-sorrow-convergence.js';
 import {MOVES,SAMPLE_PARTY,ROUTES,W,H,DIRECTIONS,scouting as archiveScouting,createRun as archiveRun,validParty,tile as archiveTile,transition as archiveTransition,exitOpen,actionLabel as archiveActionLabel,objective as archiveObjective,mirrorIndex,mirrorBackslash,mirrorLinks,beamState,findPath as archiveFindPath,championParties,normalParty,archiveSurvey} from './victors-sorrow-engine.js';
 import {BASINS,createSanctuaryRun,sanctuaryScouting,sanctuaryTile,sanctuaryTransition,sanctuaryActionLabel,sanctuaryObjective,sanctuaryFindPath,sanctuaryChart,sanctuaryGateInfo,sanctuaryValveInfo,sanctuaryStationInfo,sanctuaryReserves,sanctuarySurvey} from './victors-sorrow-sanctuary.js';
@@ -16,7 +17,8 @@ const BRIEFINGS={
 };
 const FINAL_REFLECTION={truth:'You allowed the past to remain true, rather than perfect.',ideals:'You chose to carry what mattered into a different future.',corruption:'You learned that control alone could not preserve what mattered.'};
 const FRACTAL_ENDINGS={truth:'The fractured pattern was never one perfect reflection. You saw how its pieces could fit without pretending the cracks were gone.',ideals:'You unfolded the Keeper’s memory by trying a different arrangement. A different future need not abandon the past.',corruption:'You saw how each rearrangement changed another piece. No memory existed alone.'};
-let completedStages=new Set();
+let journey=null,currentTrace=null,ledger=normalizeLedger(null);
+try{ledger=normalizeLedger(JSON.parse(localStorage.getItem(LEDGER_KEY)||'null'));}catch{/* The game remains playable without browser storage. */}
 const story=[
  {title:'The silence after victory',text:'The celebrations have ended. Six companions stand beside you, the same ones who carried you through your championship season. Yet something is wrong: in the reflection of your trophy, another victor is standing alone.\n\nA faded inscription speaks of a Keeper who wished for victory without loss. Follow the reflection.'},
  {title:'The Keeper’s broken promise',text:'The inscription names Victini: a promise of victory, mistaken for a promise that nothing precious would ever be lost. But memories faded and companions parted. One fragment speaks of Reshiram and the truth of what was lost; another of Zekrom and the ideals of a future worth pursuing. The last bears the name Kyurem, an empty place where the Keeper tried to force the past to stay. Four trials hold the pieces of his memory.'},
@@ -38,7 +40,7 @@ const elem=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.classN
 function options(select,items){const current=select.value;select.replaceChildren(...items.map(([value,label])=>{const o=elem('option','',label);o.value=value;return o;}));if(items.some(([v])=>String(v)===current))select.value=current;}
 function cancelWalk(){walkToken++;}
 function showStory(page=0){
- cancelWalk();clearMotion();s=null;surveyActive=false;storyPage=page;pendingRoute=null;$('prologue').hidden=false;$('lobby').hidden=true;$('layout').hidden=true;$('stage-title').textContent='The Chamber of Division';renderStory();
+ cancelWalk();clearMotion();s=null;journey=null;currentTrace=null;surveyActive=false;storyPage=page;pendingRoute=null;$('prologue').hidden=false;$('lobby').hidden=true;$('layout').hidden=true;$('stage-title').textContent='The Chamber of Division';renderStory();
 }
 function renderStory(){
  const entry=story[storyPage];$('story-kicker').textContent='Prologue';$('prologue-title').textContent=entry.title;$('story-text').textContent=entry.text;
@@ -47,21 +49,32 @@ function renderStory(){
  $('choice-note').textContent=pendingRoute?'You have chosen '+ROUTES[pendingRoute].name+'. Confirm to carry this path through all trials.':'Choose one gateway. Your path carries through the trials.';
 }
 function setup(next=route,message='Choose your companions before entering the trial.',keep=false){
- cancelWalk();clearMotion();route=next;s=null;surveyActive=route==='truth';surveyRoom=0;$('prologue').hidden=true;$('layout').hidden=false;if(!keep){selection=route==='corruption'?[0,1,2,3,4,5]:[];attempts=0;}
- $('lobby').hidden=false;$('selection').hidden=false;$('play-controls').hidden=true;$('world-controls').hidden=true;$('complete').hidden=true;$('complete').classList.remove('is-finale');$('map-frame').classList.remove('is-finale');$('briefing').textContent=BRIEFINGS[stage];$('message').textContent=message;render();
+ cancelWalk();clearMotion();route=next;s=null;currentTrace=null;surveyActive=route==='truth';surveyRoom=0;$('prologue').hidden=true;$('layout').hidden=false;if(!keep){selection=route==='corruption'?[0,1,2,3,4,5]:[];attempts=0;}
+ $('lobby').hidden=false;$('selection').hidden=false;$('play-controls').hidden=true;$('world-controls').hidden=true;$('complete').hidden=true;$('reward-result').hidden=true;$('view-rewards').hidden=true;$('complete').classList.remove('is-finale');$('map-frame').classList.remove('is-finale');$('briefing').textContent=BRIEFINGS[stage];$('message').textContent=message;render();
 }
 function begin(){
  if(!validParty(route,selection))return;
- cancelWalk();clearMotion();surveyActive=false;s=createRun(route,selection);s.attempts=attempts;
+ cancelWalk();clearMotion();surveyActive=false;s=createRun(route,selection);s.attempts=attempts;currentTrace={stage,party:[...selection],actions:[]};
  $('lobby').hidden=true;$('selection').hidden=true;$('play-controls').hidden=false;$('world-controls').hidden=false;$('complete').hidden=true;$('message').textContent=s.message;render();
 }
 function step(action){
  if(!s||s.finished||surveyActive)return;
- const prev=s,room=s.chamber;s=transition(s,action);if(s.chamber!==room)cancelWalk();captureMotion(prev,s,action);
+ const prev=s,room=s.chamber;if(currentTrace)currentTrace.actions.push({...action});s=transition(s,action);if(s.chamber!==room)cancelWalk();captureMotion(prev,s,action);
  if(s.failed){attempts=s.attempts;const message=s.message;setup(route,message,true);return;}
  if(s.message)$('message').textContent=s.message;
  if(s.finished){
-  completedStages.add(stage);const final=stage===4,all=completedStages.size===4;
+  if(currentTrace)appendTrial(journey,currentTrace);
+  const final=stage===4,all=final&&verifyVictorClear(journey).ok;
+  if(final){
+   const result=$('reward-result');result.replaceChildren();
+   if(all){
+    const first=!ledger[route],mastered=masteryEarned(ledger);ledger=recordPreviewClear(ledger,route);try{localStorage.setItem(LEDGER_KEY,JSON.stringify(ledger));}catch{/* In-memory preview still works. */}
+    const reward=REWARDS[route];result.append(elem('strong','',first?'Path set earned · '+reward.name:'Path cleared again · reward already collected'),elem('span','',reward.crest+' · '+reward.banner+' · '+reward.theme+' · '+reward.title+' · '+reward.relic));
+    if(!mastered&&masteryEarned(ledger))result.append(elem('strong','vs-mastery-note','All three paths complete · '+REWARDS.mastery.title+' and the '+REWARDS.mastery.crest+' earned.'));
+    result.append(elem('small','vs-small','Private browser playtest collection; no account cosmetics have been awarded.'));
+   }else result.append(elem('strong','','Finale practice clear'),elem('small','vs-small','Complete all four trials in sequence on one path to earn its preview set. Skipping via the admin stage picker does not qualify.'));
+   result.hidden=false;$('view-rewards').hidden=false;renderRewards();
+  }
   $('completion-title').textContent=final&&all?'The Victor’s Sorrow complete':TRIAL_NAMES[stage]+' complete';
   $('ending').textContent=final?FINAL_REFLECTION[route]+'\n\n'+CONVERGENCE_ENDING+'\n\n'+names.join(' · ')+(all?'':'\n\nPrivate finale preview — not all preceding trials completed.'):stage===3?FRACTAL_ENDINGS[route]+' The fragments now point to the same furnace.':stage===2?sanctuaryEndings[route]+(route==='ideals'?(s.anchorsMask&1?' You chose to hold the west bridge.':' You chose to keep the channel beacon lit.'):''):endings[route];
   $('next').hidden=final;if(!final)$('next').textContent='Continue to '+TRIAL_NAMES[stage+1];$('complete').classList.toggle('is-finale',final);$('map-frame').classList.toggle('is-finale',final);$('complete').hidden=false;
@@ -78,7 +91,7 @@ const routeButtons=Object.entries(ROUTES).map(([key,r])=>{
 $('routes').replaceChildren(...routeButtons);
 $('story-next').addEventListener('click',()=>{storyPage=Math.min(2,storyPage+1);renderStory();$('prologue-title').focus();});
 $('story-back').addEventListener('click',()=>{storyPage=Math.max(0,storyPage-1);renderStory();$('prologue-title').focus();});
-$('confirm-path').addEventListener('click',()=>{if(pendingRoute){completedStages=new Set();stage=1;setup(pendingRoute);$('stage-title').scrollIntoView({block:'start'});}});
+$('confirm-path').addEventListener('click',()=>{if(pendingRoute){journey=newJourney(pendingRoute);stage=1;setup(pendingRoute);$('stage-title').scrollIntoView({block:'start'});}});
 $('revisit').addEventListener('click',()=>showStory(2));
 $('survey-toggle').addEventListener('click',()=>{cancelWalk();clearMotion();surveyActive=!surveyActive;if(s)surveyRoom=isConvergence(s)?s.phase||0:s.chamber===1?2:s.mirrorPhase>0?1:0;render();});
 $('survey-room').addEventListener('change',()=>{surveyRoom=Number($('survey-room').value);render();});
@@ -214,7 +227,7 @@ async function walkTo(x,y){
  if(path.face&&token===walkToken&&s&&!s.finished)step({type:'face',dx:path.face[0],dy:path.face[1]});
 }
 canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect();walkTo(Math.floor((e.clientX-r.left)*W/r.width),Math.floor((e.clientY-r.top)*H/r.height));});
-document.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>{stage=Number(b.dataset.stage);setup(route,'Choose companions for '+TRIAL_NAMES[stage]+'.');}));
+document.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>{const nextStage=Number(b.dataset.stage);visitStage(journey,nextStage,stage);stage=nextStage;setup(route,'Choose companions for '+TRIAL_NAMES[stage]+'.');}));
 $('next').addEventListener('click',()=>{if(!s?.finished||stage>=4)return;stage++;setup(route,TRIAL_NAMES[stage]+' lies ahead. Prepare your companions.');$('stage-title').scrollIntoView({block:'start'});});
 $('anchor-confirm').addEventListener('click',()=>{cancelWalk();const v=$('anchor-in').value;step({type:'anchor-confirm',incoming:v===''?null:Number(v)});});
 $('anchor-cancel').addEventListener('click',()=>step({type:'anchor-cancel'}));
@@ -224,4 +237,19 @@ $('use').addEventListener('click',()=>{if(s){cancelWalk();step({type:'use',dx:s.
 $('swap').addEventListener('click',()=>{cancelWalk();step({type:'swap',out:Number($('swap-out').value),in:Number($('swap-in').value)});});
 document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>direction('move',Number(b.dataset.dir))));
 window.addEventListener('keydown',e=>{if(!s||s.finished||surveyActive||e.target.closest('input,select,textarea'))return;const k=e.key.toLowerCase(),dir={arrowup:0,w:0,arrowright:1,d:1,arrowdown:2,s:2,arrowleft:3,a:3}[k];if(dir!==undefined){e.preventDefault();direction('move',dir);}else if(k===' '&&!e.target.closest('button')){e.preventDefault();$('use').click();}else if(/^[1-6]$/.test(k)){e.preventDefault();selectSlot(Number(k)-1);}});
-showStory();loadCareer();
+function renderRewards(){
+ $('reward-summary').textContent=PATHS.filter(r=>ledger[r]>0).length+' / 3 path sets collected · '+PATHS.reduce((n,r)=>n+ledger[r],0)+' full playtest clears. Designs are accessible for review; only sequential full clears earn a set in this browser.';
+ $('reward-list').replaceChildren(...[...PATHS,'mastery'].map(key=>{
+  const r=REWARDS[key],earned=key==='mastery'?masteryEarned(ledger):ledger[key]>0,card=elem('article','vs-reward-card');card.dataset.reward=key;
+  const banner=elem('canvas','vs-reward-banner');banner.width=840;banner.height=240;banner.setAttribute('role','img');banner.setAttribute('aria-label',r.banner+' original banner concept');paintRewardBanner(banner,key);
+  const crest=elem('canvas','vs-reward-crest');crest.width=140;crest.height=140;crest.setAttribute('role','img');crest.setAttribute('aria-label',r.crest+' original crest concept');paintRewardCrest(crest,key);
+  const heading=elem('div','vs-reward-heading'),copy=elem('div','vs-reward-copy');copy.append(elem('small','',key==='mastery'?'All three paths':ROUTES[key].name),elem('h3','',r.name),elem('span','vs-reward-state',earned?(key==='mastery'?'Mastery collected':'Collected · '+ledger[key]+' clear'+(ledger[key]===1?'':'s')):'Locked · design preview'));heading.append(crest,copy);
+  const theme=elem('div','vs-reward-theme');theme.append(elem('span','vs-theme-rail'),elem('div','vs-theme-content'));
+  theme.lastElementChild.append(elem('small','',r.theme||'Triune collection'),elem('strong','',r.title),elem('span','vs-theme-chip',earned?'Collected':'Preview'));
+  const fields=elem('dl','vs-reward-fields');
+  for(const [k,v] of [['Crest',r.crest],['Banner',r.banner],['Theme',r.theme],['Title',r.title],['Museum relic',r.relic]])if(v)fields.append(elem('dt','',k),elem('dd','',v));
+  card.append(banner,heading,theme,fields);return card;
+ }));
+}
+$('view-rewards').addEventListener('click',()=>{$('reward-gallery').open=true;$('reward-gallery').scrollIntoView({block:'start'});});
+renderRewards();showStory();loadCareer();
