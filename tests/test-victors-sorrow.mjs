@@ -44,7 +44,7 @@ import {handleVictorsSorrowPreview} from '../worker/lamina-victors-sorrow-previe
 test('Private preview checks session and site-admin role for every asset before fetching',async()=>{
  let fetched=0;
  const env={AUTH_PILOT_ENABLED:'true',AUTH_DB:{},ASSETS:{async fetch(){fetched++;return new Response('asset',{headers:{'cache-control':'public,max-age=3600'}});}}};
- const paths=['victors-sorrow','victors-sorrow.html','victors-sorrow.css','victors-sorrow.js','victors-sorrow-engine.js'];
+ const paths=['victors-sorrow','victors-sorrow.html','victors-sorrow.css','victors-sorrow.js','victors-sorrow-engine.js','victors-sorrow-sanctuary.js'];
  const user={session:{id:'session'},user:{id:'admin',email:'admin@example.invalid'}};
  const deps={getSession:async()=>user,authorizedAccount:async()=>true,siteAdminFor:async()=>({isSiteAdmin:true})};
  const request=(p,method='GET')=>new Request('https://example.invalid/private-preview/'+p,{method});
@@ -59,5 +59,5 @@ test('Private preview checks session and site-admin role for every asset before 
  assert.equal((await handleVictorsSorrowPreview(request(paths[0]),{...env,AUTH_PILOT_ENABLED:'false'},null,deps)).status,404);
  assert.equal(fetched,0);
  for(const path of paths){const response=await handleVictorsSorrowPreview(request(path),env,null,deps);assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.ok(response.headers.get('content-security-policy').includes("script-src 'self'"));}
- assert.equal(fetched,5);
+ assert.equal(fetched,6);
 });
