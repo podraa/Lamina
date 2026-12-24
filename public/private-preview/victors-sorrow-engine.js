@@ -2,7 +2,7 @@
 // non-combat field moves. No networking or account mutation.
 export const MOVES=['Rock Smash','Strength','Flash','Surf','Cut','Fly'];
 export const SAMPLE_PARTY=['Garchomp','Machamp','Ampharos','Lapras','Scizor','Corviknight'];
-export const ROUTES={truth:{name:'Truth',rule:'Three locked companions. A wrong committed move resets the entire trial.',swaps:0,partySize:3},ideals:{name:'Ideals',rule:'Three active companions; two exchanges anywhere. Experiment and choose a vault route.',swaps:2,partySize:3},corruption:{name:'Corruption',rule:'All six companions. Reflections and shutters are linked; no automatic reset.',swaps:0,partySize:6}};
+export const ROUTES={truth:{name:'Truth',rule:'Three locked companions. Survey the rooms, then commit. A wrong action resets the trial.',swaps:0,partySize:3},ideals:{name:'Ideals',rule:'Three active companions; two exchanges anywhere. Station companions or exchange reserves to find your own route.',swaps:2,partySize:3},corruption:{name:'Corruption',rule:'All six companions. Reflections and shutters are linked; no automatic reset.',swaps:0,partySize:6}};
 export const W=13,H=11,DIRECTIONS=[[0,-1],[1,0],[0,1],[-1,0]];
 const id=(x,y)=>y*W+x,xy=n=>[n%W,Math.floor(n/W)];
 const valid=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<W&&y>=0&&y<H;
@@ -167,9 +167,14 @@ export function walkable(s,x,y){
 function enterVault(s){
  s.chamber=1;s.x=1;s.y=8;s.facing=[1,0];return finish(s,'The wall folds away. A sealed vault lies beyond; only its entrance is visible.');
 }
+export function archiveSurvey(room=0,route='truth',current=null){
+ const s=current?copy(current):createRun(route,route==='corruption'?[0,1,2,3,4,5]:[1,2,4]);
+ if(room===2){if(s.chamber!==1||!s.branch){s.chamber=1;activateVault(s,route==='corruption'?'corrupted':'woven');}s.seenRight=true;return s;}
+ s.chamber=0;s.lit=true;s.mirrorPhase=room===1?1:0;return s;
+}
 function activateVault(s,branch){
- s.branch=branch;s.echoes=2;const b=spec(s);s.boxes=[...b.boxes];[s.x,s.y]=xy(b.start);s.facing=[1,0];s.seenRight=false;s.pushes=0;
- return finish(s,branch==='corrupted'?'Two shutters share one circuit. A weight on the etched socket opens one and seals the other.':branch==='woven'?'Woven vault discovered. An etched socket controls a shutter; the other side remains unknown.':'Stone vault discovered. An etched socket controls a shutter; the other side remains unknown.');
+ s.branch=branch;s.echoes=2;const b=spec(s);s.boxes=[...b.boxes];[s.x,s.y]=xy(b.start);s.facing=[1,0];s.seenRight=s.route==='truth';s.pushes=0;
+ return finish(s,branch==='corrupted'?'Two shutters share one circuit. A weight on the etched socket opens one and seals the other.':branch==='woven'?(s.route==='truth'?'Woven vault discovered. The full layout is visible; the etched socket controls the sealed shutter.':'Woven vault discovered. An etched socket controls a shutter; the other side remains unknown.'):'Stone vault discovered. An etched socket controls a shutter; the other side remains unknown.');
 }
 function arrive(s,x,y){
  s.x=x;s.y=y;const t=tile(s,x,y);
