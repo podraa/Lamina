@@ -66,3 +66,22 @@ test('Admin workspace try-on is scope-bound, does not change the saved theme, an
  assert.equal(api.applyVictorAdminPreview('unknown',mod),false);
  assert.match(workspace,/function resetSpirit\(\)\{clearVictorAdminPreview\(\)/);assert.match(workspace,/if\(!site\)clearVictorAdminPreview\(\)/);
 });
+
+test('Victor edition metadata is stable and the saved theme controls prestige without leaking to free themes',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const workspace=await readFile(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ const code=workspace.slice(workspace.indexOf('function setTheme(value,sync=true)'),workspace.indexOf('const readCache='));
+ const body={dataset:{},style:{setProperty(){}},removeAttribute(){}},root={style:{}},state={theme:'snowfall'},writes=[];
+ const standard={id:'snowfall',name:'Snowfall',accent:'#ffffff'},spiritUI={PALETTES:[],syncEditionHeader(){}};
+ let allowed=true;
+ const box={s:state,victorAdminPreview:null,clearVictorAdminPreview(){},restrictedTheme:id=>id.startsWith('victor-'),restrictedThemeAllowed:()=>allowed,isVictorTheme:id=>id.startsWith('victor-'),victorThemeAllowed:()=>allowed,isSpiritTheme:()=>false,spiritThemeAllowed:()=>false,themeChoiceRevision:0,currentScope:()=> 'a|l',victorUI:globalThis.LaminaVictorRewards,spiritUI,document:{body,documentElement:root,querySelectorAll:()=>[],querySelector:()=>null},window:{SBLTheme:{resolve:()=>standard,workspacePalette:()=>({roles:{},dark:false}),designPalette:()=>({roles:{},panelBorder:false})}},$:(id)=>id==='themeSelect'?{}:null,store:{set(){}},persistPreference:async x=>writes.push(x)};
+ runInNewContext(code+'\nthis.setTheme=setTheme;',box);
+ for(const key of PATHS){
+  const id='victor-theme-'+key,palette=globalThis.LaminaVictorRewards.themePalette(id);
+  assert.equal(palette.edition,key);assert.equal(workspaceRewardPalette(key).edition,key);
+  box.setTheme(id,false);assert.equal(body.dataset.victorEdition,key);assert.equal(state.theme,id);
+ }
+ box.setTheme('snowfall',false);assert.equal(body.dataset.victorEdition,undefined);
+ allowed=false;box.setTheme('victor-theme-truth',false);assert.equal(state.theme,'snowfall');assert.equal(body.dataset.victorEdition,undefined);
+ assert.deepEqual(writes,[]);
+});
