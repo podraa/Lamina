@@ -1,25 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRun,transition,tile,findPath,visibleOrder,championParties,normalParty,validParty} from '../public/private-preview/victors-sorrow-engine.js';
+import {createRun,transition,tile,findPath,visibleOrder,championParties,normalParty,validParty,relayDistance,relayMask,RELAY_FULL,initialRelay,actionLabel} from '../public/private-preview/victors-sorrow-engine.js';
 function step(s,type,dx,dy){return transition(s,{type,dx,dy});}
 function walk(s,x,y){const p=findPath(s,x,y);assert.ok(p,'Cannot reach '+x+','+y+' from '+s.x+','+s.y+' on '+s.route);for(const [dx,dy] of p.path)s=step(s,'move',dx,dy);if(p.face)s=step(s,'face',...p.face);return s;}
 function select(s,i){return transition(s,{type:'select',index:i});}
 function use(s,x,y,i){if(i!==undefined)s=select(s,i);s=walk(s,x,y);return step(s,'use',...s.facing);}
 function cross(s,x,y,i){s=select(s,i);s=walk(s,x,y);return step(s,'use',...s.facing);}
-test('Truth: three locked companions, correct memory sequence, complete',()=>{
- let s=createRun('truth',[0,2,4]);assert.equal(visibleOrder(s).length,0);s=use(s,2,2,2);assert.equal(visibleOrder(s).map(v=>v.name).join(','),'Crescent,Sun,Diamond');s=use(s,5,9,0);s=use(s,8,9);s=use(s,3,3);s=use(s,11,3,4);s=use(s,14,3);s=walk(s,15,10);assert.equal(s.finished,true);
+function solveRelay(s,x,y){
+ s=use(s,x,y,2);assert.equal(s.relayOpen,true);
+ while(s.relay!==RELAY_FULL){const before=relayDistance(s.route,s.relay);const i=Array.from({length:9},(_,i)=>i).find(i=>relayDistance(s.route,s.relay^relayMask(s.route,i))===before-1);assert.notEqual(i,undefined);s=transition(s,{type:'relay-pulse',index:i});assert.equal(s.failed,false);}
+ assert.equal(s.relayOpen,false);return s;
+}
+function truthMemories(){
+ let s=createRun('truth',[0,2,4]);s=use(s,2,2,2);s=use(s,5,9,0);s=use(s,8,9);s=use(s,3,3);s=use(s,11,3,4);s=use(s,14,3);return s;
+}
+test('Truth: three locked companions, correct memory sequence and minimum-pulse relay',()=>{
+ let s=truthMemories();assert.equal(visibleOrder(s).map(v=>v.name).join(','),'Crescent,Sun,Diamond');s=walk(s,15,10);assert.equal(s.finished,false);s=solveRelay(s,14,10);assert.equal(s.relayPulses,3);s=walk(s,15,10);assert.equal(s.finished,true);
 });
-test('Truth: wrong committed seal resets, safe movement and unlit seal do not',()=>{
- let s=createRun('truth',[0,2,4]);s=use(s,3,3);assert.equal(s.failed,false);assert.equal(s.seals.length,0);s=use(s,2,2,2);s=use(s,3,3);assert.equal(s.failed,true);assert.equal(s.attempts,1);assert.equal(s.lit,false);assert.deepEqual(s.seals,[]);assert.equal(tile(s,5,9),'r');assert.deepEqual([s.x,s.y],[2,10]);
+test('Truth: wall bumps, facing and selecting companions are inspection, not committed actions',()=>{
+ let s=createRun('truth',[0,2,4]);assert.equal(visibleOrder(s).length,0);s=walk(s,3,3);assert.equal(s.failed,false);assert.equal(actionLabel(s),'Bind memory');s=select(s,4);assert.equal(s.failed,false);s=step(s,'move',...s.facing);assert.equal(s.failed,false);assert.equal(s.seals.length,0);
 });
-test('Ideals: water entrance, stone route, one substitution',()=>{
- let s=createRun('ideals',[3,0,4]);s=use(s,3,2);s=select(s,3);s=walk(s,5,3);assert.equal(s.branch,'water');assert.equal(tile(s,5,9),'#');s=walk(s,8,6);s=transition(s,{type:'swap',out:3,in:1});assert.equal(s.swapsLeft,1);s=use(s,8,7);s=use(s,7,8,0);s=walk(s,7,9);s=use(s,11,9,4);s=use(s,14,2);s=walk(s,15,10);assert.equal(s.finished,true);
+test('Truth: unlit seal, wrong seal, wrong field move, redundant or empty use reset fully',()=>{
+ let s=use(createRun('truth',[0,2,4]),3,3);assert.equal(s.failed,true);assert.equal(s.attempts,1);
+ s=use(createRun('truth',[0,2,4]),2,2,0);assert.equal(s.failed,true);assert.match(s.message,/requires Flash/);
+ s=use(createRun('truth',[0,2,4]),2,2,2);s=use(s,3,3);assert.equal(s.failed,true);assert.equal(s.lit,false);
+ s=use(createRun('truth',[0,2,4]),2,2,2);s=use(s,5,9,4);assert.equal(s.failed,true);assert.match(s.message,/requires Rock Smash/);
+ s=use(createRun('truth',[0,2,4]),2,2,2);s=use(s,5,9,0);s=use(s,11,3,0);assert.equal(s.failed,true);assert.match(s.message,/Rock Smash.*Cut/);assert.equal(tile(s,5,9),'r');assert.equal(tile(s,11,3),'v');assert.deepEqual([s.x,s.y],[2,10]);assert.deepEqual(s.seals,[]);
+ s=use(createRun('truth',[0,2,4]),2,2,2);s=use(s,2,2,2);assert.equal(s.failed,true);
+ s=step(createRun('truth',[0,2,4]),'use',0,-1);assert.equal(s.failed,true);
 });
-test('Ideals: chasm entrance and weight route; substitution limit',()=>{
- let s=createRun('ideals',[5,1,4]);s=use(s,3,2);s=cross(s,5,9,5);assert.equal(s.branch,'high');assert.equal(tile(s,5,3),'#');s=walk(s,8,9);s=transition(s,{type:'swap',out:5,in:0});s=transition(s,{type:'swap',out:0,in:5});assert.equal(s.swapsLeft,0);let before=[...s.party];s=transition(s,{type:'swap',out:5,in:0});assert.deepEqual(s.party,before);s=walk(s,9,9);s=select(s,1);s=step(s,'use',0,-1);assert.equal(tile(s,9,8),'.');s=use(s,8,7);s=use(s,11,9,4);s=use(s,14,2);s=walk(s,15,10);assert.equal(s.finished,true);
+test('Truth: incorrect relay pulse resets; preview is not a committed action',()=>{
+ let s=truthMemories();s=use(s,14,10,2);assert.equal(s.relayOpen,true);const board=s.relay;const n=Array.from({length:9},(_,i)=>i).find(i=>relayDistance('truth',board^relayMask('truth',i))!==relayDistance('truth',board)-1);assert.notEqual(n,undefined);s=transition(s,{type:'relay-close'});assert.equal(s.relay,board);assert.equal(s.failed,false);s=use(s,14,10,2);s=transition(s,{type:'relay-pulse',index:n});assert.equal(s.failed,true);assert.deepEqual(s.seals,[]);assert.equal(s.relay,initialRelay('truth'));assert.equal(s.relayOpen,false);
 });
-test('Corruption: switches, archive spine, counterweight, rope, all six available',()=>{
- let s=createRun('corruption',[0,1,2,3,4,5]);s=use(s,3,5,2);assert.equal(tile(s,5,3),'.');assert.equal(tile(s,5,9),'G');s=use(s,3,2);s=walk(s,6,3);s=use(s,8,2);s=use(s,8,6,0);assert.equal(s.spine,true);s=walk(s,8,9);s=select(s,1);s=step(s,'use',1,0);assert.equal(s.weight,true);assert.equal(tile(s,11,10),'^');s=cross(s,11,10,5);s=use(s,14,9);s=use(s,13,6,4);assert.equal(tile(s,11,3),'G');s=walk(s,15,2);assert.equal(s.finished,true);assert.equal(s.failed,false);
+test('Ideals: water entrance, stone route, mid-room substitution in front of relay',()=>{
+ let s=createRun('ideals',[3,0,4]);s=use(s,3,2);s=select(s,3);s=walk(s,6,3);assert.equal(s.branch,'water');assert.equal(tile(s,5,9),'#');s=use(s,8,7);s=use(s,7,8,0);s=walk(s,7,9);s=use(s,11,9,4);s=use(s,14,2);s=walk(s,14,10);assert.notEqual(tile(s,s.x,s.y),'S');const pos=[s.x,s.y];s=transition(s,{type:'swap',out:3,in:2});assert.equal(s.swapsLeft,1);assert.equal(s.active,2);assert.deepEqual([s.x,s.y],pos);assert.equal(s.branch,'water');assert.equal(s.seals.length,3);s=solveRelay(s,14,10);s=walk(s,15,10);assert.equal(s.finished,true);
+});
+test('Ideals: chasm route, two exchanges at ordinary tiles and no third exchange',()=>{
+ let s=createRun('ideals',[5,0,4]);s=use(s,3,2);s=cross(s,5,9,5);assert.equal(s.branch,'high');assert.equal(tile(s,5,3),'#');s=walk(s,9,9);assert.notEqual(tile(s,s.x,s.y),'S');s=transition(s,{type:'swap',out:0,in:1});assert.equal(s.swapsLeft,1);s=step(s,'use',0,-1);assert.equal(tile(s,9,8),'.');s=use(s,8,7);s=use(s,11,9,4);s=use(s,14,2);s=walk(s,14,10);s=transition(s,{type:'swap',out:5,in:2});assert.equal(s.swapsLeft,0);let before=[...s.party];s=transition(s,{type:'swap',out:1,in:0});assert.deepEqual(s.party,before);s=solveRelay(s,14,10);s=walk(s,15,10);assert.equal(s.finished,true);
+});
+test('Ideals and corruption: incorrect abilities and relay pulses do not reset',()=>{
+ let s=createRun('ideals',[0,2,4]);s=use(s,5,9,0);assert.equal(s.failed,false);assert.equal(s.swapsLeft,2);assert.match(s.message,/requires Fly/);const before=s.party;s=transition(s,{type:'swap',out:0,in:4});assert.deepEqual(s.party,before);assert.equal(s.swapsLeft,2);
+ for(const route of ['ideals','corruption']){
+  const party=route==='ideals'?[0,2,4]:[0,1,2,3,4,5];let trial=createRun(route,party);trial={...trial,relayOpen:true,active:2};const old=trial.relay;trial=transition(trial,{type:'relay-pulse',index:0});assert.equal(trial.failed,false);assert.notEqual(trial.relay,old);trial=transition(trial,{type:'relay-pulse',index:0});assert.equal(trial.failed,false);assert.equal(trial.relay,old);assert.equal(trial.relayPulses,2);
+ }
+});
+test('Corruption: switches, spine, counterweight, rope and mirrored relay',()=>{
+ let s=createRun('corruption',[0,1,2,3,4,5]);s=use(s,3,5,2);assert.equal(tile(s,5,3),'.');assert.equal(tile(s,5,9),'G');s=use(s,3,2);s=walk(s,6,3);s=use(s,8,2);s=use(s,8,6,0);assert.equal(s.spine,true);s=walk(s,8,9);s=select(s,1);s=step(s,'use',1,0);assert.equal(s.weight,true);assert.equal(tile(s,11,10),'^');s=cross(s,11,10,5);s=use(s,14,9);s=use(s,13,6,4);assert.equal(tile(s,11,3),'G');s=solveRelay(s,14,2);assert.equal(s.relayPulses,5);s=walk(s,15,2);assert.equal(s.finished,true);assert.equal(s.failed,false);
 });
 test('Championship selection uses only actual recorded usage and exact forms',()=>{
  const career={readOnly:true,history:[{seasonId:'a',champion:true,name:'Season A'},{seasonId:'b',champion:false,name:'Season B'}],pokemon:Array.from({length:8},(_,i)=>({formId:'id'+i,name:'Form '+i,bySeason:[{seasonId:'a',used:i,drafted:1}]}))};assert.deepEqual(championParties(career)[0].names,['Form 7','Form 6','Form 5','Form 4','Form 3','Form 2']);career.pokemon=career.pokemon.slice(0,5);assert.deepEqual(championParties(career)[0].names,[]);assert.equal(normalParty(['a','b','c','d','e','A']),null);assert.equal(validParty('truth',[0,0,2]),false);
