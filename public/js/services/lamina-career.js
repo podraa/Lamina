@@ -114,11 +114,11 @@ function pokedex(data,sprite,state,catalogue,openLegacy){
    const v=valueAt(m);
    if(season.value&&!v)return false;
    if(type.value&&!m.types?.includes(type.value))return false;
-   if(q&&!m.name.toLowerCase().includes(q)&&!m.formId.includes(catalogueKey(q)))return false;
+   if(q&&!m.name.toLowerCase().includes(q)&&!catalogueKey(m.formId).includes(catalogueKey(q)))return false;
    if(f==='catalogue')return true;if(f==='missing')return !registered(m);if(f==='all')return registered(m);
    return registered(m)&&v?.[f]>0;
   }).sort((a,b)=>sortKey==='name'?a.name.localeCompare(b.name):((valueAt(b)||{})[sortKey]||0)-((valueAt(a)||{})[sortKey]||0)||a.name.localeCompare(b.name));
-  const size=36,max=Math.max(0,Math.ceil(rows.length/size)-1);page=Math.min(Math.max(0,page),max);state.page=page;grid.replaceChildren();
+  const size=36,max=Math.max(0,Math.ceil(rows.length/size)-1);const jump=state.jumpTo;state.jumpTo=null;if(jump){const index=rows.findIndex(m=>m.key===jump);if(index>=0)page=Math.floor(index/size);}page=Math.min(Math.max(0,page),max);state.page=page;grid.replaceChildren();
   const shown=rows.slice(page*size,(page+1)*size);
   if(!shown.some(m=>m.key===state.selected))state.selected=shown[0]?.key||null;
   for(const m of shown){
@@ -130,6 +130,9 @@ function pokedex(data,sprite,state,catalogue,openLegacy){
   count.textContent=fmt(rows.length)+(rows.length===1?' form':' forms')+(season.value?' · '+(data.history.find(h=>(h.seasonId||h.name)===season.value)?.name||'Selected season'):'');
   counter.textContent=rows.length?(page*size+1)+'–'+Math.min(rows.length,(page+1)*size)+' of '+rows.length:'0 forms';prev.disabled=page===0;next.disabled=page>=max;nav.hidden=rows.length<=size;
   drawSelection();
+  if(jump&&state.selected===jump&&global.matchMedia?.('(max-width: 760px)').matches){
+   const m=shown.find(m=>m.key===jump);if(m)queueMicrotask(()=>{if(root.isConnected)openMobile(m);});
+  }
  }
  const reset=()=>{page=0;state.selected=null;paint();};
  for(const c of [filter,season,type,sort])c.addEventListener('change',reset);search.addEventListener('input',reset);prev.addEventListener('click',()=>{page--;paint();});next.addEventListener('click',()=>{page++;paint();});
@@ -159,7 +162,7 @@ function trophyCabinet(data){
 function dashboard(data,{sprite=name=>n('span','',name),initial='pokedex',catalogueProfiles=[],catalogueLoading=false}={}){
  const root=n('div','lc-dashboard'),nav=n('nav','lc-tabs'),body=n('div','lc-content');
  const state={},catalogue={profiles:catalogueProfiles,loaded:catalogueProfiles.length>0,loading:catalogueLoading};let focusSeason=null;
- const openDex=(season='',filter='all',selected=null)=>{Object.assign(state,{season,filter,selected,query:'',type:'',page:0});select('pokedex');};
+ const openDex=(season='',filter='all',selected=null)=>{Object.assign(state,{season,filter,selected,jumpTo:selected,query:'',type:'',page:0});select('pokedex');};
  const openLegacy=id=>{focusSeason=id;select('legacy');};
  nav.setAttribute('aria-label','Career collection');const tabs=[['pokedex','Pokédex',()=>pokedex(data,sprite,state,catalogue,openLegacy)],['legacy','Season history',()=>legacy(data,sprite,openDex,focusSeason)],['trophies','Trophies',()=>trophyCabinet(data)],['quirks','Coach quirks',()=>quirks(data,sprite)]];
  const select=key=>{const item=tabs.find(t=>t[0]===key)||tabs[0];for(const button of nav.children)button.setAttribute('aria-pressed',String(button.dataset.careerSection===item[0]));body.replaceChildren(item[2]());};
