@@ -1,6 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.359';
+export const WORKSPACE_RELEASE='CP4.360';
 export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
@@ -17,6 +17,10 @@ export default {
     const domainRedirect=legacyDomainRedirect(request,env);
     if(domainRedirect)return domainRedirect;
     const workspaceRedirect=legacyWorkspaceRedirect(request,env);if(workspaceRedirect)return workspaceRedirect;
+    if(url.pathname==='/private-preview'||url.pathname.startsWith('/private-preview/')){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {authorizedPilotAccount}=await import('./lamina-account-access.mjs');const {siteAdminFor}=await import('./lamina-admin.mjs');const {handleVictorsSorrowPreview}=await import('./lamina-victors-sorrow-preview.mjs');
+      return handleVictorsSorrowPreview(request,env,ctx,{getSession:getPilotSession,authorizedAccount:authorizedPilotAccount,siteAdminFor});
+    }
     if((request.method==='GET'||request.method==='HEAD')&&['/','/index.html'].includes(url.pathname)&&env.LAMINA_LANDING_ENABLED==='true'){
       const asset=await env.ASSETS.fetch(new Request(new URL('/lamina-landing.html',url),request));
       const headers=new Headers(asset.headers);headers.set('cache-control','no-store');headers.set('referrer-policy','no-referrer');
