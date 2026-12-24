@@ -246,7 +246,7 @@ function setTheme(value,sync=true){
  }
  const standardPalette=window.SBLTheme.resolve(value==='custom'?'snowfall':legacy[value]||value||'snowfall');
  const palette=victorUI?.themePalette(value)||spiritUI.PALETTES.find(t=>t.id===value)||(window.LaminaCosmeticCopy?.palette(standardPalette)||standardPalette);
- s.theme=palette.id;document.body.dataset.theme='palette';if(isSpiritTheme(palette.id)&&spiritThemeAllowed(palette.id)){document.body.dataset.spiritTheme='true';document.body.dataset.spiritVariant=palette.variant;spiritUI.syncEditionHeader(palette);}else{document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');spiritUI.syncEditionHeader(null);}
+ s.theme=palette.id;document.body.dataset.theme='palette';if(isVictorTheme(palette.id)&&victorThemeAllowed(palette.id)&&victorUI.PATHS.includes(palette.edition))document.body.dataset.victorEdition=palette.edition;else delete document.body.dataset.victorEdition;if(isSpiritTheme(palette.id)&&spiritThemeAllowed(palette.id)){document.body.dataset.spiritTheme='true';document.body.dataset.spiritVariant=palette.variant;spiritUI.syncEditionHeader(palette);}else{document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');spiritUI.syncEditionHeader(null);}
  const {roles,dark}=window.SBLTheme.workspacePalette(palette);
  const design=window.SBLTheme.designPalette(palette);
  for(const [key,color] of Object.entries(design.roles))document.body.style.setProperty('--dv-'+key,color);
@@ -2225,7 +2225,7 @@ function renderMvpOverview(root,data,{settings=false}={}){
 }
 function renderPaletteLibrary(root){
  const themes=themeList().slice();
- const p=card('Colour themes','Choose a palette. All pages use the same layout.');
+ const p=card('Colour themes','Choose your colours and earned editions. The workspace layout stays the same.');
  const group=el('div','theme-groups'),grid=el('div','theme-swatch-grid'),state=uiState('my-team');
  const category=t=>{const id=t.id,g=String(t.group||'').toLowerCase();if(restrictedTheme(id))return 'Earned';
    if(['pikachu','charizard','blastoise','venusaur','gengar','umbreon','lucario'].includes(id)||g==='pokemon')return 'Pokémon';
@@ -2244,7 +2244,7 @@ function renderPaletteLibrary(root){
    for(const t of filtered){
      const wrap=el('div','theme-swatch-card'),b=btn('',()=>setTheme(t.id),'theme-swatch'),preview=el('span','palette-preview'),nav=el('span','palette-nav'),mock=el('span','palette-body'),a=el('span'),c=el('span');
      const color=(node,key,value)=>{if(/^#[0-9a-f]{6}$/i.test(value||''))node.style.setProperty(key,value);};
-     color(preview,'background-color',t.bg);color(preview,'border-color',t.border);color(nav,'background-color',t.accent);color(a,'background-color',t.panel);color(c,'background-color',t.panelAlt);mock.append(a,c);preview.append(nav,mock);
+     if(isVictorTheme(t.id)&&victorUI?.PATHS.includes(t.edition))preview.dataset.victorSwatch=t.edition;color(preview,'background-color',t.bg);color(preview,'border-color',t.border);color(nav,'background-color',t.accent);color(a,'background-color',t.panel);color(c,'background-color',t.panelAlt);mock.append(a,c);preview.append(nav,mock);
      b.dataset.paletteId=t.id;b.setAttribute('aria-pressed',String(s.theme===t.id));b.setAttribute('aria-label','Use '+t.name+' theme');b.append(preview,el('span','palette-name',t.name));
      const star=btn(fav.includes(t.id)?'★':'☆',()=>{const current=accountList('favorites');const next=current.includes(t.id)?current.filter(id=>id!==t.id):[...current,t.id];const on=next.includes(t.id);saveAccountList('favorites',next);void persistPreference({themeFavorites:next}).catch(()=>{});if(selected==='Favorites')paint();else{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));}},'theme-favorite');
      star.setAttribute('aria-label','Favorite '+t.name);star.setAttribute('aria-pressed',String(fav.includes(t.id)));wrap.append(b,star);grid.append(wrap);
