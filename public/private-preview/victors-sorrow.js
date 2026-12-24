@@ -1,10 +1,21 @@
-import {MOVES,SAMPLE_PARTY,ROUTES,W,H,DIRECTIONS,scouting,createRun,validParty,tile,transition,exitOpen,actionLabel,objective,mirrorIndex,mirrorBackslash,mirrorLinks,beamState,findPath,championParties,normalParty} from './victors-sorrow-engine.js';
+import {MOVES,SAMPLE_PARTY,ROUTES,W,H,DIRECTIONS,scouting as archiveScouting,createRun as archiveRun,validParty,tile as archiveTile,transition as archiveTransition,exitOpen,actionLabel as archiveActionLabel,objective as archiveObjective,mirrorIndex,mirrorBackslash,mirrorLinks,beamState,findPath as archiveFindPath,championParties,normalParty} from './victors-sorrow-engine.js';
+import {BASINS,createSanctuaryRun,sanctuaryScouting,sanctuaryTile,sanctuaryTransition,sanctuaryActionLabel,sanctuaryObjective,sanctuaryFindPath,sanctuaryChart,sanctuaryGateInfo,sanctuaryValveInfo,sanctuaryStationInfo,sanctuaryReserves} from './victors-sorrow-sanctuary.js';
 const $=id=>document.getElementById('vs-'+id);
 const canvas=$('map'),ctx=canvas.getContext('2d'),T=32;
 canvas.width=W*T;canvas.height=H*T;
 const colors=['#c18c71','#e7ad76','#eedb8e','#74a8c1','#92b696','#a9a0d4'];
 const endings={truth:'The Keeper’s first memory returns: victory could never make loss impossible. You accepted the burden of choosing before you knew the outcome.',ideals:'The Keeper’s first memory returns: victory was not owed, but earned together. You changed course without abandoning your purpose.',corruption:'The Keeper’s first memory returns, distorted: every obstacle can be overcome, but every alteration leaves a consequence.'};
-let route='truth',names=[...SAMPLE_PARTY],selection=[],s=null,attempts=0,walkToken=0,seasons=[];
+const sanctuaryEndings={truth:'The keeper tried to preserve a perfect victory, but the tides refused to remain still. You accepted the sanctuary’s changing nature.',ideals:'The keeper once tried to hold every gate alone. Your companions held the sanctuary together, showing him a different kind of victory.',corruption:'The keeper bent the tides to his will. You understand why he sought control, and how each intervention changed the sanctuary.'};
+let stage=1,route='truth',names=[...SAMPLE_PARTY],selection=[],s=null,attempts=0,walkToken=0,seasons=[];
+const isSanctuary=s=>s?.stage===2;
+const createRun=(r,p)=>stage===2?createSanctuaryRun(r,p):archiveRun(r,p);
+const tile=(s,x,y)=>isSanctuary(s)?sanctuaryTile(s,x,y):archiveTile(s,x,y);
+const transition=(s,a)=>isSanctuary(s)?sanctuaryTransition(s,a):archiveTransition(s,a);
+const actionLabel=s=>isSanctuary(s)?sanctuaryActionLabel(s):archiveActionLabel(s);
+const objective=s=>isSanctuary(s)?sanctuaryObjective(s):archiveObjective(s);
+const scouting=r=>stage===2?sanctuaryScouting(r):archiveScouting(r);
+const findPath=(s,x,y)=>isSanctuary(s)?sanctuaryFindPath(s,x,y):archiveFindPath(s,x,y);
+const reserves=s=>isSanctuary(s)?sanctuaryReserves(s):[0,1,2,3,4,5].filter(i=>!s.party.includes(i));
 const elem=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n;};
 function options(select,items){const current=select.value;select.replaceChildren(...items.map(([value,label])=>{const o=elem('option','',label);o.value=value;return o;}));if(items.some(([v])=>String(v)===current))select.value=current;}
 function cancelWalk(){walkToken++;}
@@ -22,11 +33,11 @@ function step(action){
  const room=s.chamber;s=transition(s,action);if(s.chamber!==room)cancelWalk();
  if(s.failed){attempts=s.attempts;const message=s.message;setup(route,message,true);return;}
  if(s.message)$('message').textContent=s.message;
- if(s.finished){$('ending').textContent=endings[route];$('complete').hidden=false;}
+ if(s.finished){$('completion-title').textContent=stage===2?'Sanctuary restored':'Archive restored';$('ending').textContent=stage===2?sanctuaryEndings[route]+(route==='ideals'?(s.anchorsMask&1?' You chose to hold the west bridge.':' You chose to keep the channel beacon lit.'):''):endings[route];$('next').hidden=stage!==1;$('complete').hidden=false;}
  render();
 }
 function direction(type,dir){cancelWalk();const [dx,dy]=DIRECTIONS[dir];step({type,dx,dy});}
-function selectSlot(i){cancelWalk();if(s){if(s.party.includes(i))step({type:'select',index:i});else if(route==='ideals'&&s.swapsLeft>0){$('swap-in').value=String(i);$('message').textContent='Choose the active companion to replace, then confirm the exchange.';$('swap-out').focus();}}else if(route!=='corruption'){if(selection.includes(i))selection=selection.filter(n=>n!==i);else if(selection.length<ROUTES[route].partySize)selection.push(i);render();}}
+function selectSlot(i){cancelWalk();if(s){if(s.party.includes(i))step({type:'select',index:i});else if(route==='ideals'&&s.swapsLeft>0&&reserves(s).includes(i)){$('swap-in').value=String(i);$('message').textContent='Choose the active companion to replace, then confirm the exchange.';$('swap-out').focus();}}else if(route!=='corruption'){if(selection.includes(i))selection=selection.filter(n=>n!==i);else if(selection.length<ROUTES[route].partySize)selection.push(i);render();}}
 const routeButtons=Object.entries(ROUTES).map(([key,r])=>{
  const b=elem('button','vs-route');b.type='button';b.dataset.route=key;
  b.append(elem('span','vs-route-symbol',key==='truth'?'☀':key==='ideals'?'◇':'✧'),elem('strong','',r.name),elem('small','',r.rule));b.addEventListener('click',()=>setup(key));return b;
@@ -43,23 +54,36 @@ async function loadCareer(){
 }
 function render(){
  const view=s||createRun(route,route==='corruption'?[0,1,2,3,4,5]:[0,1,2]);
+ $('stage-title').textContent=stage===2?'The Sunken Sanctuary':'The Forgotten Archives';document.querySelectorAll('[data-stage]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.stage)===stage)));
  routeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.route===route)));
- $('world-label').textContent=s?(s.chamber===0?'The reflection chamber':'The counterweight vault'):'Scouting view';
+ $('world-label').textContent=s?(stage===2?'The tidal chambers':s.chamber===0?'The reflection chamber':'The counterweight vault'):'Scouting view';
  $('world-title').textContent='Path of '+ROUTES[route].name;
  $('counter').textContent=(s?.echoes||0)+' / 3 memories'+(route==='truth'&&attempts?' · '+attempts+' reset'+(attempts===1?'':'s'):'');
  $('party-rule').textContent=s?(route==='ideals'?s.swapsLeft+(s.swapsLeft===1?' exchange':' exchanges')+' remaining · available anywhere':route==='truth'?'Party locked. Every wrong committed action resets the whole trial.':'All six companions available.'):(route==='corruption'?'All six companions accompany you.':'Choose exactly three companions.');
- const picked=s?s.party:selection;
+ const picked=s?s.party:selection;const stationed=s?.anchored||[];
  $('party').replaceChildren(...names.map((n,i)=>{
-  const b=elem('button','vs-mon');b.type='button';b.dataset.slot=String(i);b.setAttribute('aria-pressed',String(s?s.active===i:picked.includes(i)));b.disabled=!!s&&!picked.includes(i)&&(route!=='ideals'||s.swapsLeft===0)||!s&&route==='corruption';
+  const b=elem('button','vs-mon');b.type='button';b.dataset.slot=String(i);b.setAttribute('aria-pressed',String(s?s.active===i:picked.includes(i)));const held=stationed.find(a=>a.index===i);b.disabled=!!held||!!s&&!picked.includes(i)&&(route!=='ideals'||s.swapsLeft===0)||!s&&route==='corruption';
   const emblem=elem('span','vs-gem g'+i);emblem.setAttribute('aria-hidden','true');
-  const info=elem('span','vs-companion-info');info.append(elem('strong','',n),elem('small','',MOVES[i]));b.append(emblem,info);if(s){b.title=s.active===i?'Ready':picked.includes(i)?'Active':route==='ideals'&&s.swapsLeft>0?'Select reserve for exchange':'Reserve';if(!picked.includes(i))b.classList.add('reserve');}
+  const info=elem('span','vs-companion-info');info.append(elem('strong','',n),elem('small','',MOVES[i]+(held?' · Stationed':'')));b.append(emblem,info);if(s){b.title=held?'Stationed at a gate':s.active===i?'Ready':picked.includes(i)?'Active':route==='ideals'&&s.swapsLeft>0?'Select reserve for exchange':'Reserve';if(!picked.includes(i))b.classList.add('reserve');if(held)b.classList.add('stationed');}
   if(picked.includes(i))b.classList.add('is-picked');if(s?.active===i)b.classList.add('is-active');b.addEventListener('click',()=>selectSlot(i));return b;
  }));
  $('scout').textContent=scouting(route)+' '+selection.length+' / '+ROUTES[route].partySize+' selected.';
  $('enter').disabled=!validParty(route,selection);
- if(s){$('ability').textContent=names[s.active]+' · '+MOVES[s.active];$('use').textContent=actionLabel(s);$('use').disabled=s.finished;$('room-reset').hidden=route==='truth';$('swap-panel').hidden=route!=='ideals';$('swap').disabled=s.swapsLeft===0;$('swap-out').disabled=s.swapsLeft===0;$('swap-in').disabled=s.swapsLeft===0;if(!$('swap-panel').hidden){options($('swap-out'),s.party.map(i=>[i,names[i]+' · '+MOVES[i]]));options($('swap-in'),names.map((n,i)=>[i,n+' · '+MOVES[i]]).filter(([i])=>!s.party.includes(i)));}}
+ if(s){$('quick').replaceChildren(...s.party.map(i=>{const b=elem('button','vs-button vs-quick-move',MOVES[i]);b.type='button';b.dataset.quickSlot=String(i);b.title=names[i];b.setAttribute('aria-pressed',String(s.active===i));b.addEventListener('click',()=>selectSlot(i));return b;}));$('ability').textContent=names[s.active]+' · '+MOVES[s.active];$('use').textContent=actionLabel(s);$('use').disabled=s.finished;$('room-reset').hidden=route==='truth';$('swap-panel').hidden=route!=='ideals';$('swap').disabled=s.swapsLeft===0;$('swap-out').disabled=s.swapsLeft===0;$('swap-in').disabled=s.swapsLeft===0;if(!$('swap-panel').hidden){options($('swap-out'),s.party.map(i=>[i,names[i]+' · '+MOVES[i]]));options($('swap-in'),reserves(s).map(i=>[i,names[i]+' · '+MOVES[i]]));}}
+ const sanctuary=stage===2&&s?.lit;
+ $('tides').hidden=!sanctuary;$('chart').hidden=!sanctuary;if(!sanctuary)$('chart').open=false;
+ if(sanctuary){
+  $('tides').replaceChildren(...BASINS.map((n,i)=>{const b=elem('span','vs-tide '+((s.tide&(1<<i))?'high':'low'));b.append(elem('strong','',n),elem('span','',s.tide&(1<<i)?'↑ High':'↓ Low'));return b;}));
+  $('chart-list').replaceChildren(...sanctuaryChart(s).map(t=>elem('li','',t)));
+ }
+ $('anchor-panel').hidden=!(isSanctuary(s)&&s.anchorPending);
+ if(!$('anchor-panel').hidden){
+  $('anchor-note').textContent=names[s.active]+' will stay behind to hold the gate. Bring a reserve using one exchange, or continue with fewer active companions.';
+  options($('anchor-in'),[['','No replacement'],...(s.swapsLeft>0?reserves(s).map(i=>[i,names[i]+' · '+MOVES[i]]):[])]);
+ }
+ $('control-help').textContent=stage===2?'Tap a channel or wheel to inspect. Use the chart to plan tide changes. WASD/arrows to move; Space to act; 1–6 selects a companion.':'Tap a visible tile to approach or inspect. Commit only when ready. Turn mirrors to redirect light; push weights from the correct side. WASD/arrows to move; Space to act; 1–6 selects a companion.';
  $('mural').hidden=!s;$('mural').textContent=s?objective(s):'';
- $('legend').replaceChildren(...(view.chamber===0?[['lens','Light / mirrors'],['seal','Receiver']]:[['stone','Movable weight'],['sanctuary','Socket'],['relay','Linked shutter']]).map(([c,label])=>{const n=elem('span'),dot=elem('i','vs-legend-dot '+c);n.append(dot,document.createTextNode(' '+label));return n;}));
+ $('legend').replaceChildren(...(stage===2?[['water','Open channel'],['stone','Tide wheel'],['seal','Memory'],['sanctuary','Station']]:view.chamber===0?[['lens','Light / mirrors'],['seal','Receiver']]:[['stone','Movable weight'],['sanctuary','Socket'],['relay','Linked shutter']]).map(([c,label])=>{const n=elem('span'),dot=elem('i','vs-legend-dot '+c);n.append(dot,document.createTextNode(' '+label));return n;}));
  draw(view,!s);
 }
 function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
@@ -68,6 +92,13 @@ function drawTile(s,x,y,scout){
  const t=tile(s,x,y),ox=x*T,oy=y*T,d=(x*17+y*7)%3;
  if(t==='?'){rect(ox,oy,T,T,'#10191f');rect(ox,oy+T-1,T,1,'#16252c');rect(ox+T-1,oy,1,T,'#16252c');return;}
  rect(ox,oy,T,T,['#263a43','#293e46','#2b4149'][d]);rect(ox,oy+T-1,T,1,'#1b2b34');rect(ox+T-1,oy,1,T,'#1b2b34');
+ if(isSanctuary(s)){
+  const g=sanctuaryGateInfo(s,x,y);
+  if(g&&['g','T','~'].includes(t)){rect(ox+2,oy+2,28,28,t==='T'?'#3c4459':t==='~'?'#315c75':'#355849');if(t==='T')for(let i=5;i<29;i+=7)rect(ox+i,oy+3,2,26,'#a195b6');glyph(g.label,ox+16,oy+17,'#f2e0b4',g.label.length>3?8:12);return;}
+  if(t==='V'){const info=sanctuaryValveInfo(s,x,y);rect(ox+3,oy+3,26,26,'#355b72');glyph('◎',ox+16,oy+13,'#82c1dd',20);glyph(info.label,ox+16,oy+25,'#f4e2af',10);return;}
+  if(t==='H'||t==='h'){const st=sanctuaryStationInfo(s,x,y);rect(ox+3,oy+3,26,26,t==='h'?'#487863':'#424e68');glyph(t==='h'?'◆':st.skill===1?'↔':'✦',ox+16,oy+14,t==='h'?colors[st.companion]:'#efe2ba',19);glyph(t==='h'?String(st.companion+1):st.skill===1?'Hold':'Light',ox+16,oy+25,'#e7ece2',9);return;}
+  if(t==='u'||t==='w'){rect(ox+2,oy+2,28,28,'#264b64');for(let i=5;i<29;i+=8)rect(ox+4,oy+i,24,2,'#558aa5');if(t==='u')glyph('◇',ox+16,oy+16,'#8996aa',18);return;}
+ }
  switch(t){
  case '#':rect(ox,oy,T,T,'#16242f');rect(ox+2,oy+2,T-4,T-8,'#344752');rect(ox+4,oy+4,T-8,3,'#4c626b');rect(ox+4,oy+T-9,T-8,4,'#253743');break;
  case 'G':case 'g':rect(ox+2,oy+2,28,28,t==='g'?'#31574f':'#453244');if(t==='G')for(let i=3;i<30;i+=7)rect(ox+i,oy+2,3,T-4,'#b38199');else{rect(ox+3,oy+3,3,26,'#8cb79e');rect(ox+26,oy+3,3,26,'#8cb79e');}break;
@@ -85,7 +116,7 @@ function drawTile(s,x,y,scout){
 }
 function draw(view,scout){
  ctx.clearRect(0,0,canvas.width,canvas.height);for(let y=0;y<H;y++)for(let x=0;x<W;x++)drawTile(view,x,y,scout);
- if(view.chamber===0&&view.lit){
+ if(!isSanctuary(view)&&view.chamber===0&&view.lit){
   const points=beamState(view).path;if(points.length>1){ctx.save();ctx.lineCap='round';ctx.lineJoin='round';for(const [width,color] of [[8,'rgba(238,194,96,.25)'],[3,'#fff1a5']]){ctx.beginPath();points.forEach((v,i)=>{const x=(v%W)*T+16,y=Math.floor(v/W)*T+16;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}ctx.restore();}
  }
  if(!scout){const x=view.x*T,y=view.y*T;rect(x+8,y+26,20,4,'rgba(0,0,0,.35)');rect(x+10,y+5,13,9,'#dfcdb4');rect(x+8,y+4,17,5,'#e9e3cf');rect(x+8,y+13,17,12,'#9b7293');rect(x+10,y+25,5,4,'#e5ded4');rect(x+19,y+25,5,4,'#e5ded4');rect(x+24,y+8,6,6,colors[view.active]);const [dx,dy]=view.facing;rect(x+15+dx*13,y+15+dy*13,4,4,'#fff4bd');ctx.strokeStyle='rgba(227,197,139,.65)';ctx.lineWidth=1;ctx.strokeRect(x+dx*T+2,y+dy*T+2,T-4,T-4);}
@@ -96,6 +127,10 @@ async function walkTo(x,y){
  if(path.face&&token===walkToken&&s&&!s.finished)step({type:'face',dx:path.face[0],dy:path.face[1]});
 }
 canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect();walkTo(Math.floor((e.clientX-r.left)*W/r.width),Math.floor((e.clientY-r.top)*H/r.height));});
+document.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>{stage=Number(b.dataset.stage);setup(route,'Choose companions for '+(stage===2?'the Sunken Sanctuary.':'the Forgotten Archives.'));}));
+$('next').addEventListener('click',()=>{stage=2;setup(route,'The Sunken Sanctuary lies ahead. Choose three companions for this trial.');});
+$('anchor-confirm').addEventListener('click',()=>{cancelWalk();const v=$('anchor-in').value;step({type:'anchor-confirm',incoming:v===''?null:Number(v)});});
+$('anchor-cancel').addEventListener('click',()=>step({type:'anchor-cancel'}));
 $('room-reset').addEventListener('click',()=>{cancelWalk();step({type:'restart-room'});});
 $('enter').addEventListener('click',begin);$('again').addEventListener('click',()=>setup(route));$('exit').addEventListener('click',()=>setup(route));$('reset').addEventListener('click',()=>setup(route,'Trial restarted. Choose your companions again.',true));
 $('use').addEventListener('click',()=>{if(s){cancelWalk();step({type:'use',dx:s.facing[0],dy:s.facing[1]});}});
