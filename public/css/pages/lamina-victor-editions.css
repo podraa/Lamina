@@ -14,7 +14,7 @@ body:is([data-victor-edition="truth"]:not([data-victor-admin-preview="ideals"],[
  --ve-button-edge:#97182c;--ve-active:#f4e9ec;
  --ve-motif:repeating-linear-gradient(124deg,transparent 0 11px,#b9243829 11px 12px,transparent 12px 24px,#fff9 24px 27px),linear-gradient(128deg,transparent 22%,#b5bfca60 22% 24%,transparent 24% 42%,#ae20343d 42% 49%,transparent 49% 62%,#fff 62% 64%,#d4dae4 64% 100%);
  --ve-motif-shape:polygon(32% 0,100% 0,100% 100%,0 100%,20% 73%,45% 73%,24% 53%,55% 53%);
- --ve-motif-opacity:.72;
+ --ve-motif-opacity:.72;--ve-sigil:polygon(50% 0,94% 25%,94% 75%,50% 100%,6% 75%,6% 25%);--ve-sigil-fill:conic-gradient(from 45deg,#a91e33 0 25%,#d9e1e9 25% 50%,#fff 50% 75%,#bd2539 75%);
 }
 body:is([data-victor-edition="ideals"]:not([data-victor-admin-preview="truth"],[data-victor-admin-preview="corruption"]),[data-victor-admin-preview="ideals"]),[data-victor-swatch="ideals"]{
  --ve-ink:#f7f8f9;--ve-muted:#b8bec4;--ve-head:#101112;--ve-action:#f4f43b;--ve-action-ink:#111211;
@@ -29,7 +29,7 @@ body:is([data-victor-edition="ideals"]:not([data-victor-admin-preview="truth"],[
  --ve-button:linear-gradient(180deg,#ffff79,#e8ef36 58%,#c6cd2f);--ve-button-edge:#eff546;--ve-active:#282d1c;
  --ve-motif:repeating-linear-gradient(128deg,transparent 0 12px,#f4f43b26 12px 13px,transparent 13px 28px,#a7ae3030 28px 30px),linear-gradient(126deg,#0c0d0e 5%,#292f1b 47%,#b3bc2848 48%,#e6f031 50%,#121411 52%,#292d2470 100%);
  --ve-motif-shape:polygon(44% 0,100% 0,100% 100%,0 100%,19% 69%,43% 69%,24% 47%,54% 47%);
- --ve-motif-opacity:.82;
+ --ve-motif-opacity:.82;--ve-sigil:polygon(60% 0,100% 0,65% 41%,94% 41%,29% 100%,42% 58%,5% 58%);--ve-sigil-fill:linear-gradient(135deg,#ffff95,#f4f43b 53%,#aab22c);
 }
 body:is([data-victor-edition="corruption"]:not([data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"]),[data-victor-admin-preview="corruption"]),[data-victor-swatch="corruption"]{
  --ve-ink:#f7f9fb;--ve-muted:#e2e8eb;--ve-head:#414a53;--ve-action:#eff4f6;--ve-action-ink:#343b42;
@@ -44,7 +44,7 @@ body:is([data-victor-edition="corruption"]:not([data-victor-admin-preview="truth
  --ve-button:linear-gradient(180deg,#f9fcff,#dbe4eb 50%,#becbd5);--ve-button-edge:#e8f0f7;--ve-active:#5b6a77;
  --ve-motif:repeating-linear-gradient(34deg,transparent 0 23px,#e8f2fc49 23px 24px,transparent 24px 43px,#17263055 43px 44px),linear-gradient(128deg,#8d9ca62b 18%,#dce5edb0 18% 29%,#647482 29% 46%,#f6fbffae 46% 47%,#41515f 47% 63%,#c9d7e2 63% 72%,#627481 72% 100%);
  --ve-motif-shape:polygon(32% 0,58% 0,49% 21%,77% 0,100% 0,100% 100%,0 100%,23% 66%,40% 71%,20% 42%);
- --ve-motif-opacity:.42;
+ --ve-motif-opacity:.42;--ve-sigil:polygon(34% 0,81% 5%,100% 39%,81% 100%,47% 80%,12% 95%,0 48%);--ve-sigil-fill:conic-gradient(from 40deg,#eff6fc 0 15%,#60717e 15% 29%,#e4eff7 29% 48%,#a2b2bf 48% 65%,#4b5d6a 65% 78%,#eff6fc 78%);
 }
 /* Use only a verified saved theme or the existing scoped admin try-on. */
 body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]){
@@ -62,9 +62,8 @@ body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-a
 body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) .site-header .brand{
  color:var(--ve-ink);font-weight:700;letter-spacing:.065em;
 }
-body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) .site-header .brand svg rect{
- fill:var(--ve-metal);stroke:var(--ve-highlight);stroke-width:1.5px;
-}
+body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) .site-header .brand>svg{display:none}
+body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) .site-header .brand::before{content:"";display:block;width:26px;height:26px;flex:0 0 26px;background:var(--ve-sigil-fill);clip-path:var(--ve-sigil);pointer-events:none;}
 body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) :is(.site-header .nav-inner,.mobile-dock) button[aria-current="page"]{
  background:var(--ve-active);color:var(--ve-ink);border-color:var(--ve-metal);box-shadow:inset 0 -2px var(--ve-metal);
  border-radius:var(--ve-radius);
@@ -122,6 +121,7 @@ body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-a
 .theme-swatch-card:has([data-victor-swatch]) .theme-swatch[aria-pressed="true"]{border-color:var(--accent)}
 @media(max-width:780px){
  body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) .site-header .brand{letter-spacing:.015em}
+ body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) .site-header .brand::before{width:20px;height:20px;flex-basis:20px}
  body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) :is(#viewRoot>.view-header,.view-content>.view-header,.stat-page>.view-header,.league-hub-head){min-height:80px;padding:14px 14px 18px}
  body:is([data-victor-edition],[data-victor-admin-preview="truth"],[data-victor-admin-preview="ideals"],[data-victor-admin-preview="corruption"]) :is(#viewRoot>.view-header,.view-content>.view-header,.stat-page>.view-header,.league-hub-head)::before{width:36%;opacity:.30}
 }
