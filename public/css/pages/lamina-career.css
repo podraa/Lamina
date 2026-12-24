@@ -54,7 +54,7 @@
 .lc-dex-metrics .lc-metric:last-child{border-inline-end:0}.lc-dex-metrics .lc-metric strong{font-size:1.3rem}
 .lc-dex-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,30%);align-items:start;gap:1rem}
 .lc-dex-list{min-width:0;display:grid;gap:.65rem}.lc-dex-result{margin:0}
-.lc-dex-grid{grid-template-columns:repeat(auto-fill,minmax(min(112px,100%),1fr));gap:.5rem;align-items:stretch}
+.lc-pokedex .lc-dex-grid{grid-template-columns:repeat(auto-fill,minmax(min(112px,100%),1fr));gap:.5rem;align-items:stretch}
 .lc-dex-entry{font:inherit;color:var(--ink);cursor:pointer;display:grid;grid-template-rows:83px minmax(2.2em,auto) auto auto;gap:.2rem;padding:.45rem .3rem .5rem;text-align:center;min-width:0;position:relative;align-content:start;border-radius:8px}
 .lc-dex-entry>strong{font-size:.8rem;font-weight:650;line-height:1.2;align-self:center;overflow-wrap:anywhere;min-width:0}
 .lc-dex-entry .lc-portrait{height:83px;min-width:0}.lc-dex-entry:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -68,8 +68,8 @@
 .lc-dex-detail{display:grid;gap:.8rem;min-width:0;border:1px solid var(--line);border-radius:9px;padding:.85rem;background:var(--surface)}
 .lc-dex-layout>.lc-dex-detail{position:sticky;top:80px}
 .lc-detail-head{display:grid;justify-items:center;gap:.35rem;text-align:center;min-width:0;border-bottom:1px solid var(--line);padding-bottom:.8rem}
-.lc-detail-head h3{font-size:1.15rem;margin:0;overflow-wrap:anywhere}.lc-portrait-large{height:148px;width:100%}
-.lc-portrait-large [data-sprite-name]{width:140px!important;height:140px!important}.lc-detail-status{font-size:.75rem;color:var(--accent);font-weight:650}
+.lc-detail-head h3{font-size:1.15rem;margin:0;overflow-wrap:anywhere}.lc-detail-head .lc-portrait-large{height:148px;width:100%}
+.lc-portrait-large [data-sprite-name]{width:140px!important;height:140px!important}.lc-detail-head .lc-portrait-large img{max-width:140px;max-height:140px}.lc-detail-status{font-size:.75rem;color:var(--accent);font-weight:650}
 .lc-detail-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}.lc-detail-metrics .lc-metric{padding:.48rem;background:var(--surface-2);gap:.2rem}.lc-detail-metrics .lc-metric strong{font-size:1.05rem}.lc-detail-metrics .lc-muted{font-size:.69rem}
 .lc-dex-seasons,.lc-base-stats{display:grid;gap:.4rem;min-width:0}.lc-dex-seasons h4,.lc-base-stats h4{margin:0 0 .15rem;font-size:.83rem}
 .lc-dex-season-line{display:grid;gap:.15rem;border-top:1px solid var(--line);padding:.4rem 0;min-width:0}
@@ -84,7 +84,7 @@
 .lc-season-mon [data-sprite-name]{width:48px!important;height:48px!important;max-width:100%;display:grid;place-items:center}.lc-season-mon img{max-width:100%;max-height:100%;object-fit:contain}
 .lc-dex-dialog{width:min(440px,calc(100% - 24px));max-height:88dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);padding:.8rem}
 .lc-dex-dialog::backdrop{background:#0009}.lc-dex-dialog>.small-button{display:block;margin:0 0 .6rem auto}.lc-dex-dialog-content{border:0;padding:.3rem}
-@media(max-width:760px){.lc-dex-layout{grid-template-columns:minmax(0,1fr)}.lc-dex-layout>.lc-dex-detail{display:none}.lc-dex-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.lc-dex-entry{grid-template-rows:66px minmax(2.2em,auto) auto auto}.lc-dex-entry .lc-portrait{height:66px}.lc-dex-entry .lc-portrait [data-sprite-name]{width:64px!important;height:64px!important}.lc-dex-header{padding:.7rem;gap:.65rem}.lc-dex-metrics{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:.5rem}.lc-dex-metrics .lc-metric:nth-child(3){border-inline-end:0}.lc-dex-metrics .lc-metric{padding:.25rem .4rem}.lc-dex-metrics .lc-metric strong{font-size:1.15rem}.lc-dex-progress{flex:1 1 100%}}
-@media(max-width:360px){.lc-dex-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.lc-dex-layout{grid-template-columns:minmax(0,1fr)}.lc-dex-layout>.lc-dex-detail{display:none}.lc-pokedex .lc-dex-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.lc-dex-entry{grid-template-rows:66px minmax(2.2em,auto) auto auto}.lc-dex-entry .lc-portrait{height:66px}.lc-dex-entry .lc-portrait [data-sprite-name]{width:64px!important;height:64px!important}.lc-dex-header{padding:.7rem;gap:.65rem}.lc-dex-metrics{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:.5rem}.lc-dex-metrics .lc-metric:nth-child(3){border-inline-end:0}.lc-dex-metrics .lc-metric{padding:.25rem .4rem}.lc-dex-metrics .lc-metric strong{font-size:1.15rem}.lc-dex-progress{flex:1 1 100%}}
+@media(max-width:360px){.lc-pokedex .lc-dex-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .lc-history-archive{border:1px solid var(--line);border-radius:9px;padding:.75rem;min-width:0}.lc-history-archive>summary{font-weight:650;cursor:pointer}.lc-history-archive[open]>summary{margin-bottom:.8rem}.lc-history-archive .lc-season-block{margin-top:.65rem}.lc-history-archive .lc-season-block h4{margin:0}.lc-history-archive .lc-season-mon{cursor:default}.lc-history-archive .lc-season-mon small{font-size:.65rem;line-height:1.2}
