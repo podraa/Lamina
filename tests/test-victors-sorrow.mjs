@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {W,DIRECTIONS,createRun,transition,tile,findPath,mirrorDistance,mirrorLinks,beamState,vaultSolution,exitOpen,championParties,normalParty,validParty} from '../public/private-preview/victors-sorrow-engine.js';
+import {W,DIRECTIONS,createRun,transition,tile,findPath,mirrorDistance,mirrorLinks,beamState,vaultSolution,exitOpen,championParties,normalParty,validParty,archiveSurvey} from '../public/private-preview/victors-sorrow-engine.js';
 const mirrors=[[4,5],[4,2],[8,2],[8,7],[10,7],[10,9]];
 const act=(s,type,dx,dy)=>transition(s,{type,dx,dy});
 const select=(s,index)=>transition(s,{type:'select',index});
@@ -23,8 +23,8 @@ test('Truth: wrong field move, nonoptimal mirror and invalid weight push reset; 
  s=use(createRun('truth',[1,2,4]),2,5,2);s=rotate(s,correctMirror(s));const wrong=[0,1,2].find(i=>mirrorDistance(s,s.mirrors^(1<<i))>=mirrorDistance(s));assert.notEqual(wrong,undefined);s=rotate(s,wrong);assert.equal(s.failed,true);assert.equal(s.lit,false);
  s=lightChamber(createRun('truth',[1,2,4]));s=use(s,3,7,4);s=select(s,1);s=travel(s,3,4);s=act(s,'use',0,1);assert.equal(s.failed,true);assert.equal(s.chamber,0);assert.equal(s.echoes,0);
 });
-test('Truth: full two-room playthrough with locked party; weight activation reveals shutter and new room',()=>{
- let s=lightChamber(createRun('truth',[1,2,4]));assert.equal(s.chamber,1);assert.equal(tile(s,9,6),'?');s=use(s,3,7,4);assert.equal(s.branch,'woven');assert.equal(tile(s,9,6),'?');assert.equal(tile(s,6,3),'G');assert.equal(tile(s,11,9),'?');s=pushSolution(s);assert.equal(s.seenRight,true);assert.equal(tile(s,6,3),'g');assert.equal(tile(s,11,9),'E');s=travel(s,11,9);assert.equal(s.finished,true);
+test('Truth: full two-room playthrough with locked party; visible weights, shutter still locks passage',()=>{
+ let s=lightChamber(createRun('truth',[1,2,4]));assert.equal(s.chamber,1);assert.equal(tile(s,9,6),'?');s=use(s,3,7,4);assert.equal(s.branch,'woven');assert.equal(tile(s,9,6),'b');assert.equal(tile(s,6,3),'G');assert.equal(tile(s,11,9),'#');assert.equal(findPath(s,9,6),null);s=pushSolution(s);assert.equal(s.seenRight,true);assert.equal(tile(s,6,3),'g');assert.equal(tile(s,11,9),'E');s=travel(s,11,9);assert.equal(s.finished,true);
 });
 test('Ideals: distinct woven and stone routes, arbitrary mid-room exchange and no third exchange',()=>{
  let s=lightChamber(createRun('ideals',[1,2,4]));s=use(s,3,7,4);assert.equal(s.branch,'woven');s=pushSolution(s);s=travel(s,11,7);s=swap(s,2,5);assert.equal(s.active,5);assert.equal(s.swapsLeft,1);s=act(s,'use',0,1);assert.equal(s.finished,true);
@@ -60,4 +60,12 @@ test('Private preview checks session and site-admin role for every asset before 
  assert.equal(fetched,0);
  for(const path of paths){const response=await handleVictorsSorrowPreview(request(path),env,null,deps);assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.ok(response.headers.get('content-security-policy').includes("script-src 'self'"));}
  assert.equal(fetched,6);
+});
+
+test('Truth survey reveals the planned rooms without modifying live state, exposing solutions or opening locks',()=>{
+ const s=createRun('truth',[1,2,4]),before=structuredClone(s);
+ const one=archiveSurvey(0,'truth',s),two=archiveSurvey(1,'truth',s),vault=archiveSurvey(2,'truth',s);
+ assert.equal(tile(one,4,5),'M');assert.equal(tile(two,10,9),'M');assert.equal(tile(two,11,9),'#');
+ assert.equal(tile(vault,9,6),'b');assert.equal(tile(vault,6,3),'G');assert.equal(exitOpen(vault),false);
+ assert.deepEqual(s,before);assert.equal(tile(s,4,5),'?');
 });
