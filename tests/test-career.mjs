@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {careerDirectory,projectCareerSeason,combineCareer,loadCareer,handleCareer} from '../worker/lamina-career.mjs';
+import {loadSeasonHistory} from '../worker/lamina-season-history.mjs';
 const league='10000000-0000-0000-0000-000000000001',otherLeague='10000000-0000-0000-0000-000000000002';
 const snapshot=(home,away,champion=null)=>JSON.stringify({settings:{fixture:{rounds:[1,2,3,4,5].map(week=>({week,matches:[{home,away}]}))}},...(champion?{laminaArchiveSummary:{version:1,champion,matchCount:5}}:{})});
 const replay=(id,week=1,extra={})=>({replayId:id,replayData:JSON.stringify({week,players:{p1:'Test Coach',p2:'Rival'},winner:'Test Coach',teamRoster:{p1:['Pikachu','Bulbasaur'],p2:['Raichu','Squirtle']},mons:{pika:{side:'p1',species:'Pikachu',sentOut:2,leads:1,kills:1,deaths:0},bulb:{side:'p1',species:'Bulbasaur',sentOut:0},raichu:{side:'p2',species:'Raichu',sentOut:1,deaths:1},squirtle:{side:'p2',species:'Squirtle',sentOut:0,deaths:0}},misc:{longestBattle:50},...extra})});
@@ -15,6 +16,7 @@ test('career collection distinguishes recorded draft picks, sent-in forms, and o
  const x=combineCareer([p]);assert.equal(x.totals.games,5);assert.equal(x.totals.wins,5);assert.equal(x.totals.drafted,2);assert.equal(x.totals.used,1);assert.equal(x.totals.defeated,1);
  assert.equal(x.pokemon.find(m=>m.name==='Bulbasaur').used,0);assert.ok(!x.pokemon.some(m=>['Squirtle','Mew'].includes(m.name)));
  assert.equal(x.pokemon.find(m=>m.name==='Pikachu').kills,5);
+ assert.deepEqual(x.pokemon.find(m=>m.name==='Pikachu').bySeason,[{seasonId:'s',name:'Season 1',drafted:1,rostered:0,used:5,defeated:0,kills:5,deaths:0,opponentFaints:0}]);
  assert.equal(x.totals.championships,1);assert.ok(x.trophies.some(t=>t.kind==='championship'&&t.earned));
  assert.ok(x.quirks.some(q=>q.name==='Creature of habit'));assert.ok(x.quirks.some(q=>q.name==='Opening act'));assert.ok(x.quirks.some(q=>q.name==='Marathon enjoyer'));
  assert.ok(!JSON.stringify(x).includes('Test Coach'));assert.equal(x.partial,false);
@@ -97,6 +99,10 @@ test('admin historical import: validation, preview, atomic replacement, scope an
   const saved=await careerHistoryAdmin(db,league,'u',{action:'save',...request,token:p.body.token,revision:0,confirm:true});assert.equal(saved.body.saved,true,JSON.stringify(saved.body));
   const x=(await loadCareer(db,'u','u@example.test',league)).body;
   assert.equal(x.totals.games,2);assert.equal(x.totals.championships,2);assert.equal(x.totals.mvpAwards,1);assert.equal(x.pokemon.find(m=>m.name==='Charizard-Mega-Y').drafted,1);assert.ok(x.trophies.some(t=>t.kind==='mvp'&&t.imported));const roster=x.pokemon.find(m=>m.name==='Magikarp');assert.equal(roster.rostered,1);assert.equal(roster.drafted,0);assert.equal(roster.used,0);assert.equal(roster.defeated,0);assert.equal(x.totals.rostered,1);assert.equal(x.history.find(s=>s.name==='Season Zero').rosterEntries,1);assert.equal(x.history.find(s=>s.name==='Season Zero').importedHistory,true);
+  const history=(await loadSeasonHistory(db,'v','v@example.test',league)).body,archive=history.imported.find(s=>s.name==='Season Zero').history;
+  assert.equal(archive.champion,'Historical franchise');assert.deepEqual(archive.mvps,[{team:'Historical franchise',pokemon:'Pikachu'}]);
+  assert.ok(archive.teams.find(t=>t.name==='Historical franchise').pokemon.some(m=>m.name==='Magikarp'&&m.rostered&&!m.drafted));
+  assert.ok(!JSON.stringify(archive).includes('userId'));assert.equal((await loadSeasonHistory(db,'v','v@example.test',otherLeague)).status,404);
   const rival=(await loadCareer(db,'v','v@example.test',league)).body;assert.equal(rival.totals.mvpAwards,0);assert.ok(!rival.pokemon.some(m=>['Charizard-Mega-Y','Magikarp'].includes(m.name)));
   assert.equal((await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s2',rows:records})).status,400);
   const conflict=await careerHistoryAdmin(db,league,'u',{action:'preview',ref:'season:s1',rows:records});assert.equal(conflict.body.valid,false);assert.ok(conflict.body.errors.some(e=>e.includes('Official draft')));assert.ok(conflict.body.errors.some(e=>e.includes('official frozen champion')));
