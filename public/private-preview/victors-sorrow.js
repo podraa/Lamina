@@ -1,3 +1,4 @@
+import {createFractalRun,createFusionRun,convergenceScouting,convergenceTile,convergenceTransition,convergenceActionLabel,convergenceObjective,convergenceFindPath,convergenceChart,convergenceGateInfo,fractalDialInfo,fusionStatus,convergenceSurvey,CONVERGENCE_ENDING} from './victors-sorrow-convergence.js';
 import {MOVES,SAMPLE_PARTY,ROUTES,W,H,DIRECTIONS,scouting as archiveScouting,createRun as archiveRun,validParty,tile as archiveTile,transition as archiveTransition,exitOpen,actionLabel as archiveActionLabel,objective as archiveObjective,mirrorIndex,mirrorBackslash,mirrorLinks,beamState,findPath as archiveFindPath,championParties,normalParty,archiveSurvey} from './victors-sorrow-engine.js';
 import {BASINS,createSanctuaryRun,sanctuaryScouting,sanctuaryTile,sanctuaryTransition,sanctuaryActionLabel,sanctuaryObjective,sanctuaryFindPath,sanctuaryChart,sanctuaryGateInfo,sanctuaryValveInfo,sanctuaryStationInfo,sanctuaryReserves,sanctuarySurvey} from './victors-sorrow-sanctuary.js';
 const $=id=>document.getElementById('vs-'+id);
@@ -7,6 +8,15 @@ const colors=['#c18c71','#e7ad76','#eedb8e','#74a8c1','#92b696','#a9a0d4'];
 const endings={truth:'The Keeper’s first memory returns: victory could never make loss impossible. You accepted the burden of choosing before you knew the outcome.',ideals:'The Keeper’s first memory returns: victory was not owed, but earned together. You changed course without abandoning your purpose.',corruption:'The Keeper’s first memory returns, distorted: every obstacle can be overcome, but every alteration leaves a consequence.'};
 const sanctuaryEndings={truth:'The keeper tried to preserve a perfect victory, but the tides refused to remain still. You accepted the sanctuary’s changing nature.',ideals:'The keeper once tried to hold every gate alone. Your companions held the sanctuary together, showing him a different kind of victory.',corruption:'The keeper bent the tides to his will. You understand why he sought control, and how each intervention changed the sanctuary.'};
 const TRIAL_NAMES={1:'Echoed Glass',2:'Water Under the Bridge',3:'Fractal Matters',4:'Trial by Fusion and Flames'};
+const BRIEFINGS={
+ 1:'A reflection of the Keeper’s greatest victory returns in pieces. Follow the light and restore the memory buried beneath the glass.',
+ 2:'The Keeper tried to keep the moment of victory from passing. The flooded sanctuary holds what the tides carried away.',
+ 3:'The restored memories do not fit together. The Keeper folded the past into repeating patterns; align the chambers and discover what the reflection is hiding.',
+ 4:'All three approaches lead to the same furnace. Carry the memories of the past, the possible and the empty to their sockets; their heat must agree before the Keeper can let go.'
+};
+const FINAL_REFLECTION={truth:'You allowed the past to remain true, rather than perfect.',ideals:'You chose to carry what mattered into a different future.',corruption:'You learned that control alone could not preserve what mattered.'};
+const FRACTAL_ENDINGS={truth:'The fractured pattern was never one perfect reflection. You saw how its pieces could fit without pretending the cracks were gone.',ideals:'You unfolded the Keeper’s memory by trying a different arrangement. A different future need not abandon the past.',corruption:'You saw how each rearrangement changed another piece. No memory existed alone.'};
+let completedStages=new Set();
 const story=[
  {title:'The silence after victory',text:'The celebrations have ended. Six companions stand beside you, the same ones who carried you through your championship season. Yet something is wrong: in the reflection of your trophy, another victor is standing alone.\n\nA faded inscription speaks of a Keeper who wished for victory without loss. Follow the reflection.'},
  {title:'The Keeper’s broken promise',text:'The inscription names Victini: a promise of victory, mistaken for a promise that nothing precious would ever be lost. But memories faded and companions parted. One fragment speaks of Reshiram and the truth of what was lost; another of Zekrom and the ideals of a future worth pursuing. The last bears the name Kyurem, an empty place where the Keeper tried to force the past to stay. Four trials hold the pieces of his memory.'},
@@ -15,13 +25,14 @@ const story=[
 let storyPage=0,pendingRoute=null,surveyActive=false,surveyRoom=0;
 let stage=1,route='truth',names=[...SAMPLE_PARTY],selection=[],s=null,attempts=0,walkToken=0,seasons=[];
 const isSanctuary=s=>s?.stage===2;
-const createRun=(r,p)=>stage===2?createSanctuaryRun(r,p):archiveRun(r,p);
-const tile=(s,x,y)=>isSanctuary(s)?sanctuaryTile(s,x,y):archiveTile(s,x,y);
-const transition=(s,a)=>isSanctuary(s)?sanctuaryTransition(s,a):archiveTransition(s,a);
-const actionLabel=s=>isSanctuary(s)?sanctuaryActionLabel(s):archiveActionLabel(s);
-const objective=s=>isSanctuary(s)?sanctuaryObjective(s):archiveObjective(s);
-const scouting=r=>stage===2?sanctuaryScouting(r):archiveScouting(r);
-const findPath=(s,x,y)=>isSanctuary(s)?sanctuaryFindPath(s,x,y):archiveFindPath(s,x,y);
+const isConvergence=s=>s?.stage>=3;
+const createRun=(r,p)=>stage===4?createFusionRun(r,p):stage===3?createFractalRun(r,p):stage===2?createSanctuaryRun(r,p):archiveRun(r,p);
+const tile=(s,x,y)=>isConvergence(s)?convergenceTile(s,x,y):isSanctuary(s)?sanctuaryTile(s,x,y):archiveTile(s,x,y);
+const transition=(s,a)=>isConvergence(s)?convergenceTransition(s,a):isSanctuary(s)?sanctuaryTransition(s,a):archiveTransition(s,a);
+const actionLabel=s=>isConvergence(s)?convergenceActionLabel(s):isSanctuary(s)?sanctuaryActionLabel(s):archiveActionLabel(s);
+const objective=s=>isConvergence(s)?convergenceObjective(s):isSanctuary(s)?sanctuaryObjective(s):archiveObjective(s);
+const scouting=r=>stage>=3?convergenceScouting(stage,r):stage===2?sanctuaryScouting(r):archiveScouting(r);
+const findPath=(s,x,y)=>isConvergence(s)?convergenceFindPath(s,x,y):isSanctuary(s)?sanctuaryFindPath(s,x,y):archiveFindPath(s,x,y);
 const reserves=s=>isSanctuary(s)?sanctuaryReserves(s):[0,1,2,3,4,5].filter(i=>!s.party.includes(i));
 const elem=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n;};
 function options(select,items){const current=select.value;select.replaceChildren(...items.map(([value,label])=>{const o=elem('option','',label);o.value=value;return o;}));if(items.some(([v])=>String(v)===current))select.value=current;}
@@ -37,7 +48,7 @@ function renderStory(){
 }
 function setup(next=route,message='Choose your companions before entering the trial.',keep=false){
  cancelWalk();clearMotion();route=next;s=null;surveyActive=route==='truth';surveyRoom=0;$('prologue').hidden=true;$('layout').hidden=false;if(!keep){selection=route==='corruption'?[0,1,2,3,4,5]:[];attempts=0;}
- $('lobby').hidden=false;$('selection').hidden=false;$('play-controls').hidden=true;$('world-controls').hidden=true;$('complete').hidden=true;$('message').textContent=message;render();
+ $('lobby').hidden=false;$('selection').hidden=false;$('play-controls').hidden=true;$('world-controls').hidden=true;$('complete').hidden=true;$('complete').classList.remove('is-finale');$('map-frame').classList.remove('is-finale');$('briefing').textContent=BRIEFINGS[stage];$('message').textContent=message;render();
 }
 function begin(){
  if(!validParty(route,selection))return;
@@ -49,7 +60,12 @@ function step(action){
  const prev=s,room=s.chamber;s=transition(s,action);if(s.chamber!==room)cancelWalk();captureMotion(prev,s,action);
  if(s.failed){attempts=s.attempts;const message=s.message;setup(route,message,true);return;}
  if(s.message)$('message').textContent=s.message;
- if(s.finished){$('completion-title').textContent=TRIAL_NAMES[stage]+' complete';$('ending').textContent=stage===2?sanctuaryEndings[route]+(route==='ideals'?(s.anchorsMask&1?' You chose to hold the west bridge.':' You chose to keep the channel beacon lit.'):''):endings[route];$('next').hidden=stage!==1;$('complete').hidden=false;}
+ if(s.finished){
+  completedStages.add(stage);const final=stage===4,all=completedStages.size===4;
+  $('completion-title').textContent=final&&all?'The Victor’s Sorrow complete':TRIAL_NAMES[stage]+' complete';
+  $('ending').textContent=final?FINAL_REFLECTION[route]+'\n\n'+CONVERGENCE_ENDING+'\n\n'+names.join(' · ')+(all?'':'\n\nPrivate finale preview — not all preceding trials completed.'):stage===3?FRACTAL_ENDINGS[route]+' The fragments now point to the same furnace.':stage===2?sanctuaryEndings[route]+(route==='ideals'?(s.anchorsMask&1?' You chose to hold the west bridge.':' You chose to keep the channel beacon lit.'):''):endings[route];
+  $('next').hidden=final;if(!final)$('next').textContent='Continue to '+TRIAL_NAMES[stage+1];$('complete').classList.toggle('is-finale',final);$('map-frame').classList.toggle('is-finale',final);$('complete').hidden=false;
+ }
  render();
 }
 function direction(type,dir){cancelWalk();const [dx,dy]=DIRECTIONS[dir];step({type,dx,dy});}
@@ -62,9 +78,9 @@ const routeButtons=Object.entries(ROUTES).map(([key,r])=>{
 $('routes').replaceChildren(...routeButtons);
 $('story-next').addEventListener('click',()=>{storyPage=Math.min(2,storyPage+1);renderStory();$('prologue-title').focus();});
 $('story-back').addEventListener('click',()=>{storyPage=Math.max(0,storyPage-1);renderStory();$('prologue-title').focus();});
-$('confirm-path').addEventListener('click',()=>{if(pendingRoute){setup(pendingRoute);$('stage-title').scrollIntoView({block:'start'});}});
+$('confirm-path').addEventListener('click',()=>{if(pendingRoute){completedStages=new Set();stage=1;setup(pendingRoute);$('stage-title').scrollIntoView({block:'start'});}});
 $('revisit').addEventListener('click',()=>showStory(2));
-$('survey-toggle').addEventListener('click',()=>{cancelWalk();clearMotion();surveyActive=!surveyActive;if(s)surveyRoom=s.chamber===1?2:s.mirrorPhase>0?1:0;render();});
+$('survey-toggle').addEventListener('click',()=>{cancelWalk();clearMotion();surveyActive=!surveyActive;if(s)surveyRoom=isConvergence(s)?s.phase||0:s.chamber===1?2:s.mirrorPhase>0?1:0;render();});
 $('survey-room').addEventListener('change',()=>{surveyRoom=Number($('survey-room').value);render();});
 const inputs=names.map((n,i)=>{const label=elem('label','vs-field',MOVES[i]);const input=elem('input');input.value=n;input.maxLength=80;input.required=true;label.append(input);return {label,input};});
 $('label-inputs').replaceChildren(...inputs.map(o=>o.label));
@@ -78,16 +94,16 @@ async function loadCareer(){
 function render(){
  const actual=s||createRun(route,route==='corruption'?[0,1,2,3,4,5]:[0,1,2]);
  const survey=route==='truth'&&surveyActive;
- const view=survey?(stage===2?sanctuarySurvey(route,s):archiveSurvey(surveyRoom,route,s)):actual;
+ const view=survey?(stage>=3?convergenceSurvey(stage,route,s,surveyRoom):stage===2?sanctuarySurvey(route,s):archiveSurvey(surveyRoom,route,s)):actual;
  $('survey-controls').hidden=route!=='truth'||!!s?.finished;
- options($('survey-room'),stage===2?[[0,'Tidal maze']]:[[0,'First reflection'],[1,'Second reflection'],[2,'Counterweight vault']]);$('survey-room').value=String(stage===2?0:surveyRoom);$('survey-room').disabled=!survey;
+ options($('survey-room'),stage===4?[[0,'Furnace chart']]:stage===3?[[0,'First fold'],[1,'Second fold']]:stage===2?[[0,'Tidal maze']]:[[0,'First reflection'],[1,'Second reflection'],[2,'Counterweight vault']]);$('survey-room').value=String(stage===2||stage===4?0:surveyRoom);$('survey-room').disabled=!survey;
  canvas.dataset.survey=String(survey);canvas.setAttribute('aria-label',survey?'Read-only trial survey; no movements or interactions are possible.':'Top-down tile map. Tap a tile to walk, or use movement controls.');
  $('survey-toggle').textContent=survey?'Return to live map':'View survey';$('survey-toggle').setAttribute('aria-pressed',String(survey));
  $('survey-note').textContent=survey?'Read-only plan. Preview the geometry and field moves; locks and discoveries remain in the live trial.':'Inspect the layout safely at any time. The survey never commits an action.';
  $('world-controls').hidden=!s||survey;$('play-controls').hidden=!s||survey;
  $('stage-title').textContent=TRIAL_NAMES[stage];document.querySelectorAll('[data-stage]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.stage)===stage)));
  routeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.route===route)));
- $('world-label').textContent=survey?'Read-only survey':s?(stage===2?'The tidal chambers':s.chamber===0?'The reflection chamber':'The counterweight vault'):'Scouting view';
+ $('world-label').textContent=survey?'Read-only survey':s?(stage===4?'The convergence furnace':stage===3?(s.phase===0?'The first fold':'The second fold'):stage===2?'The tidal chambers':s.chamber===0?'The reflection chamber':'The counterweight vault'):'Scouting view';
  $('world-title').textContent='Path of '+ROUTES[route].name;
  $('counter').textContent=(s?.echoes||0)+' / 3 memories'+(route==='truth'&&attempts?' · '+attempts+' reset'+(attempts===1?'':'s'):'');
  $('party-rule').textContent=s?(route==='ideals'?s.swapsLeft+(s.swapsLeft===1?' exchange':' exchanges')+' remaining · available anywhere':route==='truth'?'Party locked. Every wrong committed action resets the whole trial.':'All six companions available.'):(route==='corruption'?'All six companions accompany you.':'Choose exactly three companions.');
@@ -101,20 +117,26 @@ function render(){
  $('scout').textContent=scouting(route)+' '+selection.length+' / '+ROUTES[route].partySize+' selected.';
  $('enter').disabled=!validParty(route,selection);
  if(s){$('quick').replaceChildren(...s.party.map(i=>{const b=elem('button','vs-button vs-quick-move',MOVES[i]);b.type='button';b.dataset.quickSlot=String(i);b.title=names[i];b.setAttribute('aria-pressed',String(s.active===i));b.addEventListener('click',()=>selectSlot(i));return b;}));$('ability').textContent=names[s.active]+' · '+MOVES[s.active];$('use').textContent=actionLabel(s);$('use').disabled=s.finished;$('room-reset').hidden=route==='truth';$('swap-panel').hidden=route!=='ideals';$('swap').disabled=s.swapsLeft===0;$('swap-out').disabled=s.swapsLeft===0;$('swap-in').disabled=s.swapsLeft===0;if(!$('swap-panel').hidden){options($('swap-out'),s.party.map(i=>[i,names[i]+' · '+MOVES[i]]));options($('swap-in'),reserves(s).map(i=>[i,names[i]+' · '+MOVES[i]]));}}
- const sanctuary=stage===2&&view.lit;
- $('tides').hidden=!sanctuary;$('chart').hidden=!sanctuary;if(!sanctuary)$('chart').open=false;
+ const sanctuary=stage===2&&view.lit,convergence=stage>=3&&view.lit;
+ $('tides').hidden=!sanctuary&&!convergence;$('chart').hidden=!sanctuary&&!convergence;if(!sanctuary&&!convergence)$('chart').open=false;
+ $('chart').querySelector('summary').textContent=stage===4?'Thermal chart':stage===3?'Fold chart':'Hydraulic chart';
  if(sanctuary){
   $('tides').replaceChildren(...BASINS.map((n,i)=>{const b=elem('span','vs-tide '+((view.tide&(1<<i))?'high':'low'));b.append(elem('strong','',n),elem('span','',view.tide&(1<<i)?'↑ High':'↓ Low'));return b;}));
   $('chart-list').replaceChildren(...sanctuaryChart(view).map(t=>elem('li','',t)));
+ }else if(convergence){
+  const f=stage===4?fusionStatus(view):null;
+  const chips=stage===3?[['Pattern',view.phase===0?'First fold':'Second fold'],['Memories',view.echoes+' / 3'],['Dials',route==='corruption'?'Linked':route==='ideals'?'Both directions':'Clockwise']]:[['Core',f.core],['Heat',f.carrying?String(f.heat):f.initial===null?'Restored':String(f.initial)],['Target',f.target===null?'Complete':String(f.target)]];
+  $('tides').replaceChildren(...chips.map(([k,v],i)=>{const b=elem('span','vs-tide '+(stage===4&&i===1?'high':'low'));b.append(elem('strong','',k),elem('span','',v));return b;}));
+  $('chart-list').replaceChildren(...convergenceChart(view).map(t=>elem('li','',t)));
  }
  $('anchor-panel').hidden=!(isSanctuary(s)&&s.anchorPending);
  if(!$('anchor-panel').hidden){
   $('anchor-note').textContent=names[s.active]+' will stay behind to hold the gate. Bring a reserve using one exchange, or continue with fewer active companions.';
   options($('anchor-in'),[['','No replacement'],...(s.swapsLeft>0?reserves(s).map(i=>[i,names[i]+' · '+MOVES[i]]):[])]);
  }
- $('control-help').textContent=stage===2?'Tap a channel or wheel to inspect. Use the chart to plan tide changes. WASD/arrows to move; Space to act; 1–6 selects a companion.':'Tap a visible tile to approach or inspect. Commit only when ready. Turn mirrors to redirect light; push weights from the correct side. WASD/arrows to move; Space to act; 1–6 selects a companion.';
+ $('control-help').textContent=stage===4?'Tap a duct to approach and inspect it. With a core, select the field move shown in the chart and cross using Interact. Used ducts seal until delivery.':stage===3?'Turn dials to align doorway arms. Fly across marked fissures; explore open passages to reveal chambers. Tap to approach or inspect.':stage===2?'Tap a channel or wheel to inspect. Use the chart to plan tide changes. WASD/arrows to move; Space to act; 1–6 selects a companion.':'Tap a visible tile to approach or inspect. Commit only when ready. Turn mirrors to redirect light; push weights from the correct side. WASD/arrows to move; Space to act; 1–6 selects a companion.';
  $('mural').hidden=!s||survey;$('mural').textContent=s?objective(s):'';
- $('legend').replaceChildren(...(stage===2?[['water','Open channel'],['stone','Tide wheel'],['seal','Memory'],['sanctuary','Station']]:view.chamber===0?[['lens','Light / mirrors'],['seal','Receiver']]:[['stone','Movable weight'],['sanctuary','Socket'],['relay','Linked shutter']]).map(([c,label])=>{const n=elem('span'),dot=elem('i','vs-legend-dot '+c);n.append(dot,document.createTextNode(' '+label));return n;}));
+ $('legend').replaceChildren(...(stage===4?[['seal','Core / socket'],['flame','Heating duct'],['water','Cooling duct'],['stone','Neutral duct'],['relay','Sealed duct']]:stage===3?[['lens','Fold dial'],['sanctuary','Aligned passage'],['stone','Closed doorway'],['relay','Fly fissure'],['seal','Memory']]:stage===2?[['water','Open channel'],['stone','Tide wheel'],['seal','Memory'],['sanctuary','Station']]:view.chamber===0?[['lens','Light / mirrors'],['seal','Receiver']]:[['stone','Movable weight'],['sanctuary','Socket'],['relay','Linked shutter']]).map(([c,label])=>{const n=elem('span'),dot=elem('i','vs-legend-dot '+c);n.append(dot,document.createTextNode(' '+label));return n;}));
  paint(view,!s||survey);
 }
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -128,10 +150,10 @@ function captureMotion(before,after,action){
  const n=performance.now();
  if(before.x!==after.x||before.y!==after.y){const [x,y]=movement?sample(movement,n):[before.x,before.y];movement={x,y,toX:after.x,toY:after.y,start:n,duration:action.walking?35:100};}
  if(before.boxes&&after.boxes){const from=before.boxes.find(i=>!after.boxes.includes(i)),to=after.boxes.find(i=>!before.boxes.includes(i));if(from!==undefined&&to!==undefined){sliding={x:from%W,y:Math.floor(from/W),toX:to%W,toY:Math.floor(to/W),start:n,duration:140,to};}}
- for(let y=0;y<H;y++)for(let x=0;x<W;x++){const a=tile(before,x,y),b=tile(after,x,y),k=y*W+x;if(a!==b&&(a==='?'||['G','T','~','u','O','#'].includes(a))){changed=changed.filter(v=>v.k!==k);changed.push({x,y,k,start:n,duration:210+(a==='?'?(x+y)%4*18:0),reveal:a==='?'});}if(a==='M'&&b==='M'&&mirrorBackslash(before,mirrorIndex(x,y))!==mirrorBackslash(after,mirrorIndex(x,y))){const prior=turns.get(k),old=prior?prior.angle+(prior.to-prior.angle)*ease((n-prior.start)/120):mirrorBackslash(before,mirrorIndex(x,y))?Math.PI/4:-Math.PI/4;turns.set(k,{angle:old,to:mirrorBackslash(after,mirrorIndex(x,y))?Math.PI/4:-Math.PI/4,start:n});}}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const a=tile(before,x,y),b=tile(after,x,y),k=y*W+x;if(a!==b&&(a==='?'||['G','T','~','u','O','#','j','c','z','k','a','f','g'].includes(a))){changed=changed.filter(v=>v.k!==k);changed.push({x,y,k,start:n,duration:210+(a==='?'?(x+y)%4*18:0),reveal:a==='?'});}if(a==='d'&&b==='d'&&fractalDialInfo(before,x,y)?.mask!==fractalDialInfo(after,x,y)?.mask){changed=changed.filter(v=>v.k!==k);changed.push({x,y,k,start:n,duration:170,reveal:false});}if(a==='M'&&b==='M'&&mirrorBackslash(before,mirrorIndex(x,y))!==mirrorBackslash(after,mirrorIndex(x,y))){const prior=turns.get(k),old=prior?prior.angle+(prior.to-prior.angle)*ease((n-prior.start)/120):mirrorBackslash(before,mirrorIndex(x,y))?Math.PI/4:-Math.PI/4;turns.set(k,{angle:old,to:mirrorBackslash(after,mirrorIndex(x,y))?Math.PI/4:-Math.PI/4,start:n});}}
 }
 const needsFrame=()=>ambient||movement||sliding||changed.length||turns.size;
-function paint(view,scout){renderView=view;renderScout=scout;ambient=!scout&&view.lit&&(isSanctuary(view)||view.chamber===0);draw(view,scout,performance.now());if(!frame&&!scout&&!view.finished&&!reduceMotion.matches&&!document.hidden&&needsFrame())frame=requestAnimationFrame(tick);}
+function paint(view,scout){renderView=view;renderScout=scout;ambient=!scout&&view.lit&&(isSanctuary(view)||isConvergence(view)||view.chamber===0);draw(view,scout,performance.now());if(!frame&&!scout&&!view.finished&&!reduceMotion.matches&&!document.hidden&&needsFrame())frame=requestAnimationFrame(tick);}
 function tick(n){frame=0;if(!renderView||renderScout||renderView.finished||reduceMotion.matches||document.hidden)return;if(n-lastFrame>=30){draw(renderView,false,n);lastFrame=n;}if(needsFrame())frame=requestAnimationFrame(tick);}
 reduceMotion.addEventListener('change',()=>{if(!$('layout').hidden){clearMotion();render();}});document.addEventListener('visibilitychange',()=>{if(document.hidden){if(frame)cancelAnimationFrame(frame);frame=0;}else if(!$('layout').hidden)render();});
 function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
@@ -140,6 +162,20 @@ function drawTile(s,x,y,scout,now){
  const raw=tile(s,x,y),t=!scout&&sliding&&sliding.to===y*W+x&&now<sliding.start+sliding.duration?(raw==='B'?'P':'.'):raw,ox=x*T,oy=y*T,d=(x*17+y*7)%3;
  if(t==='?'){rect(ox,oy,T,T,'#10191f');rect(ox,oy+T-1,T,1,'#16252c');rect(ox+T-1,oy,1,T,'#16252c');return;}
  rect(ox,oy,T,T,['#263a43','#293e46','#2b4149'][d]);rect(ox,oy+T-1,T,1,'#1b2b34');rect(ox+T-1,oy,1,T,'#1b2b34');
+ if(isConvergence(s)){
+  const g=convergenceGateInfo(s,x,y),pulse=(!scout&&!reduceMotion.matches)?0.5+0.5*Math.sin(now/440+x+y):0.5;
+  if(g&&['g','j','f','c','z'].includes(t)){
+   const isHeat=s.stage===4,base=isHeat?g.delta>0?'#75433c':g.delta<0?'#315b76':'#46585c':t==='j'?'#514756':t==='f'?'#36495e':'#365a4f';
+   rect(ox+2,oy+2,28,28,t==='z'?'#293238':base);
+   if(t==='z'||t==='j'){for(let i=5;i<29;i+=7)rect(ox+i,oy+3,2,26,'#877e8a');}
+   if(isHeat&&t!=='z'&&g.delta){rect(ox+4,oy+25,24,2,g.delta>0?'rgba(255,167,103,'+(.35+pulse*.55)+')':'rgba(130,203,238,'+(.35+pulse*.55)+')');}
+   glyph(t==='z'?'×':g.label,ox+16,oy+15,isHeat?(g.delta>0?'#ffd4a0':g.delta<0?'#bcecff':'#e6e6cc'):'#e4e6cb',t==='f'?10:15);
+   if(isHeat&&g.pair!==null)glyph(String.fromCharCode(65+Math.min(g.id,g.pair)),ox+7,oy+25,'#ddbadc',8);
+   return;
+  }
+  if(t==='d'){const d=fractalDialInfo(s,x,y);rect(ox+3,oy+3,26,26,'#3a435d');ctx.strokeStyle='#e4cea3';ctx.lineWidth=3;for(let i=0;i<4;i++)if(d.mask&(1<<i)){const [dx,dy]=DIRECTIONS[i];ctx.beginPath();ctx.moveTo(ox+16,oy+16);ctx.lineTo(ox+16+dx*11,oy+16+dy*11);ctx.stroke();}rect(ox+13,oy+13,6,6,'#d8b978');glyph(d.label,ox+7,oy+7,'#f5e8c7',9);if(d.linked)glyph(d.linked,ox+25,oy+25,'#c7aad8',8);return;}
+  if(t==='k'||t==='a'){rect(ox+3,oy+3,26,26,t==='k'?'#634a3d':'#39515c');glyph(t==='k'?'✦':'◎',ox+16,oy+14,t==='k'?'#ffd7a0':'#a7d4de',22);if(t==='a')glyph(String(fusionStatus(s).target),ox+16,oy+25,'#f4e7c1',10);return;}
+ }
  if(isSanctuary(s)){
   const g=sanctuaryGateInfo(s,x,y);
   if(g&&['g','T','~'].includes(t)){rect(ox+2,oy+2,28,28,t==='T'?'#3c4459':t==='~'?'#315c75':'#355849');if(t==='T')for(let i=5;i<29;i+=7)rect(ox+i,oy+3,2,26,'#a195b6');glyph(g.label,ox+16,oy+17,'#f2e0b4',g.label.length>3?8:12);return;}
@@ -165,12 +201,12 @@ function drawTile(s,x,y,scout,now){
 function draw(view,scout,now){
  if(!scout){if(movement&&now>=movement.start+movement.duration)movement=null;if(sliding&&now>=sliding.start+sliding.duration)sliding=null;changed=changed.filter(v=>now<v.start+v.duration);for(const [k,v] of turns)if(now>=v.start+120)turns.delete(k);}
  ctx.clearRect(0,0,canvas.width,canvas.height);for(let y=0;y<H;y++)for(let x=0;x<W;x++)drawTile(view,x,y,scout,now);
- if(!isSanctuary(view)&&view.chamber===0&&view.lit){
+ if(!isSanctuary(view)&&!isConvergence(view)&&view.chamber===0&&view.lit){
   const points=beamState(view).path;if(points.length>1){ctx.save();ctx.lineCap='round';ctx.lineJoin='round';for(const [width,color] of [[8,'rgba(238,194,96,.25)'],[3,'#fff1a5']]){ctx.beginPath();points.forEach((v,i)=>{const x=(v%W)*T+16,y=Math.floor(v/W)*T+16;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}if(!scout&&!reduceMotion.matches){const pos=(now/130)%(points.length-1),a=points[Math.floor(pos)],b=points[Math.floor(pos)+1],f=pos%1;ctx.fillStyle='#fff9cf';ctx.beginPath();ctx.arc(((a%W)*(1-f)+(b%W)*f)*T+16,(Math.floor(a/W)*(1-f)+Math.floor(b/W)*f)*T+16,2.3,0,Math.PI*2);ctx.fill();}ctx.restore();}
  }
  if(!scout){for(const v of changed){const f=1-ease((now-v.start)/v.duration);rect(v.x*T,v.y*T,T,T,v.reveal?'rgba(16,25,31,'+f*.85+')':'rgba(203,218,189,'+f*.22+')');}
  if(sliding){const [x,y]=sample(sliding,now);rect(x*T+3,y*T+3,26,26,'#78624e');rect(x*T+6,y*T+6,20,20,'#b29571');glyph('◆',x*T+16,y*T+16,'#725641',15);}
- const [px,py]=movement?sample(movement,now):[view.x,view.y],x=px*T,y=py*T;rect(x+8,y+26,20,4,'rgba(0,0,0,.35)');rect(x+10,y+5,13,9,'#dfcdb4');rect(x+8,y+4,17,5,'#e9e3cf');rect(x+8,y+13,17,12,'#9b7293');rect(x+10,y+25,5,4,'#e5ded4');rect(x+19,y+25,5,4,'#e5ded4');rect(x+24,y+8,6,6,colors[view.active]);const [dx,dy]=view.facing;rect(x+15+dx*13,y+15+dy*13,4,4,'#fff4bd');ctx.strokeStyle='rgba(227,197,139,.65)';ctx.lineWidth=1;ctx.strokeRect(x+dx*T+2,y+dy*T+2,T-4,T-4);}
+ const [px,py]=movement?sample(movement,now):[view.x,view.y],x=px*T,y=py*T;rect(x+8,y+26,20,4,'rgba(0,0,0,.35)');rect(x+10,y+5,13,9,'#dfcdb4');rect(x+8,y+4,17,5,'#e9e3cf');rect(x+8,y+13,17,12,'#9b7293');rect(x+10,y+25,5,4,'#e5ded4');rect(x+19,y+25,5,4,'#e5ded4');rect(x+24,y+8,6,6,colors[view.active]);if(view.stage===4&&view.carrying){ctx.fillStyle=view.heat>=4?'#ffb774':view.heat<=1?'#a7dcf6':'#f0dba2';ctx.beginPath();ctx.arc(x+16,y+1,3.5,0,Math.PI*2);ctx.fill();}const [dx,dy]=view.facing;rect(x+15+dx*13,y+15+dy*13,4,4,'#fff4bd');ctx.strokeStyle='rgba(227,197,139,.65)';ctx.lineWidth=1;ctx.strokeRect(x+dx*T+2,y+dy*T+2,T-4,T-4);}
 }
 async function walkTo(x,y){
  if(!s||s.finished||surveyActive)return;const path=findPath(s,x,y);if(!path){$('message').textContent=tile(s,x,y)==='?'?'That area is still concealed. Explore the visible mechanisms.':'No accessible route from here with the selected companion.';return;}
@@ -179,7 +215,7 @@ async function walkTo(x,y){
 }
 canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect();walkTo(Math.floor((e.clientX-r.left)*W/r.width),Math.floor((e.clientY-r.top)*H/r.height));});
 document.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>{stage=Number(b.dataset.stage);setup(route,'Choose companions for '+TRIAL_NAMES[stage]+'.');}));
-$('next').addEventListener('click',()=>{stage=2;setup(route,TRIAL_NAMES[stage]+' lies ahead. Prepare your companions.');});
+$('next').addEventListener('click',()=>{if(!s?.finished||stage>=4)return;stage++;setup(route,TRIAL_NAMES[stage]+' lies ahead. Prepare your companions.');$('stage-title').scrollIntoView({block:'start'});});
 $('anchor-confirm').addEventListener('click',()=>{cancelWalk();const v=$('anchor-in').value;step({type:'anchor-confirm',incoming:v===''?null:Number(v)});});
 $('anchor-cancel').addEventListener('click',()=>step({type:'anchor-cancel'}));
 $('room-reset').addEventListener('click',()=>{cancelWalk();step({type:'restart-room'});});
