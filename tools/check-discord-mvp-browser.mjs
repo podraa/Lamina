@@ -113,7 +113,7 @@ const btn=(t,fn,c)=>{const n=el('button',c,t);n.addEventListener('click',fn);ret
 const card=(t,d)=>{const panel=el('section','panel');panel.append(el('h3','',t));if(d)panel.append(el('p','',d));return {panel}};
 const append=(node,...kids)=>{node.append(...kids);return node},heading=t=>el('h2','',t),safeMsg=e=>e.message,childrenEmpty=()=>{},currentScope=()=>s.leagueId,readCache=new Map(),renderedViews=new Map(),state={},uiState=()=>state;
 let refreshed=0,notes=[],calls=0;const note=t=>notes.push(t),refreshView=async()=>{refreshed++};
-const setTheme=(value,sync)=>{s.theme=value;};
+const setTheme=(value,sync)=>{s.theme=value;};const refreshSpiritHeader=()=>{};
 window.fetch=async(url,opts)=>{calls++;const p=JSON.parse(opts.body);return Response.json(p.replay==='gen9-example-123'?{saved:true,home:'A',away:'B',week:'1'}:{saved:false,alreadyPresent:true,replayId:p.replay});};
 `+sourceBetween('let victorAdminPreview=null;','const spiritUI=window.LaminaSpiritUI;')+sourceBetween('function updateAdminNav(){','function toggleUserPreview()')+sourceBetween('const primaryView=view','function installWorkspaceSearch()')+sourceBetween('function showDiscoveryEventPreview(event){','function renderDiscoveryEventAdmin(root)')+sourceBetween('function renderReplays(root,data){','function renderPrep(root,data)')+String.raw`
 (async()=>{

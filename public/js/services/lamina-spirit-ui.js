@@ -68,9 +68,11 @@ function name(label,appearance){
 }
 function appendMark(node,appearance){
  global.LaminaChampionships?.decorate(node,appearance?.championships);
- if(!appearance?.crest&&!appearance?.title)return node;
- node.classList.add('spirit-identity-inline');if(appearance.crest)node.append(crest(false,appearance.adminGranted));
- if(Object.hasOwn(TITLES,appearance.title)){node.title=titleName(appearance.title);node.setAttribute('aria-label',node.textContent+' · '+titleName(appearance.title)+(appearance.crest?' · '+label('crest.spirit.name','Spirit Crest'):''));}
+ const v=global.LaminaVictorRewards,vc=v?.KEYS.includes(appearance?.victorCrest)?appearance.victorCrest:null,vt=v?.KEYS.includes(appearance?.victorTitle)?appearance.victorTitle:null;
+ if(!appearance?.crest&&!appearance?.title&&!vc&&!vt)return node;
+ node.classList.add('spirit-identity-inline');if(vc)node.append(v.crestNode(vc));else if(appearance.crest)node.append(crest(false,appearance.adminGranted));
+ const title=vt?v.REWARDS[vt].title:Object.hasOwn(TITLES,appearance?.title)?titleName(appearance.title):null;
+ if(title){node.title=title;node.setAttribute('aria-label',node.textContent+' · '+title+(vc?' · '+v.REWARDS[vc].crest:appearance.crest?' · '+label('crest.spirit.name','Spirit Crest'):''));}
  return node;
 }
 function banner(franchiseLabel,appearance,{anchors}={}){
@@ -92,6 +94,8 @@ function banner(franchiseLabel,appearance,{anchors}={}){
  const namedBanners=items=>items.map(([id,name])=>[id,label('banner.'+id+'.name',name)]);
 function profileBanner(p,profile,{compact=false,legacyBanner}={}){
   let id=profile.banner||'auto';
+  const v=global.LaminaVictorRewards,key=v?.bannerKey(id)||(id==='auto'?p.victor?.banner:null);
+  if(v?.KEYS.includes(key)){const visual=el('div','coach-banner-art coach-banner-victor'+(compact?' coach-banner-compact':''));visual.dataset.banner='victor-banner-'+key;visual.append(v.bannerNode(key));return visual;}
   const trophies=global.LaminaChampionships?.awards(p.championships)||[];
   const c=global.LaminaChampionships;
   let selected=c?.isSeasonBanner(id)?trophies.find(a=>c.bannerId(a.season)===id):null;
@@ -130,11 +134,12 @@ function profileIdentity(p,profile,{detail=false}={}){
   const initials=(p.name||'League member').trim().split(/\s+/).slice(0,2).map(word=>word[0]?.toUpperCase()||'').join('');
   const avatar=el('span','coach-profile-avatar',initials||'L');avatar.setAttribute('aria-hidden','true');
   const copy=el('div','coach-identity-copy'),name=el(detail?'h2':'h3','',p.name);
-  appendMark(name,{...p.spirit,championships:p.championships});copy.append(name);
+  appendMark(name,{...p.spirit,championships:p.championships,victorCrest:p.victor?.crest,victorTitle:p.victor?.title});copy.append(name);
   if(p.own)copy.append(el('span','coach-own-label','Your profile'));
   if(p.franchise&&p.franchise!==p.name)copy.append(el('p','coach-franchise',p.franchise));
   else if(detail)copy.append(el('p','coach-franchise','League member'));
-  if(p.spirit?.title)copy.append(el('p','social-profile-title',titleName(p.spirit.title)));
+  if(global.LaminaVictorRewards?.KEYS.includes(p.victor?.title))copy.append(el('p','social-profile-title',global.LaminaVictorRewards.REWARDS[p.victor.title].title));
+  else if(p.spirit?.title)copy.append(el('p','social-profile-title',titleName(p.spirit.title)));
   else if(p.lakeGuardian)copy.append(el('p','social-profile-title',label('title.keeper.name','Keeper of the Three Lakes')));
   if(profile.headline)copy.append(el('p','coach-profile-headline',profile.headline));
   ident.append(avatar,copy);
@@ -162,7 +167,9 @@ function profileHero(p,{profile=p.profile||{},legacyBanner}={}){
 }
 function profileArtifact(item){
   const tile=el('div','social-artifact'),mark=el('span','social-mini-artifact-mark');mark.setAttribute('aria-hidden','true');
-  if(['spirit','acuity','verity','valor'].includes(item.mark)){
+  const vk=global.LaminaVictorRewards?.KEYS.find(k=>item.mark==='victor-'+k);
+  if(vk){mark.className='social-seal';mark.append(global.LaminaVictorRewards.crestNode(vk));}
+  else if(['spirit','acuity','verity','valor'].includes(item.mark)){
    mark.className='social-seal';if(item.mark==='spirit')mark.append(crest());else{const img=el('img','spirit-seal');img.src=ASSET+item.mark+'.webp';img.alt='';mark.append(img);}
   }else mark.dataset.mark=['layers','anomaly','page','visitor','origin'].includes(item.mark)?item.mark:'anomaly';
   tile.append(mark,el('span','',artifactName(item)));return tile;
@@ -176,7 +183,7 @@ function profileTrophies(profile,{includeMuseum=false}={}){
  const championships=section('Championships');
  if(profile.championships?.length){const trophies=global.LaminaChampionships?.rail(profile.championships);if(trophies)championships.append(trophies);else for(const c of profile.championships)championships.append(el('p','',c.season+' · '+c.franchise));}
  else championships.append(el('p','muted','No verified championships recorded.'));
- if(includeMuseum){const museum=section('Museum');if(!profile.museumShared)museum.append(el('p','muted','Museum is private.'));else if(profile.museum?.length){const artifacts=el('div','profile-artifact-grid');for(const r of profile.museum){const item=el('div','profile-pin');if(['spirit','acuity','verity','valor'].includes(r.mark)){const img=el('img','profile-artifact-icon');img.src=ASSET+(r.mark==='spirit'?'crest-small.webp':r.mark+'.webp');img.alt='';item.append(img);}item.append(el('strong','',artifactName(r)));artifacts.append(item);}museum.append(artifacts);}else museum.append(el('p','muted','No artifacts collected yet.'));}
+ if(includeMuseum){const museum=section('Museum');if(!profile.museumShared)museum.append(el('p','muted','Museum is private.'));else if(profile.museum?.length){const artifacts=el('div','profile-artifact-grid');for(const r of profile.museum){const item=el('div','profile-pin'),vk=global.LaminaVictorRewards?.KEYS.find(k=>r.mark==='victor-'+k);if(vk)item.append(global.LaminaVictorRewards.crestNode(vk,{large:true}));else if(['spirit','acuity','verity','valor'].includes(r.mark)){const img=el('img','profile-artifact-icon');img.src=ASSET+(r.mark==='spirit'?'crest-small.webp':r.mark+'.webp');img.alt='';item.append(img);}item.append(el('strong','',artifactName(r)));artifacts.append(item);}museum.append(artifacts);}else museum.append(el('p','muted','No artifacts collected yet.'));}
  return wrap;
 }
 function reveal({onClose=()=>{},preview=false}={}){

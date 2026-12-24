@@ -3,6 +3,7 @@ import {loadCosmeticCopy,saveCosmeticCopy} from './lamina-cosmetic-copy.mjs';
 import {trophyNames,saveTrophyName} from './lamina-championship-names.mjs';
 import {SPIRIT_ID,SPIRIT_ADMIN_GRANT,isSpiritTheme,SPIRIT_TITLES,firstSpiritVictor,spiritOwnership,spiritAppearance,publicSpiritCosmetics,ownSpiritAnchors} from './lamina-spirit-covenant.mjs';
 import {authorizedPilotAccount} from './lamina-account-access.mjs';
+import {VICTOR_KEYS,victorThemeId,isVictorTheme,victorBannerKey,cleanVictorAppearance,victorOwnership,victorOwnershipFromClaims,victorAppearance,victorPublicAppearance,victorMuseum,grantVictorCosmetics,publicVictorCosmetics} from './lamina-victor-rewards.mjs';
 import {loadPilotLeague} from './lamina-league.mjs';
 import {ownershipKey,projectRosters,readSeasonSnapshot} from './lamina-ownership.mjs';
 const res=(status,body)=>({status,body});
@@ -20,7 +21,7 @@ const cleanProfileText=(x,max)=>typeof x==='string'&&x.length<=max?x.replace(/[\
 function cleanPublicProfile(v){
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['headline','bio','accent','banner','frame'].includes(k)))return null;
  const headline=cleanProfileText(v.headline,60),bio=cleanProfileText(v.bio,280);
- if(headline===null||bio===null||!profileAccents.has(v.accent)||Object.hasOwn(v,'banner')&&!profileBanners.has(v.banner)&&!isSeasonBanner(v.banner)||Object.hasOwn(v,'frame')&&!['standard','guardian'].includes(v.frame))return null;
+ if(headline===null||bio===null||!profileAccents.has(v.accent)||Object.hasOwn(v,'banner')&&!profileBanners.has(v.banner)&&!isSeasonBanner(v.banner)&&!victorBannerKey(v.banner)||Object.hasOwn(v,'frame')&&!['standard','guardian'].includes(v.frame))return null;
  return {headline,bio,accent:v.accent,...(Object.hasOwn(v,'banner')?{banner:v.banner}:{}),...(Object.hasOwn(v,'frame')?{frame:v.frame}:{})};
 }
 const defaultPublicProfile={headline:'',bio:'',accent:'slate'};
@@ -121,13 +122,15 @@ export async function loadPreferences(db,userId,email,leagueId){
  const layout=decode(row?.layout),p=layout.laminaPreferences||{},l=p.leagues?.[leagueId]||{};
  const legacy=Array.isArray(layout.widgets)?layout.widgets.map(x=>x.id).filter(x=>widgets.includes(x)):null;
  const {publicChampionships}=await import('./lamina-career.mjs');
- const [lakeUnlocked,lakeGuardians,spiritOwned,publicSpirit,champions]=await Promise.all([lakeGuardianOwnership(db,userId),equippedLakeGuardians(db,leagueId,participants),spiritOwnership(db,userId),publicSpiritCosmetics(db,leagueId,participants),publicChampionships(db,leagueId,[userId,...participants.map(x=>x.userId)])]);
+ const [lakeUnlocked,lakeGuardians,spiritOwned,publicSpirit,champions,victorOwned,publicVictor]=await Promise.all([lakeGuardianOwnership(db,userId),equippedLakeGuardians(db,leagueId,participants),spiritOwnership(db,userId),publicSpiritCosmetics(db,leagueId,participants),publicChampionships(db,leagueId,[userId,...participants.map(x=>x.userId)]),victorOwnership(db,userId),publicVictorCosmetics(db,leagueId,participants)]);
  const paired=new Map(publicSpirit.map(x=>[x.franchiseId,x]));
+ for(const x of publicVictor)paired.set(x.franchiseId,{...(paired.get(x.franchiseId)||{}),...x});
  for(const x of participants){const championships=champions.get(x.userId);if(championships?.length)paired.set(x.franchiseId,{...(paired.get(x.franchiseId)||{franchiseId:x.franchiseId}),championships});}
  const spiritPublic=[...paired.values()];
  const cosmetics=spiritAppearance(p,spiritOwned);const ownChampionships=champions.get(userId);if(ownChampionships?.length)cosmetics.championships=ownChampionships;if(spiritOwned.final){const anchors=await ownSpiritAnchors(db,userId);if(anchors)cosmetics.anchors=anchors;}
- const allowedPalette=id=>!isSpiritTheme(id)||cosmetics.allowedThemes.includes(id);
- return res(200,{leagueId,trophyNames:await trophyNames(db,leagueId),cosmeticCopy:await loadCosmeticCopy(db,leagueId),seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(cosmetics.unlocked||spiritOwned.titles.length||ownChampionships?.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{})});
+ const victorRewards=victorAppearance(p,victorOwned);
+ const allowedPalette=id=>isVictorTheme(id)?victorRewards.allowedThemes.includes(id):!isSpiritTheme(id)||cosmetics.allowedThemes.includes(id);
+ return res(200,{leagueId,trophyNames:await trophyNames(db,leagueId),cosmeticCopy:await loadCosmeticCopy(db,leagueId),seasonId:season?.id??null,theme:typeof p.theme==='string'&&allowedPalette(p.theme)?p.theme:null,spriteStyle:['2d','3d'].includes(p.spriteStyle)?p.spriteStyle:null,animatedSprites:typeof p.animatedSprites==='boolean'?p.animatedSprites:null,themeFavorites:paletteIds(p.themeFavorites,200)?p.themeFavorites.filter(allowedPalette):[],themeRecent:paletteIds(p.themeRecent,12)?p.themeRecent.filter(allowedPalette):[],watchlist:safeList(l.watchlist,200)?l.watchlist:null,widgets:Array.isArray(p.widgets)?p.widgets.filter(x=>widgets.includes(x)):legacy,prepLayout:cleanPrepLayout(p.prepLayout)??(Array.isArray(layout.widgets)&&layout.widgets.length?cleanPrepLayout(layout.widgets):null),prepPilotLayout:cleanPrepLayout(p.prepPilotLayout)?.filter(w=>pilotTools.has(w.id))??null,prepWorksheetLayout:cleanWorksheetLayout(l.prepWorksheetLayout),prepSheetView:cleanPrepSheetView(l.prepSheetView),achievementShowcase:cleanAchievementShowcase(l.achievementShowcase),canEditSignature:!!own,signaturePokemon:own?signature(roster,own.signature):null,signatures,...(lakeUnlocked?{lakeGuardianUnlocked:true,lakeGuardian:p.lakeGuardian===true}:{}),...(lakeGuardians.length?{lakeGuardians}:{}),...(cosmetics.unlocked||spiritOwned.titles.length||ownChampionships?.length?{spirit:cosmetics}:{}),...(spiritPublic.length?{spiritPublic}:{}),...(victorRewards.owned.length?{victorRewards}:{})});
 }
 // The social gallery is a deliberately separate, league-authorized projection.
  // Nothing from a coach's private notes, quest progress, email, or preferences
@@ -158,6 +161,7 @@ export async function loadSocialHub(db,userId,email,leagueId,{ownOnly=false}={})
  for(let i=0;i<rows.length;i+=8){
   const group=await Promise.all(rows.slice(i,i+8).map(async row=>{
    const p=decode(row.layout)?.laminaPreferences||{},l=p.leagues?.[leagueId]||{},mine=byUser.get(row.userId)||[],ids=new Set(mine.map(c=>c.discoveryId));
+   const victorOwned=victorOwnershipFromClaims(ids),victorRewards=victorAppearance(p,victorOwned),victorEquipped=victorPublicAppearance(p,victorOwned);
    const appearance=spiritAppearance(p,{final:ids.has(SPIRIT_ID),adminGrant:ids.has(SPIRIT_ADMIN_GRANT),titles:Object.keys(SPIRIT_TITLES).filter(id=>ids.has(SPIRIT_TITLES[id].claim))});
    const {crest,banner,title,adminGranted,shareAnchors}=appearance;
    const spirit=crest||banner||title?{crest,banner,title,...(adminGranted?{adminGranted:true}:{}),...(shareAnchors&&banner?{anchors:await ownSpiritAnchors(db,row.userId)}:{})}:null;
@@ -166,14 +170,16 @@ export async function loadSocialHub(db,userId,email,leagueId,{ownOnly=false}={})
    const showcase=selectPublicShowcase(pins,[...discoveries.definitions,...BATTLE_ACHIEVEMENTS],[...discoveries.awards,...battleAwards]);
    // Default to a league-visible cabinet; an explicit opt-out always wins.
    const shared=l.shareMuseum!==false,museum=shared?mine.flatMap(c=>{const r=Object.hasOwn(REWARDS,c.discoveryId)?REWARDS[c.discoveryId]:null;return r?[{id:r.id,name:r.name,kind:r.kind,mark:r.mark}]:[];}):[];
+   if(shared)museum.push(...victorMuseum(victorOwned));
    const label=x=>typeof x==='string'?x.trim().slice(0,100):'';
    const final=ids.has(SPIRIT_ID),granted=ids.has(SPIRIT_ADMIN_GRANT),permitted=final||granted;
    const profile=cleanPublicProfile(l.publicProfile)||{...defaultPublicProfile};
    if(!permitted){if(guardianBanners.has(profile.banner))profile.banner='auto';if(profile.frame==='guardian')profile.frame='standard';}
    if(isChampionBanner(profile.banner)&&!ownsChampionBanner(profile.banner,championships.get(row.userId)))profile.banner='auto';
+   if(victorBannerKey(profile.banner)&&!victorOwned.owned.includes(victorBannerKey(profile.banner)))profile.banner='auto';
    // Completion remains private unless the earned artifact or appearance is deliberately public.
    const honor=final&&(shared||guardianProfile(profile)||crest||banner||title==='guardian-title')?'earned':granted&&guardianProfile(profile)?'admin':null;
-   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile,...(row.userId===userId&&permitted?{profileRewards:{guardian:true,adminIssued:!final}}:{}),...((honor==='earned'||row.userId===userId)&&final&&row.userId===victor?{firstVictor:true}:{}),...(honor?{covenantHonor:honor}:{}),championships:championships.get(row.userId)||[]};
+   return {name:label(row.coachName)||label(row.franchiseName)||'League member',franchise:label(row.franchiseName)||null,own:row.userId===userId,spirit,...(victorEquipped?{victor:victorEquipped}:{}),...(row.userId===userId&&victorRewards.owned.length?{victorRewards}:{}),lakeGuardian:p.lakeGuardian===true&&ids.has('origin-cipher'),museumShared:shared,museum,showcase,profile,...(row.userId===userId&&permitted?{profileRewards:{guardian:true,adminIssued:!final}}:{}),...((honor==='earned'||row.userId===userId)&&final&&row.userId===victor?{firstVictor:true}:{}),...(honor?{covenantHonor:honor}:{}),championships:championships.get(row.userId)||[]};
   }));entries.push(...group);
  }
  entries.sort((a,b)=>Number(b.own)-Number(a.own)||a.name.localeCompare(b.name));
@@ -184,6 +190,7 @@ export async function savePreferences(db,userId,email,leagueId,p){
  if(!p||typeof p!=='object'||Array.isArray(p))return res(400,{error:'Invalid preference'});
  const keys=Object.keys(p);if(keys.length!==1)return res(400,{error:'Save one preference at a time'});
  const field=keys[0],v=p[field];
+ if(field==='victorAdminUnlock')return grantVictorCosmetics(db,userId,v);
  if(field==='championshipTrophyName')return saveTrophyName(db,leagueId,userId,v);
  if(field==='cosmeticCopy')return saveCosmeticCopy(db,leagueId,userId,v);
  if(field==='signature'){
@@ -222,6 +229,12 @@ export async function savePreferences(db,userId,email,leagueId,p){
    const appearance=spiritAppearance(decode(row?.layout).laminaPreferences||{},await spiritOwnership(db,userId));
    if(requestedThemes.some(id=>isSpiritTheme(id)&&!appearance.allowedThemes.includes(id)))return res(403,{error:'This Covenant theme is not yours to equip'});
  }
+ if(requestedThemes.some(isVictorTheme)){
+   const owned=await victorOwnership(db,userId),allowed=victorAppearance({},owned).allowedThemes;
+   if(requestedThemes.some(id=>isVictorTheme(id)&&!allowed.includes(id)))return res(403,{error:'This Victor theme is not yours to equip'});
+ }
+ const victorBanner=field==='publicProfile'&&cleanPublicProfile(v)?victorBannerKey(v.banner):null;
+ if(victorBanner&&!(await victorOwnership(db,userId)).owned.includes(victorBanner))return res(403,{error:'This Victor banner is not yours to equip'});
  let patch,requiredClaim=null,allowAdminGrant=false;
  if(requestedThemes.some(isSpiritTheme)||(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&v===true))requiredClaim=SPIRIT_ID;
  if(field==='publicProfile'&&cleanPublicProfile(v)&&guardianProfile(v))requiredClaim=SPIRIT_ID;
@@ -233,7 +246,17 @@ export async function savePreferences(db,userId,email,leagueId,p){
  if(requiredClaim===SPIRIT_ID&&field!=='spiritShareAnchors')allowAdminGrant=true;
  if(field==='spiritTitle'&&typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))requiredClaim=SPIRIT_TITLES[v].claim;
  if(requiredClaim){const owned=await spiritOwnership(db,userId);if(requiredClaim===SPIRIT_ID?!(owned.final||(allowAdminGrant&&owned.adminGrant)):!owned.titles.includes(v))return res(403,{error:'This cosmetic has not been earned'});}
- if(field==='spiritTitle'&&(v===null||(typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))))patch={spiritTitle:v};
+ if(field==='victorEquipSet'){
+   if(!VICTOR_KEYS.includes(v))return res(400,{error:'Invalid Victor set'});
+   const owned=await victorOwnership(db,userId);if(!owned.owned.includes(v))return res(403,{error:'This Victor set is not yours to equip'});
+   patch={victorAppearance:{crest:v,banner:v,title:v},...(v==='mastery'?{}:{theme:victorThemeId(v)})};
+ }
+ else if(field==='victorAppearance'){
+   const a=cleanVictorAppearance(v);if(!a)return res(400,{error:'Invalid Victor appearance'});
+   const owned=await victorOwnership(db,userId);if(Object.values(a).some(k=>k!==null&&!owned.owned.includes(k)))return res(403,{error:'This Victor cosmetic is not yours to equip'});
+   patch={victorAppearance:a};
+ }
+ else if(field==='spiritTitle'&&(v===null||(typeof v==='string'&&Object.hasOwn(SPIRIT_TITLES,v))))patch={spiritTitle:v};
  else if(['spiritCrest','spiritBanner','spiritShareAnchors'].includes(field)&&typeof v==='boolean')patch={[field]:v};
  else if(field==='theme'&&typeof v==='string'&&/^[a-z0-9-]{1,60}$/.test(v)&&v!=='custom')patch={theme:v};
  else if(field==='themeFavorites'&&paletteIds(v,200))patch={themeFavorites:[...new Set(v)]};
