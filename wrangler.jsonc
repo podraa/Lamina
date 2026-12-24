@@ -28,6 +28,8 @@
       "/index.html",
       "/api",
       "/api/*",
+      "/private-preview",
+      "/private-preview/*",
       "/rosters.html",
       "/free-agency.html",
       "/season.html",
