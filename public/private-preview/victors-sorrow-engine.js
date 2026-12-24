@@ -1,155 +1,251 @@
-// Deterministic, tile-based puzzle engine for the private Victor's Sorrow playtest.
-// No battle mechanics, networking, account mutation, or reward code.
+// Forgotten Archives: original spatial puzzle rooms, progressive discovery,
+// non-combat field moves. No networking or account mutation.
 export const MOVES=['Rock Smash','Strength','Flash','Surf','Cut','Fly'];
 export const SAMPLE_PARTY=['Garchomp','Machamp','Ampharos','Lapras','Scizor','Corviknight'];
-export const ROUTES={truth:{name:'Truth',rule:'Choose three companions. Every wrong committed puzzle action resets the trial.',swaps:0,partySize:3},ideals:{name:'Ideals',rule:'Choose three companions. Exchange up to two companions anywhere in the trial; your route choice persists.',swaps:2,partySize:3},corruption:{name:'Corruption',rule:'All six companions. Mechanisms alter connected passages; no automatic reset.',swaps:0,partySize:6}};
-export const W=17,H=13;
-export const DIRECTIONS=[[0,-1],[1,0],[0,1],[-1,0]];
-const blank=()=>Array.from({length:H},(_,y)=>Array.from({length:W},(_,x)=>x===0||x===W-1||y===0||y===H-1?'#':'.'));
-const vertical=(g,x)=>{for(let y=1;y<H-1;y++)g[y][x]='#';};
-const place=(g,objects)=>{for(const [x,y,t] of objects)g[y][x]=t;};
-const room=(route)=>{
- const g=blank();vertical(g,5);vertical(g,11);
- if(route==='truth'){
-  place(g,[[5,9,'r'],[11,3,'v'],[2,2,'L'],[3,3,'A'],[8,9,'B'],[14,3,'C'],[14,10,'Q'],[15,10,'E'],[2,5,'#'],[3,5,'#'],[4,5,'#'],[6,5,'#'],[7,5,'#'],[8,5,'#'],[9,5,'#'],[8,10,'#'],[13,7,'#'],[14,7,'#'],[15,7,'#'],[2,10,'S']]);
-  return {g,start:[2,10],preview:'A dark mural, a fractured stone arch and a vine-bound passage. Three companions can reach the seals and restore the archive relay.',order:['B','A','C']};
- }
- if(route==='ideals'){
-  place(g,[[5,3,'~'],[5,9,'^'],[11,3,'r'],[11,9,'v'],[3,2,'A'],[8,7,'B'],[14,2,'C'],[14,10,'Q'],[15,10,'E'],[2,10,'S'],[8,6,'S'],[8,9,'S'],[8,3,'L'],[1,6,'#'],[2,6,'#'],[3,6,'#'],[6,8,'#'],[7,8,'r'],[8,8,'#'],[9,8,'b'],[10,8,'#'],[12,6,'#'],[13,6,'#']]);
-  return {g,start:[2,10],preview:'Two crossings into the archive: water or a chasm. Two exchanges are available anywhere. Restore the final relay with Flash after recovering the memories.',order:[]};
- }
- // Corruption: opposite mirror gates, a breakable spine, a rail counterweight
- // and a rope-linked bridge. Each interaction has a visible deterministic effect.
- place(g,[[5,3,'U'],[5,9,'D'],[11,3,'~'],[11,10,'^'],[3,5,'L'],[9,4,'L'],[3,2,'A'],[8,2,'B'],[14,9,'C'],[14,2,'Q'],[15,2,'E'],[2,10,'S'],[6,6,'#'],[7,6,'#'],[8,6,'r'],[9,6,'#'],[10,6,'#'],[8,9,'t'],[9,9,'b'],[10,9,'P'],[12,6,'#'],[13,6,'v'],[14,6,'#'],[15,6,'#'],[2,7,'#'],[3,7,'#']]);
- return {g,start:[2,10],preview:'All companions are available. Mirror gates oppose each other; breaking the archive spine and cutting the bridge rope alter linked passages. The final relay has additional mirrored connections.',order:[]};
-};
-const ROOMS=Object.fromEntries(Object.keys(ROUTES).map(route=>[route,room(route)]));
-export const scouting=route=>ROOMS[route].preview;
+export const ROUTES={truth:{name:'Truth',rule:'Three locked companions. A wrong committed move resets the entire trial.',swaps:0,partySize:3},ideals:{name:'Ideals',rule:'Three active companions; two exchanges anywhere. Experiment and choose a vault route.',swaps:2,partySize:3},corruption:{name:'Corruption',rule:'All six companions. Reflections and shutters are linked; no automatic reset.',swaps:0,partySize:6}};
+export const W=13,H=11,DIRECTIONS=[[0,-1],[1,0],[0,1],[-1,0]];
+const id=(x,y)=>y*W+x,xy=n=>[n%W,Math.floor(n/W)];
+const valid=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&x<W&&y>=0&&y<H;
+const adj=(n,d)=>{const [x,y]=xy(n),[dx,dy]=DIRECTIONS[d];return valid(x+dx,y+dy)?id(x+dx,y+dy):-1;};
+const boundary=(x,y)=>!valid(x,y)||x===0||x===W-1||y===0||y===H-1;
+export const scouting=route=>route==='truth'?'A buried light source, heavy counterweights and a woven vault seal. Choose companions that can illuminate, push and sever.':route==='ideals'?'Light and counterweights are essential. Two hidden vaults have different exits; you can exchange companions when you discover them.':'All six field moves are available. Expect connected mechanisms and an additional weight.';
 export function validParty(route,party){return Object.hasOwn(ROUTES,route)&&Array.isArray(party)&&party.length===ROUTES[route].partySize&&new Set(party).size===party.length&&party.every(i=>Number.isInteger(i)&&i>=0&&i<6);}
-// A compact spatial circuit. A pulse reverses the chosen node and its cardinal
-// neighbours; Corruption additionally reverses the opposite node. Distances
-// are measured exactly so Truth accepts every optimal next move, never an
-// arbitrary predetermined order.
-export const RELAY_FULL=511;
-export function relayMask(route,index){
- if(!Number.isInteger(index)||index<0||index>8)return 0;
- const x=index%3,y=Math.floor(index/3);let mask=1<<index;
- for(const [dx,dy] of DIRECTIONS){const nx=x+dx,ny=y+dy;if(nx>=0&&nx<3&&ny>=0&&ny<3)mask|=1<<(ny*3+nx);}
- if(route==='corruption')mask|=1<<(8-index);
+
+// First room: reflection geometry. Solving the first circuit changes its
+// receiver into a mirror and exposes the lower half of the room.
+const LIGHT=id(2,5),FIRST=id(8,7),SECOND=id(2,9),STAIR=id(11,9);
+const MIRRORS=[[4,5],[4,2],[8,2],[8,7],[10,7],[10,9]].map(([x,y])=>id(x,y));
+const INITIAL_MIRRORS=1|2|32;
+const mirrorCount=phase=>phase===0?3:6;
+const visibleMirror=(s,i)=>i>=0&&i<mirrorCount(s.mirrorPhase);
+export function mirrorIndex(x,y){return MIRRORS.indexOf(id(x,y));}
+export function mirrorBackslash(s,i){return Boolean(s.mirrors&(1<<i));}
+function mirrorMask(route,i,phase){
+ let mask=1<<i;
+ if(route==='corruption'){
+  if(i===0)mask|=1<<2;
+  if(phase>0&&i>=3)mask|=1<<(i-3);
+ }
  return mask;
 }
-const RELAY_SEEDS={truth:[1,5,6],ideals:[0,2,4,7],corruption:[0,1,4,5,8]};
-export function initialRelay(route){return RELAY_SEEDS[route].reduce((b,i)=>b^relayMask(route,i),RELAY_FULL);}
-const relayDistances=Object.fromEntries(Object.keys(ROUTES).map(route=>{
- const d=new Map([[RELAY_FULL,0]]),queue=[RELAY_FULL];
- for(let i=0;i<queue.length;i++){const v=queue[i];for(let n=0;n<9;n++){const next=v^relayMask(route,n);if(!d.has(next)){d.set(next,d.get(v)+1);queue.push(next);}}}
- return [route,d];
-}));
-export function relayDistance(route,board){return relayDistances[route]?.get(board)??Infinity;}
+function mirrorVisible(phase,x,y){return y<=7&&!(y===7&&x>=9)||phase>0;}
+export function beamState(s,mask=s.mirrors,phase=s.mirrorPhase){
+ if(!s.lit)return {path:[],hit:false};
+ const target=phase===0?FIRST:SECOND;
+ let pos=LIGHT,dir=1;const path=[LIGHT],seen=new Set();
+ for(let i=0;i<200;i++){
+  const next=adj(pos,dir);if(next<0)break;
+  const [x,y]=xy(next);if(boundary(x,y)||!mirrorVisible(phase,x,y)||next===LIGHT)break;
+  path.push(next);if(next===target)return {path,hit:true};const k=next*4+dir;if(seen.has(k))break;seen.add(k);
+  const mi=MIRRORS.indexOf(next);if(mi>=0&&mi<mirrorCount(phase)){const back=Boolean(mask&(1<<mi));dir=(back?[3,2,1,0]:[1,0,3,2])[dir];}
+  pos=next;
+ }
+ return {path,hit:false};
+}
+export function mirrorDistance(s,mask=s.mirrors){
+ const phase=s.mirrorPhase;if(phase>=2)return 0;
+ const queue=[[mask,0]],seen=new Set([mask]);
+ for(let i=0;i<queue.length;i++){
+  const [v,d]=queue[i];if(beamState(s,v,phase).hit)return d;
+  for(let n=0;n<mirrorCount(phase);n++){const v2=v^mirrorMask(s.route,n,phase);if(!seen.has(v2)){seen.add(v2);queue.push([v2,d+1]);}}
+ }
+ return Infinity;
+}
+export function mirrorLinks(s,i){return Array.from({length:mirrorCount(s.mirrorPhase)},(_,n)=>n).filter(n=>n!==i&&(mirrorMask(s.route,i,s.mirrorPhase)&(1<<n)));}
+
+// Second room: actual pushable weights. A powered socket reveals a hidden
+// half of the vault; the corrupted vault has an opposite shutter.
+const BOARDS={
+ woven:[
+ '#############',
+ '#.....#.....#',
+ '#..q..#..p..#',
+ '#.....G.....#',
+ '#...#.#..#..#',
+ '#..b..#.....#',
+ '#..#..#..b..#',
+ '#.....#.....#',
+ '#@....#....X#',
+ '#.....#...#E#',
+ '#############'],
+ stone:[
+ '#############',
+ '#.....#.....#',
+ '#..#..#..p..#',
+ '#..b..#.....#',
+ '#.....G..#..#',
+ '#.q...#.....#',
+ '#..#..#..b..#',
+ '#.....#.....#',
+ '#@....#....X#',
+ '#.....#...#E#',
+ '#############'],
+ corrupted:[
+ '#############',
+ '#.....#.....#',
+ '#..q..#..p..#',
+ '#.....G.....#',
+ '#...b.#..#..#',
+ '#..#..#.....#',
+ '#.....K..b..#',
+ '#.p...#..#..#',
+ '#@..b.#....X#',
+ '#.....#...#E#',
+ '#############']
+};
+function parse(rows){let start,boxes=[],goals=[],trigger;const map=rows.flatMap((r,y)=>{if(r.length!==W)throw Error('Invalid board');return [...r].map((c,x)=>{const p=id(x,y);if(c==='@')start=p;if(c==='b')boxes.push(p);if(c==='p'||c==='q')goals.push(p);if(c==='q')trigger=p;return c==='@'||c==='b'?'.':c;});});if(boxes.length!==goals.length)throw Error('Invalid socket count');return {map,start,boxes,goals,trigger};}
+const SPECS=Object.fromEntries(Object.entries(BOARDS).map(([k,rows])=>[k,parse(rows)]));
+const spec=s=>SPECS[s.branch];
+const powered=(b,boxes)=>boxes.includes(b.trigger);
+const solved=(b,boxes)=>b.goals.every(g=>boxes.includes(g));
+function terrain(b,boxes,p){const t=b.map[p];return Boolean(t&&t!=='#'&&t!=='X'&&t!=='E'&&(t!=='G'||powered(b,boxes))&&(t!=='K'||!powered(b,boxes)));}
+function canBox(b,boxes,p){return terrain(b,boxes,p)&&!['G','K'].includes(b.map[p])&&!boxes.includes(p);}
+function reachable(b,boxes,player){const seen=new Set([player]),q=[player],occupied=new Set(boxes);for(let i=0;i<q.length;i++)for(let d=0;d<4;d++){const p=adj(q[i],d);if(!seen.has(p)&&terrain(b,boxes,p)&&!occupied.has(p)){seen.add(p);q.push(p);}}return seen;}
+function boardKey(boxes,region){return [...boxes].sort((a,b)=>a-b).join(',')+'|'+Math.min(...region);}
+// Breadth-first over pushes, not player steps. All optimal choices are
+// accepted, and Truth never requires guessing at a hidden right-hand layout:
+// until the shutter opens, the left-side weights can be solved independently.
+// No solver runs during ordinary movement.
+const solveCache=new Map();
+export function vaultSolution(s,{limit=60000}={}){
+ const b=spec(s);if(!b)return null;
+ const start=id(s.x,s.y),initialRegion=reachable(b,s.boxes,start),initialKey=s.branch+':'+boardKey(s.boxes,initialRegion);
+ if(solveCache.has(initialKey))return solveCache.get(initialKey);
+ const queue=[{boxes:s.boxes,player:start,steps:[]}],seen=new Set();
+ for(let i=0;i<queue.length;i++){
+  const v=queue[i],region=reachable(b,v.boxes,v.player),key=boardKey(v.boxes,region);
+  if(seen.has(key))continue;seen.add(key);
+  if(solved(b,v.boxes)){if(solveCache.size>250)solveCache.clear();solveCache.set(initialKey,v.steps);return v.steps;}
+  if(seen.size>=limit)return null;
+  for(const box of v.boxes)for(let d=0;d<4;d++){const dest=adj(box,d),stand=adj(box,(d+2)%4);if(region.has(stand)&&canBox(b,v.boxes,dest)){queue.push({boxes:v.boxes.map(x=>x===box?dest:x),player:box,steps:[...v.steps,{box:xy(box),dir:d}]});}}
+ }
+ return null;
+}
 export function createRun(route,party){
  if(!validParty(route,party))throw Error('Invalid party');
- const {start}=ROOMS[route];
- return {version:2,route,party:[...party],active:party[0],x:start[0],y:start[1],facing:[0,-1],removed:[],seals:[],lit:false,mirror:false,spine:false,rope:false,weight:false,branch:null,relay:initialRelay(route),relayOpen:false,relayPulses:0,swapsLeft:ROUTES[route].swaps,attempts:0,finished:false,failed:false,message:'Enter the archive. Examine the environment before using a field move.'};
+ return {version:3,route,party:[...party],active:party[0],x:1,y:6,facing:[1,0],chamber:0,lit:false,mirrorPhase:0,mirrors:INITIAL_MIRRORS,echoes:0,branch:null,breached:false,boxes:[],seenRight:false,pushes:0,swapsLeft:ROUTES[route].swaps,attempts:0,finished:false,failed:false,message:'Only a narrow reading alcove is visible. A dark lens catches a little light.'};
 }
-const key=(x,y)=>`${x},${y}`;
-const copy=s=>({...s,party:[...s.party],facing:[...s.facing],removed:[...s.removed],seals:[...s.seals]});
-export function rawTile(route,x,y){return ROOMS[route].g[y]?.[x]||'#';}
+const copy=s=>({...s,party:[...s.party],facing:[...s.facing],boxes:[...s.boxes]});
+const finish=(s,message)=>({...s,message});
+function failedTruth(s,reason){return {...createRun('truth',s.party),attempts:s.attempts+1,failed:true,message:reason+' The entire Truth trial has reset. Choose your party again.'};}
+const reject=(s,reason)=>s.route==='truth'?failedTruth(s,reason):finish(s,reason);
 export function tile(s,x,y){
- const t=rawTile(s.route,x,y);
- if(s.removed.includes(key(x,y)))return '.';
- if(t==='Q'&&s.relay===RELAY_FULL)return '.';
- if(['A','B','C'].includes(t)&&s.seals.includes(t))return '.';
- if(s.route==='ideals'){
-  if(x===5&&y===3&&s.branch==='high')return '#';
-  if(x===5&&y===9&&s.branch==='water')return '#';
+ if(boundary(x,y))return '#';const p=id(x,y);
+ if(s.chamber===0){
+  if(!s.lit&&!(x<=3&&y>=4&&y<=6))return '?';
+  if(p===LIGHT)return 'L';
+  if(!s.lit)return '.';
+  if(!mirrorVisible(s.mirrorPhase,x,y))return '?';
+  if(p===STAIR)return s.mirrorPhase===2?'D':'#';
+  if(p===(s.mirrorPhase===0?FIRST:SECOND))return s.mirrorPhase===2?'Y':'O';
+  if(visibleMirror(s,MIRRORS.indexOf(p)))return 'M';
+  return '.';
  }
- if(s.route==='corruption'){
-  if(t==='U')return s.mirror?'.':'G';
-  if(t==='D')return !s.mirror&&!s.spine?'.':'G';
-  if(x===9&&y===9&&s.weight)return 't';
-  if(x===10&&y===9&&s.weight)return 'b';
-  if(x===11&&y===3&&s.rope)return 'G';
-  if(x===11&&y===10&&!s.weight)return 'G';
+ if(!s.branch){
+  if(!(x<=5&&y>=7&&y<=9))return '?';
+  if(p===id(3,7)&&(s.route!=='corruption'||s.breached))return 'v';
+  if(p===id(5,8)&&s.route!=='truth'&&!s.breached)return 'r';
+  return '.';
  }
+ const b=spec(s),t=b.map[p];
+ if(x>6&&!s.seenRight)return '?';
+ if(s.boxes.includes(p))return b.goals.includes(p)?'B':'b';
+ if(t==='q'||t==='p')return t==='q'?'q':'P';
+ if(t==='G'||t==='K')return terrain(b,s.boxes,p)?'g':'G';
+ if(t==='X')return solved(b,s.boxes)?s.route==='truth'?'.':s.branch==='woven'?'^':'~':'#';
+ if(t==='E')return solved(b,s.boxes)?'E':'#';
  return t;
 }
-export function exitOpen(s){return s.relay===RELAY_FULL&&s.seals.length===3&&(s.route!=='truth'||s.lit)&&(s.route!=='corruption'||s.spine&&s.weight&&s.rope);}
+export function exitOpen(s){return s.chamber===1&&Boolean(s.branch)&&solved(spec(s),s.boxes);}
 export function walkable(s,x,y){
- const t=tile(s,x,y);return ['.','S','P','t'].includes(t)||(t==='~'&&s.active===3)||(t==='E'&&exitOpen(s));
+ if(boundary(x,y))return false;
+ const t=tile(s,x,y);
+ // Corruption's open lower shutter is allowed to reveal the unseen side.
+ if(s.chamber===1&&s.branch&&!s.seenRight&&x===7&&spec(s).map[id(x,y)]==='.'&&terrain(spec(s),s.boxes,id(6,y))&&['G','K'].includes(spec(s).map[id(6,y)]))return true;
+ return ['.','g','P','q','D','Y'].includes(t)||(t==='~'&&s.active===3)||(t==='E'&&exitOpen(s));
 }
-const finish=(s,message)=>({...s,message});
-function failedTruth(s,reason){const reset=createRun('truth',s.party);return {...reset,attempts:s.attempts+1,failed:true,message:reason+' The entire Truth trial has reset. Choose your party again.'};}
-const reject=(s,reason)=>s.route==='truth'?failedTruth(s,reason):finish(s,reason);
-function arrive(s,x,y){s.x=x;s.y=y;if(s.route==='ideals'&&s.branch===null&&x===5&&y===3){s.branch='water';s.message='You committed to the flooded entrance. The elevated entrance seals behind you.';}if(tile(s,x,y)==='E'&&exitOpen(s)){s.finished=true;s.message='The three memories return to the archive. Trial complete.';}return s;}
+function enterVault(s){
+ s.chamber=1;s.x=1;s.y=8;s.facing=[1,0];return finish(s,'The wall folds away. A sealed vault lies beyond; only its entrance is visible.');
+}
+function activateVault(s,branch){
+ s.branch=branch;s.echoes=2;const b=spec(s);s.boxes=[...b.boxes];[s.x,s.y]=xy(b.start);s.facing=[1,0];s.seenRight=false;s.pushes=0;
+ return finish(s,branch==='corrupted'?'Two shutters share one circuit. A weight on the etched socket opens one and seals the other.':branch==='woven'?'Woven vault discovered. An etched socket controls a shutter; the other side remains unknown.':'Stone vault discovered. An etched socket controls a shutter; the other side remains unknown.');
+}
+function arrive(s,x,y){
+ s.x=x;s.y=y;const t=tile(s,x,y);
+ if(s.chamber===0&&t==='D')return enterVault(s);
+ if(s.chamber===1&&s.branch&&(x>6||x===6&&t==='g')&&!s.seenRight){s.seenRight=true;s.message='Beyond the shutter, previously hidden weights and sockets emerge.';}
+ if(s.chamber===1&&t==='E'&&exitOpen(s)){s.finished=true;s.message='The Keeper’s first memory returns. The archive is restored.';}
+ return s;
+}
+export function describe(s,x,y){
+ const t=tile(s,x,y);
+ if(t==='M'){const i=mirrorIndex(x,y),links=mirrorLinks(s,i);return 'Rotating mirror '+String.fromCharCode(65+i)+' · '+(mirrorBackslash(s,i)?'\\':'/')+(links.length?' · also turns '+links.map(n=>String.fromCharCode(65+n)).join(', '):'')+'. Follow the reflection to a receiver.';}
+ if(t==='O')return 'A light receiver. It reacts only when the beam reaches it.';
+ if(t==='L')return s.lit?'The lens is illuminated. Follow the beam.':'An unlit lens. It needs a source of light.';
+ if(t==='b'||t==='B')return 'A heavy weight. It can be pushed one tile from this side, not pulled.';
+ if(t==='q')return 'An etched pressure socket; its connected shutter changes when occupied.';
+ if(t==='P')return 'A pressure socket. A weight must rest here.';
+ if(t==='v')return 'A woven seal. Beyond it is a high exit; opening it reveals the vault.';
+ if(t==='r')return s.route==='corruption'?'A cracked outer shell. Something is sealed beneath.':'A cracked seal. Beyond it is a flooded exit; opening it reveals the vault.';
+ return ({'#':'Solid wall.','?':'Unexplored space. Something must reveal it first.',G:'A closed shutter linked to the etched socket.',g:'An open shutter.',D:'A newly revealed stair. Walk through.',Y:'A restored receiver.','~':'A flooded exit channel.','^':'A gap before the elevated exit.',E:'The exit is open. Walk through.'})[t]||'Open passage.';
+}
+export function actionLabel(s){const t=tile(s,s.x+s.facing[0],s.y+s.facing[1]);return t==='M'?'Turn mirror':t==='E'?'Exit':t==='D'?'Enter vault':'Use '+MOVES[s.active];}
+export function objective(s){
+ if(s.chamber===0){if(!s.lit)return 'Investigate what is visible. The rest of the archive is concealed.';if(s.mirrorPhase===0)return 'Trace the beam to the dormant receiver. Mirrors reflect it at right angles.';if(s.mirrorPhase===1)return 'The first receiver uncovered a second circuit. Redirect the beam through the new reflections.';return 'The completed circuit has revealed a stair.';}
+ if(!s.branch)return s.route==='truth'?'Find a way through the woven seal.':s.route==='ideals'?'Choose which sealed vault to open. The choice changes the room and the exit.':'The outer shell conceals a second seal.';
+ if(exitOpen(s))return s.route==='truth'?'The last memory revealed the exit.':s.branch==='woven'?'The elevated exit has appeared.':'The flooded exit has appeared.';
+ return 'Slide weights onto sockets. A powered etched socket changes the architecture; unseen space may be revealed.';
+}
 export function transition(old,action){
- if(!old||!action||typeof action.type!=='string')return old;
- const s=copy(old);if(s.finished||s.failed)return s;
- if(action.type==='select'){
-  if(!s.party.includes(action.index))return finish(s,'That companion is not in the active party.');
-  s.active=action.index;return finish(s,`${MOVES[s.active]} ready.`);
+ if(!old||!action||typeof action.type!=='string')return old;const s=copy(old);if(s.finished||s.failed)return s;
+ if(action.type==='select'){if(!s.party.includes(action.index))return finish(s,'That companion is not active.');s.active=action.index;return finish(s,MOVES[s.active]+' ready.');}
+ if(action.type==='swap'){if(s.route!=='ideals'||s.swapsLeft<1)return finish(s,'Ideals permits two exchanges per trial.');if(!s.party.includes(action.out)||!Number.isInteger(action.in)||action.in<0||action.in>=6||s.party.includes(action.in))return finish(s,'Choose an active and reserve companion.');s.party=s.party.map(i=>i===action.out?action.in:i);s.active=action.in;s.swapsLeft--;return finish(s,'Companion exchanged. '+MOVES[s.active]+' is ready. '+s.swapsLeft+' exchanges remain.');}
+ if(action.type==='restart-room'){
+  if(s.route==='truth')return failedTruth(s,'Truth cannot rewind a single room.');
+  if(s.chamber===0){const r=createRun(s.route,s.party);return {...r,active:s.active,swapsLeft:s.swapsLeft,attempts:s.attempts,message:'Reflection room reset. Companion exchanges are not refunded.'};}
+  if(s.branch)return activateVault(s,s.branch);
+  return finish(s,'The vestibule has not yet been opened.');
  }
- if(action.type==='swap'){
-  if(s.route!=='ideals'||s.swapsLeft<1)return finish(s,'Ideals permits only two exchanges per trial.');
-  if(!s.party.includes(action.out)||!Number.isInteger(action.in)||action.in<0||action.in>=6||s.party.includes(action.in))return finish(s,'Choose an active and a reserve companion.');
-  s.party=s.party.map(i=>i===action.out?action.in:i);s.active=action.in;s.swapsLeft--;return finish(s,`Companion exchanged. ${MOVES[s.active]} is ready. ${s.swapsLeft} exchanges remain.`);
- }
- if(action.type==='relay-close'){s.relayOpen=false;return finish(s,'Relay pattern preserved. Return whenever you are ready.');}
- if(action.type==='relay-pulse'){
-  if(!s.relayOpen||!Number.isInteger(action.index)||action.index<0||action.index>8)return s;
-  if(s.active!==2)return reject(s,'The relay needs Flash, not '+MOVES[s.active]+'.');
-  const next=s.relay^relayMask(s.route,action.index);
-  if(s.route==='truth'&&relayDistance(s.route,next)!==relayDistance(s.route,s.relay)-1)return failedTruth(s,'That pulse does not move the relay toward its solution.');
-  s.relay=next;s.relayPulses++;
-  if(next===RELAY_FULL){s.relayOpen=false;return finish(s,'The relay is restored. The archive exit is now open.');}
-  return finish(s,'The linked nodes change. Keep working toward a fully lit relay.');
- }
- if(s.relayOpen)return finish(s,'Close or restore the relay before moving.');
- if(action.type!=='move'&&action.type!=='face'&&action.type!=='use')return s;
- const dx=action.dx,dy=action.dy;if(!Number.isInteger(dx)||!Number.isInteger(dy)||Math.abs(dx)+Math.abs(dy)!==1)return s;
- s.facing=[dx,dy];const x=s.x+dx,y=s.y+dy,t=tile(s,x,y);
+ if(!['move','face','use'].includes(action.type))return s;
+ const {dx,dy}=action;if(!Number.isInteger(dx)||!Number.isInteger(dy)||Math.abs(dx)+Math.abs(dy)!==1)return s;
+ s.facing=[dx,dy];const x=s.x+dx,y=s.y+dy,t=tile(s,x,y),p=id(x,y);
  if(action.type==='face')return finish(s,describe(s,x,y));
- if(action.type==='move'){
-  if(!walkable(s,x,y))return finish(s,describe(s,x,y));
-  return arrive(finish(s,''),x,y);
+ if(action.type==='move')return walkable(s,x,y)?arrive(finish(s,''),x,y):finish(s,describe(s,x,y));
+ if(t==='M'){
+  if(s.mirrorPhase===2)return reject(s,'The circuit is already restored.');
+  const i=mirrorIndex(x,y),next=s.mirrors^mirrorMask(s.route,i,s.mirrorPhase);
+  if(s.route==='truth'&&mirrorDistance(s,next)!==mirrorDistance(s)-1)return failedTruth(s,'That reflection does not advance the active light circuit.');
+  s.mirrors=next;
+  if(beamState(s).hit){s.mirrorPhase++;s.echoes++;return finish(s,s.mirrorPhase===1?'A memory returns. The receiver unfolds into another mirror, revealing a hidden chamber beneath the floor.':'The second memory returns. A concealed stair has appeared.');}
+  return finish(s,mirrorLinks(s,i).length?'The mirror and its linked reflection turn together.':'The mirror turns; the light changes direction.');
  }
- // Movement and facing are inspection; using an ability or binding a seal is a committed input.
- const required={r:0,b:1,L:2,Q:2,'~':3,v:4,'^':5}[t];
+ const required={L:2,r:0,v:4,b:1,B:1,'~':3,'^':5}[t];
  if(required!==undefined&&s.active!==required)return reject(s,MOVES[s.active]+' cannot operate this target. It requires '+MOVES[required]+'.');
- if(['A','B','C'].includes(t)){
-  if(s.route==='truth'){
-   if(!s.lit)return failedTruth(s,'An unreadable memory cannot be bound before the mural is lit.');
-   if(ROOMS[s.route].order[s.seals.length]!==t)return failedTruth(s,'The memories were bound in the wrong order.');
-  }
-  s.seals.push(t);return finish(s,`Recovered ${SIGILS[t].name}. ${s.seals.length} of 3 memories.`);
+ if(t==='L'){if(s.lit)return reject(s,'The lens is already lit.');s.lit=true;return finish(s,'The light exposes hidden mirrors and a dormant receiver. Follow the beam.');}
+ if(t==='D')return enterVault(s);
+ if(t==='r'&&!s.branch){if(s.route==='corruption'){s.breached=true;return finish(s,'The cracked shell falls away, revealing a second seal.');}return activateVault(s,'stone');}
+ if(t==='v'&&!s.branch)return activateVault(s,s.route==='corruption'?'corrupted':'woven');
+ if((t==='b'||t==='B')&&s.branch){
+  const b=spec(s),dest=id(x+dx,y+dy);
+  if(!valid(x+dx,y+dy)||!canBox(b,s.boxes,dest))return reject(s,'The weight cannot move in that direction.');
+  const before=powered(b,s.boxes),next={...s,boxes:s.boxes.map(z=>z===p?dest:z),x,y,pushes:s.pushes+1};
+  if(s.route==='truth'){const a=vaultSolution(s),v=vaultSolution(next);if(!a||!v||v.length!==a.length-1)return failedTruth(s,'That push does not advance the weight puzzle.');}
+  const after=powered(b,next.boxes);if(after)next.seenRight=true;
+  if(solved(b,next.boxes)){next.echoes=3;return finish(next,'The last socket activates. A hidden exit emerges.');}
+  next.echoes=2;
+  if(before!==after)return finish(next,after?'The etched socket activates. The upper shutter opens'+(s.route==='corruption'?' and the lower shutter closes.':', exposing the concealed chamber.'):'The etched socket loses its weight. The upper shutter closes'+(s.route==='corruption'?' and the lower shutter opens.':'.'));
+  return finish(next,'The weight slides one tile.');
  }
- if(t==='Q'){
-  if(s.seals.length!==3||(s.route==='corruption'&&!(s.spine&&s.weight&&s.rope)))return reject(s,'Restore all memories and passage mechanisms before activating the relay.');
-  s.relayOpen=true;return finish(s,'The relay awakens. Select a node to preview its pulse, then commit.');
- }
- if(t==='L'&&s.active===2){if(s.route==='truth'&&s.lit)return failedTruth(s,'The mural is already lit. A repeated pulse is unnecessary.');s.lit=true;if(s.route==='corruption'){s.mirror=!s.mirror;return finish(s,s.mirror?'Upper mirror gate opens; lower gate closes.':'Lower mirror gate opens unless the spine has been broken. Upper gate closes.');}return finish(s,s.route==='truth'?'The mural is illuminated. Study the three symbols before binding the seals.':'The archive lantern reveals an optional memory of the Keeper.');}
- if(t==='r'&&s.active===0){s.removed.push(key(x,y));if(s.route==='corruption'){s.spine=true;return finish(s,'The fractured spine breaks; the lower mirror gate jams shut. The upper mirror gate can still be opened.');}return finish(s,'Cracked stone removed.');}
- if(t==='v'&&s.active===4){s.removed.push(key(x,y));if(s.route==='corruption'){s.rope=true;return finish(s,'The rope releases the inner door, but the upper water crossing closes. The lower crossing requires the counterweight.');}return finish(s,'Vines removed.');}
- if(t==='^'&&s.active===5){const nx=x+dx,ny=y+dy;if(!walkable(s,nx,ny))return reject(s,'No safe landing on the other side.');if(s.route==='ideals'&&x===5&&y===9&&s.branch===null)s.branch='high';return arrive(finish(s,s.route==='ideals'&&x===5?'You committed to the elevated entrance. The flooded entrance seals.':'You cross the chasm.'),nx,ny);}
- if(t==='~'&&s.active===3)return arrive(finish(s,'You cross the water.'),x,y);
- if(t==='b'&&s.active===1){
-  if(s.route==='corruption'){
-   if(x===9&&y===9&&dx===1&&!s.weight){s.weight=true;return arrive(finish(s,'The counterweight locks onto the plate. The lower gap is now accessible.'),x,y);}
-   return finish(s,'The counterweight follows a fixed rail onto its plate. Approach from the left.');
-  }
-  if(s.route==='ideals'&&x===9&&y===8&&dx===0&&Math.abs(dy)===1){s.removed.push(key(x,y));return finish(s,'The weight rolls into a recessed pocket; the lower reading room is accessible.');}
-  return finish(s,'Push the weight from the north or south.');
- }
- if(t==='E')return exitOpen(s)?finish(s,'The exit is open. Walk through.'):reject(s,'The exit requires all three memories and a restored relay.');
- return reject(s,'There is no valid puzzle action here.');
+ if(t==='~')return arrive(finish(s,'You cross the flooded channel.'),x,y);
+ if(t==='^'){const nx=x+dx,ny=y+dy;if(!walkable(s,nx,ny))return reject(s,'There is no safe landing.');return arrive(finish(s,'You cross the gap.'),nx,ny);}
+ if(t==='E')return arrive(s,x,y);
+ return reject(s,'There is no valid committed action here.');
 }
-export const SIGILS={A:{name:'Sun',label:'☀',color:'#efca82'},B:{name:'Crescent',label:'☾',color:'#aec6e2'},C:{name:'Diamond',label:'◆',color:'#e1a7c3'}};
-export function describe(s,x,y){const t=tile(s,x,y);if(['A','B','C'].includes(t))return s.route==='truth'&&!s.lit?'An unreadable seal. The mural must be illuminated.':`${SIGILS[t].name} seal. Interact to bind this memory.`;return ({'#':'Solid wall.',G:'Linked gate closed. Inspect the nearby mechanisms.',r:'Cracked stone. Rock Smash.',v:'Tangled vines or rope. Cut.',L:s.route==='corruption'?'Mirror lantern. Flash switches the upper and lower gates.':'Archive mural lamp. Flash.',b:'Heavy counterweight. Strength.',Q:'Archive relay. Restore all three memories, then activate it with Flash.',P:'Counterweight plate.',t:'Counterweight rail.',S:'Sanctuary. A safe place to pause.','~':'Water. Surf.','^':'Chasm. Fly across from an adjacent tile.',E:exitOpen(s)?'The exit is open.':'The exit is locked until the memories, mechanisms and relay are restored.'})[t]||'Open passage.';}
-export function actionLabel(s){const t=tile(s,s.x+s.facing[0],s.y+s.facing[1]);return ['A','B','C'].includes(t)?'Bind memory':t==='E'?'Try exit':'Use '+MOVES[s.active];}
-export function visibleOrder(s){return s.route==='truth'&&s.lit?ROOMS.truth.order.map(k=>SIGILS[k]):[];}
 export function findPath(s,tx,ty){
- if(!Number.isInteger(tx)||!Number.isInteger(ty)||tx<0||tx>=W||ty<0||ty>=H)return null;
- const direct=walkable(s,tx,ty),q=[[s.x,s.y,[]]],seen=new Set([key(s.x,s.y)]);
- for(let i=0;i<q.length;i++){const [x,y,p]=q[i];if(direct&&x===tx&&y===ty)return {path:p,face:null};if(!direct&&Math.abs(tx-x)+Math.abs(ty-y)===1)return {path:p,face:[tx-x,ty-y]};for(const [dx,dy] of DIRECTIONS){const nx=x+dx,ny=y+dy,k=key(nx,ny);if(!seen.has(k)&&walkable(s,nx,ny)){seen.add(k);q.push([nx,ny,[...p,[dx,dy]]]);}}}return null;
+ if(!valid(tx,ty)||tile(s,tx,ty)==='?')return null;
+ const direct=walkable(s,tx,ty),queue=[[s.x,s.y,[]]],seen=new Set([id(s.x,s.y)]);
+ for(let i=0;i<queue.length;i++){const [x,y,p]=queue[i];if(direct&&x===tx&&y===ty)return {path:p,face:null};if(!direct&&Math.abs(tx-x)+Math.abs(ty-y)===1)return {path:p,face:[tx-x,ty-y]};for(const [dx,dy] of DIRECTIONS){const nx=x+dx,ny=y+dy,k=id(nx,ny);if(!seen.has(k)&&walkable(s,nx,ny)){seen.add(k);queue.push([nx,ny,[...p,[dx,dy]]]);}}}return null;
 }
 export function championParties(career){
  if(career?.readOnly!==true||!Array.isArray(career.history)||!Array.isArray(career.pokemon))return [];
