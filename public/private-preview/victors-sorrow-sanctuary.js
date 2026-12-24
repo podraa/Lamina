@@ -42,6 +42,7 @@ export function createSanctuaryRun(route,party){
  return {version:1,stage:2,route,party:[...party],initialParty:[...party],active:party[0],x:START[0],y:START[1],facing:[0,-1],lit:false,tide:0,seen:1<<1,memories:0,echoes:0,anchored:[],anchorsMask:0,anchorPending:0,swapsLeft:ROUTES[route].swaps,attempts:0,finished:false,failed:false,message:'The sanctuary is submerged. A single drowned lantern protrudes from the water.'};
 }
 const copy=s=>({...s,party:[...s.party],facing:[...s.facing],anchored:s.anchored.map(a=>({...a}))});
+export function sanctuarySurvey(route='truth',current=null){return {...(current||createSanctuaryRun(route,route==='corruption'?[0,1,2,3,4,5]:[1,2,3])),lit:true,seen:63};}
 const finish=(s,message)=>({...s,message});
 const reject=(s,msg)=>s.route==='truth'?{...createSanctuaryRun(s.route,s.initialParty||s.party),attempts:s.attempts+1,failed:true,message:msg+' The entire Sanctuary trial has reset.'}:finish(s,msg);
 const stationVisible=(s,t)=>s.route==='ideals'&&s.lit&&(t.flag===4?Boolean(s.anchorsMask&3):!(s.anchorsMask&3)||Boolean(s.anchorsMask&t.flag));
@@ -155,7 +156,7 @@ export function sanctuaryTransition(old,a){
  const x=s.x+dx,y=s.y+dy,t=sanctuaryTile(s,x,y);s.facing=[dx,dy];s.anchorPending=0;
  if(a.type==='face')return finish(s,sanctuaryDescribe(s,x,y));
  if(a.type==='move')return sanctuaryWalkable(s,x,y)?arrive(finish(s,''),x,y):finish(s,sanctuaryDescribe(s,x,y));
- if(t==='L'){if(s.active!==2)return reject(s,'The lantern requires Flash, not '+MOVES[s.active]+'.');if(s.lit)return reject(s,'The lantern is already lit.');s.lit=true;return finish(s,'The lantern reveals the first chamber and a chart of the tide connections. Other chambers remain concealed.');}
+ if(t==='L'){if(s.active!==2)return reject(s,'The lantern requires Flash, not '+MOVES[s.active]+'.');if(s.lit)return reject(s,'The lantern is already lit.');s.lit=true;if(s.route==='truth')s.seen=63;return finish(s,s.route==='truth'?'The lantern reveals every chamber and the tide connections. Gates still obey their tide conditions.':'The lantern reveals the first chamber and a chart of the tide connections. Other chambers remain concealed.');}
  if(t==='V'){if(s.route!=='ideals'&&s.active!==1)return reject(s,'Strength is needed to turn this wheel.');const i=getValve(x,y),m=getConfig(s).valves[i],next={...s,tide:s.tide^m};return commit(s,next,'The '+basinLabel(m)+' tide'+(m&(m-1)?'s':'')+' reverse. Channels and memory reliefs change.');}
  if(t==='O'){const i=getMemory(x,y),next={...s,memories:s.memories|(1<<i),echoes:s.echoes+1};return commit(s,next,next.memories===7?'All three memories are restored. '+(sanctuaryExitOpen(next)?'A submerged exit emerges.':'The east countergate still needs a companion.'):'A submerged memory rises and is restored.');}
  if(t==='H'){
