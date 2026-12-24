@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PATHS,REWARDS,normalizeLedger,recordPreviewClear,masteryEarned,newJourney,visitStage,appendTrial,verifyVictorClear} from '../public/private-preview/victors-sorrow-rewards.js';
+import {PATHS,REWARDS,normalizeLedger,recordPreviewClear,masteryEarned,newJourney,visitStage,appendTrial,verifyVictorClear,workspaceRewardPalette} from '../public/private-preview/victors-sorrow-rewards.js';
 test('Each path owns a genuinely separate reward set; replays add clears but do not duplicate rewards',()=>{
  let ledger=normalizeLedger({truth:-2,ideals:'9',corruption:Infinity,mastery:100});
  assert.deepEqual(ledger,{truth:0,ideals:0,corruption:0});
@@ -22,4 +22,47 @@ test('A claimed finished state, incomplete trace or fabricated action cannot ver
  assert.equal(verifyVictorClear({...p,trials:p.trials.slice(0,3)}).ok,false);
  p.trials[0].actions=[{type:'finish'}];assert.equal(verifyVictorClear(p).ok,false);
  assert.equal(verifyVictorClear({...p,eligible:false}).ok,false);
+});
+
+test('Dragon palettes and preview CSS agree; text and accent remain readable',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const css=await readFile(new URL('../public/private-preview/victors-sorrow.css',import.meta.url),'utf8');
+ assert.deepEqual(PATHS.map(r=>REWARDS[r].theme),['Whitefire','Black Voltage','Glacial Alloy']);
+ const lum=hex=>{const s=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*s[0]+.7152*s[1]+.0722*s[2];};
+ const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ for(const [key,{palette:[bg,panel,ink,accent]}] of Object.entries(REWARDS)){
+  const block=css.match(new RegExp('\\.vs-reward-card\\[data-reward='+key+'\\]\\{([^}]+)\\}'))?.[1];
+  assert.ok(block,key);
+  for(const [name,value] of [['bg',bg],['panel',panel],['ink',ink],['accent',accent]])assert.ok(block.includes('--reward-'+name+':'+value),key+' '+name);
+  assert.ok(contrast(ink,panel)>=4.5,key+' text');assert.ok(contrast(accent,panel)>=4.5,key+' accent');
+ }
+});
+
+test('Full workspace preview palettes use the exact reward colours, and mastery has no fourth theme',()=>{
+ for(const key of PATHS){
+  const p=workspaceRewardPalette(key),r=REWARDS[key];assert.equal(p.name,r.theme);
+  assert.deepEqual([p.bg,p.panel,p.text,p.accent],r.palette);
+  for(const name of ['panelAlt','border','textDim','accentText','accent2'])assert.match(p[name],/^#[0-9a-f]{6}$/i);
+ }
+ assert.equal(workspaceRewardPalette('mastery'),null);assert.equal(workspaceRewardPalette('other'),null);
+});
+
+test('Admin workspace try-on is scope-bound, does not change the saved theme, and restores it on reset',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const workspace=await readFile(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ const code=workspace.slice(workspace.indexOf('let victorAdminPreview=null;'),workspace.indexOf('const spiritUI=window.LaminaSpiritUI;'));
+ assert.ok(code.includes('function applyVictorAdminPreview'));
+ const styles=new Map(),node=()=>({dataset:{},style:{setProperty:(k,v)=>styles.set(k,v)},removeAttribute(){},remove(){},setAttribute(){},append(){}});
+ const body=node(),root=node(),button=node(),state={theme:'snowfall'},restored=[];
+ let allowed=false,scope='admin|league-a';
+ const box={s:state,canSiteAdmin:()=>allowed,currentScope:()=>scope,document:{body,documentElement:root,querySelector:()=>null,querySelectorAll:()=>[]},$:()=>button,window:{SBLTheme:{workspacePalette:p=>({roles:{bg:p.bg,accent:p.accent},dark:p.id!=='victor-preview-truth'}),designPalette:p=>({roles:{accent:p.accent},panelBorder:true})}},spiritUI:{syncEditionHeader(){}},renderedViews:{clear(){}},refreshSpiritHeader(){},setTheme:(...args)=>restored.push(args)};
+ runInNewContext(code+'\nthis.api={applyVictorAdminPreview,victorPreviewActive,clearVictorAdminPreview};',box);
+ const mod={REWARDS,workspaceRewardPalette},api=box.api;
+ assert.equal(api.applyVictorAdminPreview('truth',mod),false);assert.equal(body.dataset.victorAdminPreview,undefined);
+ allowed=true;
+ for(const key of PATHS){assert.equal(api.applyVictorAdminPreview(key,mod),true);assert.equal(api.victorPreviewActive(),true);assert.equal(styles.get('--accent'),REWARDS[key].palette[3]);assert.equal(state.theme,'snowfall');assert.equal(body.dataset.victorAdminPreview,key);}
+ assert.equal(api.applyVictorAdminPreview('mastery',mod),true);assert.equal(api.victorPreviewActive(),true);assert.equal(state.theme,'snowfall');
+ scope='admin|league-b';assert.equal(api.victorPreviewActive(),false);api.clearVictorAdminPreview();assert.equal(body.dataset.victorAdminPreview,undefined);assert.deepEqual(restored.at(-1),['snowfall',false]);
+ assert.equal(api.applyVictorAdminPreview('unknown',mod),false);
+ assert.match(workspace,/function resetSpirit\(\)\{clearVictorAdminPreview\(\)/);assert.match(workspace,/if\(!site\)clearVictorAdminPreview\(\)/);
 });
