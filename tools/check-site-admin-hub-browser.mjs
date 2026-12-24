@@ -13,27 +13,25 @@ root.replaceChildren(aa);const rows=aa.querySelectorAll('.aa-entry');check(rows.
 </script></body></html>`;
 const preview=String(await readFile('public/private-preview/victors-sorrow.html')).replace('</body>',`<script type="module">
 import './victors-sorrow.js';
-import {createRun,transition,findPath,DIRECTIONS,relayMask,relayDistance,RELAY_FULL} from './victors-sorrow-engine.js';
+import {createRun,transition,findPath,DIRECTIONS,mirrorDistance,mirrorLinks,vaultSolution,tile} from './victors-sorrow-engine.js';
 try{
- const q=s=>document.querySelector(s),check=(v,m)=>{if(!v)throw Error(m)};
+ const q=s=>document.querySelector(s),check=(v,m)=>{if(!v)throw Error(m)},mirrors=[[4,5],[4,2],[8,2],[8,7],[10,7],[10,9]];
  let shadow;
- function start(route,party){q('[data-route="'+route+'"]').click();if(route!=='corruption')for(const i of party)q('[data-slot="'+i+'"]').click();check(!q('#vs-enter').disabled,'party selection');q('#vs-enter').click();shadow=createRun(route,party);check(!q('#vs-play-controls').hidden&&q('#vs-lobby').hidden,'enter trial');}
+ function start(route,party){q('[data-route="'+route+'"]').click();if(route!=='corruption')for(const i of party)q('[data-slot="'+i+'"]').click();check(!q('#vs-enter').disabled,'party selection');q('#vs-enter').click();shadow=createRun(route,party);check(!q('#vs-world-controls').hidden&&q('#vs-lobby').hidden,'enter trial');}
  function move(dx,dy){const dir=DIRECTIONS.findIndex(d=>d[0]===dx&&d[1]===dy);q('[data-dir="'+dir+'"]').click();shadow=transition(shadow,{type:'move',dx,dy});}
  function select(i){q('[data-slot="'+i+'"]').click();shadow=transition(shadow,{type:'select',index:i});}
- function travel(x,y){const p=findPath(shadow,x,y);check(p,'target inaccessible');for(const [dx,dy] of p.path)move(dx,dy);if(p.face)move(...p.face);}
+ function travel(x,y){const p=findPath(shadow,x,y);check(p,'target inaccessible '+x+','+y);for(const [dx,dy] of p.path)move(dx,dy);if(p.face)move(...p.face);}
  function use(x,y,i){if(i!==undefined)select(i);travel(x,y);q('#vs-use').click();shadow=transition(shadow,{type:'use',dx:shadow.facing[0],dy:shadow.facing[1]});}
+ function solveLight(){use(2,5,2);check(q('#vs-message').textContent.includes('hidden mirrors'),'Flash reveal missing');while(shadow.mirrorPhase<2){const old=shadow.mirrorPhase,current=mirrorDistance(shadow);const i=Array.from({length:old===0?3:6},(_,i)=>i).find(i=>{const mask=[i,...mirrorLinks(shadow,i)].reduce((m,n)=>m^(1<<n),shadow.mirrors);return mirrorDistance(shadow,mask)===current-1;});check(i!==undefined,'mirror solution');use(...mirrors[i]);if(old===0&&shadow.mirrorPhase===1){check(q('#vs-counter').textContent.includes('1 / 3')&&q('#vs-message').textContent.includes('hidden chamber'),'second circuit was not revealed');}}check(q('#vs-counter').textContent.includes('2 / 3'),'light circuit completion');travel(11,9);check(q('#vs-world-label').textContent.includes('counterweight'),'new room did not load');}
  check(document.title.includes("The Victor's Sorrow"),'title');
- start('truth',[0,2,4]);check(q('[data-slot="1"]').disabled,'truth reserve locked');select(2);check(q('#vs-ability').textContent.includes('Flash'),'companion selection');use(5,9,0);travel(11,3);check(q('#vs-use').textContent.includes('Rock Smash'),'explicit wrong action label');q('#vs-use').click();check(!q('#vs-lobby').hidden&&q('#vs-message').textContent.includes('requires Cut')&&q('#vs-counter').textContent.includes('1 reset'),'wrong move did not reset Truth');
- q('#vs-enter').click();shadow=createRun('truth',[0,2,4]);use(2,2,2);use(5,9,0);use(8,9);use(3,3);use(11,3,4);use(14,3);use(14,10,2);
- check(!q('#vs-relay').hidden&&q('#vs-map-frame').hidden&&q('#vs-relay-pulse').disabled,'relay did not open');let before=q('#vs-relay-count').textContent;const candidate=Array.from({length:9},(_,i)=>i).find(i=>relayDistance('truth',shadow.relay^relayMask('truth',i))===relayDistance('truth',shadow.relay)-1);
- q('[data-relay-node="'+candidate+'"]').click();check(q('#vs-relay-count').textContent===before&&!q('#vs-relay-pulse').disabled&&document.querySelectorAll('.is-affected').length>=3,'relay preview should not commit');
- check(document.documentElement.scrollWidth<=innerWidth+1,'relay horizontal overflow');
- q('#vs-relay-pulse').click();shadow=transition(shadow,{type:'relay-pulse',index:candidate});
- while(shadow.relay!==RELAY_FULL){const i=Array.from({length:9},(_,i)=>i).find(n=>relayDistance('truth',shadow.relay^relayMask('truth',n))===relayDistance('truth',shadow.relay)-1);q('[data-relay-node="'+i+'"]').click();q('#vs-relay-pulse').click();shadow=transition(shadow,{type:'relay-pulse',index:i});}
- check(q('#vs-relay').hidden&&!q('#vs-map-frame').hidden,'relay completion not reflected in map');travel(15,10);check(!q('#vs-complete').hidden,'trial did not complete');
- q('#vs-exit').click();start('ideals',[0,2,4]);move(0,-1);check(!q('#vs-swap-panel').hidden&&!q('[data-slot="1"]').disabled,'Ideals mid-room exchange unavailable');q('[data-slot="1"]').click();check(q('#vs-swap-in').value==='1','reserve card does not select exchange');q('#vs-swap-out').value='0';q('#vs-swap').click();check(q('#vs-party-rule').textContent.includes('1 exchange')&&q('#vs-ability').textContent.includes('Strength'),'first mid-room exchange failed');q('#vs-swap-out').value='1';q('#vs-swap-in').value='3';q('#vs-swap').click();check(q('#vs-party-rule').textContent.includes('0 exchanges')&&q('#vs-swap').disabled&&q('[data-slot="1"]').disabled&&q('#vs-ability').textContent.includes('Surf'),'second exchange or limit failed');
- q('#vs-exit').click();start('corruption',[0,1,2,3,4,5]);check(Array.from(document.querySelectorAll('[data-slot]')).every(b=>!b.disabled),'all six active');check(q('#vs-swap-panel').hidden,'corruption should not have substitutions');
- check(document.documentElement.scrollWidth<=innerWidth+1,'preview horizontal overflow');
+ start('truth',[1,2,4]);check(q('[data-slot="0"]').disabled,'Truth reserve locked');travel(2,5);q('#vs-use').click();check(!q('#vs-lobby').hidden&&q('#vs-message').textContent.includes('requires Flash'),'wrong action failed to reset Truth');
+ q('#vs-enter').click();shadow=createRun('truth',[1,2,4]);solveLight();use(3,7,4);check(tile(shadow,9,6)==='?'&&q('#vs-message').textContent.includes('Woven vault discovered'),'concealed vault state');
+ select(1);const steps=vaultSolution(shadow);check(steps?.length>=9,'substantial weight puzzle');
+ for(const {box:[x,y],dir} of steps){const [dx,dy]=DIRECTIONS[dir];travel(x-dx,y-dy);move(dx,dy);q('#vs-use').click();shadow=transition(shadow,{type:'use',dx,dy});check(!shadow.failed&&q('#vs-lobby').hidden,'correct weight push failed at '+x+','+y+': '+q('#vs-message').textContent);}
+ check(q('#vs-counter').textContent.includes('3 / 3')&&q('#vs-message').textContent.includes('hidden exit'),'hidden exit did not emerge');travel(11,9);check(!q('#vs-complete').hidden,'trial did not complete');
+ q('#vs-exit').click();start('ideals',[1,2,4]);move(0,-1);check(!q('#vs-swap-panel').hidden&&!q('[data-slot="0"]').disabled,'Ideals exchange missing');q('[data-slot="0"]').click();check(q('#vs-swap-in').value==='0','reserve card selection');q('#vs-swap-out').value='4';q('#vs-swap').click();check(q('#vs-party-rule').textContent.includes('1 exchange')&&q('#vs-ability').textContent.includes('Rock Smash'),'mid-room exchange failed');q('#vs-room-reset').click();check(q('#vs-party-rule').textContent.includes('1 exchange'),'room reset incorrectly refunded exchange');
+ q('#vs-exit').click();start('corruption',[0,1,2,3,4,5]);check(Array.from(document.querySelectorAll('[data-slot]')).every(b=>!b.disabled),'all six active');check(q('#vs-swap-panel').hidden,'corruption exchange panel');
+ check(q('#vs-world-controls').closest('.vs-world'),'movement controls are not next to the map');check(document.documentElement.scrollWidth<=innerWidth+1,'preview horizontal overflow');
  document.documentElement.dataset.victorSmoke='passed';
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}
 </script></body>`);
