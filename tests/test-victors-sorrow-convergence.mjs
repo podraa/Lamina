@@ -59,3 +59,19 @@ test('Corruption links duct sealing across the shared furnace; no route has a se
 test('Truth: wrong heat skill resets the whole trial',()=>{
  let s=illuminate(createFusionRun('truth',[1,2,3]));s=useAt(s,...findTile(s,'k'));const a=fusionPlan(s)[0];const wrong=s.party.find(i=>i!==a.skill);s=useAt(s,...a.at,wrong);assert.equal(s.failed,true);assert.equal(s.echoes,0);assert.equal(s.carrying,false);
 });
+
+test('Ideals and Corruption may rewind only the current fold or core; completed memories and exchanges survive',()=>{
+ for(const r of ['ideals','corruption']){
+  let s=illuminate(createFractalRun(r,r==='ideals'?[1,2,5]:[0,1,2,3,4,5]));
+  if(r==='ideals')s=swap(s,2,4);
+  for(const a of fractalPlan(s))s=useAt(s,...a.at,a.skill);
+  assert.equal(s.phase,1);assert.equal(s.echoes,2);
+  const budget=s.swapsLeft;s=act(s,{type:'restart-room'});assert.equal(s.phase,1);assert.equal(s.echoes,2);assert.equal(s.memories,3);assert.equal(s.swapsLeft,budget);
+  for(const a of fractalPlan(s))s=useAt(s,...a.at,a.skill);assert.equal(s.echoes,3);
+  s=illuminate(createFusionRun(r,r==='ideals'?[2,3,4]:[0,1,2,3,4,5]));
+  s=useAt(s,...findTile(s,'k'));for(const a of fusionPlan(s))s=useAt(s,...a.at,a.skill);assert.equal(s.echoes,1);
+  s=useAt(s,...findTile(s,'k'));const step=fusionPlan(s)[0];s=useAt(s,...step.at,step.skill);assert.ok(s.used);
+  const remaining=s.swapsLeft;s=act(s,{type:'restart-room'});assert.equal(s.echoes,1);assert.equal(s.memories,1);assert.equal(s.used,0);assert.equal(s.carrying,false);assert.equal(s.swapsLeft,remaining);
+  assert.ok(findTile(s,'k'));
+ }
+});
