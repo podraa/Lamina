@@ -113,8 +113,9 @@ const btn=(t,fn,c)=>{const n=el('button',c,t);n.addEventListener('click',fn);ret
 const card=(t,d)=>{const panel=el('section','panel');panel.append(el('h3','',t));if(d)panel.append(el('p','',d));return {panel}};
 const append=(node,...kids)=>{node.append(...kids);return node},heading=t=>el('h2','',t),safeMsg=e=>e.message,childrenEmpty=()=>{},currentScope=()=>s.leagueId,readCache=new Map(),renderedViews=new Map(),state={},uiState=()=>state;
 let refreshed=0,notes=[],calls=0;const note=t=>notes.push(t),refreshView=async()=>{refreshed++};
+const setTheme=(value,sync)=>{s.theme=value;};
 window.fetch=async(url,opts)=>{calls++;const p=JSON.parse(opts.body);return Response.json(p.replay==='gen9-example-123'?{saved:true,home:'A',away:'B',week:'1'}:{saved:false,alreadyPresent:true,replayId:p.replay});};
-`+sourceBetween('function updateAdminNav(){','function toggleUserPreview()')+sourceBetween('const primaryView=view','function installWorkspaceSearch()')+sourceBetween('function showDiscoveryEventPreview(event){','function renderDiscoveryEventAdmin(root)')+sourceBetween('function renderReplays(root,data){','function renderPrep(root,data)')+String.raw`
+`+sourceBetween('let victorAdminPreview=null;','const spiritUI=window.LaminaSpiritUI;')+sourceBetween('function updateAdminNav(){','function toggleUserPreview()')+sourceBetween('const primaryView=view','function installWorkspaceSearch()')+sourceBetween('function showDiscoveryEventPreview(event){','function renderDiscoveryEventAdmin(root)')+sourceBetween('function renderReplays(root,data){','function renderPrep(root,data)')+String.raw`
 (async()=>{
  $('leagueSelect').replaceChildren(new Option('SBL','test-league'));updateAdminNav();renderShell();
  const admin=$('leagueAdminNav'),dockAdmin=document.querySelector('[data-mobile-view="admin"]'),mobile=innerWidth<=780;
@@ -127,7 +128,8 @@ window.fetch=async(url,opts)=>{calls++;const p=JSON.parse(opts.body);return Resp
  if(innerWidth>1210){check(Math.abs((brand.top+brand.bottom)-(nav.top+nav.bottom))<10&&Math.abs((search.top+search.bottom)-(nav.top+nav.bottom))<10,'wide header is one aligned row');}
  if(innerWidth>780&&innerWidth<=1210){check(nav.top>brand.bottom,'tablet navigation is intentionally stacked');}
  if(mobile){const buttons=[...document.querySelectorAll('.mobile-dock button:not([hidden])')];check(buttons.length===8&&buttons.every(b=>visible(b)&&b.getBoundingClientRect().width>=44)&&buttons.some(b=>b.dataset.mobileView==='home')&&buttons.some(b=>b.dataset.mobileView==='social'),'eight mobile destinations are accessible with usable touch targets');}
- s.userPreview=true;updateAdminNav();renderShell();check(admin.hidden&&dockAdmin.hidden,'preview hides privileged destinations');
+ victorAdminPreview={key:'truth',scope:currentScope()};document.body.dataset.victorAdminPreview='truth';s.theme='snowfall';
+ s.userPreview=true;updateAdminNav();renderShell();check(admin.hidden&&dockAdmin.hidden,'preview hides privileged destinations');check(victorAdminPreview===null&&!document.body.dataset.victorAdminPreview,'user preview clears private Victor try-on');
  s.userPreview=false;updateAdminNav();renderShell();
  showDiscoveryEventPreview({title:'The Visitor',preview:{steps:[{title:'A visitor’s trace',location:'My Team → Discoveries',hint:'First clue'},{title:'The visitor’s message',location:'Season → History',hint:'Final clue',challenge:true}],reward:{name:'Visitor’s calling card',description:'A calling card',mark:'visitor'}}});
  const dialog=document.querySelector('.archive-event-preview');check(dialog.open&&dialog.textContent.includes('First clue'),'preview opens privately');
