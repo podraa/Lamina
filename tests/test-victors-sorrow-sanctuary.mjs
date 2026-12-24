@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSanctuaryRun,sanctuaryTile,sanctuaryTransition,sanctuaryFindPath,sanctuaryPlan,sanctuaryStationInfo,sanctuaryExitOpen,sanctuaryReserves,sanctuaryChart} from '../public/private-preview/victors-sorrow-sanctuary.js';
+import {createSanctuaryRun,sanctuaryTile,sanctuaryTransition,sanctuaryFindPath,sanctuaryPlan,sanctuaryStationInfo,sanctuaryExitOpen,sanctuaryReserves,sanctuaryChart,sanctuarySurvey} from '../public/private-preview/victors-sorrow-sanctuary.js';
 const gates=[[2,5],[6,5],[10,5],[4,2],[4,8],[8,2],[8,8]];
 const act=(s,type,dx,dy)=>sanctuaryTransition(s,{type,dx,dy});
 const select=(s,index)=>sanctuaryTransition(s,{type:'select',index});
@@ -14,7 +14,7 @@ function travel(s,x,y){
  assert.fail('No route to '+x+','+y+' in '+s.route+' tide '+s.tide+' at '+s.x+','+s.y+' seen '+s.seen+' anchors '+s.anchorsMask);
 }
 function use(s,x,y,skill){s=travel(s,x,y);if(skill!==undefined)s=select(s,skill);return act(s,'use',...s.facing);}
-function illuminate(s){assert.equal(sanctuaryTile(s,10,3),'?');s=use(s,2,8,2);assert.equal(s.lit,true);assert.ok(sanctuaryChart(s).length>5);assert.equal(sanctuaryTile(s,10,3),'?');return s;}
+function illuminate(s){assert.equal(sanctuaryTile(s,10,3),'?');s=use(s,2,8,2);assert.equal(s.lit,true);assert.ok(sanctuaryChart(s).length>5);assert.equal(sanctuaryTile(s,10,3),s.route==='truth'?'V':'?');return s;}
 function playPlan(s,firstAnchor=0,replace=true){
  const plan=sanctuaryPlan(s,{firstAnchor});assert.ok(plan&&plan.length>=9);
  for(const a of plan){
@@ -27,7 +27,7 @@ function playPlan(s,firstAnchor=0,replace=true){
  }
  assert.equal(s.memories,7);assert.equal(s.echoes,3);assert.equal(sanctuaryExitOpen(s),true);s=travel(s,11,9);assert.equal(s.finished,true);return s;
 }
-test('Truth: concealed chambers, visible tide chart, strict wrong field inputs and wrong tide commitments',()=>{
+test('Truth: full illuminated layout, visible tide chart, strict wrong field inputs and wrong tide commitments',()=>{
  let s=createSanctuaryRun('truth',[1,2,3]);s=use(s,2,8,1);assert.equal(s.failed,true);assert.match(s.message,/Flash/);
  s=illuminate(createSanctuaryRun('truth',[1,2,3]));assert.equal(sanctuaryTile(s,4,8),'T');s=use(s,2,7,1);assert.equal(s.failed,false);assert.equal(sanctuaryTile(s,2,5),'g');s=travel(s,2,5);assert.ok(s.seen&1);assert.equal(sanctuaryTile(s,2,3),'V');s=use(s,2,7,1);
  // The first wheel may be turned from either connected room to lower Amber,
@@ -45,4 +45,11 @@ test('Ideals: anchor without a replacement, optional regular exchange, no statio
 });
 test('Corruption: paired tide changes, no forced reset and a ten-action circuit',()=>{
  let s=illuminate(createSanctuaryRun('corruption',[0,1,2,3,4,5]));const old=s.tide;s=use(s,2,7,1);assert.equal(s.tide,old^5);assert.equal(s.failed,false);s=sanctuaryTransition(s,{type:'restart-room'});s=illuminate(s);assert.equal(sanctuaryPlan(s).length,10);playPlan(s);
+});
+
+test('Truth pre-entry survey exposes all mechanisms but does not advance the live run or open gates',()=>{
+ const s=createSanctuaryRun('truth',[1,2,3]),before=structuredClone(s),view=sanctuarySurvey('truth',s);
+ assert.equal(sanctuaryTile(view,10,3),'V');assert.equal(sanctuaryTile(view,4,8),'T');
+ assert.equal(sanctuaryExitOpen(view),false);assert.equal(view.echoes,0);assert.deepEqual(s,before);
+ assert.equal(sanctuaryTile(s,10,3),'?');assert.ok(sanctuaryChart(view).length>5);
 });
