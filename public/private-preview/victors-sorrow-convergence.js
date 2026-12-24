@@ -150,7 +150,13 @@ export function convergenceTransition(old,a){
  const s=copy(old);
  if(a.type==='select'){if(s.party.includes(a.index))s.active=a.index;return finish(s,s.party.includes(a.index)?MOVES[s.active]+' ready.':'That companion is not active.');}
  if(a.type==='swap'){if(s.route!=='ideals'||s.swapsLeft<1||!s.party.includes(a.out)||!Number.isInteger(a.in)||a.in<0||a.in>=6||s.party.includes(a.in))return finish(s,'No valid companion exchange.');s.party=s.party.map(i=>i===a.out?a.in:i);s.active=a.in;s.swapsLeft--;return finish(s,'Companion exchanged. '+s.swapsLeft+' exchanges remain.');}
- if(a.type==='restart-room'){if(s.route==='truth')return reject(s,'Truth cannot rewind one room.');return {...create(s.stage,s.route,s.initialParty),party:[...s.party],initialParty:[...s.initialParty],active:s.active,swapsLeft:s.swapsLeft,attempts:s.attempts,message:'Trial rewound. Exchanges are not refunded.'};}
+ if(a.type==='restart-room'){
+  if(s.route==='truth')return reject(s,'Truth cannot rewind one room.');
+  if(s.stage===3){[s.x,s.y]=START;s.facing=[0,-1];s.angles=[...phaseConfig[s.phase].angles];s.memories=s.phase===0?0:3;s.echoes=s.phase===0?0:2;s.seen=1<<6;return finish(s,'Current fold rewound. Earlier folds and companion exchanges are preserved.');}
+  const c=activeCore(s);if(!c)return finish(s,'All cores have already fused.');
+  [s.x,s.y]=centres[c.from];s.facing=[0,-1];s.carrying=false;s.heat=null;s.used=0;s.tempered=false;
+  return finish(s,'Current delivery rewound. Restored cores and companion exchanges are preserved.');
+ }
  if(!['move','face','use'].includes(a.type)||!Number.isInteger(a.dx)||!Number.isInteger(a.dy)||Math.abs(a.dx)+Math.abs(a.dy)!==1)return s;
  const {dx,dy}=a,x=s.x+dx,y=s.y+dy;s.facing=[dx,dy];const t=convergenceTile(s,x,y),n=roomAt(x,y),i=gateIndex(x,y);
  if(a.type==='face')return finish(s,describe(s,x,y));
