@@ -6,7 +6,8 @@ const ASSET_PATHS=new Map([
  ['/private-preview/victors-sorrow.css','/private-preview/victors-sorrow.css'],
  ['/private-preview/victors-sorrow.js','/private-preview/victors-sorrow.js'],
  ['/private-preview/victors-sorrow-engine.js','/private-preview/victors-sorrow-engine.js'],
- ['/private-preview/victors-sorrow-sanctuary.js','/private-preview/victors-sorrow-sanctuary.js']
+ ['/private-preview/victors-sorrow-sanctuary.js','/private-preview/victors-sorrow-sanctuary.js'],
+ ['/private-preview/victors-sorrow-convergence.js','/private-preview/victors-sorrow-convergence.js']
 ]);
 const headersFor=source=>{const h=new Headers(source);h.set('cache-control','private, no-store');h.set('vary','Cookie');h.set('referrer-policy','no-referrer');h.set('x-content-type-options','nosniff');h.set('x-robots-tag','noindex, nofollow');h.set('content-security-policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");return h;};
 const reply=(status,message)=>new Response(message,{status,headers:headersFor({'content-type':'text/plain; charset=utf-8'})});
