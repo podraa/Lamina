@@ -95,6 +95,7 @@ async function refreshAdminAccess(){
 
 function updateAdminNav(){
  const league=canLeagueAdmin(),site=canSiteAdmin();
+ if(!site)clearVictorAdminPreview();
  $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
  const dockAdmin=document.querySelector('[data-mobile-view="admin"]');if(dockAdmin)dockAdmin.hidden=!league;syncMobileNavigation();
  const toggle=$('userPreviewToggle'),banner=$('userPreviewBanner');toggle.hidden=!(actualSiteAdmin()||actualLeagueAdmin()||s.userPreview);toggle.textContent=s.userPreview?'Exit preview':'View as user';toggle.setAttribute('aria-pressed',String(!!s.userPreview));banner.hidden=!s.userPreview;
@@ -120,19 +121,81 @@ function watched(){try{const v=JSON.parse(store.get(watchKey(),'[]'));return Arr
 const preferenceService=window.SBL.laminaPreferences.create({account:()=>s.profile?.accountId,league:()=>s.leagueId,onError:e=>note('Account preference not synced: '+safeMsg(e),true)});
 const persistPreference=(patch,league=s.leagueId)=>preferenceService.save(patch,league);
 let spiritPreferenceScope='',verifiedSpirit=null,spiritDirectory=new Map(),themeChoiceRevision=0;
+let victorAdminPreview=null;
+// A private, temporary try-on. No account preference, reward ledger or public
+// profile is modified. The artwork module itself is served only to site admins.
+function victorPreviewActive(){return !!victorAdminPreview&&canSiteAdmin()&&victorAdminPreview.scope===currentScope();}
+function clearVictorAdminPreview(restore=true){
+ if(!victorAdminPreview)return;
+ victorAdminPreview=null;delete document.body.dataset.victorAdminPreview;
+ document.querySelector('#victorAdminCrest')?.remove();
+ document.querySelectorAll('.victor-admin-profile-preview').forEach(n=>n.remove());
+ renderedViews.clear();
+ if(restore)setTheme(s.theme||'snowfall',false);
+}
+function paintVictorAdminCrest(){
+ document.querySelector('#victorAdminCrest')?.remove();
+ if(!victorPreviewActive())return;
+ const {key,mod}=victorAdminPreview,r=mod.REWARDS[key],canvas=el('canvas','victor-admin-crest');
+ canvas.id='victorAdminCrest';canvas.width=96;canvas.height=96;canvas.setAttribute('role','img');canvas.setAttribute('aria-label',r.crest+' · site-admin preview');canvas.title=r.title+' · site-admin preview';
+ mod.paintRewardCrest(canvas,key);document.querySelector('.header-inner .brand')?.append(canvas);
+}
+function applyVictorAdminPreview(key,mod){
+ if(!canSiteAdmin()||!Object.hasOwn(mod.REWARDS,key))return false;
+ clearVictorAdminPreview();
+ victorAdminPreview={key,mod,scope:currentScope()};document.body.dataset.victorAdminPreview=key;
+ const palette=mod.workspaceRewardPalette(key);
+ if(palette){
+  document.body.dataset.theme='palette';document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');spiritUI.syncEditionHeader(null);
+  const {roles,dark}=window.SBLTheme.workspacePalette(palette),design=window.SBLTheme.designPalette(palette);
+  for(const [k,v] of Object.entries(design.roles))document.body.style.setProperty('--dv-'+k,v);
+  document.body.dataset.dvPanelBorder=String(design.panelBorder);
+  for(const [k,v] of Object.entries(roles))if(/^#[0-9a-f]{6}$/i.test(v||''))document.body.style.setProperty('--'+k,v);
+  document.body.dataset.paletteMode=dark?'dark':'light';document.documentElement.style.colorScheme=dark?'dark':'light';
+  const trigger=$('themePickerButton');if(trigger){trigger.textContent=palette.name+' · Preview';trigger.style.setProperty('--palette-dot',palette.accent);}
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',palette.bg);
+ }
+ refreshSpiritHeader();renderedViews.clear();return true;
+}
+function victorAdminProfile(){
+ if(!victorPreviewActive())return null;
+ const {key,mod}=victorAdminPreview,r=mod.REWARDS[key],p=el('section','panel victor-admin-profile-preview');
+ p.append(el('small','muted','Site-admin try-on · not shared with other coaches'));
+ const banner=el('canvas','victor-admin-banner');banner.width=840;banner.height=240;banner.setAttribute('role','img');banner.setAttribute('aria-label',r.banner+' · preview');mod.paintRewardBanner(banner,key);
+ const crest=el('canvas','victor-admin-crest-large');crest.width=140;crest.height=140;crest.setAttribute('role','img');crest.setAttribute('aria-label',r.crest+' · preview');mod.paintRewardCrest(crest,key);
+ const copy=append(el('div','victor-admin-copy'),el('strong','',r.title),el('span','muted',r.crest+' · '+r.banner),el('small','muted','Museum relic: '+r.relic));
+ p.append(banner,append(el('div','victor-admin-identity'),crest,copy));return p;
+}
+async function renderVictorAdminWardrobe(host){
+ if(!canSiteAdmin())return;
+ const scope=currentScope(),p=card('Admin reward access','Try every path set and the combined mastery set without clearing the quest. The theme applies across this workspace; the crest, banner and title are a private try-on, not a permanent unlock.');
+ const controls=el('div','victor-admin-choices'),status=el('p','small muted','Loading private reward designs…'),sample=el('div','victor-admin-sample');p.panel.append(controls,status,sample);host.append(p.panel);
+ const valid=()=>canSiteAdmin()&&scope===currentScope()&&p.panel.isConnected;
+ try{
+  const mod=await import('/private-preview/victors-sorrow-rewards.js');
+  if(!valid())return;
+  const paint=()=>{sample.replaceChildren();const active=victorPreviewActive();for(const b of controls.querySelectorAll('[data-victor-set]'))b.setAttribute('aria-pressed',String(active&&b.dataset.victorSet===victorAdminPreview.key));status.textContent=active?'Previewing '+mod.REWARDS[victorAdminPreview.key].name+'. No account reward or theme preference has changed.':'Choose any reward set to try it on.';if(active)sample.append(victorAdminProfile());};
+  for(const key of [...mod.PATHS,'mastery']){
+   const r=mod.REWARDS[key],b=btn('',()=>{if(valid()&&applyVictorAdminPreview(key,mod))paint();},'victor-admin-choice');b.dataset.victorSet=key;b.setAttribute('aria-pressed','false');
+   const c=el('canvas','victor-admin-crest-large');c.width=140;c.height=140;c.setAttribute('aria-hidden','true');mod.paintRewardCrest(c,key);
+   b.append(c,append(el('span'),el('strong','',r.theme||r.title),el('small','muted',r.name)));controls.append(b);
+  }
+  const actions=el('div','toolbar');actions.append(btn('Reset try-on',()=>{if(valid()){clearVictorAdminPreview();paint();}},'small-button'),btn('View My Team',()=>{if(valid())setView('my-team');},'small-button'));p.panel.append(actions);paint();
+ }catch{if(valid())status.textContent='Private reward designs could not be loaded. Refresh and confirm site-admin access.';}
+}
 const spiritUI=window.LaminaSpiritUI;
 const spiritThemeId='threefold-spirit';
 const isSpiritTheme=id=>spiritUI.PALETTES.some(t=>t.id===id);
 const spiritThemeAllowed=id=>spiritAllowed()&&verifiedSpirit.allowedThemes?.includes(id);
 function spiritAllowed(){return !s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.unlocked===true;}
 function spiritById(id){return spiritPreferenceScope===currentScope()?spiritDirectory.get(id)||null:null;}
-function resetSpirit(){window.LaminaCosmeticCopy?.set({});spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;spiritUI.syncEditionHeader(null);document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');document.querySelector('#spiritAccountCrest')?.remove();document.querySelector('#championAccountMark')?.remove();if(isSpiritTheme(s.theme))setTheme('snowfall',false);}
-function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();document.querySelector('#championAccountMark')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()){const badge=window.LaminaChampionships?.mark(verifiedSpirit?.championships);if(badge){badge.id='championAccountMark';badge.title='Your '+badge.title;document.querySelector('.header-inner .brand')?.append(badge);}}if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';if(document.body.dataset.spiritVariant)document.querySelector('.header-inner .brand')?.append(n);else document.querySelector('.header-inner .league-switch')?.after(n);}}
+function resetSpirit(){clearVictorAdminPreview();window.LaminaCosmeticCopy?.set({});spiritPreferenceScope='';verifiedSpirit=null;spiritDirectory.clear();themeChoiceRevision++;spiritUI.syncEditionHeader(null);document.body.removeAttribute('data-spirit-theme');document.body.removeAttribute('data-spirit-variant');document.querySelector('#spiritAccountCrest')?.remove();document.querySelector('#championAccountMark')?.remove();if(isSpiritTheme(s.theme))setTheme('snowfall',false);}
+function refreshSpiritHeader(){document.querySelector('#spiritAccountCrest')?.remove();document.querySelector('#championAccountMark')?.remove();if(!s.userPreview&&spiritPreferenceScope===currentScope()){const badge=window.LaminaChampionships?.mark(verifiedSpirit?.championships);if(badge){badge.id='championAccountMark';badge.title='Your '+badge.title;document.querySelector('.header-inner .brand')?.append(badge);}}if(!s.userPreview&&spiritPreferenceScope===currentScope()&&verifiedSpirit?.crest){const n=spiritUI.crest(false,verifiedSpirit.adminGranted);n.id='spiritAccountCrest';if(document.body.dataset.spiritVariant)document.querySelector('.header-inner .brand')?.append(n);else document.querySelector('.header-inner .league-switch')?.after(n);}paintVictorAdminCrest();}
 async function fetchPreferences(league=s.leagueId){
  const scope=currentScope();const p=await preferenceService.load(league);
  if(scope===currentScope()&&league===s.leagueId&&p){
   window.LaminaCosmeticCopy?.set(p.cosmeticCopy||{});spiritPreferenceScope=scope;verifiedSpirit=p.spirit||null;spiritDirectory=new Map((p.spiritPublic||[]).map(x=>[x.franchiseId,x]));
-  const select=$('themeSelect');if(select){for(const o of [...select.options])if(isSpiritTheme(o.value))o.remove();for(const t of spiritUI.PALETTES)if(spiritThemeAllowed(t.id))select.append(new Option(t.name,t.id));const names=new Map(themeList().map(t=>[t.id,t.name]));for(const option of select.options)if(names.has(option.value))option.textContent=names.get(option.value);const trigger=$('themePickerButton');if(trigger&&names.has(s.theme))trigger.textContent=names.get(s.theme);}
+  const select=$('themeSelect');if(select){for(const o of [...select.options])if(isSpiritTheme(o.value))o.remove();for(const t of spiritUI.PALETTES)if(spiritThemeAllowed(t.id))select.append(new Option(t.name,t.id));const names=new Map(themeList().map(t=>[t.id,t.name]));for(const option of select.options)if(names.has(option.value))option.textContent=names.get(option.value);const trigger=$('themePickerButton');if(trigger&&names.has(s.theme)&&!victorPreviewActive())trigger.textContent=names.get(s.theme);}
   if(isSpiritTheme(s.theme)&&!spiritThemeAllowed(s.theme))setTheme('snowfall',false);
   refreshSpiritHeader();
  }
@@ -156,6 +219,7 @@ function toggleWatch(name){
 }
 function themeList(){return [...window.SBLTheme.list().map(t=>window.LaminaCosmeticCopy?.palette(t)||t),...spiritUI.PALETTES.filter(t=>spiritThemeAllowed(t.id))];}
 function setTheme(value,sync=true){
+ const hadVictorPreview=!!victorAdminPreview;clearVictorAdminPreview(false);if(hadVictorPreview&&isSpiritTheme(value)&&sync)setTheme(s.theme,false);
  const legacy={trainer:'snowfall',clubhouse:'lavender-light'};
  const revision=++themeChoiceRevision,scope=currentScope();
  if(isSpiritTheme(value)&&!spiritThemeAllowed(value))value='snowfall';
@@ -982,6 +1046,7 @@ function renderTeamPage(root,data){
   const hero=spiritUI.profileHero(shown.publicProfile,{legacyBanner:lakeCovenantBanner});hero.classList.add('my-team-profile-hero');root.append(hero);
   const edit=btn('Customize in Social',()=>setView('social'),'small-button');edit.classList.add('my-team-profile-edit');root.append(edit);
  }
+ if(!shown?.layoutPreview&&victorPreviewActive()){const preview=victorAdminProfile();if(preview)root.append(preview);}
  if(allowed){
   const p=card('My Team preview','Super admin only. Inspect the layout without changing your real membership or franchise assignment.');p.panel.classList.add('my-team-layout-preview');
   const controls=el('div','toolbar'),select=el('select');select.setAttribute('aria-label','My Team preview mode');
@@ -3068,7 +3133,7 @@ function renderSiteAdmin(root,data){
    else if(tab==='elo')renderSiteElo(body,data);
    else if(tab==='live-activity')renderLiveActivity(body);
    else if(tab==='user-analytics')renderUserAnalytics(body);
-   else if(tab==='victors-sorrow'&&canSiteAdmin()){const p=card('The Victor’s Sorrow','Private playtest · Four trials, three paths, reward design gallery. Six field moves, no battles. This test never awards achievements, unlocks or career progress.');const a=link('Open private playtest','/private-preview/victors-sorrow?league='+encodeURIComponent(s.leagueId),'small-button');a.target='_blank';a.rel='noopener noreferrer';p.panel.append(append(el('div','toolbar'),a));body.append(p.panel);}
+   else if(tab==='victors-sorrow'&&canSiteAdmin()){const p=card('The Victor’s Sorrow','Private playtest · Four trials, three paths, reward design gallery. Six field moves, no battles. Test rewards and admin try-ons never award account cosmetics or career progress.');const a=link('Open private playtest','/private-preview/victors-sorrow?league='+encodeURIComponent(s.leagueId),'small-button');a.target='_blank';a.rel='noopener noreferrer';p.panel.append(append(el('div','toolbar'),a));body.append(p.panel);void renderVictorAdminWardrobe(body);}
    else if(tab==='design-preview'&&canSiteAdmin()){const scope=currentScope();window.LaminaCosmeticsPreview.render(body,{allowed:()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin',legacyBanner:lakeCovenantBanner,loadCosmeticCopy:async()=>{const prefs=await fetchPreferences(s.leagueId);if(!prefs)throw Error('League changed');return prefs.cosmeticCopy||{};},saveCosmeticCopy:async changes=>{const league=s.leagueId,result=await persistPreference({cosmeticCopy:changes},league);if(currentScope()===scope&&s.leagueId===league){window.LaminaCosmeticCopy?.set(result.cosmeticCopy||{});readCache.clear();renderedViews.clear();void fetchPreferences(league).catch(()=>{});}return result.cosmeticCopy;},loadTrophyNames:async()=>{const prefs=await fetchPreferences(s.leagueId);if(!prefs)throw Error('League changed');return prefs.trophyNames||{};},saveTrophyName:async(season,name)=>{const result=await persistPreference({championshipTrophyName:{season,name}},s.leagueId);readCache.clear();renderedViews.clear();void fetchPreferences(s.leagueId).catch(()=>{});return result.trophyNames;},previewAchievement:tier=>getCelebrationService().preview(tier),renderLayout:(host,options)=>window.SBL.laminaDesignPreview.render(host,options)});}
    else renderSiteAdminOverview(body,data);
  },{navigation:window.LaminaAdminHub.navigation});
