@@ -85,3 +85,49 @@ test('Victor edition metadata is stable and the saved theme controls prestige wi
  allowed=false;box.setTheme('victor-theme-truth',false);assert.equal(state.theme,'snowfall');assert.equal(body.dataset.victorEdition,undefined);
  assert.deepEqual(writes,[]);
 });
+
+test('Victor wardrobe renders in the detached admin pane, handles failed verification, and loads permanently owned cosmetics',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const workspace=await readFile(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
+ const code=workspace.slice(workspace.indexOf('function victorWait('),workspace.indexOf('const spiritUI=window.LaminaSpiritUI;'))+'\n'+workspace.slice(workspace.indexOf('function renderVictorAppearance('),workspace.indexOf('function renderSpiritAppearance('));
+ class Node{
+  constructor(tag='',cls='',text=''){this.tag=tag;this.cls=cls;this.textContent=text;this.children=[];this.dataset={};this.attrs={};this.hidden=false;this.disabled=false;this.parent=null;this.mounted=false;}
+  get isConnected(){return this.mounted||!!this.parent?.isConnected;}
+  append(...children){for(const x of children){x.parent=this;this.children.push(x);}}
+  replaceChildren(...children){for(const x of this.children)x.parent=null;this.children=[];this.append(...children);}
+  setAttribute(k,v){this.attrs[k]=v;}
+  addEventListener(k,v){this[k]=v;}
+  querySelectorAll(selector){const found=[];for(const x of this.children){if(selector==='[data-victor-set]'&&x.dataset.victorSet||selector==='button,select'&&['button','select'].includes(x.tag))found.push(x);found.push(...x.querySelectorAll(selector));}return found;}
+  click(){if(!this.disabled)return this.onClick?.();}
+ }
+ const el=(tag,cls,text)=>new Node(tag,cls,text),append=(n,...xs)=>(n.append(...xs),n),btn=(text,onClick,cls)=>Object.assign(el('button',cls,text),{onClick});
+ const card=(title,description)=>{const panel=el('section','panel');panel.append(el('h3','',title),el('p','',description));return {panel};};
+ const find=(root,fn)=>{if(fn(root))return root;for(const n of root.children){const x=find(n,fn);if(x)return x;}return null;};
+ let pending=[],writes=[],preview=null,scope='admin|league',allowed=true;
+ const mod={...globalThis.LaminaVictorRewards,paintRewardCrest(){},crestNode:()=>el('canvas'),bannerNode:()=>el('canvas')};
+ const box={setTimeout,clearTimeout,Promise,Error,window:{LaminaVictorRewards:mod,location:{reload(){}}},s:{renderId:1,view:'site-admin',theme:'snowfall'},canSiteAdmin:()=>allowed,currentScope:()=>scope,el,append,btn,card,victorUI:mod,verifiedVictor:null,victorAllowed:()=>!!box.verifiedVictor?.owned?.length,fetchPreferences:()=>new Promise((resolve,reject)=>pending.push({resolve:x=>{box.verifiedVictor=x?.victorRewards||null;resolve(x);},reject})),persistPreference:async patch=>writes.push(patch),victorAdminPreview:null,victorPreviewActive:()=>!!preview,applyVictorAdminPreview:key=>{preview={key};box.victorAdminPreview=preview;return true;},clearVictorAdminPreview:()=>{preview=null;box.victorAdminPreview=null;},victorAdminProfile:()=>el('div'),safeMsg:e=>e.message,setView(){},setTheme(){},renderedViews:{clear(){}},readCache:{clear(){}},Option:class extends Node{constructor(label,value){super('option','',label);this.value=value;}}};
+ runInNewContext(code+'\nthis.renderWardrobe=renderVictorAdminWardrobe;',box);
+ const drain=()=>new Promise(r=>setImmediate(r));
+ const root=el('div');box.renderWardrobe(root);
+ assert.equal(root.isConnected,false);
+ assert.equal(root.querySelectorAll('[data-victor-set]').length,4,'choices must render before pageTabs mounts the pane');
+ const grant=find(root,n=>n.textContent==='Unlock all rewards permanently'),retry=find(root,n=>n.textContent==='Retry verification');
+ assert.ok(grant);assert.equal(grant.disabled,true);assert.equal(pending.length,1);
+ pending.shift().reject(Error('Network unavailable'));await drain();
+ root.mounted=true;
+ assert.equal(retry.hidden,false);assert.ok(find(root,n=>n.textContent==='Network unavailable'));
+ retry.click();assert.equal(pending.length,1);pending.shift().resolve({});await drain();
+ assert.equal(grant.disabled,false);assert.equal(retry.hidden,true);
+ const granting=grant.click();await drain();assert.equal(writes.length,1);assert.equal(writes[0].victorAdminUnlock,true);
+ const owned={owned:['truth','ideals','corruption','mastery'],adminGrant:true,allowedThemes:['victor-theme-truth','victor-theme-ideals','victor-theme-corruption'],equipped:{crest:null,banner:null,title:null}};
+ pending.shift().resolve({victorRewards:owned});await granting;
+ assert.equal(grant.textContent,'All rewards permanently unlocked');assert.equal(grant.disabled,true);
+ assert.ok(find(root,n=>n.cls==='victor-permanent-set'));
+ // A fast server can finish while the full view is still detached.
+ const next=el('div');box.renderWardrobe(next);pending.shift().resolve({victorRewards:owned});await drain();
+ assert.equal(next.isConnected,false);assert.ok(find(next,n=>n.cls==='victor-permanent-set'));
+ next.mounted=true;assert.equal(find(next,n=>n.textContent==='All rewards permanently unlocked').disabled,true);
+ // A late response after account scope changes cannot enable the old panel.
+ const stale=el('div');box.renderWardrobe(stale);scope='other|league';pending.shift().resolve({});await drain();stale.mounted=true;
+ assert.equal(find(stale,n=>n.textContent==='Unlock all rewards permanently').disabled,true);
+});
