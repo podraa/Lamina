@@ -1,3 +1,4 @@
+import {createPrologue,prologuePrompt,prologueTransition,prologuePath,paintPrologue} from './victors-sorrow-prologue.js';
 import {environmentName,paintTerrain,paintGate,paintPedestal} from './victors-sorrow-environments.js';
 import {PATHS,REWARDS,LEDGER_KEY,normalizeLedger,recordPreviewClear,masteryEarned,newJourney,visitStage,appendTrial,verifyVictorClear,paintRewardBanner,paintRewardCrest} from './victors-sorrow-rewards.js';
 import {createFractalRun,createFusionRun,convergenceScouting,convergenceTile,convergenceTransition,convergenceActionLabel,convergenceObjective,convergenceFindPath,convergenceChart,convergenceGateInfo,fractalDialInfo,fusionStatus,convergenceSurvey,CONVERGENCE_ENDING} from './victors-sorrow-convergence.js';
@@ -20,19 +21,7 @@ const FINAL_REFLECTION={truth:'You allowed the past to remain true, rather than 
 const FRACTAL_ENDINGS={truth:'The fractured pattern was never one perfect reflection. You saw how its pieces could fit without pretending the cracks were gone.',ideals:'You unfolded the Keeper’s memory by trying a different arrangement. A different future need not abandon the past.',corruption:'You saw how each rearrangement changed another piece. No memory existed alone.'};
 let journey=null,currentTrace=null,ledger=normalizeLedger(null);
 try{ledger=normalizeLedger(JSON.parse(localStorage.getItem(LEDGER_KEY)||'null'));}catch{/* The game remains playable without browser storage. */}
-const story=[
- {scene:'cover',kicker:'A hidden journey',title:'The Victor’s Sorrow',text:'Every victory leaves something behind.',alt:'A luminous stone arch rises above a moonlit forest staircase.',next:'Begin journey'},
- {scene:'victory',kicker:'Prologue · The invitation',title:'The silence after victory',text:'The celebrations have ended. Six companions stand beside you, the same ones who carried you through your championship season. Yet something is wrong: in the reflection of your trophy, another victor is standing alone.\n\nA faded inscription speaks of a Keeper who wished for victory without loss. Follow the reflection.',alt:'A solitary gold trophy stands in an empty championship hall, reflected in the polished floor.',next:'Follow the reflection'},
- {scene:'memory',kicker:'Prologue · The broken promise',title:'The Keeper’s broken promise',text:'The inscription names Victini: a promise of victory, mistaken for a promise that nothing precious would ever be lost. But memories faded and companions parted.\n\nThree fragments remained. Reshiram held the truth of what was lost; Zekrom held the ideals of a future worth pursuing. Kyurem held the empty place where the Keeper tried to force the past to stay. Four trials hold the pieces of his memory.',alt:'A shattered relic lies in an ancient library, its white flame, red glass, yellow lightning and frozen fragments still luminous.',next:'Enter the chamber'},
- {scene:'doors',kicker:'The crossroads',title:'The Chamber of Division',text:'Three doors lead into the same sorrow. Each asks something different of you and your companions. None is the right answer for every champion. Choose the way you wish to approach the Keeper’s memories.',alt:'Three ornate arched doors: white stone and red flame, black stone and bright yellow lightning, and silver metal and frost white.'}
-];
-const CHOICE_PAGE=story.length-1;
-const PATH_LORE={
- truth:{legend:'Reshiram · Accept what is',rules:'Survey the trial and choose three companions before entering. The party is locked; a wrong committed action resets the trial.'},
- ideals:{legend:'Zekrom · Shape what could be',rules:'Bring three active companions. Exchange up to two during the trial and decide which companions stay behind to hold mechanisms. Experiment freely.'},
- corruption:{legend:'Kyurem · Bend what stands in your way',rules:'All six companions accompany you. Experiment freely, but linked mechanisms change together and every alteration has a consequence.'}
-};
-let storyPage=0,pendingRoute=null,enteringPath=false,storyToken=0,surveyActive=false,surveyRoom=0;
+let hall=null,hallWalk=0,hallEntry=0,enteringPath=false,surveyActive=false,surveyRoom=0;
 let stage=1,route='truth',names=[...SAMPLE_PARTY],selection=[],s=null,attempts=0,walkToken=0,seasons=[];
 const isSanctuary=s=>s?.stage===2;
 const isConvergence=s=>s?.stage>=3;
@@ -47,23 +36,42 @@ const reserves=s=>isSanctuary(s)?sanctuaryReserves(s):[0,1,2,3,4,5].filter(i=>!s
 const elem=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n;};
 function options(select,items){const current=select.value;select.replaceChildren(...items.map(([value,label])=>{const o=elem('option','',label);o.value=value;return o;}));if(items.some(([v])=>String(v)===current))select.value=current;}
 function cancelWalk(){walkToken++;}
-function showStory(page=0){
- cancelWalk();clearMotion();storyToken++;enteringPath=false;s=null;journey=null;currentTrace=null;surveyActive=false;storyPage=page;pendingRoute=null;$('root').classList.add('is-prologue');$('prologue').hidden=false;$('lobby').hidden=true;$('layout').hidden=true;$('stage-title').textContent='The Chamber of Division';renderStory();if(page===CHOICE_PAGE)$('prologue').scrollIntoView({block:'start'});
+function showStory(revisit=false){
+ cancelWalk();clearMotion();hallWalk++;hallEntry++;enteringPath=false;s=null;journey=null;currentTrace=null;surveyActive=false;hall=revisit?createPrologue(true):null;
+ $('root').classList.add('is-prologue');$('prologue').hidden=false;$('lobby').hidden=true;$('layout').hidden=true;$('stage-title').textContent='The Chamber of Division';renderStory();if(revisit)$('prologue').scrollIntoView({block:'start'});
 }
 function renderStory(){
- const entry=story[storyPage],choice=storyPage===CHOICE_PAGE,art=$('prologue-art');
- $('prologue').dataset.page=String(storyPage);art.dataset.scene=entry.scene;art.dataset.selected=pendingRoute||'';art.classList.toggle('is-entering',enteringPath);
- $('title-overlay').hidden=storyPage!==0;$('scene-description').setAttribute('aria-label',entry.alt);
- $('story-kicker').textContent=entry.kicker;$('prologue-title').textContent=entry.title;$('story-text').textContent=entry.text;
- $('story-progress').replaceChildren(...story.map((_,i)=>{const dot=elem('span');if(i===storyPage)dot.className='is-current';return dot;}));
- $('story-back').hidden=storyPage===0;$('story-back').disabled=enteringPath;$('story-next').hidden=choice;$('story-next').textContent=entry.next||'Continue';$('path-choice').hidden=!choice;$('routes').hidden=!choice;$('wanderer').hidden=!choice;
- $('confirm-path').disabled=!pendingRoute||enteringPath;routeButtons.forEach(b=>{b.disabled=enteringPath;b.setAttribute('aria-pressed',String(b.dataset.route===pendingRoute));});
- $('path-name').textContent=pendingRoute?PATH_LORE[pendingRoute].legend:'Choose a doorway';
- $('choice-note').textContent=enteringPath?'You step through the gateway.':pendingRoute?'Path of '+ROUTES[pendingRoute].name+' selected. Walk through when ready.':'Tap a door to approach it, or use Left / Right to choose.';
- $('path-rules').hidden=!pendingRoute;$('path-rules').textContent=pendingRoute?PATH_LORE[pendingRoute].rules:'';
- $('confirm-path').textContent=enteringPath?'Entering…':pendingRoute?'Enter Path of '+ROUTES[pendingRoute].name:'Walk through the door';
+ const playing=!!hall;
+ $('prologue').dataset.page=playing?'hall':'0';$('prologue-art').hidden=playing;$('cover-story').hidden=playing;$('hall').hidden=!playing;
+ if(!playing)return;
+ paintPrologue($('hall-map'),hall);const prompt=prologuePrompt(hall);
+ $('hall-progress').textContent=((hall.memories&1?1:0)+(hall.memories&2?1:0))+' / 2 memories';
+ // Do not reannounce narrative text on every movement.
+ if($('hall-title').textContent!==hall.title)$('hall-title').textContent=hall.title;
+ if($('hall-text').textContent!==hall.message)$('hall-text').textContent=hall.message;
+ $('hall-target').hidden=!prompt.title||enteringPath;
+ $('hall-target-title').textContent=prompt.title;$('hall-target-body').textContent=prompt.body;
+ $('hall-use').textContent=enteringPath?'Entering…':prompt.label;
+ $('hall-use').disabled=enteringPath||!prompt.title;
+ document.querySelectorAll('[data-hall-dir]').forEach(b=>b.disabled=enteringPath);
+ $('hall-map').classList.toggle('is-entering',enteringPath);
 }
-function selectDoor(key){if(storyPage!==CHOICE_PAGE||enteringPath||!PATHS.includes(key))return;pendingRoute=key;renderStory();}
+function hallStep(action){
+ if(!hall||enteringPath||$('prologue').hidden)return;
+ hall=prologueTransition(hall,action);
+ if(hall.chosen){
+  hallWalk++;const chosen=hall.chosen,token=++hallEntry;enteringPath=true;renderStory();
+  const advance=()=>{if(token!==hallEntry)return;enteringPath=false;journey=newJourney(chosen);stage=1;setup(chosen);$('stage-title').scrollIntoView({block:'start'});$('enter').focus({preventScroll:true});};
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)advance();else setTimeout(advance,520);
+ }else renderStory();
+}
+async function hallWalkTo(x,y){
+ if(!hall||enteringPath)return;
+ const plan=prologuePath(hall,x,y);if(!plan)return;
+ const token=++hallWalk;
+ for(const [dx,dy] of plan.path){if(token!==hallWalk||!hall||enteringPath||$('prologue').hidden)return;hallStep({type:'move',dx,dy});if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(r=>setTimeout(r,75));}
+ if(plan.face&&token===hallWalk)hallStep({type:'face',dx:plan.face[0],dy:plan.face[1]});
+}
 function setup(next=route,message='Choose your companions before entering the trial.',keep=false){
  cancelWalk();clearMotion();route=next;s=null;currentTrace=null;surveyActive=route==='truth';surveyRoom=0;$('root').classList.remove('is-prologue');$('prologue').hidden=true;$('layout').hidden=false;if(!keep){selection=route==='corruption'?[0,1,2,3,4,5]:[];attempts=0;}
  $('lobby').hidden=false;$('selection').hidden=false;$('play-controls').hidden=true;$('world-controls').hidden=true;$('complete').hidden=true;$('reward-result').hidden=true;$('view-rewards').hidden=true;$('complete').classList.remove('is-finale');$('map-frame').classList.remove('is-finale');$('briefing').textContent=BRIEFINGS[stage];$('message').textContent=message;render();
@@ -99,22 +107,17 @@ function step(action){
 }
 function direction(type,dir){cancelWalk();const [dx,dy]=DIRECTIONS[dir];step({type,dx,dy});}
 function selectSlot(i){cancelWalk();if(s){if(s.party.includes(i))step({type:'select',index:i});else if(route==='ideals'&&s.swapsLeft>0&&reserves(s).includes(i)){$('swap-in').value=String(i);$('message').textContent='Choose the active companion to replace, then confirm the exchange.';$('swap-out').focus();}}else if(route!=='corruption'){if(selection.includes(i))selection=selection.filter(n=>n!==i);else if(selection.length<ROUTES[route].partySize)selection.push(i);render();}}
-const routeButtons=Object.entries(ROUTES).map(([key,r])=>{
- const b=elem('button','vs-route vs-door');b.type='button';b.dataset.route=key;b.setAttribute('aria-label','Path of '+r.name+' — '+PATH_LORE[key].legend);
- b.append(elem('span','vs-door-name',r.name));b.addEventListener('click',()=>selectDoor(key));return b;
+$('story-next').addEventListener('click',()=>{hall=createPrologue();renderStory();$('hall-map').focus({preventScroll:true});$('prologue').scrollIntoView({block:'start'});});
+$('hall-map').addEventListener('click',e=>{const r=$('hall-map').getBoundingClientRect();hallWalkTo(Math.floor((e.clientX-r.left)*W/r.width),Math.floor((e.clientY-r.top)*H/r.height));});
+$('hall-use').addEventListener('click',()=>{hallWalk++;hallStep({type:'interact'});});
+document.querySelectorAll('[data-hall-dir]').forEach(b=>b.addEventListener('click',()=>{hallWalk++;const [dx,dy]=DIRECTIONS[Number(b.dataset.hallDir)];hallStep({type:'move',dx,dy});}));
+window.addEventListener('keydown',e=>{
+ if(!hall||$('prologue').hidden||enteringPath||e.target.closest('input,select,textarea'))return;
+ const k=e.key.toLowerCase(),dir={arrowup:0,w:0,arrowright:1,d:1,arrowdown:2,s:2,arrowleft:3,a:3}[k];
+ if(dir!==undefined){e.preventDefault();hallWalk++;const [dx,dy]=DIRECTIONS[dir];hallStep({type:'move',dx,dy});}
+ else if(k===' '&&!e.target.closest('button')){e.preventDefault();hallWalk++;hallStep({type:'interact'});}
 });
-$('routes').replaceChildren(...routeButtons);
-$('story-next').addEventListener('click',()=>{if(enteringPath)return;storyPage=Math.min(CHOICE_PAGE,storyPage+1);renderStory();$('prologue-title').focus({preventScroll:true});$('prologue').scrollIntoView({block:'start'});});
-$('story-back').addEventListener('click',()=>{if(enteringPath)return;storyPage=Math.max(0,storyPage-1);pendingRoute=null;renderStory();$('prologue-title').focus({preventScroll:true});});
-$('confirm-path').addEventListener('click',()=>{
- if(!pendingRoute||enteringPath||storyPage!==CHOICE_PAGE)return;
- const chosen=pendingRoute,token=++storyToken;enteringPath=true;renderStory();
- const advance=()=>{if(token!==storyToken)return;enteringPath=false;journey=newJourney(chosen);stage=1;setup(chosen);$('stage-title').scrollIntoView({block:'start'});$('enter').focus({preventScroll:true});};
- if(matchMedia('(prefers-reduced-motion: reduce)').matches)advance();else setTimeout(advance,950);
-});
-$('routes').addEventListener('keydown',e=>{if(enteringPath)return;const i=PATHS.indexOf(pendingRoute),d=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;if(d){e.preventDefault();const key=PATHS[(i<0?(d<0?2:0):i+d+3)%3];selectDoor(key);routeButtons[PATHS.indexOf(key)].focus({preventScroll:true});}});
-$('prologue').addEventListener('keydown',e=>{if(storyPage!==CHOICE_PAGE||enteringPath||e.target.closest('#vs-routes,button,input,select,textarea'))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();const i=PATHS.indexOf(pendingRoute),d=e.key==='ArrowLeft'?-1:1,key=PATHS[(i<0?(d<0?2:0):i+d+3)%3];selectDoor(key);routeButtons[PATHS.indexOf(key)].focus({preventScroll:true});}});
-$('revisit').addEventListener('click',()=>showStory(CHOICE_PAGE));
+$('revisit').addEventListener('click',()=>showStory(true));
 $('survey-toggle').addEventListener('click',()=>{cancelWalk();clearMotion();surveyActive=!surveyActive;if(s)surveyRoom=isConvergence(s)?s.phase||0:s.chamber===1?2:s.mirrorPhase>0?1:0;render();});
 $('survey-room').addEventListener('change',()=>{surveyRoom=Number($('survey-room').value);render();});
 const inputs=names.map((n,i)=>{const label=elem('label','vs-field',MOVES[i]);const input=elem('input');input.value=n;input.maxLength=80;input.required=true;label.append(input);return {label,input};});
@@ -138,7 +141,6 @@ function render(){
  $('survey-note').textContent=survey?'Read-only plan. Preview the geometry and field moves; locks and discoveries remain in the live trial.':'Inspect the layout safely at any time. The survey never commits an action.';
  $('world-controls').hidden=!s||survey;$('play-controls').hidden=!s||survey;
  $('stage-title').textContent=TRIAL_NAMES[stage];document.querySelectorAll('[data-stage]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.stage)===stage)));
- routeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.route===route)));
  $('world-label').textContent=survey?'Read-only survey':s?(stage===4?'The convergence furnace':stage===3?(s.phase===0?'The first fold':'The second fold'):stage===2?'The tidal chambers':s.chamber===0?'The reflection chamber':'The counterweight vault'):'Scouting view';
  $('world-title').textContent='Path of '+ROUTES[route].name;
  $('counter').textContent=(s?.echoes||0)+' / 3 memories'+(route==='truth'&&attempts?' · '+attempts+' reset'+(attempts===1?'':'s'):'');
@@ -254,7 +256,7 @@ $('next').addEventListener('click',()=>{if(!s?.finished||stage>=4)return;stage++
 $('anchor-confirm').addEventListener('click',()=>{cancelWalk();const v=$('anchor-in').value;step({type:'anchor-confirm',incoming:v===''?null:Number(v)});});
 $('anchor-cancel').addEventListener('click',()=>step({type:'anchor-cancel'}));
 $('room-reset').addEventListener('click',()=>{cancelWalk();step({type:'restart-room'});});
-$('enter').addEventListener('click',begin);$('again').addEventListener('click',()=>showStory(CHOICE_PAGE));$('exit').addEventListener('click',()=>showStory(CHOICE_PAGE));$('reset').addEventListener('click',()=>setup(route,'Trial restarted. Choose your companions again.',true));
+$('enter').addEventListener('click',begin);$('again').addEventListener('click',()=>showStory(true));$('exit').addEventListener('click',()=>showStory(true));$('reset').addEventListener('click',()=>setup(route,'Trial restarted. Choose your companions again.',true));
 $('use').addEventListener('click',()=>{if(s){cancelWalk();step({type:'use',dx:s.facing[0],dy:s.facing[1]});}});
 $('swap').addEventListener('click',()=>{cancelWalk();step({type:'swap',out:Number($('swap-out').value),in:Number($('swap-in').value)});});
 document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>direction('move',Number(b.dataset.dir))));
