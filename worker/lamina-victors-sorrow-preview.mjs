@@ -5,6 +5,8 @@ const ASSET_PATHS=new Map([
  ['/private-preview/victors-sorrow.html','/private-preview/victors-sorrow.html'],
  ['/private-preview/victors-sorrow.css','/private-preview/victors-sorrow.css'],
  ['/private-preview/victors-sorrow.js','/private-preview/victors-sorrow.js'],
+ ['/private-preview/victors-sorrow-environments.js','/private-preview/victors-sorrow-environments.js'],
+ ['/private-preview/victors-sorrow-environments.css','/private-preview/victors-sorrow-environments.css'],
  ['/private-preview/victors-sorrow-engine.js','/private-preview/victors-sorrow-engine.js'],
  ['/private-preview/victors-sorrow-sanctuary.js','/private-preview/victors-sorrow-sanctuary.js'],
  ['/private-preview/victors-sorrow-convergence.js','/private-preview/victors-sorrow-convergence.js'],
