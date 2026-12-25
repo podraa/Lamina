@@ -25,3 +25,29 @@ body:has(.vs-shell[data-environment=fusion]:not(.is-prologue)){background:#20171
 .vs-shell[data-environment=fractal] .vs-map-frame{border:2px solid var(--map-edge);box-shadow:0 0 0 3px #584875,0 0 0 4px #1b132b,0 6px 18px #0005}
 .vs-shell[data-environment=fusion] .vs-map-frame{border:3px solid #b2724d;border-top-color:#f6bc86;border-bottom-color:#624039;box-shadow:0 0 0 2px #251a21,0 6px 18px #0006}
 @media(max-width:600px){.vs-shell[data-environment]:not(.is-prologue) .vs-map-frame{border-width:2px}}
+
+/* Interactive hall, following the cover screen. The board and controls are
+   unchanged between touch and keyboard, and the lore is an in-world dialogue. */
+.vs-prologue[data-page=hall]{max-width:780px;margin-inline:auto;background:#1b202b;border-color:#6d625a}
+.vs-prologue[data-page=hall] #vs-prologue-art{display:none}
+.vs-hall{display:grid;gap:12px;padding:clamp(12px,3vw,20px)}
+.vs-hall-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.vs-hall-head h2{font:400 clamp(20px,3vw,27px) Georgia,serif;color:#f6e5c9}
+.vs-hall-head .vs-badge{background:#36313b;border-color:#766958;color:#f1d5a3}
+.vs-hall-map{overflow:hidden;border:2px solid #b9a083;border-radius:7px;background:#191923}
+.vs-hall-map canvas{display:block;width:100%;height:auto;image-rendering:auto;transition:opacity .5s ease-in}
+.vs-hall-map canvas.is-entering{opacity:0}
+.vs-hall-dialogue{border:1px solid #6c615d;background:#292733;border-radius:7px;padding:12px 14px;display:grid;gap:5px}
+.vs-hall-dialogue h3{font-size:15px;color:#f0d6a9;font-weight:650}
+.vs-hall-dialogue p,.vs-hall-target p{font-size:13px;line-height:1.55;color:#e6e0db}
+.vs-hall-target{border:1px solid #aa947b;background:#352e38;padding:10px 13px;border-radius:7px;display:grid;gap:5px}
+.vs-hall-target strong{color:#ffe3b6}
+.vs-hall-controls{justify-content:space-between}
+.vs-hall-controls .vs-dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px)}
+.vs-hall-controls .vs-dpad [data-hall-dir="0"]{grid-column:2;grid-row:1}
+.vs-hall-controls .vs-dpad [data-hall-dir="3"]{grid-column:1;grid-row:2}
+.vs-hall-controls .vs-dpad [data-hall-dir="2"]{grid-column:2;grid-row:2}
+.vs-hall-controls .vs-dpad [data-hall-dir="1"]{grid-column:3;grid-row:2}
+.vs-hall-controls .vs-button{background:#312e38;border-color:#6c615d}
+.vs-hall-controls .vs-act{max-width:none;min-width:0}
+@media(prefers-reduced-motion:reduce){.vs-hall-map canvas{transition:none}}
