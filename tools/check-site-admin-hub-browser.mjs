@@ -1,5 +1,7 @@
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {browserDOM} from './analytics-browser-runner.mjs';
 const assets={'/victor-editions.css':['public/css/pages/lamina-victor-editions.css','text/css'],'/js/services/lamina-victor-rewards.js':['public/js/services/lamina-victor-rewards.js','text/javascript'],'/spirit-ui.js':['public/js/services/lamina-spirit-ui.js','text/javascript'],'/victors-sorrow-rewards.js':['public/private-preview/victors-sorrow-rewards.js','text/javascript'],'/victors-sorrow-convergence.js':['public/private-preview/victors-sorrow-convergence.js','text/javascript'],'/victors-sorrow-sanctuary.js':['public/private-preview/victors-sorrow-sanctuary.js','text/javascript'],'/victors-sorrow.css':['public/private-preview/victors-sorrow.css','text/css'],'/victors-sorrow.js':['public/private-preview/victors-sorrow.js','text/javascript'],'/victors-sorrow-engine.js':['public/private-preview/victors-sorrow-engine.js','text/javascript'],'/achievement-analytics.js':['public/js/services/lamina-achievement-analytics.js','text/javascript'],'/achievement-analytics.css':['public/css/pages/lamina-achievement-analytics.css','text/css'],'/gallery.js':['public/js/services/lamina-achievement-gallery.js','text/javascript'],'/hub.js':['public/js/services/lamina-admin-hub.js','text/javascript'],'/workspace.css':['public/css/pages/lamina-workspace.css','text/css'],'/hub.css':['public/css/pages/lamina-admin-hub.css','text/css'],'/usage.js':['public/js/services/lamina-user-analytics.js','text/javascript'],'/usage.css':['public/css/pages/lamina-user-analytics.css','text/css']};
+const workspaceSource=String(await readFile('public/js/pages/lamina-workspace.js'));
+const wardrobeSource=workspaceSource.slice(workspaceSource.indexOf('function victorWait('),workspaceSource.indexOf('const spiritUI=window.LaminaSpiritUI;'))+'\n'+workspaceSource.slice(workspaceSource.indexOf('function renderVictorAppearance('),workspaceSource.indexOf('function renderSpiritAppearance('));
 const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/hub.css"><link rel="stylesheet" href="/usage.css"><link rel="stylesheet" href="/achievement-analytics.css"><link rel="stylesheet" href="/victor-editions.css"><style>body{margin:0}main{margin:12px}</style></head><body data-theme="trainer"><main></main><script src="/js/services/lamina-victor-rewards.js"></script><script src="/spirit-ui.js"></script><script src="/hub.js"></script><script src="/usage.js"></script><script src="/gallery.js"></script><script src="/achievement-analytics.js"></script><script>
 try{const root=document.querySelector('main'),shell=document.createElement('div');shell.className='sah-shell';const body=document.createElement('div');body.className='section-body';let key='overview';const n=LaminaAdminHub.navigation(k=>{key=k;n.sync(k)});const directory=LaminaAdminHub.directory(k=>{key=k;n.sync(k)});body.append(directory);shell.append(n.nav,body);root.append(shell);n.sync(key);
 const check=(v,m)=>{if(!v)throw Error(m)};
@@ -36,6 +38,37 @@ root.replaceChildren(aa);const rows=aa.querySelectorAll('.aa-entry');check(rows.
  root.removeAttribute('id');
  document.documentElement.dataset.hubSmoke='passed';
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}
+
+</script><script type="module">
+try{
+ const el=(tag,cls='',text='')=>Object.assign(document.createElement(tag),{className:cls,textContent:text});
+ const append=(n,...children)=>(n.append(...children),n),btn=(text,click,cls='small-button')=>{const b=el('button',cls,text);b.type='button';b.addEventListener('click',click);return b;};
+ const card=(title,description)=>{const panel=el('section','panel');panel.append(el('h3','',title),el('p','',description));return {panel};};
+ const check=(v,m)=>{if(!v)throw Error(m);},s={renderId:1,view:'site-admin',theme:'snowfall'},canSiteAdmin=()=>true,currentScope=()=> 'admin|league',victorUI=window.LaminaVictorRewards;
+ let verifiedVictor=null,victorAdminPreview=null,pending=[],writes=[];
+ const victorAllowed=()=>!!verifiedVictor?.owned?.length,victorPreviewActive=()=>false,clearVictorAdminPreview=()=>{},applyVictorAdminPreview=()=>false,victorAdminProfile=()=>el('div'),setView=()=>{},setTheme=()=>{},safeMsg=e=>e.message,renderedViews={clear(){}},readCache={clear(){}};
+ const fetchPreferences=()=>new Promise((resolve,reject)=>pending.push({resolve:p=>{verifiedVictor=p?.victorRewards||null;resolve(p);},reject})),persistPreference=async patch=>writes.push(patch);
+ ${wardrobeSource}
+ const step=()=>new Promise(r=>setTimeout(r,0));
+ const host=el('div');renderVictorAdminWardrobe(host);
+ check(!host.isConnected&&host.querySelectorAll('[data-victor-set]').length===4,'detached first render lacks reward choices');
+ const button=text=>Array.from(host.querySelectorAll('button')).find(x=>x.textContent===text);
+ check(!!button('Unlock all rewards permanently')&&button('Unlock all rewards permanently').disabled,'grant should wait for verification');
+ pending.shift().reject(Error('Network unavailable'));await step();
+ document.querySelector('main').replaceChildren(host);
+ check(!button('Retry verification').hidden&&host.textContent.includes('Network unavailable'),'verification failure has no retry');
+ button('Retry verification').click();pending.shift().resolve({});await step();
+ check(!button('Unlock all rewards permanently').disabled,'verification retry failed');
+ button('Unlock all rewards permanently').click();await step();
+ check(writes[0]?.victorAdminUnlock===true,'grant request missing');
+ const owned={adminGrant:true,owned:['truth','ideals','corruption','mastery'],allowedThemes:['victor-theme-truth','victor-theme-ideals','victor-theme-corruption'],equipped:{crest:null,banner:null,title:null}};
+ pending.shift().resolve({victorRewards:owned});await step();
+ check(button('All rewards permanently unlocked').disabled&&host.querySelectorAll('.victor-permanent-set').length===4,'grant succeeded but real wardrobe missing');
+ check(host.scrollWidth<=host.clientWidth+1,'wardrobe horizontal overflow');
+ const detached=el('div');renderVictorAdminWardrobe(detached);pending.shift().resolve({victorRewards:owned});await step();
+ check(!detached.isConnected&&detached.querySelectorAll('.victor-permanent-set').length===4,'owned sets lost before asynchronous mounting');
+ document.documentElement.dataset.wardrobeSmoke='passed';
+}catch(e){document.documentElement.dataset.analyticsError='Victor wardrobe: '+e.message;}
 </script></body></html>`;
 const preview=String(await readFile('public/private-preview/victors-sorrow.html')).replace('</body>',`<script type="module">
 import './victors-sorrow.js';
@@ -101,4 +134,4 @@ try{
  document.documentElement.dataset.victorSmoke='passed';
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}
 </script></body>`);
-const server=createServer(async(req,res)=>{try{if(req.url==='/victor-preview'){res.writeHead(200,{'content-type':'text/html'});res.end(preview);return;}if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}const item=assets[req.url];if(!item){res.writeHead(404);res.end();return;}res.writeHead(200,{'content-type':item[1]});res.end(await readFile(item[0]));}catch{res.writeHead(500);res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));try{for(const size of ['390,844','1440,900']){await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,markers:['data-hub-smoke="passed"']});console.log('Site admin hub browser smoke passed',size);await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/victor-preview',size,markers:['data-victor-smoke="passed"']});console.log('Victor’s Sorrow browser smoke passed',size)}}finally{await new Promise(r=>server.close(r))}
+const server=createServer(async(req,res)=>{try{if(req.url==='/victor-preview'){res.writeHead(200,{'content-type':'text/html'});res.end(preview);return;}if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});res.end(html);return;}const item=assets[req.url];if(!item){res.writeHead(404);res.end();return;}res.writeHead(200,{'content-type':item[1]});res.end(await readFile(item[0]));}catch{res.writeHead(500);res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));try{for(const size of ['390,844','1440,900']){await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/',size,markers:['data-hub-smoke="passed"','data-wardrobe-smoke="passed"']});console.log('Site admin hub browser smoke passed',size);await browserDOM({chrome:process.env.CHROME_BIN||'google-chrome',url:'http://127.0.0.1:'+server.address().port+'/victor-preview',size,markers:['data-victor-smoke="passed"']});console.log('Victor’s Sorrow browser smoke passed',size)}}finally{await new Promise(r=>server.close(r))}
