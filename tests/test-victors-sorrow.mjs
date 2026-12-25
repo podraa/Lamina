@@ -44,7 +44,7 @@ import {handleVictorsSorrowPreview} from '../worker/lamina-victors-sorrow-previe
 test('Private preview checks session and site-admin role for every asset before fetching',async()=>{
  let fetched=0;
  const env={AUTH_PILOT_ENABLED:'true',AUTH_DB:{},ASSETS:{async fetch(){fetched++;return new Response('asset',{headers:{'cache-control':'public,max-age=3600'}});}}};
- const paths=['victors-sorrow','victors-sorrow.html','victors-sorrow.css','victors-sorrow.js','victors-sorrow-engine.js','victors-sorrow-sanctuary.js','victors-sorrow-convergence.js','victors-sorrow-rewards.js','victors-sorrow-environments.js','victors-sorrow-environments.css'];
+ const paths=['victors-sorrow','victors-sorrow.html','victors-sorrow.css','victors-sorrow.js','victors-sorrow-engine.js','victors-sorrow-sanctuary.js','victors-sorrow-convergence.js','victors-sorrow-rewards.js','victors-sorrow-environments.js','victors-sorrow-environments.css','victors-sorrow-prologue.js'];
  const user={session:{id:'session'},user:{id:'admin',email:'admin@example.invalid'}};
  const deps={getSession:async()=>user,authorizedAccount:async()=>true,siteAdminFor:async()=>({isSiteAdmin:true})};
  const request=(p,method='GET')=>new Request('https://example.invalid/private-preview/'+p,{method});
@@ -103,4 +103,30 @@ test('Environment artwork preserves concealed tiles and stops ambient animation 
   for(const code of codes)for(const delta of [-2,0,2])assert.doesNotThrow(()=>paintGate(ctx,name,code,3,5,{delta,animate:true,now:420}));
   assert.doesNotThrow(()=>paintPedestal(ctx,name,3,5,true));
  }
+});
+
+import {createPrologue,prologuePath,prologueTransition,prologuePrompt,PORTALS,LORE,prologueTile} from '../public/private-preview/victors-sorrow-prologue.js';
+const approachHall=(s,x,y)=>{
+ const p=prologuePath(s,x,y);assert.ok(p);
+ for(const [dx,dy] of p.path)s=prologueTransition(s,{type:'move',dx,dy});
+ if(p.face)s=prologueTransition(s,{type:'face',dx:p.face[0],dy:p.face[1]});
+ return s;
+};
+test('Walkable prologue reveals its story in order and requires deliberate entry',()=>{
+ let s=createPrologue();const before=structuredClone(s);
+ assert.equal(prologuePath(s,0,0),null);
+ s=approachHall(s,6,4);s=prologueTransition(s,{type:'interact'});assert.equal(s.memories,0);
+ s=approachHall(s,2,1);s=prologueTransition(s,{type:'interact'});assert.equal(s.chosen,null);
+ s=approachHall(s,6,7);s=prologueTransition(s,{type:'interact'});assert.equal(s.memories,1);assert.match(s.message,/Victini/);
+ s=approachHall(s,6,4);s=prologueTransition(s,{type:'interact'});assert.equal(s.memories,3);assert.match(s.message,/Reshiram.*Zekrom.*Kyurem/);
+ for(const door of PORTALS){
+  const near=approachHall(s,door.x,door.y);assert.equal(near.chosen,null);
+  assert.equal(prologuePrompt(near).body,LORE[door.key].rules);
+  const entered=prologueTransition(near,{type:'interact'});assert.equal(entered.chosen,door.key);assert.deepEqual([entered.x,entered.y],[door.x,door.y]);
+ }
+ assert.deepEqual(createPrologue(),before);
+});
+test('Replays permit walking directly to each gate without rereading lore; walls stay solid',()=>{
+ const s=createPrologue(true);assert.equal(s.memories,3);assert.equal(s.chosen,null);
+ for(const door of PORTALS){const near=approachHall(s,door.x,door.y);assert.equal(prologueTile(door.x,door.y),door.key);assert.equal(prologueTransition(near,{type:'interact'}).chosen,door.key);}
 });
