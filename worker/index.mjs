@@ -1,6 +1,6 @@
 /** Lamina CP4.195 pilot. Existing Supabase-backed pages remain unchanged. */
 import {legacyDomainRedirect,productionDomainActive,legacyWorkspaceRedirect} from './lamina-domain.mjs';
-export const WORKSPACE_RELEASE='CP4.373';
+export const WORKSPACE_RELEASE='CP4.374';
 export default {
   async scheduled(event,env,ctx){
     if(env.AUTH_PILOT_ENABLED!=='true')return;
@@ -17,7 +17,10 @@ export default {
     const domainRedirect=legacyDomainRedirect(request,env);
     if(domainRedirect)return domainRedirect;
     const workspaceRedirect=legacyWorkspaceRedirect(request,env);if(workspaceRedirect)return workspaceRedirect;
-    if(url.pathname==='/private-preview'||url.pathname.startsWith('/private-preview/')){
+    if(url.pathname==='/api/pilot/victors-sorrow'){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {authorizedPilotAccount}=await import('./lamina-account-access.mjs');const {handleVictorsSorrowRelease}=await import('./lamina-victors-sorrow-release.mjs');return handleVictorsSorrowRelease(request,env,ctx,{getSession:getPilotSession,authorizedAccount:authorizedPilotAccount});
+    }
+    if(url.pathname==='/private-preview'||url.pathname.startsWith('/private-preview/')||url.pathname.startsWith('/quest/victors-sorrow')){
       const {getPilotSession}=await import('./lamina-auth.mjs');const {authorizedPilotAccount}=await import('./lamina-account-access.mjs');const {siteAdminFor}=await import('./lamina-admin.mjs');const {handleVictorsSorrowPreview}=await import('./lamina-victors-sorrow-preview.mjs');
       return handleVictorsSorrowPreview(request,env,ctx,{getSession:getPilotSession,authorizedAccount:authorizedPilotAccount,siteAdminFor});
     }
