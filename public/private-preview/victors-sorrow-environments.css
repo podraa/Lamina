@@ -1,0 +1,53 @@
+/* The board and its frame communicate place, not the selected philosophy. */
+.vs-shell:not(.is-prologue)[data-environment=glass]{--bg:#111b2a;--panel:#1a2c40;--panel2:#263a4b;--edge:#4c6a82;--ink:#edf7fc;--dim:#bbd0df;--gold:#c3e8f5;--location:#74b1d5;--map-edge:#9fc3d8}
+.vs-shell:not(.is-prologue)[data-environment=vault]{--bg:#211b25;--panel:#302735;--panel2:#40313b;--edge:#735b5e;--ink:#f7eee7;--dim:#d5beb3;--gold:#f1c99c;--location:#bc8c69;--map-edge:#c69a78}
+.vs-shell:not(.is-prologue)[data-environment=water]{--bg:#102c35;--panel:#193a43;--panel2:#244952;--edge:#547f82;--ink:#eaf5ed;--dim:#b6d4cf;--gold:#c6e5b7;--location:#71bcb7;--map-edge:#91bfb3}
+.vs-shell:not(.is-prologue)[data-environment=fractal]{--bg:#19142c;--panel:#29213d;--panel2:#382d50;--edge:#786693;--ink:#f6f0ff;--dim:#d1c4e5;--gold:#e1d0ff;--location:#a995dd;--map-edge:#c2aceb}
+.vs-shell:not(.is-prologue)[data-environment=fusion]{--bg:#20171c;--panel:#332529;--panel2:#473436;--edge:#855a4b;--ink:#fff0df;--dim:#e2c4b7;--gold:#ffc484;--location:#e69a5b;--map-edge:#dc9862}
+body:has(.vs-shell[data-environment]:not(.is-prologue)){background:var(--bg)}
+body:has(.vs-shell[data-environment=glass]:not(.is-prologue)){background:#111b2a}
+body:has(.vs-shell[data-environment=vault]:not(.is-prologue)){background:#211b25}
+body:has(.vs-shell[data-environment=water]:not(.is-prologue)){background:#102c35}
+body:has(.vs-shell[data-environment=fractal]:not(.is-prologue)){background:#19142c}
+body:has(.vs-shell[data-environment=fusion]:not(.is-prologue)){background:#20171c}
+.vs-shell[data-environment]:not(.is-prologue) .vs-world{border-top:3px solid var(--location);background:var(--panel);box-shadow:0 12px 32px #0003}
+.vs-shell[data-environment]:not(.is-prologue) .vs-map-frame{border:3px solid var(--map-edge);background:var(--bg);border-radius:5px;box-shadow:0 0 0 1px #0009,0 6px 18px #0004}
+.vs-shell[data-environment]:not(.is-prologue) .vs-map-frame canvas{image-rendering:auto}
+.vs-shell[data-environment]:not(.is-prologue) .vs-world-head{padding:1px 0 6px;border-bottom:1px solid var(--edge)}
+.vs-shell[data-environment]:not(.is-prologue) :is(.vs-badge,.vs-tide,.vs-chart,.vs-ability,.vs-message,.vs-mural,.vs-swap,.vs-field select,.vs-field input){background:var(--panel2);border-color:var(--edge);color:var(--ink)}
+.vs-shell[data-environment]:not(.is-prologue) :is(.vs-stage-picker .vs-button[aria-pressed=true],.vs-quick-move[aria-pressed=true],.vs-mon[aria-pressed=true]){background:var(--panel2);border-color:var(--gold);color:var(--gold)}
+.vs-shell[data-environment]:not(.is-prologue) .vs-mon{background:color-mix(in srgb,var(--panel) 84%,#000);border-color:var(--edge)}
+.vs-shell[data-environment]:not(.is-prologue) .vs-primary{border-color:var(--gold);color:#15171c}
+.vs-shell[data-environment]:not(.is-prologue) .vs-tide.high{background:#24475d;border-color:#84b6cc}
+.vs-shell[data-environment]:not(.is-prologue) .vs-tide.low{background:#263e36;border-color:#85a998}
+.vs-shell[data-environment]:not(.is-prologue) .vs-complete{background:color-mix(in srgb,var(--panel) 96%,transparent)}
+.vs-shell[data-environment=water] .vs-map-frame{border-radius:12px}
+.vs-shell[data-environment=fractal] .vs-map-frame{border:2px solid var(--map-edge);box-shadow:0 0 0 3px #584875,0 0 0 4px #1b132b,0 6px 18px #0005}
+.vs-shell[data-environment=fusion] .vs-map-frame{border:3px solid #b2724d;border-top-color:#f6bc86;border-bottom-color:#624039;box-shadow:0 0 0 2px #251a21,0 6px 18px #0006}
+@media(max-width:600px){.vs-shell[data-environment]:not(.is-prologue) .vs-map-frame{border-width:2px}}
+
+/* Interactive hall, following the cover screen. The board and controls are
+   unchanged between touch and keyboard, and the lore is an in-world dialogue. */
+.vs-prologue[data-page=hall]{max-width:780px;margin-inline:auto;background:#1b202b;border-color:#6d625a}
+.vs-prologue[data-page=hall] #vs-prologue-art{display:none}
+.vs-hall{display:grid;gap:12px;padding:clamp(12px,3vw,20px)}
+.vs-hall-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.vs-hall-head h2{font:400 clamp(20px,3vw,27px) Georgia,serif;color:#f6e5c9}
+.vs-hall-head .vs-badge{background:#36313b;border-color:#766958;color:#f1d5a3}
+.vs-hall-map{overflow:hidden;border:2px solid #b9a083;border-radius:7px;background:#191923}
+.vs-hall-map canvas{display:block;width:100%;height:auto;image-rendering:auto;transition:opacity .5s ease-in}
+.vs-hall-map canvas.is-entering{opacity:0}
+.vs-hall-dialogue{border:1px solid #6c615d;background:#292733;border-radius:7px;padding:12px 14px;display:grid;gap:5px}
+.vs-hall-dialogue h3{font-size:15px;color:#f0d6a9;font-weight:650}
+.vs-hall-dialogue p,.vs-hall-target p{font-size:13px;line-height:1.55;color:#e6e0db}
+.vs-hall-target{border:1px solid #aa947b;background:#352e38;padding:10px 13px;border-radius:7px;display:grid;gap:5px}
+.vs-hall-target strong{color:#ffe3b6}
+.vs-hall-controls{justify-content:space-between}
+.vs-hall-controls .vs-dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px)}
+.vs-hall-controls .vs-dpad [data-hall-dir="0"]{grid-column:2;grid-row:1}
+.vs-hall-controls .vs-dpad [data-hall-dir="3"]{grid-column:1;grid-row:2}
+.vs-hall-controls .vs-dpad [data-hall-dir="2"]{grid-column:2;grid-row:2}
+.vs-hall-controls .vs-dpad [data-hall-dir="1"]{grid-column:3;grid-row:2}
+.vs-hall-controls .vs-button{background:#312e38;border-color:#6c615d}
+.vs-hall-controls .vs-act{max-width:none;min-width:0}
+@media(prefers-reduced-motion:reduce){.vs-hall-map canvas{transition:none}}
