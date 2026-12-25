@@ -165,31 +165,53 @@ function victorAdminProfile(){
  const copy=append(el('div','victor-admin-copy'),el('strong','',r.title),el('span','muted',r.crest+' · '+r.banner),el('small','muted','Museum relic: '+r.relic));
  p.append(banner,append(el('div','victor-admin-identity'),crest,copy));return p;
 }
-async function renderVictorAdminWardrobe(host){
+// Render controls while a pageTabs panel is detached; only user actions need
+// a mounted panel. A background read may settle before or after insertion.
+function victorWait(promise,message='Reward verification timed out. Please retry.'){
+ let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),15000);})]).finally(()=>clearTimeout(timer));
+}
+function renderVictorAdminWardrobe(host){
  if(!canSiteAdmin())return;
- const scope=currentScope(),p=card('Admin reward access','Unlock all three path sets and mastery for your own account. This does not record a quest completion. Temporary try-ons remain available below.');
- const controls=el('div','victor-admin-choices'),status=el('p','small muted','Loading reward designs…'),sample=el('div','victor-admin-sample'),grantStatus=el('p','small muted'),grantActions=el('div','toolbar'),equipHost=el('div');p.panel.append(grantActions,grantStatus,controls,status,sample);host.append(p.panel,equipHost);
- const valid=()=>canSiteAdmin()&&scope===currentScope()&&p.panel.isConnected;
+ const scope=currentScope(),renderId=s.renderId,p=card('Admin reward access','Unlock all three path sets and mastery for your own account. This does not record a quest completion. Temporary try-ons remain available below.');
+ const controls=el('div','victor-admin-choices'),status=el('p','small muted','Loading reward designs…'),sample=el('div','victor-admin-sample'),grantStatus=el('p','small muted'),grantActions=el('div','toolbar'),equipHost=el('div');status.setAttribute('role','status');grantStatus.setAttribute('role','status');p.panel.append(grantActions,grantStatus,controls,status,sample);host.append(p.panel,equipHost);
+ const current=()=>canSiteAdmin()&&scope===currentScope()&&s.renderId===renderId&&s.view==='site-admin';
+ const valid=()=>current()&&p.panel.isConnected&&!host.hidden;
+ const mod=window.LaminaVictorRewards;
+ if(!mod){status.textContent='Reward designs could not be loaded. Reload Lamina and try again.';grantActions.append(btn('Reload page',()=>{if(valid())window.location.reload();},'small-button'));return;}
+ let granting=false,loading=false,ready=false;
+ const grant=btn('Unlock all rewards permanently',async()=>{
+  if(!valid()||granting||!ready)return;granting=true;ready=false;grant.disabled=true;retry.hidden=true;grantStatus.textContent='Saving your account entitlement…';
+  try{
+   await victorWait(persistPreference({victorAdminUnlock:true}),'The unlock could not be confirmed yet. Retry verification before unlocking again.');
+   const prefs=await victorWait(fetchPreferences());if(!current())return;
+   if(!prefs?.victorRewards?.adminGrant)throw Error('Unlock could not be verified. Retry verification.');
+   if(valid())clearVictorAdminPreview();ready=true;syncGrant();paint();
+  }catch(e){if(current()){grantStatus.textContent=safeMsg(e);retry.hidden=false;}}finally{granting=false;}
+ },'primary-action');
+ const retry=btn('Retry verification',()=>{if(valid())void load();},'small-button');retry.hidden=true;
+ grant.disabled=true;grantActions.append(grant,retry,btn('Manage appearance',()=>{if(valid())setView('settings');},'small-button'));
+ function syncGrant(){
+  if(!current())return;
+  const owned=victorAllowed()?verifiedVictor.owned.length:0,granted=!!verifiedVictor?.adminGrant&&victorAllowed();
+  grant.disabled=!ready||granted;grant.textContent=granted?'All rewards permanently unlocked':'Unlock all rewards permanently';
+  grantStatus.textContent=owned?owned+' / 4 reward sets owned by your account. Equipping affects your real profile.':'No permanent Victor reward sets unlocked yet.';
+  equipHost.replaceChildren();if(owned)renderVictorAppearance(equipHost);
+ }
+ function paint(){sample.replaceChildren();const active=victorPreviewActive();for(const b of controls.querySelectorAll('[data-victor-set]'))b.setAttribute('aria-pressed',String(active&&b.dataset.victorSet===victorAdminPreview.key));status.textContent=active?'Previewing '+mod.REWARDS[victorAdminPreview.key].name+'. No account reward or theme preference has changed.':'Choose any reward set to try it on.';if(active)sample.append(victorAdminProfile());}
+ async function load(){
+  if(!current()||loading||granting)return;loading=true;ready=false;grant.disabled=true;retry.hidden=true;grantStatus.textContent='Checking account reward ownership…';
+  try{const prefs=await victorWait(fetchPreferences());if(!current())return;if(!prefs)throw Error('Account reward verification could not be completed.');ready=true;syncGrant();}
+  catch(e){if(current()){grantStatus.textContent=safeMsg(e);retry.hidden=false;}}
+  finally{loading=false;}
+ }
  try{
-  const mod=window.LaminaVictorRewards;
-  if(!valid()||!mod)return;
-  let granting=false;
-  const grant=btn('Unlock all rewards permanently',async()=>{
-    if(!valid()||granting)return;granting=true;grant.disabled=true;grantStatus.textContent='Saving your account entitlement…';
-    try{await persistPreference({victorAdminUnlock:true});const prefs=await fetchPreferences();if(!valid()||!prefs)return;if(!prefs.victorRewards?.adminGrant)throw Error('Unlock could not be verified');clearVictorAdminPreview();syncGrant();paint();}
-    catch(e){if(valid()){grantStatus.textContent=safeMsg(e);grant.disabled=false;}}finally{granting=false;}
-  },'primary-action');
-  grant.disabled=true;grantActions.append(grant,btn('Manage appearance',()=>{if(valid())setView('settings');},'small-button'));
-  function syncGrant(){const owned=victorAllowed()?verifiedVictor.owned.length:0;grant.disabled=!!verifiedVictor?.adminGrant&&victorAllowed();grant.textContent=grant.disabled?'All rewards permanently unlocked':'Unlock all rewards permanently';grantStatus.textContent=owned?owned+' / 4 reward sets owned by your account. Equipping affects your real profile.':'No permanent Victor reward sets unlocked yet.';equipHost.replaceChildren();if(owned)renderVictorAppearance(equipHost);}
-  await fetchPreferences().catch(()=>null);if(!valid())return;
-  const paint=()=>{sample.replaceChildren();const active=victorPreviewActive();for(const b of controls.querySelectorAll('[data-victor-set]'))b.setAttribute('aria-pressed',String(active&&b.dataset.victorSet===victorAdminPreview.key));status.textContent=active?'Previewing '+mod.REWARDS[victorAdminPreview.key].name+'. No account reward or theme preference has changed.':'Choose any reward set to try it on.';if(active)sample.append(victorAdminProfile());};
   for(const key of [...mod.PATHS,'mastery']){
    const r=mod.REWARDS[key],b=btn('',()=>{if(valid()&&applyVictorAdminPreview(key,mod))paint();},'victor-admin-choice');b.dataset.victorSet=key;b.setAttribute('aria-pressed','false');
    const c=el('canvas','victor-admin-crest-large');c.width=140;c.height=140;c.setAttribute('aria-hidden','true');mod.paintRewardCrest(c,key);
    b.append(c,append(el('span'),el('strong','',r.theme||r.title),el('small','muted',r.name)));controls.append(b);
   }
-  const actions=el('div','toolbar');actions.append(btn('Reset try-on',()=>{if(valid()){clearVictorAdminPreview();paint();}},'small-button'),btn('View My Team',()=>{if(valid())setView('my-team');},'small-button'));p.panel.append(actions);paint();syncGrant();
- }catch{if(valid())status.textContent='Private reward designs could not be loaded. Refresh and confirm site-admin access.';}
+  const actions=el('div','toolbar');actions.append(btn('Reset try-on',()=>{if(valid()){clearVictorAdminPreview();paint();}},'small-button'),btn('View My Team',()=>{if(valid())setView('my-team');},'small-button'));p.panel.append(actions);paint();void load();
+ }catch(e){status.textContent='Reward designs could not be loaded: '+safeMsg(e);grantActions.append(btn('Reload page',()=>{if(valid())window.location.reload();},'small-button'));}
 }
 const spiritUI=window.LaminaSpiritUI;
 const spiritThemeId='threefold-spirit';
@@ -742,9 +764,10 @@ function renderVictorAppearance(root){
  const scope=currentScope(),p=card('The Victor’s Sorrow','Equip your permanently owned sets or mix their crest, banner and title. Themes are available in the Earned section of Colour themes. Victor banners appear when your profile banner is set to Equipped appearance.');
  const content=el('div','victor-permanent-wardrobe'),feedback=el('p','small muted');feedback.setAttribute('role','status');p.panel.append(content,feedback);root.append(p.panel);
  let saving=false;
- const valid=()=>p.panel.isConnected&&scope===currentScope()&&victorAllowed();
+ const current=()=>scope===currentScope()&&victorAllowed();
+ const valid=()=>p.panel.isConnected&&current();
  function draw(){
-  if(!valid())return;content.replaceChildren();const a=verifiedVictor,eq=a.equipped||{};
+  if(!current())return;content.replaceChildren();const a=verifiedVictor,eq=a.equipped||{};
   const collection=el('div','victor-permanent-sets');content.append(collection);
   for(const key of a.owned){
    const r=victorUI.REWARDS[key];if(!r)continue;
@@ -762,7 +785,7 @@ function renderVictorAppearance(root){
  }
  async function save(patch){
   if(!valid()||saving)return;saving=true;feedback.textContent='Saving appearance…';for(const b of content.querySelectorAll('button,select'))b.disabled=true;
-  try{clearVictorAdminPreview();await persistPreference(patch);const prefs=await fetchPreferences();if(!valid()||!prefs)return;if(patch.victorEquipSet&&patch.victorEquipSet!=='mastery'){setTheme(prefs.theme||'snowfall',false);}renderedViews.clear();readCache.clear();draw();feedback.textContent='Appearance saved to your account.';}
+  try{clearVictorAdminPreview();await victorWait(persistPreference(patch),'Appearance save could not be confirmed. Try again.');const prefs=await victorWait(fetchPreferences());if(!valid())return;if(!prefs)throw Error('Appearance could not be verified. Try again.');if(patch.victorEquipSet&&patch.victorEquipSet!=='mastery'){setTheme(prefs.theme||'snowfall',false);}renderedViews.clear();readCache.clear();draw();feedback.textContent='Appearance saved to your account.';}
   catch(e){if(valid()){draw();feedback.textContent=safeMsg(e);}}
   finally{saving=false;}
  }
