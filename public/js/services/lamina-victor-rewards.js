@@ -3,7 +3,7 @@
 const PATHS=['truth','ideals','corruption'];
 const REWARDS=Object.freeze({
  truth:{name:'The Unbroken Reflection',crest:'Prism of Truth',banner:'A Clear Dawn',theme:'Whitefire',title:'Witness of Truth',relic:'The First Reflection',palette:['#f7f8fa','#e7ebef','#292d35','#ad2034'],description:'Ceremonial white enamel, silver engraving and crimson inlays.'},
- ideals:{name:'The Living Promise',crest:'Compass of Ideals',banner:'Beyond the Horizon',theme:'Black Voltage',title:'Bearer of Ideals',relic:'The Living Promise',palette:['#0c0d0e','#1c1e21','#f7f8f9','#f4f43b'],description:'Sculpted black surfaces, precise angular circuitry and electric-yellow illumination.'},
+ ideals:{name:'The Living Promise',crest:'Compass of Ideals',banner:'Beyond the Horizon',theme:'Black Voltage',title:'Bearer of Ideals',relic:'The Living Promise',palette:['#0c0d0e','#1c1e21','#f7f8f9','#f4f43b'],description:'Deep graphite, carbon-ceramic panels and precise electric-yellow detailing.'},
  corruption:{name:'The Fractured Crown',crest:'Crown of the Hollow',banner:'Embers of the Hollow',theme:'Glacial Alloy',title:'Keeper of the Fracture',relic:'The Fractured Seal',palette:['#343b42','#56616b','#f7f9fb','#eff4f6'],description:'Brushed gunmetal, etched frost-white facets and polished metallic edges.'},
  mastery:{name:'The Whole Reflection',crest:'Triune Relic',banner:'Where the Paths Meet',theme:null,title:'Victor Unbound',relic:'The Victor’s Sorrow',palette:['#20262c','#333b44','#f3f5f7','#d7dee3'],description:'The three paths joined in one keepsake. An exclusive crest, banner and title for collecting every path.'}
 });
@@ -11,9 +11,10 @@ const REWARDS=Object.freeze({
 // The caller must authorize the preview; these are never entitlement grants.
 function workspaceRewardPalette(key){
  const reward=REWARDS[key];if(!reward?.theme||!PATHS.includes(key))return null;
- const [bg,panel,text,accent]=reward.palette,extra={
+ // Black Voltage's workspace finish is independent of its existing crest/banner art.
+ const [bg,panel,text,accent]=key==='ideals'?['#08090b','#14161a','#f4f5f7','#ffe42b']:reward.palette,extra={
   truth:{panelAlt:'#dce2e8',border:'#b8c1ca',textDim:'#525b65',accentText:'#ffffff',accent2:'#c72743'},
-  ideals:{panelAlt:'#292d31',border:'#51565b',textDim:'#b8bec4',accentText:'#0c0d0e',accent2:'#ffff89'},
+  ideals:{panelAlt:'#22242a',border:'#40434b',textDim:'#b8bdc5',accentText:'#101114',accent2:'#fff176'},
   corruption:{panelAlt:'#606c77',border:'#8d99a3',textDim:'#e2e8eb',accentText:'#343b42',accent2:'#cdd6de'}
  }[key];
  return {id:'victor-preview-'+key,name:reward.theme,group:'Site admin preview',edition:key,description:reward.description,bg,panel,text,accent,...extra};
