@@ -38,10 +38,11 @@ test('Dragon palettes and preview CSS agree; text and accent remain readable',as
  }
 });
 
-test('Full workspace preview palettes use the exact reward colours, and mastery has no fourth theme',()=>{
+test('Workspace palettes preserve reward artwork and mastery has no fourth theme',()=>{
  for(const key of PATHS){
   const p=workspaceRewardPalette(key),r=REWARDS[key];assert.equal(p.name,r.theme);
-  assert.deepEqual([p.bg,p.panel,p.text,p.accent],r.palette);
+  assert.deepEqual([p.bg,p.panel,p.text,p.accent],key==='ideals'?['#08090b','#14161a','#f4f5f7','#ffe42b']:r.palette);
+  if(key==='ideals')assert.deepEqual(r.palette,['#0c0d0e','#1c1e21','#f7f8f9','#f4f43b']);
   for(const name of ['panelAlt','border','textDim','accentText','accent2'])assert.match(p[name],/^#[0-9a-f]{6}$/i);
  }
  assert.equal(workspaceRewardPalette('mastery'),null);assert.equal(workspaceRewardPalette('other'),null);
@@ -60,7 +61,7 @@ test('Admin workspace try-on is scope-bound, does not change the saved theme, an
  const mod={REWARDS,workspaceRewardPalette},api=box.api;
  assert.equal(api.applyVictorAdminPreview('truth',mod),false);assert.equal(body.dataset.victorAdminPreview,undefined);
  allowed=true;
- for(const key of PATHS){assert.equal(api.applyVictorAdminPreview(key,mod),true);assert.equal(api.victorPreviewActive(),true);assert.equal(styles.get('--accent'),REWARDS[key].palette[3]);assert.equal(state.theme,'snowfall');assert.equal(body.dataset.victorAdminPreview,key);}
+ for(const key of PATHS){assert.equal(api.applyVictorAdminPreview(key,mod),true);assert.equal(api.victorPreviewActive(),true);assert.equal(styles.get('--accent'),workspaceRewardPalette(key).accent);assert.equal(state.theme,'snowfall');assert.equal(body.dataset.victorAdminPreview,key);}
  assert.equal(api.applyVictorAdminPreview('mastery',mod),true);assert.equal(api.victorPreviewActive(),true);assert.equal(state.theme,'snowfall');
  scope='admin|league-b';assert.equal(api.victorPreviewActive(),false);api.clearVictorAdminPreview();assert.equal(body.dataset.victorAdminPreview,undefined);assert.deepEqual(restored.at(-1),['snowfall',false]);
  assert.equal(api.applyVictorAdminPreview('unknown',mod),false);
