@@ -922,6 +922,11 @@ function renderDiscoveries(root){
    void fetchPreferences(s.leagueId).then(sync).catch(e=>{if(rewardValid())feedback.textContent=safeMsg(e);});
   }
   if(data.collection.some(r=>['spirit-acuity','spirit-verity','spirit-valor','covenant-of-spirit-v2'].includes(r.id)))renderSpiritAppearance(museum,{scope,anchors:data.spirit?.anchors||null});
+  // This hidden entrance is returned only for genuine champions or Covenant victors.
+  if(!s.userPreview)void fetch('/api/pilot/victors-sorrow?access=1',{credentials:'same-origin',cache:'no-store'}).then(async r=>{
+   if(!r.ok||!(await r.json()).eligible||!valid()||!museum.isConnected)return;
+   const quest=card('The Victor’s Sorrow','Beyond the crown, a forgotten door awaits.');const link=el('a','primary-action','Enter the hidden journey');link.href='/quest/victors-sorrow';quest.panel.append(link);museum.append(quest.panel);
+  }).catch(()=>{});
   content.append(museum);
  }
  async function load(internal=false){
