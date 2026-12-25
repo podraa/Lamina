@@ -28,11 +28,18 @@ root.replaceChildren(aa);const rows=aa.querySelectorAll('.aa-entry');check(rows.
    check(getComputedStyle(header,'::before').getPropertyValue('clip-path')!=='none','edition motif missing');
    check(root.scrollWidth<=root.clientWidth+1,'Victor edition overflow '+key);
    styles.add(h.backgroundImage);
+   if(key==='ideals'){
+     check(metal()==='#ffe42b','Black Voltage electric trim missing');
+     check(h.borderLeftColor==='rgb(255, 228, 43)'&&h.borderLeftWidth==='3px','Black Voltage header trim missing');
+     check(getComputedStyle(root.querySelector('.metric')).borderLeftWidth==='3px','Black Voltage metric trim missing');
+   }
  }
  check(styles.size===3,'Victor editions share the same finish');
  document.body.dataset.victorEdition='corruption';document.body.dataset.victorAdminPreview='truth';
  check(metal()==='#a71e34','preview does not override equipped edition');
  delete document.body.dataset.victorAdminPreview;check(metal()==='#e6edf2','equipped edition did not restore');
+ document.body.dataset.victorEdition='ideals';document.body.dataset.victorAdminPreview='truth';check(metal()==='#a71e34'&&getComputedStyle(header).borderLeftColor!=='rgb(255, 228, 43)','Black Voltage styling leaked into Whitefire preview');
+ document.body.dataset.victorEdition='truth';document.body.dataset.victorAdminPreview='ideals';check(metal()==='#ffe42b'&&getComputedStyle(header).borderLeftColor==='rgb(255, 228, 43)','Black Voltage try-on did not apply');delete document.body.dataset.victorAdminPreview;
  delete document.body.dataset.victorEdition;check(metal()===''&&getComputedStyle(header).backgroundImage==='none','edition decoration leaked to ordinary theme');
  check(getComputedStyle(root.querySelector('.palette-preview')).backgroundImage.includes('linear-gradient'),'earned theme swatch missing edition finish');
  root.removeAttribute('id');
