@@ -44,7 +44,7 @@ import {handleVictorsSorrowPreview} from '../worker/lamina-victors-sorrow-previe
 test('Private preview checks session and site-admin role for every asset before fetching',async()=>{
  let fetched=0;
  const env={AUTH_PILOT_ENABLED:'true',AUTH_DB:{},ASSETS:{async fetch(){fetched++;return new Response('asset',{headers:{'cache-control':'public,max-age=3600'}});}}};
- const paths=['victors-sorrow','victors-sorrow.html','victors-sorrow.css','victors-sorrow.js','victors-sorrow-engine.js','victors-sorrow-sanctuary.js','victors-sorrow-convergence.js','victors-sorrow-rewards.js'];
+ const paths=['victors-sorrow','victors-sorrow.html','victors-sorrow.css','victors-sorrow.js','victors-sorrow-engine.js','victors-sorrow-sanctuary.js','victors-sorrow-convergence.js','victors-sorrow-rewards.js','victors-sorrow-environments.js','victors-sorrow-environments.css'];
  const user={session:{id:'session'},user:{id:'admin',email:'admin@example.invalid'}};
  const deps={getSession:async()=>user,authorizedAccount:async()=>true,siteAdminFor:async()=>({isSiteAdmin:true})};
  const request=(p,method='GET')=>new Request('https://example.invalid/private-preview/'+p,{method});
@@ -59,7 +59,7 @@ test('Private preview checks session and site-admin role for every asset before 
  assert.equal((await handleVictorsSorrowPreview(request(paths[0]),{...env,AUTH_PILOT_ENABLED:'false'},null,deps)).status,404);
  assert.equal(fetched,0);
  for(const path of paths){const response=await handleVictorsSorrowPreview(request(path),env,null,deps);assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.ok(response.headers.get('content-security-policy').includes("script-src 'self'"));}
- assert.equal(fetched,8);
+ assert.equal(fetched,paths.length);
 });
 
 test('Truth survey reveals the planned rooms without modifying live state, exposing solutions or opening locks',()=>{
@@ -68,4 +68,39 @@ test('Truth survey reveals the planned rooms without modifying live state, expos
  assert.equal(tile(one,4,5),'M');assert.equal(tile(two,10,9),'M');assert.equal(tile(two,11,9),'#');
  assert.equal(tile(vault,9,6),'b');assert.equal(tile(vault,6,3),'G');assert.equal(exitOpen(vault),false);
  assert.deepEqual(s,before);assert.equal(tile(s,4,5),'?');
+});
+
+import {ENVIRONMENTS,environmentName,paintTerrain,paintGate,paintPedestal} from '../public/private-preview/victors-sorrow-environments.js';
+function recordTerrain(name,t,x=1,y=1,options={}){
+ const ops=[],ctx=new Proxy({}, {get(_,k){return (...args)=>ops.push([k,...args]);},set(_,k,v){ops.push([k,v]);return true;}});
+ const handled=paintTerrain(ctx,name,t,x,y,options);return {handled,ops};
+}
+test('Every trial has distinct floor and wall artwork, including the Echoed Glass vault',()=>{
+ const names=[environmentName(1,0),environmentName(1,1),environmentName(2),environmentName(3),environmentName(4)];
+ assert.equal(new Set(names).size,5);
+ assert.deepEqual(names,Object.keys(ENVIRONMENTS));
+ for(const tile of ['.','#']){
+  const paintings=names.map(name=>recordTerrain(name,tile,1,1,{lit:true}).ops);
+  assert.equal(new Set(paintings.map(JSON.stringify)).size,names.length);
+ }
+ for(const name of names){
+  assert.equal(recordTerrain(name,'M').handled,false);
+  assert.equal(recordTerrain(name,'#').handled,true);
+  assert.equal(recordTerrain(name,'.').handled,true);
+ }
+});
+test('Environment artwork preserves concealed tiles and stops ambient animation in surveys',()=>{
+ const base=recordTerrain('glass','?',3,5,{lit:false}).ops;
+ for(const name of Object.keys(ENVIRONMENTS)){
+  assert.deepEqual(recordTerrain(name,'?',3,5,{lit:true,animate:true,now:999}).ops,base);
+  assert.deepEqual(recordTerrain(name,'#',3,5,{lit:true,animate:false,now:999}).ops,recordTerrain(name,'#',3,5,{lit:true,animate:false,now:1}).ops);
+ }
+ assert.equal(recordTerrain('water','w').handled,true);
+ // Gates, memories and all new decorative surfaces stay inside the cell and
+ // receive only visible state. Exercise all gate types and temperature signs.
+ const ctx=new Proxy({}, {get(){return ()=>{};},set(){return true;}});
+ for(const [name,codes] of [['water','gT~'],['fractal','gjf'],['fusion','gcz']]){
+  for(const code of codes)for(const delta of [-2,0,2])assert.doesNotThrow(()=>paintGate(ctx,name,code,3,5,{delta,animate:true,now:420}));
+  assert.doesNotThrow(()=>paintPedestal(ctx,name,3,5,true));
+ }
 });
