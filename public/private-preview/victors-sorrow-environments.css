@@ -51,3 +51,7 @@ body:has(.vs-shell[data-environment=fusion]:not(.is-prologue)){background:#20171
 .vs-hall-controls .vs-button{background:#312e38;border-color:#6c615d}
 .vs-hall-controls .vs-act{max-width:none;min-width:0}
 @media(prefers-reduced-motion:reduce){.vs-hall-map canvas{transition:none}}
+
+.vs-interlude{overflow:hidden;border:1px solid #568585;background:#101b23;border-radius:14px;margin:24px 0;color:#edede7;box-shadow:0 14px 44px #0005}.vs-interlude canvas{display:block;width:100%;height:auto;background:#081c26}.vs-interlude-dialogue{padding:clamp(18px,4vw,34px);border-top:1px solid #568585}.vs-interlude-dialogue h2{margin:.2em 0 .5em}.vs-interlude-dialogue p:not(.vs-eyebrow){font-size:clamp(1rem,2vw,1.2rem);line-height:1.6;min-height:5.5em}.vs-interlude-actions{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}.vs-interlude[hidden]{display:none}
+
+.vs-stage-picker[hidden],.vs-labels[hidden]{display:none!important}
