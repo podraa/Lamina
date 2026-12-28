@@ -12,9 +12,9 @@ const REWARDS=Object.freeze({
 function workspaceRewardPalette(key){
  const reward=REWARDS[key];if(!reward?.theme||!PATHS.includes(key))return null;
  // Black Voltage's workspace finish is independent of its existing crest/banner art.
- const [bg,panel,text,accent]=key==='ideals'?['#08090b','#14161a','#f4f5f7','#ffe42b']:reward.palette,extra={
+ const [bg,panel,text,accent]=key==='ideals'?['#090a0c','#191b1f','#f4f5f7','#f4ff00']:reward.palette,extra={
   truth:{panelAlt:'#dce2e8',border:'#b8c1ca',textDim:'#525b65',accentText:'#ffffff',accent2:'#c72743'},
-  ideals:{panelAlt:'#22242a',border:'#40434b',textDim:'#b8bdc5',accentText:'#101114',accent2:'#fff176'},
+  ideals:{panelAlt:'#24262b',border:'#393c43',textDim:'#b8bdc5',accentText:'#101114',accent2:'#faff84'},
   corruption:{panelAlt:'#606c77',border:'#8d99a3',textDim:'#e2e8eb',accentText:'#343b42',accent2:'#cdd6de'}
  }[key];
  return {id:'victor-preview-'+key,name:reward.theme,group:'Site admin preview',edition:key,description:reward.description,bg,panel,text,accent,...extra};
