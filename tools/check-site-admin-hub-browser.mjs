@@ -29,8 +29,8 @@ root.replaceChildren(aa);const rows=aa.querySelectorAll('.aa-entry');check(rows.
    check(root.scrollWidth<=root.clientWidth+1,'Victor edition overflow '+key);
    styles.add(h.backgroundImage);
    if(key==='ideals'){
-     check(metal()==='#ffe42b','Black Voltage electric trim missing');
-     check(h.borderLeftColor==='rgb(255, 228, 43)'&&h.borderLeftWidth==='3px','Black Voltage header trim missing');
+     check(metal()==='#f4ff00','Black Voltage electric trim missing');
+     check(h.borderLeftColor==='rgb(244, 255, 0)'&&h.borderLeftWidth==='3px','Black Voltage header trim missing');
      check(getComputedStyle(root.querySelector('.metric')).borderLeftWidth==='3px','Black Voltage metric trim missing');
    }
  }
@@ -38,8 +38,8 @@ root.replaceChildren(aa);const rows=aa.querySelectorAll('.aa-entry');check(rows.
  document.body.dataset.victorEdition='corruption';document.body.dataset.victorAdminPreview='truth';
  check(metal()==='#a71e34','preview does not override equipped edition');
  delete document.body.dataset.victorAdminPreview;check(metal()==='#e6edf2','equipped edition did not restore');
- document.body.dataset.victorEdition='ideals';document.body.dataset.victorAdminPreview='truth';check(metal()==='#a71e34'&&getComputedStyle(header).borderLeftColor!=='rgb(255, 228, 43)','Black Voltage styling leaked into Whitefire preview');
- document.body.dataset.victorEdition='truth';document.body.dataset.victorAdminPreview='ideals';check(metal()==='#ffe42b'&&getComputedStyle(header).borderLeftColor==='rgb(255, 228, 43)','Black Voltage try-on did not apply');delete document.body.dataset.victorAdminPreview;
+ document.body.dataset.victorEdition='ideals';document.body.dataset.victorAdminPreview='truth';check(metal()==='#a71e34'&&getComputedStyle(header).borderLeftColor!=='rgb(244, 255, 0)','Black Voltage styling leaked into Whitefire preview');
+ document.body.dataset.victorEdition='truth';document.body.dataset.victorAdminPreview='ideals';check(metal()==='#f4ff00'&&getComputedStyle(header).borderLeftColor==='rgb(244, 255, 0)','Black Voltage try-on did not apply');delete document.body.dataset.victorAdminPreview;
  delete document.body.dataset.victorEdition;check(metal()===''&&getComputedStyle(header).backgroundImage==='none','edition decoration leaked to ordinary theme');
  check(getComputedStyle(root.querySelector('.palette-preview')).backgroundImage.includes('linear-gradient'),'earned theme swatch missing edition finish');
  root.removeAttribute('id');
@@ -119,8 +119,13 @@ try{
  hallTravel(2,1);check(q('#vs-hall-use').textContent==='Inspect sealed door','gate unlocked prematurely');hallUse();check(q('#vs-layout').hidden&&q('#vs-hall-title').textContent.includes('sealed'),'sealed gate entered prematurely');
  hallTravel(6,4);hallUse();check(q('#vs-hall-progress').textContent.includes('2 / 2')&&q('#vs-hall-text').textContent.includes('Kyurem'),'relic lore missing');
  check(document.documentElement.scrollWidth<=innerWidth+1,'intro horizontal overflow');
+ const hallBoard=q('.vs-hall-map').getBoundingClientRect(),hallHud=q('.vs-hall-hud').getBoundingClientRect();
+ check(innerWidth>=820?hallHud.left>=hallBoard.right-1:hallHud.top>=hallBoard.bottom-1,'hall controls are not in the responsive dock');
  await start('truth',[1,2,4]);check(q('[data-slot="0"]').disabled,'Truth reserve locked');q('#vs-survey-toggle').click();check(q('#vs-world-label').textContent==='Read-only survey'&&q('#vs-world-controls').hidden,'Truth survey must be noninteractive');q('#vs-survey-room').value='2';q('#vs-survey-room').dispatchEvent(new Event('change'));check(q('#vs-counter').textContent.includes('0 / 3'),'survey advanced live memories');q('#vs-survey-toggle').click();check(!q('#vs-world-controls').hidden,'survey did not return to live play');travel(2,5);q('#vs-use').click();check(!q('#vs-lobby').hidden&&q('#vs-message').textContent.includes('requires Flash'),'wrong action failed to reset Truth');
- q('#vs-enter').click();shadow=createRun('truth',[1,2,4]);solveLight();use(3,7,4);check(tile(shadow,9,6)==='b'&&q('#vs-message').textContent.includes('Woven vault discovered'),'concealed vault state');
+ q('#vs-enter').click();shadow=createRun('truth',[1,2,4]);
+ const board=q('#vs-map-frame').getBoundingClientRect(),dock=q('.vs-world-hud').getBoundingClientRect();
+ check(innerWidth>=1100?dock.left>=board.right-1:dock.top>=board.bottom-1,'trial controls are not in the responsive dock');
+ check(document.documentElement.scrollWidth<=innerWidth+1,'trial dock horizontal overflow');solveLight();use(3,7,4);check(tile(shadow,9,6)==='b'&&q('#vs-message').textContent.includes('Woven vault discovered'),'concealed vault state');
  select(1);const steps=vaultSolution(shadow);check(steps?.length>=9,'substantial weight puzzle');
  for(const {box:[x,y],dir} of steps){const [dx,dy]=DIRECTIONS[dir];travel(x-dx,y-dy);move(dx,dy);q('#vs-use').click();shadow=transition(shadow,{type:'use',dx,dy});check(!shadow.failed&&q('#vs-lobby').hidden,'correct weight push failed at '+x+','+y+': '+q('#vs-message').textContent);}
  check(q('#vs-counter').textContent.includes('3 / 3')&&q('#vs-message').textContent.includes('hidden exit'),'hidden exit did not emerge');travel(11,9);check(!q('#vs-complete').hidden,'trial did not complete');

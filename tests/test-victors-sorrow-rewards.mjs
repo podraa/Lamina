@@ -41,7 +41,7 @@ test('Dragon palettes and preview CSS agree; text and accent remain readable',as
 test('Workspace palettes preserve reward artwork and mastery has no fourth theme',()=>{
  for(const key of PATHS){
   const p=workspaceRewardPalette(key),r=REWARDS[key];assert.equal(p.name,r.theme);
-  assert.deepEqual([p.bg,p.panel,p.text,p.accent],key==='ideals'?['#08090b','#14161a','#f4f5f7','#ffe42b']:r.palette);
+  assert.deepEqual([p.bg,p.panel,p.text,p.accent],key==='ideals'?['#090a0c','#191b1f','#f4f5f7','#f4ff00']:r.palette);
   if(key==='ideals')assert.deepEqual(r.palette,['#0c0d0e','#1c1e21','#f7f8f9','#f4f43b']);
   for(const name of ['panelAlt','border','textDim','accentText','accent2'])assert.match(p[name],/^#[0-9a-f]{6}$/i);
  }
