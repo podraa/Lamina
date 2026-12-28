@@ -1381,7 +1381,7 @@ function renderSocialHub(root,data){
      try{await persistPreference({shareMuseum:!p.museumShared},league);if(valid()&&d.open){d.close();readCache.clear();renderedViews.clear();void refreshView(true);}}
      catch(e){if(d.open){feedback.textContent=safeMsg(e);share.disabled=false;}}
     },'small-button');
-    controls.append(btn('Edit profile',edit,'primary-action'),btn('Edit showcase',()=>{d.close();const state=uiState('my-team');state.tab='achievements';state.layoutPreview='actual';setView('my-team');},'small-button'),btn('Manage cosmetics',()=>{d.close();setView('settings');},'small-button'),share);
+    controls.append(btn('Edit profile',edit,'primary-action'),btn('Edit showcase',()=>{d.close();const state=uiState('my-team');state.tab='achievements';state.layoutPreview='actual';setView('my-team');},'small-button'),btn('Manage cosmetics',()=>{d.close();uiState('settings').accountTab='appearance';setView('settings');},'small-button'),share);
     body.append(controls,feedback);
    }
    if(p.covenantHonor==='earned'||p.profileRewards?.guardian&&!p.profileRewards?.adminIssued){
@@ -2227,7 +2227,28 @@ function renderMvpOverview(root,data,{settings=false}={}){
  privacy.panel.append(description,control);root.append(privacy.panel);syncPresenceControl();
  }
  function renderSettings(root){
- root.replaceChildren();
+ root.replaceChildren();const scope=currentScope(),league=s.leagueId,state=uiState('settings'),categories=[['appearance','Appearance'],['themes','Themes'],['preferences','Preferences'],['privacy','Privacy']];
+ const nav=el('nav','account-section-tabs'),pane=el('div','account-section-content');nav.setAttribute('aria-label','Account sections');root.append(heading('Account'),nav,pane);
+ const current=()=>scope===currentScope()&&league===s.leagueId;
+ function select(tab){
+  if(!current())return;state.accountTab=tab;
+  for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.accountTab===tab));
+  pane.replaceChildren();const view=el('div','account-section-view');pane.append(view);
+  if(tab==='appearance'){
+   if(!discoveryAllowed()||!league){childrenEmpty(view,'Appearance unavailable','Open your own league account to manage cosmetics.');return;}
+   if(!window.LaminaAccountWardrobe){childrenEmpty(view,'Appearance unavailable','Refresh Lamina to load the wardrobe.');return;}
+   window.LaminaAccountWardrobe.render(view,{load:async()=>{const [prefs,group]=await Promise.all([fetchPreferences(league),preferenceService.loadOwnProfile(league)]);return {prefs,profile:group?.profiles?.find(p=>p.own)};},
+    save:patch=>victorWait(persistPreference(patch,league),'Appearance save could not be confirmed. Try again.'),isCurrent:()=>current()&&discoveryAllowed(),
+    onVerified:prefs=>{if(!current())return;if(prefs.theme&&prefs.theme!==s.theme)setTheme(prefs.theme,false);renderedViews.clear();readCache.clear();},
+    spirit:spiritUI,victor:victorUI,legacyBanner:lakeCovenantBanner,initialTab:state.wardrobeTab,onTab:id=>{state.wardrobeTab=id;},onThemes:()=>select('themes')});
+  }else if(tab==='themes')renderAccountThemes(view,{scope,league});
+  else if(tab==='preferences')renderAccountPreferences(view);
+  else renderAccountPrivacy(view,root);
+ }
+ for(const [key,label] of categories){const b=btn(label,()=>select(key),'section-tab');b.dataset.accountTab=key;nav.append(b);}
+ select(categories.some(([k])=>k===state.accountTab)?state.accountTab:'appearance');
+}
+function renderAccountPreferences(root){
  const shell=el('div','account-layout'),identity=card('Your account'),sprite=card('Pokémon sprites','Choose the sprite style used throughout Lamina.');
  identity.panel.append(smallLine('League',s.leagueName),smallLine('Franchise',activeAssignment()?.franchiseName||'Unassigned'),smallLine('Membership',s.userPreview?'Coach preview':activeMembership()?.role||'Member'),link('Account & sign out','/auth-pilot.html'));
  const choices=el('div','sprite-choice-grid');
@@ -2245,16 +2266,35 @@ function renderMvpOverview(root,data,{settings=false}={}){
  function paintMotion(){const home=window.SBL.pokemon.getSpriteStyle()==='3d',enabled=window.SBL.pokemon.getAnimatedSprites();motionToggle.textContent=home?(enabled?'On':'Off'):'Off';motionToggle.setAttribute('aria-checked',String(home&&enabled));motionToggle.disabled=!home||motionSaving;motionHint.textContent=home?'Animate rosters, profile portraits and leaderboard winners; preview Free Agency sprites on hover or tap. Reduced motion and data saver take priority.':'Animated sprites are available in HOME mode. Your HOME preference is preserved.';}
  paintMotion();motionRow.append(motionCopy,motionToggle);
  sprite.panel.append(choices,motionRow);shell.append(identity.panel,sprite.panel);root.append(shell);
- renderActivitySharing(root);
- renderPaletteLibrary(root);
- if(!s.userPreview&&spiritPreferenceScope===currentScope()&&(verifiedSpirit?.unlocked||verifiedSpirit?.titles?.length))renderSpiritAppearance(root);
- if(victorAllowed())renderVictorAppearance(root);
- const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());try{const prefix=notesKey()+'|';for(const k of Object.keys(localStorage))if(k.startsWith(prefix))store.remove(k);}catch{}void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(root);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
 }
-function renderPaletteLibrary(root){
+function renderAccountPrivacy(root,accountRoot){
+ renderActivitySharing(root);
+ const privacy=card('Personal data');privacy.panel.append(smallLine('Watched Pokémon',String(watched().length)),btn('Clear watchlist and local note cache',()=>{if(!confirm('Clear watchlist and local note cache? D1 notes are unchanged.'))return;store.remove(watchKey());try{const prefix=notesKey()+'|';for(const k of Object.keys(localStorage))if(k.startsWith(prefix))store.remove(k);}catch{}void persistPreference({watchlist:[]}).catch(()=>{});renderedViews.clear();renderSettings(accountRoot);note('Local cache cleared. D1 notes are unchanged.');}));root.append(privacy.panel);
+}
+function renderAccountThemes(root,{scope,league}){
+ const feedback=el('p','account-theme-status');feedback.setAttribute('role','status');root.append(feedback);
+ const selection=el('div','account-theme-selection');root.append(selection);let busy=false;
+ const valid=()=>scope===currentScope()&&league===s.leagueId;
+ async function choose(patch){
+  if(busy||!valid()||!root.isConnected)return;busy=true;feedback.textContent='Saving theme…';for(const b of selection.querySelectorAll('button,input'))b.disabled=true;
+  try{await victorWait(persistPreference(patch,league),'Theme save could not be confirmed.');const p=await victorWait(fetchPreferences(league));if(!valid()||!p)throw Error('Theme could not be verified');setTheme(p.theme||'snowfall',false);const recent=[s.theme,...accountList('recent').filter(x=>x!==s.theme)].slice(0,12);saveAccountList('recent',recent);void persistPreference({themeRecent:recent},league).catch(()=>{});renderedViews.clear();feedback.textContent='Theme equipped.';}
+  catch(e){if(valid())feedback.textContent=safeMsg(e);}
+  finally{busy=false;if(valid()&&root.isConnected){render();}}
+ }
+ function render(){
+  selection.replaceChildren();if(verifiedSpirit?.themeChoiceRequired&&spiritPreferenceScope===scope&&!s.userPreview){
+   const p=card('Choose your Covenant theme','Preview the three editions before making your permanent choice.'),choices=el('div','spirit-theme-choices');
+   for(const t of spiritUI.PALETTES){const tile=el('article','spirit-theme-choice');tile.append(spiritUI.themeSample(t),el('strong','',t.name),el('p','small muted',t.description),btn('Preview',()=>spiritUI.previewTheme(t,{onChoose:id=>void choose({spiritThemeChoice:id})}),'small-button'));choices.append(tile);}p.panel.append(choices);selection.append(p.panel);
+  }
+  renderPaletteLibrary(selection,{account:true,onSelect:id=>void choose({theme:id})});
+ }
+ render();
+ if(discoveryAllowed()&&league)void fetchPreferences(league).then(()=>{if(valid()&&root.isConnected&&!busy)render();}).catch(()=>{});
+}
+function renderPaletteLibrary(root,{account=false,onSelect=id=>setTheme(id)}={}){
  const themes=themeList().slice();
  const p=card('Colour themes','Choose your colours and earned editions. The workspace layout stays the same.');
- const group=el('div','theme-groups'),grid=el('div','theme-swatch-grid'),state=uiState('my-team');
+ const group=el('div','theme-groups'),grid=el('div','theme-swatch-grid'),state=uiState(account?'settings':'my-team'),search=el('input','account-cosmetic-search');search.type='search';search.placeholder='Search themes';search.setAttribute('aria-label','Search themes');if(account)search.value=state.themeSearch||'';
  const category=t=>{const id=t.id,g=String(t.group||'').toLowerCase();if(restrictedTheme(id))return 'Earned';
    if(['pikachu','charizard','blastoise','venusaur','gengar','umbreon','lucario'].includes(id)||g==='pokemon')return 'Pokémon';
    if(['cyberpunk-neon','synthwave','vaporwave','glitch','crt'].includes(id)||['cyber','crazy'].includes(g))return 'Experimental';
@@ -2264,22 +2304,23 @@ function renderPaletteLibrary(root){
    if(['emerald','forest','jade','mint','teal','aqua','matcha'].includes(id)||g==='green')return 'Nature';
    if(['cyan','arctic','deepsea','sky','azure','cobalt','navy','ocean','sapphire','steelblue'].includes(id)||['cyan','blue'].includes(g))return 'Cool';
    if(['pretty','purple','pink'].includes(g)||['sakura','rosepaper','fuchsia','lavender','violet','dusk','indigo'].includes(id))return 'Expressive';return 'Neutral';};
- const groups=['Essentials','All','Favorites','Recent',...new Set(themes.map(category))];let selected=groups.includes(state.themeGroup)?state.themeGroup:'Essentials';
+ const groups=['Essentials','All','Favorites','Recent',...new Set(themes.map(category))];let selected=groups.includes(state.themeGroup)?state.themeGroup:account&&groups.includes('Earned')?'Earned':'Essentials';
  const paint=()=>{
    state.themeGroup=selected;for(const b of group.children)b.setAttribute('aria-pressed',String(b.dataset.group===selected));grid.replaceChildren();
    const fav=accountList('favorites'),recent=accountList('recent');
    const filtered=selected==='Recent'?recent.map(id=>themes.find(t=>t.id===id)).filter(Boolean):themes.filter(t=>selected==='All'||selected==='Favorites'&&fav.includes(t.id)||selected==='Essentials'&&['amber','slate','ivory','emerald','cobalt','violet','paper','snowfall'].includes(t.id)||category(t)===selected);
-   for(const t of filtered){
-     const wrap=el('div','theme-swatch-card'),b=btn('',()=>setTheme(t.id),'theme-swatch'),preview=el('span','palette-preview'),nav=el('span','palette-nav'),mock=el('span','palette-body'),a=el('span'),c=el('span');
+   const visible=filtered.filter(t=>!search.value||t.name.toLowerCase().includes(search.value.trim().toLowerCase()));
+   for(const t of visible){
+     const wrap=el('div','theme-swatch-card'),b=btn('',()=>onSelect(t.id),'theme-swatch'),preview=el('span','palette-preview'),nav=el('span','palette-nav'),mock=el('span','palette-body'),a=el('span'),c=el('span');
      const color=(node,key,value)=>{if(/^#[0-9a-f]{6}$/i.test(value||''))node.style.setProperty(key,value);};
      if(isVictorTheme(t.id)&&victorUI?.PATHS.includes(t.edition))preview.dataset.victorSwatch=t.edition;color(preview,'background-color',t.bg);color(preview,'border-color',t.border);color(nav,'background-color',t.accent);color(a,'background-color',t.panel);color(c,'background-color',t.panelAlt);mock.append(a,c);preview.append(nav,mock);
      b.dataset.paletteId=t.id;b.setAttribute('aria-pressed',String(s.theme===t.id));b.setAttribute('aria-label','Use '+t.name+' theme');b.append(preview,el('span','palette-name',t.name));
      const star=btn(fav.includes(t.id)?'★':'☆',()=>{const current=accountList('favorites');const next=current.includes(t.id)?current.filter(id=>id!==t.id):[...current,t.id];const on=next.includes(t.id);saveAccountList('favorites',next);void persistPreference({themeFavorites:next}).catch(()=>{});if(selected==='Favorites')paint();else{star.textContent=on?'★':'☆';star.setAttribute('aria-pressed',String(on));}},'theme-favorite');
      star.setAttribute('aria-label','Favorite '+t.name);star.setAttribute('aria-pressed',String(fav.includes(t.id)));wrap.append(b,star);grid.append(wrap);
-   }if(!filtered.length)childrenEmpty(grid,'No themes in this group','');
+   }if(!visible.length)childrenEmpty(grid,'No matching themes','');
  };
  for(const name of groups){const b=btn(name,()=>{selected=name;paint();},'theme-group');b.dataset.group=name;group.append(b);}
- p.panel.append(group,grid);root.append(p.panel);paint();
+ search.addEventListener('input',()=>{if(account)state.themeSearch=search.value;if(search.value.trim())selected='All';paint();});p.panel.append(search,group,grid);root.append(p.panel);paint();
 }
 async function submitClaimDecision(requestId,decision,control,kind='claim'){
  if(!requestId||!['approve','reject'].includes(decision))return;

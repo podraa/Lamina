@@ -107,7 +107,8 @@ const server=createServer(async(req,res)=>{
    const script=`<script>
    (()=>{let stage=0;const timer=setInterval(()=>{try{
     const root=document.querySelector('#viewRoot'),P=window.SBL?.pokemon,toggle=root?.querySelector('button[aria-label="Animated sprites"]');
-    if(stage===0&&toggle&&P){if(!root.querySelector('.sprite-choice-grid')?.contains(toggle)&&!toggle.closest('.account-layout'))throw Error('Toggle is outside account settings');if(toggle.getAttribute('aria-checked')!=='true')throw Error('Animation not on by default');toggle.click();stage++;}
+    if(stage===0&&!toggle&&root?.dataset.view==='settings'&&root.querySelector('[data-account-tab="preferences"]')){root.querySelector('[data-account-tab="preferences"]').click();}
+    else if(stage===0&&toggle&&P){if(!root.querySelector('.sprite-choice-grid')?.contains(toggle)&&!toggle.closest('.account-layout'))throw Error('Toggle is outside account settings');if(toggle.getAttribute('aria-checked')!=='true')throw Error('Animation not on by default');toggle.click();stage++;}
     else if(stage===1&&toggle&&!toggle.disabled){if(toggle.getAttribute('aria-checked')!=='false'||P.getAnimatedSprites())throw Error('Animation preference did not disable');
       if(P.animationCandidate('Pikachu')!==null)throw Error('Disabled animation still resolves');
       toggle.click();stage++;
@@ -210,6 +211,8 @@ const server=createServer(async(req,res)=>{
      const menu=document.getElementById('mobileWorkspaceMenu'),text=menu.textContent;
      if(!text.includes('Account')||!text.includes('League overview')||text.includes('Admin Hub')||text.includes('League Admin'))throw Error('Menu missing public actions or exposes privileged tools');
      const account=[...menu.querySelectorAll('.mobile-menu-item')].find(b=>b.querySelector('strong')?.textContent==='Account');account.click();stage++;
+    }else if(stage===2&&root.dataset.view==='settings'&&!root.querySelector('.account-sprite-switch')&&root.querySelector('[data-account-tab="preferences"]')){
+     root.querySelector('[data-account-tab="preferences"]').click();
     }else if(stage===2&&root.dataset.view==='settings'&&root.querySelector('.account-sprite-switch')){
      const buttons=[...root.querySelectorAll('.small-button')].filter(b=>b.getBoundingClientRect().height>0);
      if(buttons.some(b=>b.getBoundingClientRect().height<43))throw Error('Account action too small');
