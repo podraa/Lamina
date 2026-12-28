@@ -3,7 +3,7 @@
 import {ROUTES,validParty,createRun,transition} from './victors-sorrow-engine.js';
 import {createSanctuaryRun,sanctuaryTransition} from './victors-sorrow-sanctuary.js';
 import {createFractalRun,createFusionRun,convergenceTransition} from './victors-sorrow-convergence.js';
-import '../js/services/lamina-victor-rewards.js';
+import '../js/services/lamina-victor-rewards.js?v=abstract-1';
 const {PATHS,REWARDS,workspaceRewardPalette,paintRewardCrest,paintRewardBanner}=globalThis.LaminaVictorRewards;
 export {PATHS,REWARDS,workspaceRewardPalette,paintRewardCrest,paintRewardBanner};
 export const LEDGER_KEY='lamina.victors-sorrow.preview-clears.v1';

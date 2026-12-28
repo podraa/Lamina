@@ -54,27 +54,28 @@ function emblem(ctx,key,cx,cy,r){
  ctx.restore();
 }
 function paintRewardCrest(canvas,key){const ctx=canvas.getContext('2d');if(!ctx||!REWARDS[key])return;ctx.clearRect(0,0,canvas.width,canvas.height);emblem(ctx,key,canvas.width/2,canvas.height/2,Math.min(canvas.width,canvas.height)*.46);}
+// Approved original abstract artwork: four equal horizontal strips, in reward order.
+const BANNER_ART='/images/victor/banner-atlas-v1.webp';
+const BANNER_ROWS=Object.freeze({truth:0,ideals:1,corruption:2,mastery:3});
+let bannerAtlas=null;
 function paintRewardBanner(canvas,key){
- const ctx=canvas.getContext('2d');if(!ctx||!REWARDS[key])return;const w=canvas.width,h=canvas.height,{palette:[bg,panel,ink,accent]}=REWARDS[key];
- const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,bg);g.addColorStop(.5,panel);g.addColorStop(1,bg);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
- const glow=ctx.createRadialGradient(w/2,h*.52,8,w/2,h*.52,w*.45);glow.addColorStop(0,accent+'46');glow.addColorStop(1,bg+'00');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
- if(key==='truth'){
-  for(let side of [-1,1])for(let j=0;j<6;j++){const x=w/2+side*(130+j*44);path(ctx,[[x,h*.08],[x+side*46,h*.37],[x+side*31,h*.96],[x-side*14,h*.78]],j%2?accent+'12':ink+'0d',accent+'45',1);line(ctx,[[x+side*5,h*.12],[x+side*24,h*.48],[x-side*10,h*.91]],ink+'45',1);}
-  for(let i=0;i<4;i++){line(ctx,[[0,h*.61+i*13],[w*.5,h*.54+i*6],[w,h*.61+i*13]],accent+(i===0?'b0':'42'),i===0?2.5:1);}for(const side of [-1,1])path(ctx,[[w/2+side*132,h*.84],[w/2+side*223,h*.25],[w/2+side*200,h*.76],[w/2+side*315,h*.1]],accent+'36',accent+'70',1);
- }else if(key==='ideals'){
-  for(let j=0;j<7;j++){const y=h*.25+j*19;line(ctx,[[-25,y],[w*.16,y-22],[w*.23,y+15],[w*.34,y-37],[w*.43,y-12],[w*.55,y-44],[w*.63,y-5],[w*.76,y-42],[w+25,y-20]],accent+(j%3===0?'a0':'35'),j%3===0?2.5:1);}
-  for(let j=0;j<7;j++){const x=w*.1+j*w*.13;line(ctx,[[x,h*.94],[x+110,h*.18]],accent+'29',1);}
- }else if(key==='corruption'){
-  for(let j=0;j<18;j++){const side=j%2?-1:1,x=w/2+side*(142+(j*61)%310),y=20+(j*47)%(h-28),len=18+(j*13)%42;path(ctx,[[x,y-len],[x+side*len,y],[x-side*8,y+len]],j%3===0?accent+'7e':accent+'25',accent+'46',1);}
-  for(let j=0;j<5;j++){const side=j%2?1:-1;line(ctx,[[w/2+side*120,0],[w/2+side*(175+j*30),h*.42],[w/2+side*(160+j*42),h*.8],[w/2+side*(240+j*35),h]],frost+'39',1.2);}
- }else{
-  [crimson,voltage,frost].forEach((c,j)=>{for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(0,h*(.18+j*.27)+i*7);ctx.bezierCurveTo(w*.32,h*(.18+j*.27),w*.42,h*.54,w*.5,h*.5);ctx.bezierCurveTo(w*.65,h*.56,w*.76,h*(.82-j*.27),w,h*(.82-j*.27)+i*8);ctx.strokeStyle=c+'72';ctx.lineWidth=i===0?3:1;ctx.stroke();}});
- }
- // Fine, restrained engraving and an original central emblem.
- for(let i=0;i<110;i++){const x=(i*73+17)%w,y=(i*43+11)%h;ctx.fillStyle=accent+(i%7===0?'70':'21');ctx.fillRect(x,y,i%7===0?2:1,i%7===0?2:1);}
- circle(ctx,w/2,h/2,h*.42,accent+'58',1);circle(ctx,w/2,h/2,h*.44,accent+'25',1);
- emblem(ctx,key,w/2,h/2,h*.38);
- ctx.strokeStyle=accent+'75';ctx.lineWidth=1;ctx.strokeRect(8.5,8.5,w-17,h-17);ctx.strokeStyle=accent+'30';ctx.strokeRect(13.5,13.5,w-27,h-27);
+ const ctx=canvas.getContext('2d'),row=BANNER_ROWS[key];
+ if(!ctx||!Object.hasOwn(BANNER_ROWS,key))return;
+ const w=canvas.width,h=canvas.height,palette=REWARDS[key].palette;
+ // A quiet fallback is visible immediately, even if the artwork cannot load.
+ const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,palette[0]);g.addColorStop(1,palette[1]);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+ if(typeof global.Image!=='function')return;
+ const draw=()=>{
+  const iw=bannerAtlas.naturalWidth,ih=bannerAtlas.naturalHeight;
+  if(!iw||!ih)return;
+  const strip=ih/4,sy=Math.ceil(row*strip)+2,sh=Math.floor((row+1)*strip)-sy-2;
+  // Cover the canvas with the selected strip; never stretch or leak adjacent artwork.
+  const sw=Math.min(iw,sh*w/h),sourceHeight=Math.min(sh,iw*h/w);
+  ctx.drawImage(bannerAtlas,(iw-sw)/2,sy+(sh-sourceHeight)/2,sw,sourceHeight,0,0,w,h);
+ };
+ if(!bannerAtlas){bannerAtlas=new global.Image();bannerAtlas.decoding='async';bannerAtlas.addEventListener('load',draw,{once:true});bannerAtlas.src=BANNER_ART;}
+ else if(bannerAtlas.complete&&bannerAtlas.naturalWidth)draw();
+ else bannerAtlas.addEventListener('load',draw,{once:true});
 }
 
 const KEYS=Object.freeze([...PATHS,'mastery']);
