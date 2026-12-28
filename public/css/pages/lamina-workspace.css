@@ -565,3 +565,58 @@ body[data-theme="palette"] .site-header{background:color-mix(in srgb,var(--surfa
 
 /* Account-owned Victor collection. */
 .victor-cosmetic-crest{width:29px;height:29px;flex:0 0 29px;display:inline-block;vertical-align:middle;object-fit:contain}.victor-cosmetic-crest-large{width:55px;height:55px;flex:0 0 55px;object-fit:contain}.victor-cosmetic-banner{width:100%;height:auto;display:block;object-fit:cover}.coach-banner-art.coach-banner-victor{padding:0;overflow:hidden;background:#252b33}.coach-banner-art.coach-banner-victor::before,.coach-banner-art.coach-banner-victor::after{display:none}.coach-banner-victor .victor-cosmetic-banner{width:100%;height:100%;min-height:100%;object-fit:cover}.victor-permanent-wardrobe{display:grid;gap:12px;min-width:0}.victor-permanent-sets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.victor-permanent-set{display:grid;gap:8px;min-width:0;padding:10px;background:var(--surface-2);border:1px solid var(--line);border-radius:9px}.victor-permanent-set .victor-cosmetic-banner{border-radius:6px}.victor-permanent-set button{justify-self:start}.victor-permanent-selects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.victor-permanent-selects select{min-width:0;width:100%}.social-seal .victor-cosmetic-crest{width:31px;height:31px}.profile-pin .victor-cosmetic-crest-large{width:44px;height:44px}@media(max-width:600px){.victor-permanent-sets,.victor-permanent-selects{grid-template-columns:1fr}.victor-cosmetic-crest{width:25px;height:25px;flex-basis:25px}}
+
+/* Account wardrobe: compact navigation, actual profile preview, one-click owned cosmetics. */
+.account-section-tabs,.account-wardrobe-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.account-section-tabs{padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.account-section-tabs>.section-tab{flex:1;min-width:0;text-align:center;padding:9px 12px;white-space:nowrap}
+.account-section-tabs .section-tab[aria-pressed=true],.account-wardrobe-tabs .section-tab[aria-pressed=true]{background:var(--surface-2);color:var(--accent);border-color:var(--accent)}
+.account-section-view{display:grid;gap:12px;min-width:0}
+.account-wardrobe{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,1.8fr);gap:16px;align-items:start;min-width:0}
+.account-wardrobe-preview{position:sticky;top:96px;min-width:0}
+.account-wardrobe-preview h3{margin:0 0 9px;font-size:15px}
+.account-wardrobe-preview .coach-profile-hero{margin-bottom:9px;min-width:0}
+.account-wardrobe-preview .coach-profile-identity{padding:12px}
+.account-wardrobe-preview .coach-profile-identity h2{font-size:19px;overflow-wrap:anywhere}
+.account-theme-link{width:100%}
+.account-wardrobe-content{min-width:0;padding:14px}
+.account-wardrobe-tabs{flex-wrap:wrap;margin-bottom:5px}
+.account-wardrobe-tabs>.section-tab{padding:7px 10px}
+.account-wardrobe-status,.account-theme-status{font-size:13px;color:var(--muted);margin:5px 0;min-height:0}
+.account-wardrobe-status:empty,.account-theme-status:empty{display:none}
+.account-wardrobe-body{display:grid;gap:14px;min-width:0}
+.account-wardrobe-body>p{margin:0}
+.account-cosmetic-group{display:grid;gap:8px;min-width:0}
+.account-cosmetic-group h4{font-size:13px;margin:0;color:var(--muted)}
+.account-cosmetic-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px;min-width:0}
+.account-cosmetic-option{display:grid;align-content:start;gap:8px;text-align:left;min-width:0;width:100%;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);cursor:pointer;overflow:hidden}
+.account-cosmetic-option:hover:not(:disabled){background:var(--surface-2);border-color:var(--accent)}
+.account-cosmetic-option.is-equipped{border:2px solid var(--accent);padding:7px;background:var(--surface-2)}
+.account-cosmetic-option.is-equipped:disabled{opacity:1;cursor:default}
+.account-cosmetic-option .coach-banner-art{height:68px;border-radius:5px;margin:0;min-width:0;width:100%}
+.account-cosmetic-option .coach-banner-art.coach-banner-victor canvas{height:100%;width:100%;object-fit:cover}
+.account-cosmetic-option>.victor-cosmetic-banner{height:auto;aspect-ratio:3.5;object-fit:cover;border-radius:5px}
+.account-cosmetic-option .coach-banner-title{font-size:11px}
+.account-cosmetic-option .champion-banner-trophies{max-width:35%}
+.account-cosmetic-option>.victor-cosmetic-crest-large,.account-cosmetic-option>.spirit-crest,.account-crest-empty{justify-self:center;align-self:center;min-height:53px}
+.account-crest-empty{display:grid;place-items:center;font-size:24px;color:var(--muted)}
+.account-cosmetic-caption{display:grid;gap:4px;min-width:0}
+.account-cosmetic-caption strong{font-size:13px;line-height:1.25;overflow-wrap:anywhere}
+.account-cosmetic-caption small{font-size:11px;line-height:1.2}
+.account-equipped{font-size:11px;font-weight:650;color:var(--accent)}
+.account-cosmetic-search{width:100%;min-width:0;max-width:440px;margin-bottom:5px}
+.account-profile-form{display:grid;gap:12px;min-width:0}
+.account-profile-form>.primary-action{justify-self:start}
+.account-appearance-toggle{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:10px}
+.account-theme-selection{display:grid;gap:16px}
+@media(max-width:780px){
+ .account-section-tabs{gap:3px;padding:4px}.account-section-tabs>.section-tab{font-size:12px;padding:8px 4px}
+ .account-wardrobe{grid-template-columns:1fr;gap:10px}.account-wardrobe-preview{position:static}
+ .account-wardrobe-preview .coach-profile-hero .coach-banner-art{height:90px}
+ .account-wardrobe-preview .coach-profile-hero .coach-profile-numbers{display:none}
+ .account-wardrobe-preview .coach-profile-identity{padding:10px}
+ .account-wardrobe-content{padding:11px}.account-wardrobe-tabs{gap:4px}.account-wardrobe-tabs>.section-tab{padding:7px 8px;font-size:12px}
+ .account-cosmetic-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
+@media(max-width:350px){.account-section-tabs>.section-tab{font-size:11px}.account-cosmetic-option .coach-banner-art{height:56px}}
+.account-cosmetic-results{display:grid;gap:14px;min-width:0}
