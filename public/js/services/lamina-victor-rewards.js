@@ -2,24 +2,23 @@
 (function(global){
 const PATHS=['truth','ideals','corruption'];
 const REWARDS=Object.freeze({
- truth:{name:'The Unbroken Reflection',crest:'Prism of Truth',banner:'A Clear Dawn',theme:'Whitefire',title:'Witness of Truth',relic:'The First Reflection',palette:['#f7f8fa','#e7ebef','#292d35','#ad2034'],description:'Ceremonial white enamel, silver engraving and crimson inlays.'},
- ideals:{name:'The Living Promise',crest:'Compass of Ideals',banner:'Beyond the Horizon',theme:'Black Voltage',title:'Bearer of Ideals',relic:'The Living Promise',palette:['#0c0d0e','#1c1e21','#f7f8f9','#f4f43b'],description:'Deep graphite, carbon-ceramic panels and precise electric-yellow detailing.'},
- corruption:{name:'The Fractured Crown',crest:'Crown of the Hollow',banner:'Embers of the Hollow',theme:'Glacial Alloy',title:'Keeper of the Fracture',relic:'The Fractured Seal',palette:['#343b42','#56616b','#f7f9fb','#eff4f6'],description:'Brushed gunmetal, etched frost-white facets and polished metallic edges.'},
+ truth:{name:'The Unbroken Reflection',crest:'Prism of Truth',banner:'A Clear Dawn',theme:'Whitefire',title:'Witness of Truth',relic:'The First Reflection',palette:['#f7f4f2','#fdfbf9','#30292b','#a11f37'],description:'Pearlescent porcelain, flowing crimson silk and polished silver.'},
+ ideals:{name:'The Living Promise',crest:'Compass of Ideals',banner:'Beyond the Horizon',theme:'Black Voltage',title:'Bearer of Ideals',relic:'The Living Promise',palette:['#090d15','#111a28','#edf4ff','#8ebfff'],description:'Black sapphire glass, deep midnight surfaces and restrained blue illumination.'},
+ corruption:{name:'The Fractured Crown',crest:'Crown of the Hollow',banner:'Embers of the Hollow',theme:'Glacial Alloy',title:'Keeper of the Fracture',relic:'The Fractured Seal',palette:['#34383d','#45494e','#f7f8fa','#e5ebf0'],description:'Satin pewter, polished platinum and soft crystalline white.'},
  mastery:{name:'The Whole Reflection',crest:'Triune Relic',banner:'Where the Paths Meet',theme:null,title:'Victor Unbound',relic:'The Victor’s Sorrow',palette:['#20262c','#333b44','#f3f5f7','#d7dee3'],description:'The three paths joined in one keepsake. An exclusive crest, banner and title for collecting every path.'}
 });
 // Full workspace palette adapter, kept in the same manifest as the artwork.
 // The caller must authorize the preview; these are never entitlement grants.
 function workspaceRewardPalette(key){
  const reward=REWARDS[key];if(!reward?.theme||!PATHS.includes(key))return null;
- // Black Voltage's workspace finish is independent of its existing crest/banner art.
- const [bg,panel,text,accent]=key==='ideals'?['#090a0c','#191b1f','#f4f5f7','#f4ff00']:reward.palette,extra={
-  truth:{panelAlt:'#dce2e8',border:'#b8c1ca',textDim:'#525b65',accentText:'#ffffff',accent2:'#c72743'},
-  ideals:{panelAlt:'#24262b',border:'#393c43',textDim:'#b8bdc5',accentText:'#101114',accent2:'#faff84'},
-  corruption:{panelAlt:'#606c77',border:'#8d99a3',textDim:'#e2e8eb',accentText:'#343b42',accent2:'#cdd6de'}
+ const [bg,panel,text,accent]=reward.palette,extra={
+  truth:{panelAlt:'#eee5e5',border:'#cbbfc1',textDim:'#66565b',accentText:'#ffffff',accent2:'#b72549'},
+  ideals:{panelAlt:'#1b273a',border:'#374760',textDim:'#b5c5dd',accentText:'#101b31',accent2:'#74a6f4'},
+  corruption:{panelAlt:'#51565c',border:'#777e85',textDim:'#d7dce1',accentText:'#292e33',accent2:'#c7d1db'}
  }[key];
  return {id:'victor-preview-'+key,name:reward.theme,group:'Site admin preview',edition:key,description:reward.description,bg,panel,text,accent,...extra};
 }
-const crimson='#e24756',voltage='#f4f43b',frost='#e1e8ed';
+const crimson='#e24756',voltage='#8ebfff',frost='#e1e8ed';
 function path(ctx,points,fill,stroke,width=1){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.lineWidth=width;ctx.strokeStyle=stroke;ctx.stroke();}}
 function line(ctx,points,color,width=1){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
 function circle(ctx,x,y,r,color,w=1){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();}
@@ -35,10 +34,10 @@ function emblem(ctx,key,cx,cy,r){
   for(const side of [-1,1])line(ctx,[[side*36,-24],[side*42,0],[side*36,24]],accent,2);
  }else if(key==='ideals'){
   path(ctx,[[0,-66],[51,-43],[60,12],[34,47],[0,66],[-34,47],[-60,12],[-51,-43]],grad,accent,3);
-  circle(ctx,0,0,39,'#b9b927',1.5);circle(ctx,0,0,32,'#555a38',1);
-  path(ctx,[[0,-49],[11,-10],[43,1],[13,10],[0,49],[-13,10],[-43,1],[-11,-10]],'#f4f43b',accent,2);
-  path(ctx,[[0,-49],[11,-10],[0,0]],'#ffffab');path(ctx,[[0,0],[13,10],[0,49]],'#b7b926');
-  for(const side of [-1,1]){line(ctx,[[side*15,33],[side*36,18],[side*52,-9]],accent,3);line(ctx,[[side*15,43],[side*42,29]],'#ffff89',2);}
+  circle(ctx,0,0,39,'#578bd9',1.5);circle(ctx,0,0,32,'#304666',1);
+  path(ctx,[[0,-49],[11,-10],[43,1],[13,10],[0,49],[-13,10],[-43,1],[-11,-10]],'#8ebfff',accent,2);
+  path(ctx,[[0,-49],[11,-10],[0,0]],'#d0e5ff');path(ctx,[[0,0],[13,10],[0,49]],'#4179c1');
+  for(const side of [-1,1]){line(ctx,[[side*15,33],[side*36,18],[side*52,-9]],accent,3);line(ctx,[[side*15,43],[side*42,29]],'#b3d5ff',2);}
  }else if(key==='corruption'){
   path(ctx,[[0,-65],[38,-52],[58,-13],[47,38],[0,66],[-43,39],[-59,-9],[-39,-51]],grad,accent,2.5);
   for(let i=0;i<6;i++){const a=i*Math.PI/3-.65,b=a+.70;ctx.beginPath();ctx.arc(0,0,43,a,b);ctx.lineWidth=5;ctx.strokeStyle=i%2?'#a1adb7':'#eff4f6';ctx.stroke();}
@@ -54,27 +53,28 @@ function emblem(ctx,key,cx,cy,r){
  ctx.restore();
 }
 function paintRewardCrest(canvas,key){const ctx=canvas.getContext('2d');if(!ctx||!REWARDS[key])return;ctx.clearRect(0,0,canvas.width,canvas.height);emblem(ctx,key,canvas.width/2,canvas.height/2,Math.min(canvas.width,canvas.height)*.46);}
+// Approved original abstract artwork: four equal horizontal strips, in reward order.
+const BANNER_ART='/images/victor/banner-atlas-v1.webp';
+const BANNER_ROWS=Object.freeze({truth:0,ideals:1,corruption:2,mastery:3});
+let bannerAtlas=null;
 function paintRewardBanner(canvas,key){
- const ctx=canvas.getContext('2d');if(!ctx||!REWARDS[key])return;const w=canvas.width,h=canvas.height,{palette:[bg,panel,ink,accent]}=REWARDS[key];
- const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,bg);g.addColorStop(.5,panel);g.addColorStop(1,bg);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
- const glow=ctx.createRadialGradient(w/2,h*.52,8,w/2,h*.52,w*.45);glow.addColorStop(0,accent+'46');glow.addColorStop(1,bg+'00');ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
- if(key==='truth'){
-  for(let side of [-1,1])for(let j=0;j<6;j++){const x=w/2+side*(130+j*44);path(ctx,[[x,h*.08],[x+side*46,h*.37],[x+side*31,h*.96],[x-side*14,h*.78]],j%2?accent+'12':ink+'0d',accent+'45',1);line(ctx,[[x+side*5,h*.12],[x+side*24,h*.48],[x-side*10,h*.91]],ink+'45',1);}
-  for(let i=0;i<4;i++){line(ctx,[[0,h*.61+i*13],[w*.5,h*.54+i*6],[w,h*.61+i*13]],accent+(i===0?'b0':'42'),i===0?2.5:1);}for(const side of [-1,1])path(ctx,[[w/2+side*132,h*.84],[w/2+side*223,h*.25],[w/2+side*200,h*.76],[w/2+side*315,h*.1]],accent+'36',accent+'70',1);
- }else if(key==='ideals'){
-  for(let j=0;j<7;j++){const y=h*.25+j*19;line(ctx,[[-25,y],[w*.16,y-22],[w*.23,y+15],[w*.34,y-37],[w*.43,y-12],[w*.55,y-44],[w*.63,y-5],[w*.76,y-42],[w+25,y-20]],accent+(j%3===0?'a0':'35'),j%3===0?2.5:1);}
-  for(let j=0;j<7;j++){const x=w*.1+j*w*.13;line(ctx,[[x,h*.94],[x+110,h*.18]],accent+'29',1);}
- }else if(key==='corruption'){
-  for(let j=0;j<18;j++){const side=j%2?-1:1,x=w/2+side*(142+(j*61)%310),y=20+(j*47)%(h-28),len=18+(j*13)%42;path(ctx,[[x,y-len],[x+side*len,y],[x-side*8,y+len]],j%3===0?accent+'7e':accent+'25',accent+'46',1);}
-  for(let j=0;j<5;j++){const side=j%2?1:-1;line(ctx,[[w/2+side*120,0],[w/2+side*(175+j*30),h*.42],[w/2+side*(160+j*42),h*.8],[w/2+side*(240+j*35),h]],frost+'39',1.2);}
- }else{
-  [crimson,voltage,frost].forEach((c,j)=>{for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(0,h*(.18+j*.27)+i*7);ctx.bezierCurveTo(w*.32,h*(.18+j*.27),w*.42,h*.54,w*.5,h*.5);ctx.bezierCurveTo(w*.65,h*.56,w*.76,h*(.82-j*.27),w,h*(.82-j*.27)+i*8);ctx.strokeStyle=c+'72';ctx.lineWidth=i===0?3:1;ctx.stroke();}});
- }
- // Fine, restrained engraving and an original central emblem.
- for(let i=0;i<110;i++){const x=(i*73+17)%w,y=(i*43+11)%h;ctx.fillStyle=accent+(i%7===0?'70':'21');ctx.fillRect(x,y,i%7===0?2:1,i%7===0?2:1);}
- circle(ctx,w/2,h/2,h*.42,accent+'58',1);circle(ctx,w/2,h/2,h*.44,accent+'25',1);
- emblem(ctx,key,w/2,h/2,h*.38);
- ctx.strokeStyle=accent+'75';ctx.lineWidth=1;ctx.strokeRect(8.5,8.5,w-17,h-17);ctx.strokeStyle=accent+'30';ctx.strokeRect(13.5,13.5,w-27,h-27);
+ const ctx=canvas.getContext('2d'),row=BANNER_ROWS[key];
+ if(!ctx||!Object.hasOwn(BANNER_ROWS,key))return;
+ const w=canvas.width,h=canvas.height,palette=REWARDS[key].palette;
+ // A quiet fallback is visible immediately, even if the artwork cannot load.
+ const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,palette[0]);g.addColorStop(1,palette[1]);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+ if(typeof global.Image!=='function')return;
+ const draw=()=>{
+  const iw=bannerAtlas.naturalWidth,ih=bannerAtlas.naturalHeight;
+  if(!iw||!ih)return;
+  const strip=ih/4,sy=Math.ceil(row*strip)+2,sh=Math.floor((row+1)*strip)-sy-2;
+  // Cover the canvas with the selected strip; never stretch or leak adjacent artwork.
+  const sw=Math.min(iw,sh*w/h),sourceHeight=Math.min(sh,iw*h/w);
+  ctx.drawImage(bannerAtlas,(iw-sw)/2,sy+(sh-sourceHeight)/2,sw,sourceHeight,0,0,w,h);
+ };
+ if(!bannerAtlas){bannerAtlas=new global.Image();bannerAtlas.decoding='async';bannerAtlas.addEventListener('load',draw,{once:true});bannerAtlas.src=BANNER_ART;}
+ else if(bannerAtlas.complete&&bannerAtlas.naturalWidth)draw();
+ else bannerAtlas.addEventListener('load',draw,{once:true});
 }
 
 const KEYS=Object.freeze([...PATHS,'mastery']);
