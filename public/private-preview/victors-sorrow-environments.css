@@ -55,3 +55,78 @@ body:has(.vs-shell[data-environment=fusion]:not(.is-prologue)){background:#20171
 .vs-interlude{overflow:hidden;border:1px solid #568585;background:#101b23;border-radius:14px;margin:24px 0;color:#edede7;box-shadow:0 14px 44px #0005}.vs-interlude canvas{display:block;width:100%;height:auto;background:#081c26}.vs-interlude-dialogue{padding:clamp(18px,4vw,34px);border-top:1px solid #568585}.vs-interlude-dialogue h2{margin:.2em 0 .5em}.vs-interlude-dialogue p:not(.vs-eyebrow){font-size:clamp(1rem,2vw,1.2rem);line-height:1.6;min-height:5.5em}.vs-interlude-actions{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}.vs-interlude[hidden]{display:none}
 
 .vs-stage-picker[hidden],.vs-labels[hidden]{display:none!important}
+
+/* Play layout: the canvas, interaction dock and companions are independent
+   regions. Keep controls beside the board when there is horizontal room. */
+.vs-hall-hud,.vs-world-hud{min-width:0;display:flex;flex-direction:column;gap:10px}
+.vs-hall-hud .vs-controls,.vs-world-hud .vs-controls{min-width:0}
+.vs-hall-hud .vs-act,.vs-world-hud .vs-act{white-space:normal}
+.vs-world-hud .vs-message{overflow-wrap:anywhere}
+.vs-world-hud .vs-quick{gap:5px}
+.vs-world-hud .vs-legend{row-gap:5px}
+.vs-world-hud .vs-chart ul{margin:4px 0}
+.vs-hall-hud .vs-hall-dialogue{min-width:0}
+@media(min-width:820px){
+  .vs-shell{max-width:1450px;padding:16px clamp(16px,2vw,28px) 24px}
+  .vs-header{padding-bottom:10px;align-items:center;gap:12px}
+  .vs-header .vs-back{margin-bottom:2px}
+  .vs-header h1{font-size:clamp(24px,2.25vw,32px);margin:2px 0}
+  .vs-header .vs-mark{width:42px;height:42px;font-size:26px}
+  .vs-prologue[data-page=hall]{max-width:1180px}
+  .vs-hall{grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:14px;padding:16px;align-items:stretch}
+  .vs-hall-head{grid-column:1/-1}
+  .vs-hall-map{width:min(100%,max(300px,calc((100dvh - 130px)*1.18)));justify-self:center;align-self:start}
+  .vs-hall-hud{padding:14px;border:1px solid #6d625a;border-radius:8px;background:#232630}
+  .vs-hall-hud .vs-hall-dialogue{order:-2;background:transparent;border:0;padding:0 0 12px;border-bottom:1px solid #6c615d}
+  .vs-hall-hud .vs-hall-target{order:-1}
+  .vs-hall-hud .vs-hall-controls{margin-top:auto;padding-top:12px;border-top:1px solid #6c615d;align-items:center}
+  .vs-lobby{gap:8px;margin:12px 0}
+  .vs-layout{gap:12px;grid-template-columns:minmax(0,1fr) minmax(245px,300px)}
+  .vs-world,.vs-sidebar{padding:12px;gap:8px}
+  .vs-party{gap:6px}
+  .vs-mon{min-height:52px;padding:7px 6px}
+  .vs-world-hud .vs-controls{align-items:center}
+  .vs-world .vs-map-frame{width:min(100%,max(300px,calc((100dvh - 180px)*1.18)));justify-self:center}
+  .vs-world .vs-map-frame.is-finale{width:100%}
+  .vs-world-hud .vs-message{min-height:0;padding:9px 10px}
+}
+@media(min-width:1100px){
+  .vs-world{grid-template-columns:minmax(0,1fr) minmax(220px,250px);align-items:start}
+  .vs-world-head,.vs-world .vs-survey{grid-column:1/-1}
+  .vs-world .vs-map-frame{grid-column:1;align-self:start}
+  .vs-world-hud{grid-column:2;align-self:start;padding:10px;background:color-mix(in srgb,var(--panel2) 55%,var(--panel));border:1px solid var(--edge);border-radius:8px}
+  .vs-world-hud #vs-message{order:-3}
+  .vs-world-hud #vs-world-controls{order:-2}
+  .vs-world-hud #vs-tides{order:-1}
+  .vs-world-hud .vs-legend{padding-top:8px;border-top:1px solid var(--edge)}
+  .vs-world-hud .vs-tides{grid-template-columns:minmax(0,1fr)}
+  .vs-world-hud .vs-tide{display:flex;justify-content:space-between;align-items:center;gap:5px}
+  .vs-world-hud .vs-quick-move{flex:1 1 40%}
+  .vs-world-hud #vs-world-controls .vs-controls{gap:6px}
+  .vs-world-hud #vs-world-controls .vs-dpad{grid-template-columns:repeat(3,36px);grid-template-rows:repeat(2,36px);gap:3px}
+  .vs-world-hud #vs-world-controls .vs-dpad button{min-height:36px}
+  .vs-world-hud .vs-act{font-size:12px;padding:8px 6px}
+  .vs-world:has(.vs-map-frame.is-finale){grid-template-columns:minmax(0,1fr)}
+  .vs-world:has(.vs-map-frame.is-finale) .vs-world-hud{grid-column:1}
+}
+@media(min-width:1100px) and (pointer:coarse){
+  .vs-world-hud #vs-world-controls .vs-dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px)}
+  .vs-world-hud #vs-world-controls .vs-dpad button{min-height:44px}
+}
+@media(max-width:819px){
+  .vs-hall{gap:8px;padding:10px}
+  .vs-hall-hud,.vs-world-hud{gap:8px}
+  .vs-hall-hud .vs-hall-target,.vs-hall-hud .vs-hall-dialogue{padding:8px 10px;gap:3px}
+  .vs-hall-hud .vs-hall-controls{gap:8px;align-items:center}
+  .vs-world-hud #vs-message{order:-2}
+  .vs-world-hud #vs-world-controls{order:-1}
+  .vs-world-hud .vs-quick-move{min-height:44px}
+  .vs-world-hud #vs-world-controls .vs-dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px)}
+  .vs-world-hud #vs-world-controls .vs-dpad button{min-height:44px}
+}
+
+/* Preview only the workspace finish here; keep the earned banner/crest art. */
+.vs-reward-card[data-reward=ideals] .vs-reward-theme{--reward-bg:#090a0c;--reward-panel:#191b1f;--reward-ink:#f4f5f7;--reward-accent:#f4ff00}
+@media(min-width:820px){
+  .vs-shell.is-prologue:has(.vs-prologue[data-page=hall]){max-width:1220px}
+}
