@@ -61,7 +61,9 @@ test('Social preferences service uses the registered read path and drops stale a
 
 test('Activity sharing is accessible from account settings, not a persistent workspace notice',async()=>{
  assert.doesNotMatch(html,/id="presence(?:Notice|Sharing|Description)"/);
- assert.match(js,/renderActivitySharing\(root\);\s*renderPaletteLibrary\(root\)/);
+ assert.match(js,/\['privacy','Privacy'\]/);
+ assert.match(js,/else renderAccountPrivacy\(view,root\)/);
+ assert.match(js,/function renderAccountPrivacy\(root,accountRoot\)\{\s*renderActivitySharing\(root\)/);
  const start=js.indexOf('let presenceBusy=false'),end=js.indexOf(' function renderSettings(root)',start);
  assert.ok(start>=0&&end>start);
  const nodes=new Map(),prefs=new Map(),requests=[];
