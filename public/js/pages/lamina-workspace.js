@@ -2794,7 +2794,7 @@ function renderFirstSeasonSetup(root,activeSeason=null){
 }
 function renderPublicDemoControl(root,season){
  const scope=currentScope(),league=s.leagueId,path='/api/pilot/admin/public-demo/'+encodeURIComponent(league);
- const panel=card('Public league demo','Publish an anonymous, read-only snapshot of the active season. Only fixtures, verified results, standings and participating rosters are included. No coach accounts, replay links, ballots, notes or queues.');
+ const panel=card('Public league demo','Publish an anonymous, read-only snapshot of the active season. Includes fixtures, verified results, standings and participating rosters. You can also choose to publish anonymous replay-derived Pokémon statistics and observed moves/items. No coach accounts, replay links, ballots, notes or queues.');
  const status=el('p','muted small','Loading publication status…'),actions=el('div','toolbar');status.setAttribute('role','status');panel.panel.append(status,actions);root.append(panel.panel);
  const valid=()=>panel.panel.isConnected&&scope===currentScope()&&canSiteAdmin()&&leagueAdminRole()==='owner';
  let busy=false;
@@ -2802,10 +2802,10 @@ function renderPublicDemoControl(root,season){
  const paint=value=>{
   if(!valid())return;
   const published=value.published;
-  status.textContent=published?(published.invalid?'Stored snapshot needs withdrawal.':'Published: '+published.season+' · '+new Date(published.publishedAt).toLocaleString()):value.otherPublished?'Another league is currently published. Withdraw it first.':'Not published.';
+  status.textContent=published?(published.invalid?'Stored snapshot needs withdrawal.':'Published: '+published.season+' · '+new Date(published.publishedAt).toLocaleString()+(published.analytics?' · battle analytics included':' · basic competition only')):value.otherPublished?'Another league is currently published. Withdraw it first.':'Not published.';
   actions.replaceChildren();
   if(published&&!published.invalid)actions.append(link('View public demo','/lamina-demo.html'));
-  const publish=btn(published?'Refresh public demo':'Publish public demo',()=>{if(season&&window.confirm('Make the active season fixtures, verified results, standings and participating rosters accessible to anyone?'))void update({action:'publish',seasonId:season.seasonId,confirm:true});},'primary-action');
+  const publish=btn(published?'Refresh public demo':'Publish public demo',()=>{if(!season||!window.confirm('Make the active season fixtures, verified results, standings and participating rosters accessible to anyone?'))return;const includeAnalytics=window.confirm('Also publish anonymous Pokémon battle statistics and replay-observed moves and items for this season? OK includes analytics; Cancel publishes only the basic competition snapshot.');void update({action:'publish',seasonId:season.seasonId,confirm:true,includeAnalytics});},'primary-action');
   publish.disabled=!season?.seasonId||value.otherPublished;actions.append(publish);
   if(published)actions.append(btn('Withdraw demo',()=>{if(window.confirm('Remove this league from the public demo?'))void update({action:'unpublish',confirm:true});}));
  };
