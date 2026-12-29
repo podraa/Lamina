@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const script=readFileSync(new URL('../public/js/pages/lamina-demo.js',import.meta.url),'utf8');
+const shared=readFileSync(new URL('../public/js/services/lamina-workspace-ui.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../public/lamina-demo.html',import.meta.url),'utf8');
 const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
 class Element{
@@ -13,6 +14,7 @@ class Element{
  replaceChildren(...a){this.parts=a;this.text='';}
  addEventListener(name,fn){this.listeners[name]=fn;}
  setAttribute(name,v){this.attrs[name]=v;}
+ removeAttribute(name){delete this.attrs[name];}
  fire(name){this.listeners[name]?.();}
  click(){this.fire('click');}
 }
@@ -20,8 +22,8 @@ async function ui(search='',response={status:404,ok:false}){
  const nodes=Object.fromEntries(ids.map(id=>[id,new Element()]));nodes.demoContent.hidden=true;nodes.demoStatus.hidden=false;nodes.demoStatSort.value='wins';
  const views=['my-team','season','teams','stats','prep'].map(id=>Object.assign(nodes[id],{id}));
  const buttons=views.map(v=>Object.assign(new Element('button'),{dataset:{view:v.id}}));
- const context={location:{search},URLSearchParams,Option:class extends Element{constructor(text,value){super('option',text);this.value=String(value);}},document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:sel=>sel==='.demo-nav button'?buttons:sel==='.demo-view'?views:[]},fetch:async(path,opts)=>{calls.push([path,opts.credentials]);return response;}};
- const calls=[];vm.runInNewContext(script,context);await new Promise(r=>setImmediate(r));return {nodes,buttons,calls};
+ const context={location:{search},URLSearchParams,Option:class extends Element{constructor(text,value){super('option',text);this.value=String(value);}},document:{body:new Element('body'),getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:sel=>sel==='.demo-nav button'?buttons:sel==='.demo-view'?views:[]},fetch:async(path,opts)=>{calls.push([path,opts.credentials]);return response;}};
+ const calls=[];context.window=context;vm.createContext(context);vm.runInContext(shared,context);vm.runInContext(script,context);await new Promise(r=>setImmediate(r));return {nodes,buttons,calls};
 }
 const published={league:'Published League',season:'Season 1',publishedAt:'2026-01-01T00:00:00Z',groups:[{name:'Group',teams:[{team:'Alpha',rank:1,games:1,wins:1,losses:0,differential:3},{team:'Beta',rank:2,games:1,wins:0,losses:1,differential:-3}]}],rounds:[{week:'1',matches:[{home:'Alpha',away:'Beta',result:{homeScore:3,awayScore:0,winner:'Alpha'}}]},{week:'2',matches:[{home:'Beta',away:'Alpha',result:null}]}],rosters:[{team:'Alpha',pokemon:[{name:'Dragonite',points:12}]},{team:'Beta',pokemon:[{name:'Pikachu',points:null}]}]};
 test('published demo follows a team across workspace, standings, stats and match prep',async()=>{
@@ -47,4 +49,10 @@ test('withdrawn real demo stays hidden and only offers a separate fictional samp
  const {nodes:n,calls}=await ui();
  assert.deepEqual(calls,[['/api/public/demo','omit']]);assert.equal(n.demoContent.hidden,true);assert.equal(n.demoSampleFallback.hidden,false);
  assert.match(n.demoStatus.textContent,/No league demo/);
+});
+
+test('embedded workspace falls back to explicitly labelled sample if no public snapshot exists',async()=>{
+ const {nodes:n,calls}=await ui('?embed=1');
+ assert.deepEqual(calls,[['/api/public/demo','omit']]);assert.equal(n.demoContent.hidden,false);
+ assert.equal(n.leagueName.textContent,'Lamina Sample League');assert.match(n.demoNotice.textContent,/does not contain actual league data/);
 });
