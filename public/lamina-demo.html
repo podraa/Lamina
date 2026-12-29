@@ -3,28 +3,56 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
-<title>Public league demo | Lamina</title>
+<title>Explore Lamina — League demo</title>
 <link rel="icon" href="/assets/lamina-mark.svg">
 <link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-entry-1">
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
-<link rel="stylesheet" href="/css/pages/lamina-demo.css?v=1">
+<link rel="stylesheet" href="/css/pages/lamina-demo.css?v=2">
 <script src="/js/sbl-themes.js?v=design-v1-1" data-palette-only="true" defer></script>
 <script src="/js/pages/lamina-entry-theme.js?v=1" defer></script>
-<script src="/js/pages/lamina-demo.js?v=1" defer></script>
+<script src="/js/pages/lamina-demo.js?v=2" defer></script>
 </head>
-<body>
-<header class="entry-nav"><a class="entry-brand" href="/" aria-label="Lamina home"><img src="/assets/lamina-mark.svg" width="28" height="28" alt="">Lamina</a><nav aria-label="Account"><a class="entry-text-link" href="/">Home</a><a class="entry-button" href="/auth-pilot.html">Sign in</a></nav></header>
+<body class="demo-page">
+<header class="entry-nav"><a class="entry-brand" href="/" aria-label="Lamina home"><img src="/assets/lamina-mark.svg" width="28" height="28" alt="">Lamina</a><nav aria-label="Account"><a class="entry-text-link" href="/auth-pilot.html">Sign in</a><a class="entry-button" href="/auth-pilot.html?mode=create">Create a league</a></nav></header>
 <main class="demo-main">
-<p id="demoStatus" role="status">Loading public competition…</p>
+<div id="demoStatus" class="demo-status" role="status">Loading league workspace…</div>
+<a id="demoSampleFallback" class="entry-button secondary" href="/lamina-demo.html?sample=1" hidden>Try the sample league</a>
 <div id="demoContent" hidden>
-<header class="demo-heading"><div><p class="demo-kicker">Public league demo</p><h1 id="leagueName"></h1><p id="seasonName" class="demo-subtitle"></p></div><a class="entry-button secondary" href="/auth-pilot.html?mode=create">Create your league</a></header>
-<div class="demo-metrics" id="demoMetrics"></div>
-<nav class="demo-nav" aria-label="Competition sections"><a href="#standings">Standings</a><a href="#fixtures">Fixtures and results</a><a href="#rosters">Rosters</a></nav>
-<section id="standings"><h2>Standings</h2><div id="demoStandings" class="demo-grid"></div></section>
-<section id="fixtures"><div class="demo-section-heading"><div><h2>Fixtures and results</h2><p>Scores are shown only for verified matches.</p></div><label for="demoWeek">Week <select id="demoWeek"></select></label></div><div id="demoFixtures" class="demo-list"></div></section>
-<section id="rosters"><h2>Participating rosters</h2><div id="demoRosters" class="demo-grid"></div></section>
-<p id="demoPublished" class="entry-muted"></p>
+<header class="demo-heading"><div><p class="demo-kicker" id="demoKind">Public league demo</p><h1 id="leagueName"></h1><p id="seasonName" class="demo-subtitle"></p></div><div class="demo-team-picker"><label for="demoTeam">Explore as a franchise</label><select id="demoTeam"></select></div></header>
+<p class="demo-notice" id="demoNotice">Explore the league as a coach. This public snapshot is read-only; no account or changes are required.</p>
+<nav class="demo-nav" aria-label="League workspace">
+<button type="button" data-view="my-team" aria-pressed="true">My Team</button>
+<button type="button" data-view="season" aria-pressed="false">Season</button>
+<button type="button" data-view="teams" aria-pressed="false">Teams</button>
+<button type="button" data-view="stats" aria-pressed="false">Stats</button>
+<button type="button" data-view="prep" aria-pressed="false">Prep</button>
+</nav>
+<section id="my-team" class="demo-view" aria-label="My Team">
+  <div class="demo-section-heading"><h2 id="demoTeamHeading">My Team</h2><button id="demoGoPrep" class="entry-button secondary" type="button">Match prep →</button></div>
+  <div class="demo-metrics" id="demoMetrics"></div>
+  <div class="demo-overview-grid"><article class="demo-panel" id="demoNextMatch"></article><article class="demo-panel" id="demoRecentResults"></article></div>
+  <article class="demo-panel demo-team-roster" id="demoOwnRoster"></article>
+</section>
+<section id="season" class="demo-view" aria-label="Season" hidden>
+  <div class="demo-section-heading"><h2>Standings</h2></div><div id="demoStandings" class="demo-grid"></div>
+  <div class="demo-section-heading demo-section-gap"><h2>Fixtures and results</h2><label for="demoWeek">Week <select id="demoWeek"></select></label></div><div id="demoFixtures" class="demo-list"></div>
+</section>
+<section id="teams" class="demo-view" aria-label="Teams" hidden>
+  <div class="demo-section-heading"><h2>Teams & rosters</h2><label for="demoRosterSearch">Find a team <input id="demoRosterSearch" type="search" placeholder="Franchise or Pokémon"></label></div>
+  <div id="demoRosters" class="demo-grid"></div>
+</section>
+<section id="stats" class="demo-view" aria-label="Stats" hidden>
+  <div class="demo-section-heading"><div><h2>Team statistics</h2><p>Based on verified published results, not individual Pokémon battle statistics.</p></div><label for="demoStatSort">Sort by <select id="demoStatSort"><option value="wins">Wins</option><option value="rate">Win rate</option><option value="differential">Differential</option></select></label></div>
+  <div id="demoStats" class="demo-panel"></div>
+</section>
+<section id="prep" class="demo-view" aria-label="Match Prep" hidden>
+  <div class="demo-section-heading"><div><h2>Match prep</h2><p>Scout a published opponent roster before your matchup.</p></div><label for="demoOpponent">Opponent <select id="demoOpponent"></select></label></div>
+  <article id="demoPrepMatch" class="demo-panel"></article><div id="demoPrepRosters" class="demo-grid demo-section-gap"></div>
+  <p class="entry-muted">The demo includes standings and roster scouting. Replay analysis, private preparation notes and league administration require an account.</p>
+</section>
+<footer class="demo-bottom"><p id="demoPublished" class="entry-muted"></p><a href="/auth-pilot.html?mode=create" class="entry-button">Create your own league →</a></footer>
 </div>
 </main>
-<footer class="entry-footer"><span>Lamina</span><span>Read-only competition snapshot</span></footer>
-</body></html>
+<footer class="entry-footer"><span>Lamina</span><span>Read-only workspace demo</span></footer>
+</body>
+</html>
