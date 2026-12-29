@@ -46,7 +46,11 @@ async function replayMetadata(db,leagueId,seasonId) {
 export async function loadReadSection(db,userId,email,leagueId,section){
   const overview=await loadPilotLeague(db,userId,email,leagueId);
   if (overview.status!==200) return overview;
-  const league={leagueId:overview.body.league.leagueId,leagueName:overview.body.league.leagueName};
+  return projectLeagueReadSection(db,{leagueId:overview.body.league.leagueId,leagueName:overview.body.league.leagueName},section);
+}
+// Internal projector: callers must independently authorize the exact league.
+export async function projectLeagueReadSection(db,league,section){
+  const leagueId=league.leagueId;
   const seasonRow=await activeSeason(db,leagueId);
   const season=seasonRow?{id:seasonRow.seasonId,name:seasonRow.seasonName,status:seasonRow.seasonStatus}:null;
   const base={league,season,readOnly:true,source:'cloudflare-d1-staging',section};

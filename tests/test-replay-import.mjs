@@ -12,7 +12,7 @@ const payload={replay:'gen9-test-123',seasonId:'s',week:'1',home:'Alpha Team',aw
 function fixture(){
  const d=new DatabaseSync(':memory:');
  d.exec(`CREATE TABLE legacy_auth_users(id TEXT,email TEXT);
- CREATE TABLE leagues(id TEXT,name TEXT);
+ CREATE TABLE leagues(id TEXT,name TEXT,status TEXT NOT NULL DEFAULT 'active');
  CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);
  CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
  CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);
@@ -24,7 +24,7 @@ function fixture(){
  CREATE TABLE replay_parser_versions(id TEXT,version_label TEXT,sha256 TEXT,source_text TEXT,status TEXT);
  CREATE TABLE league_replays(league_id TEXT,replay_id TEXT,replay_data TEXT,season_id TEXT,PRIMARY KEY(league_id,replay_id));
  CREATE TABLE replays(league_id TEXT,replay_id TEXT,replay_data TEXT,season_id TEXT);`);
- d.prepare('INSERT INTO leagues VALUES (?,?)').run(A,'Test');
+ d.prepare('INSERT INTO leagues(id,name) VALUES (?,?)').run(A,'Test');
  for(const [id,role,team,alias] of [[U,'commissioner','Alpha Team','Alpha'],[V,'coach','Beta Team','Beta']]){
   d.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(id,E);
   d.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(A,id,role,'active','player');

@@ -29,7 +29,7 @@ export async function loadPilotProfile(db, userId, email) {
            m.member_type AS memberType
     FROM league_members AS m
     JOIN leagues AS l ON l.id = m.league_id
-    WHERE m.user_id = ?
+    WHERE m.user_id = ? AND l.status='active'
     ORDER BY l.name COLLATE NOCASE, m.league_id
   `).bind(userId).all();
 
@@ -41,6 +41,7 @@ export async function loadPilotProfile(db, userId, email) {
            a.assigned_at AS assignedAt, a.vacated_at AS vacatedAt
     FROM franchise_assignments AS a
     JOIN franchises AS f ON f.id = a.franchise_id AND f.league_id = a.league_id
+    JOIN leagues l ON l.id=a.league_id AND l.status='active'
     WHERE a.user_id = ?
     ORDER BY a.assigned_at DESC
   `).bind(userId).all();

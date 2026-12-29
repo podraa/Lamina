@@ -16,7 +16,7 @@ const SNAP={settings:{
 function database({membership=true,owned=1,snapshot=SNAP,duplicateReplay=true}={}){
   const sql=new DatabaseSync(':memory:');
   sql.exec(`CREATE TABLE legacy_auth_users(id TEXT,email TEXT);
-    CREATE TABLE leagues(id TEXT,name TEXT);
+    CREATE TABLE leagues(id TEXT,name TEXT,status TEXT NOT NULL DEFAULT 'active');
     CREATE TABLE league_members(user_id TEXT,league_id TEXT,status TEXT,role TEXT,member_type TEXT);
     CREATE TABLE franchise_assignments(id TEXT,league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
     CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,conference TEXT,status TEXT);
@@ -27,7 +27,7 @@ function database({membership=true,owned=1,snapshot=SNAP,duplicateReplay=true}={
     CREATE TABLE replays(league_id TEXT,season_id TEXT,replay_id TEXT,created_at TEXT,replay_data TEXT DEFAULT '{}');
   `);
   sql.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(MY,EMAIL);
-  sql.prepare('INSERT INTO leagues VALUES (?,?)').run(SBL,'SBL');
+  sql.prepare('INSERT INTO leagues(id,name) VALUES (?,?)').run(SBL,'SBL');
   if(membership)sql.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(MY,SBL,'active','commissioner','player');
   for(let i=0;i<owned;i++)sql.prepare('INSERT INTO franchise_assignments VALUES (?,?,?,?,?,?)').run('assignment'+i,SBL,'f1',MY,'active','2026-11-03');
   sql.prepare('INSERT INTO franchises VALUES (?,?,?,?,?)').run('f1',SBL,'Nefarious Necrozmas','East','active');
