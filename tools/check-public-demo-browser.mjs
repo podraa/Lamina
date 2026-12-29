@@ -4,7 +4,7 @@ import {browserDOM} from './analytics-browser-runner.mjs';
 const data={league:'Sample Battle League',season:'Season 2',publishedAt:'2026-12-17T12:00:00Z',matchCount:2,verifiedMatches:1,
  groups:[{name:'Conference A',teams:[{team:'A long franchise name for responsive layouts',rank:1,games:1,wins:1,losses:0,differential:3},{team:'Beta',rank:2,games:1,wins:0,losses:1,differential:-3}]},{name:'Conference B',teams:[{team:'Gamma',rank:1,games:0,wins:0,losses:0,differential:0}]}],
  rounds:[{week:'1',matches:[{home:'A long franchise name for responsive layouts',away:'Beta',result:{winner:'A long franchise name for responsive layouts',homeScore:3,awayScore:0}}]},{week:'2',matches:[{home:'Beta',away:'Gamma',result:null}]}],
- rosters:[{team:'A long franchise name for responsive layouts',pokemon:[{name:'Mega Charizard X',points:11},{name:'Eevee',points:null}]},{team:'Beta',pokemon:[{name:'Pikachu',points:4}]}]};
+ rosters:[{team:'A long franchise name for responsive layouts',pokemon:[{name:'Mega Charizard X',points:11},{name:'Eevee',points:null}]},{team:'Beta',pokemon:[{name:'Pikachu',points:4}]}],analytics:{replayCount:1,partial:false,pokemon:[{team:'A long franchise name for responsive layouts',name:'Mega Charizard X',brought:1,entered:1,kills:3,deaths:0,damageDealt:244,damageTaken:65,moves:[{name:'Flare Blitz',games:1,uses:3}],items:[{name:'Charizardite X',games:1}]},{team:'Beta',name:'Pikachu',brought:1,entered:1,kills:1,deaths:1,damageDealt:105,damageTaken:100,moves:[{name:'Thunderbolt',games:1,uses:2}],items:[{name:'Light Ball',games:1}]}]}};
 const assets={
  '/css/pages/lamina-workspace.css':'text/css','/css/pages/lamina-layout.css':'text/css','/js/services/lamina-workspace-ui.js':'text/javascript','/js/services/pokemon.js':'text/javascript','/js/pokemon-dex-ids.js':'text/javascript',
  '/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
@@ -50,11 +50,16 @@ const checkScript=(landing,enabled,sample,account,embedded)=>`<script>
   check(document.querySelector('#demoOwnRoster').textContent.includes('Mega Charizard X'),'Selected franchise roster');
   document.querySelector('[data-view="prep"]').click();
   check(!document.querySelector('#prep').hidden&&document.querySelector('#demoOpponent').value==='Beta','Prep opponent');
-  check(document.querySelector('#demoPrepRosters').textContent.includes('Pikachu'),'Opponent roster');
+  check(document.querySelector('#demoPrepRosters').textContent.includes('Pikachu'),'Opponent usage');
+  check(document.querySelector('#demoPrepDetail').textContent.includes('Thunderbolt')&&document.querySelector('#demoPrepDetail').textContent.includes('Light Ball'),'Opponent observation data');
   document.querySelector('[data-view="teams"]').click();
   const search=document.querySelector('#demoRosterSearch');search.value='Charizard';search.dispatchEvent(new Event('input'));
   check(document.querySelector('#demoRosters').textContent.includes('Mega Charizard X')&&!document.querySelector('#demoRosters').textContent.includes('Pikachu'),'Roster search');
-  document.querySelector('[data-view="stats"]').click();check(document.querySelector('#demoStats').textContent.includes('100%'),'Verified win rate');
+  document.querySelector('[data-view="stats"]').click();check(document.querySelector('#demoStats').textContent.includes('Mega Charizard X'),'Pokémon leaderboard');
+  check(document.querySelector('#demoStatDetail').textContent.includes('Flare Blitz'),'Pokémon battle observations');
+  const statSearch=document.querySelector('#demoStatSearch');statSearch.value='Pikachu';statSearch.dispatchEvent(new Event('input'));
+  check(document.querySelector('#demoStats').textContent.includes('Pikachu')&&!document.querySelector('#demoStats').textContent.includes('Mega Charizard X'),'Stats search');
+  check(document.querySelector('#demoStatDetail').textContent.includes('Light Ball'),'Selected Pokémon item evidence');
   document.querySelector('[data-view="season"]').click();
   check(document.querySelector('#demoWeek').value==='1','Default unresolved week');
   const select=document.querySelector('#demoWeek');select.value='0';select.dispatchEvent(new Event('change'));
