@@ -1,12 +1,10 @@
 /* Public acquisition pages. Keep the workspace's palette and typography,
    while giving the marketing and account flows their own layout. */
-.landing-page,.account-page{--entry-width:75rem;--entry-gutter:clamp(1.125rem,4vw,3.25rem);--showcase-bg:#15202d;--showcase-surface:#202d3d;--showcase-line:#354457;--showcase-ink:#f3f7fc;--showcase-muted:#b6c4d4;--showcase-accent:#b5d8da}
+.landing-page,.account-page{--entry-width:75rem;--entry-gutter:clamp(1.125rem,4vw,3.25rem);--showcase-bg:var(--surface-2,var(--surface));--showcase-line:var(--line);--showcase-ink:var(--ink);--showcase-muted:var(--muted);--showcase-accent:var(--accent)}
 .public-nav{max-width:var(--entry-width);padding:1rem var(--entry-gutter);min-height:76px;border-bottom:1px solid var(--line)}
-.public-nav .entry-brand{font-size:1.65rem;letter-spacing:-.07em;text-transform:none;gap:.65rem;font-weight:780}
+.public-nav .entry-brand{font-size:1.0625rem;letter-spacing:-.025em;text-transform:uppercase;gap:.5rem;font-weight:700}
+.public-nav .entry-brand img{width:26px;height:26px;flex:none}
 .public-nav nav{gap:clamp(.8rem,2.5vw,1.8rem)}
-.public-mark{display:inline-block;width:2rem;height:2rem;flex:none;position:relative;border-radius:7px;background:var(--ink);color:var(--panel);overflow:hidden}
-.public-mark:before,.public-mark:after{content:"";position:absolute;left:27%;width:46%;height:20%;background:currentColor;transform:skewY(-25deg);border-radius:1px}
-.public-mark:before{top:30%}.public-mark:after{top:53%;width:34%}
 .public-nav .entry-text-link{color:var(--ink);font-weight:650}
 .public-nav .entry-button,.public-main .entry-button,.public-account-card .entry-button{min-height:46px;padding:.66rem 1rem;border-radius:.5rem;font-weight:700;letter-spacing:-.01em}
 .public-main{max-width:var(--entry-width);margin:auto;padding:0 var(--entry-gutter)}
@@ -19,41 +17,9 @@
 .public-actions{display:flex;flex-wrap:wrap;gap:.65rem;margin:1.8rem 0 0}
 .public-actions .entry-button,.public-start .entry-button{gap:1.2rem}
 .public-demo-link{display:inline-flex;align-items:center;gap:.6rem;margin-top:1.3rem;font-weight:650;font-size:.88rem;text-underline-offset:4px}
-.public-preview{min-width:0;background:var(--showcase-bg);color:var(--showcase-ink);padding:clamp(1rem,2.5vw,1.6rem);border:1px solid var(--showcase-line);border-radius:1rem;box-shadow:0 22px 44px #10192319}
-.preview-app{background:var(--showcase-surface);border:1px solid var(--showcase-line);border-radius:.75rem;padding:clamp(.65rem,1.5vw,1rem);font-size:.73rem;font-variant-numeric:tabular-nums}
-.preview-nav{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 0 .75rem;border-bottom:1px solid var(--showcase-line);color:var(--showcase-muted);font-size:clamp(.62rem,.9vw,.76rem);white-space:nowrap}
-.preview-nav b{font-size:1rem;letter-spacing:-.06em;color:var(--showcase-ink);margin-right:.4rem}
-.preview-nav .preview-active{color:var(--showcase-ink);font-weight:700;border-bottom:2px solid var(--showcase-accent);padding:.25rem 0}
-.preview-top{display:flex;justify-content:space-between;align-items:end;padding:1rem 0 .75rem;gap:1rem}
-.preview-top small,.preview-top strong{display:block}
-.preview-top small{color:var(--showcase-muted);font-size:.65rem;margin-bottom:2px}
-.preview-top strong{font-size:clamp(.95rem,1.4vw,1.25rem);letter-spacing:-.035em}
-.preview-top>span{color:var(--showcase-muted);font-size:.67rem;white-space:nowrap}
-.preview-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.6rem}
-.preview-panel{background:var(--showcase-bg);border:1px solid var(--showcase-line);border-radius:.5rem;padding:.7rem;min-width:0}
-.preview-label{color:var(--showcase-muted);font-size:.68rem;font-weight:700;margin-bottom:.6rem}
-.preview-teams{display:flex;justify-content:space-around;align-items:center;gap:.2rem;min-height:6rem;padding:.15rem 0}
-.preview-teams>div{display:grid;justify-items:center;gap:.4rem;min-width:0}
-.preview-teams>span{color:var(--showcase-muted);font-size:.65rem}
-.preview-teams b{font-size:.72rem;white-space:nowrap}
-.preview-emblem{display:grid;place-items:center;width:clamp(1.8rem,3.5vw,2.8rem);aspect-ratio:1;border-radius:.6rem;font-style:normal;font-size:1rem;font-weight:800}
-.preview-emblem.azure{background:#9bc0d5;color:#1b334b}.preview-emblem.amber{background:#e4c397;color:#47331a}
-.preview-match-bottom{display:flex;justify-content:space-between;font-size:.61rem;color:var(--showcase-muted);border-top:1px solid var(--showcase-line);padding-top:.55rem;gap:.4rem}
-.preview-match-bottom span:last-child{color:var(--showcase-accent)}
-.preview-ranking .preview-label{margin-bottom:.35rem}
-.rank-heading,.rank-team{display:flex;justify-content:space-between;align-items:center;gap:.25rem;white-space:nowrap}
-.rank-heading{font-size:.60rem;color:var(--showcase-muted);padding:.2rem 0}
-.rank-team{font-size:clamp(.62rem,.87vw,.74rem);border-top:1px solid var(--showcase-line);padding:.42rem 0}
-.rank-team i{font-style:normal;color:var(--showcase-muted);margin-right:.28rem;display:inline-block;min-width:.7rem}
-.rank-team b{font-weight:650}
-.preview-stats{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1fr);align-items:center;gap:1rem;min-height:5.2rem}
-.preview-stats .preview-label{margin:0 0 .15rem}
-.preview-stats strong{font-size:.9rem;font-weight:700;display:block;margin-bottom:.15rem}
-.preview-stats small{color:var(--showcase-muted);font-size:.62rem}
-.preview-chart{display:flex;align-items:end;justify-content:space-between;gap:.35rem;height:3.65rem;border-bottom:1px solid var(--showcase-line)}
-.preview-chart i{flex:1;max-width:1.5rem;height:var(--h);background:var(--showcase-accent);border-radius:2px 2px 0 0;opacity:.85}
-.preview-chart i:nth-child(2n){opacity:.46}
-.preview-caption{display:block;color:var(--showcase-muted);font-size:.65rem;text-align:center;padding:.75rem 0 0}
+.public-preview{min-width:0;background:var(--panel);color:var(--ink);padding:.45rem;border:1px solid var(--line);border-radius:.75rem;overflow:hidden}
+.public-workspace-frame{display:block;width:100%;height:clamp(29rem,45vw,34rem);border:0;border-radius:.5rem;background:var(--bg)}
+.preview-caption{display:block;color:var(--muted);font-size:.75rem;text-align:center;padding:.45rem 0}
 .public-features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .public-features article{padding:1.7rem clamp(1rem,2.5vw,2rem) 1.8rem;border-left:1px solid var(--line)}
 .public-features article:first-child{border-left:0;padding-left:0}
@@ -74,7 +40,7 @@
 /* Account: one compact form at a time with clear access tabs. */
 .account-page .entry-account{max-width:68rem;margin:clamp(2rem,6vh,4rem) auto;gap:0;padding:0 var(--entry-gutter);grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);align-items:stretch;min-height:31rem}
 .public-account-aside{position:relative;top:auto;display:flex;flex-direction:column;justify-content:center;padding:clamp(1.8rem,4vw,3.25rem);background:var(--showcase-bg);color:var(--showcase-ink);border:1px solid var(--showcase-line);border-radius:.9rem 0 0 .9rem}
-.public-account-aside .account-mark{background:var(--showcase-ink);color:var(--showcase-bg);width:2.7rem;height:2.7rem;border-radius:.7rem;margin-bottom:1.4rem}
+.public-account-aside .account-mark{width:2.7rem;height:2.7rem;margin-bottom:1.4rem}
 .public-account-aside h2{font-size:clamp(1.9rem,3vw,3.15rem);letter-spacing:-.06em;line-height:1.08;font-weight:750;margin:0 0 1.05rem}
 .public-account-aside h2 span{color:var(--showcase-accent)}
 .public-account-aside>p:not(.eyebrow){font-size:.98rem;line-height:1.6;color:var(--showcase-muted);margin:0;max-width:20rem}
@@ -82,7 +48,7 @@
 .account-page .public-account-card{border-left:0;border-radius:0 .9rem .9rem 0;padding:clamp(1.5rem,3vw,2.7rem);display:flex;flex-direction:column;justify-content:center;min-width:0}
 .public-account-card h1{font-size:clamp(1.65rem,2.5vw,2.05rem);font-weight:750;letter-spacing:-.05em;line-height:1.15;margin:0 0 .55rem}
 .public-account-card #intro{margin:0 0 .9rem;color:var(--muted);font-size:.9rem}
-.account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface);padding:4px;border:1px solid var(--line);border-radius:.65rem;margin:0 0 1.35rem}
+.account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface-2,var(--surface));padding:4px;border:1px solid var(--line);border-radius:.65rem;margin:0 0 1.35rem}
 .account-tabs a{color:var(--muted);display:flex;align-items:center;justify-content:center;text-decoration:none;padding:.65rem .45rem;min-height:40px;font-size:.86rem;line-height:1.3;font-weight:700;border-radius:.4rem;text-align:center}
 .account-tabs a[aria-current="page"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #10192313}
 .account-tabs a:hover{color:var(--ink)}
@@ -112,14 +78,14 @@
 .public-account-card #accountStepBack{display:inline-block;font-size:.8rem;margin:.7rem 0}
 .public-account-card #signOut{align-self:flex-start;margin-top:1rem}
 .public-account-card #joinPanel{margin-top:1rem}
-@media(max-width:960px){.public-hero{gap:2rem}.public-preview{padding:.85rem}.preview-app{padding:.65rem}.preview-panel{padding:.55rem}}
+@media(max-width:960px){.public-hero{gap:2rem}.public-preview{padding:.35rem}}
 @media(max-width:760px){
  .public-nav{min-height:64px;padding-block:.8rem}
  .public-hero{grid-template-columns:minmax(0,1fr);padding:2.5rem 0 2.1rem;gap:1.7rem}
  .public-hero h1{font-size:clamp(2.65rem,8.5vw,3.7rem)}
  .public-description{max-width:32rem}.public-actions{margin-top:1.2rem}
  .public-preview{max-width:34rem;width:100%;justify-self:center}
- .preview-app{padding:.85rem}.preview-panel{padding:.65rem}
+ .public-workspace-frame{height:31rem}
  .public-features{grid-template-columns:1fr}
  .public-features article,.public-features article:first-child,.public-features article:last-child{border-left:0;padding:1.25rem 0;display:grid;grid-template-columns:2.2rem 1fr;gap:.35rem .9rem;align-items:start}
  .public-features article+article{border-top:1px solid var(--line)}
@@ -133,10 +99,8 @@
  .public-account-card input:not([type=checkbox]),.public-account-card select{font-size:1rem}
 }
 @media(max-width:370px){
- .public-nav .entry-brand{font-size:1.35rem;gap:.4rem}.public-mark{width:1.65rem;height:1.65rem}
+ .public-nav .entry-brand{font-size:.92rem;gap:.3rem}
+ .public-nav .entry-brand img{width:22px;height:22px}
  .public-nav nav{gap:.6rem}.public-nav .entry-button{padding:.55rem .65rem;font-size:.76rem;min-height:42px}.public-nav .entry-text-link{font-size:.78rem}
- .public-preview{padding:.55rem}.preview-app{padding:.55rem}.preview-panel{padding:.45rem}.preview-layout{gap:.35rem}
- .preview-teams b,.rank-team{font-size:.61rem}
- .preview-match-bottom{font-size:.57rem}
- .preview-nav{font-size:.61rem}
+ .public-preview{padding:.3rem}
 }
