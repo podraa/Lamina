@@ -6,16 +6,22 @@ const data={league:'Sample Battle League',season:'Season 2',publishedAt:'2026-12
  rounds:[{week:'1',matches:[{home:'A long franchise name for responsive layouts',away:'Beta',result:{winner:'A long franchise name for responsive layouts',homeScore:3,awayScore:0}}]},{week:'2',matches:[{home:'Beta',away:'Gamma',result:null}]}],
  rosters:[{team:'A long franchise name for responsive layouts',pokemon:[{name:'Mega Charizard X',points:11},{name:'Eevee',points:null}]},{team:'Beta',pokemon:[{name:'Pikachu',points:4}]}]};
 const assets={
+ '/css/pages/lamina-workspace.css':'text/css','/css/pages/lamina-layout.css':'text/css','/js/services/lamina-workspace-ui.js':'text/javascript','/js/services/pokemon.js':'text/javascript','/js/pokemon-dex-ids.js':'text/javascript',
  '/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
  '/js/sbl-themes.js':'text/javascript','/js/pages/lamina-entry-theme.js':'text/javascript','/js/pages/lamina-demo.js':'text/javascript','/js/pages/lamina-demo-entry.js':'text/javascript','/js/pages/auth-pilot.js':'text/javascript','/assets/lamina-mark.svg':'image/svg+xml'
 };
 let published=true;
-const checkScript=(landing,enabled,sample,account)=>`<script>
+const checkScript=(landing,enabled,sample,account,embedded)=>`<script>
 (async()=>{try{
  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  const wait=async predicate=>{for(let n=0;n<100;n++){if(predicate())return;await pause(50);}throw Error('Public demo did not load');};
- if(${account}){
+ if(${embedded}){
+  await wait(()=>!document.querySelector('#demoContent').hidden);
+  check(document.body.classList.contains('demo-embedded'),'Embedded layout');
+  check(document.querySelector('#leagueName').textContent===(${enabled}?'Sample Battle League':'Lamina Sample League'),'Embedded dataset');
+  check(document.querySelector('#demoOwnRoster .selected-roster-grid')!==null||document.querySelector('#demoOwnRoster').classList.contains('selected-roster-grid'),'Shared roster component');
+ }else if(${account}){
   await wait(()=>!document.querySelector('#registerSection').hidden);
   check(document.querySelector('#registerTab').getAttribute('aria-current')==='page','Registration tab selected');
   check(document.querySelector('#signInSection').hidden,'Only registration form visible');
@@ -24,6 +30,8 @@ const checkScript=(landing,enabled,sample,account)=>`<script>
  }else if(${landing}){
   if(${enabled}){await wait(()=>!document.querySelector('#publicDemoLink').hidden);check(document.querySelector('#sampleDemoLink').hidden,'Sample CTA should yield to published demo');}
   else {await pause(500);check(document.querySelector('#publicDemoLink').hidden,'Withdrawn CTA visible');check(!document.querySelector('#sampleDemoLink').hidden,'Fictional sample CTA missing');}
+  const frame=document.querySelector('iframe[src*="embed=1"]');check(frame,'Interactive workspace frame');frame.loading='eager';frame.scrollIntoView();
+  await wait(()=>frame.contentDocument?.documentElement.dataset.publicDemoSmoke==='passed');
   check(document.documentElement.scrollWidth<=window.innerWidth+1,'Landing horizontal overflow');
  }else if(${sample}){
   await wait(()=>!document.querySelector('#demoContent').hidden);
@@ -64,7 +72,7 @@ const server=createServer(async(req,res)=>{try{
  if(path==='/api/public/demo'){res.writeHead(published?200:404,{'content-type':'application/json','cache-control':'no-store'});res.end(req.method==='HEAD'?undefined:JSON.stringify(published?data:{error:'No public demo is published'}));return;}
  if(path==='/'||path==='/lamina-demo.html'||path==='/auth-pilot.html'){
   const landing=path==='/',account=path==='/auth-pilot.html';const html=await readFile(landing?'public/lamina-landing.html':account?'public/auth-pilot.html':'public/lamina-demo.html','utf8');
-  res.writeHead(200,{'content-type':'text/html'});res.end(html.replace('</body>',checkScript(landing,published,url.searchParams.get('sample')==='1',account)+'</body>'));return;
+  res.writeHead(200,{'content-type':'text/html'});res.end(html.replace('</body>',checkScript(landing,published,url.searchParams.get('sample')==='1',account,url.searchParams.get('embed')==='1')+'</body>'));return;
  }
  if(assets[path]){res.writeHead(200,{'content-type':assets[path]});res.end(await readFile('public'+path));return;}
  res.writeHead(404);res.end();

@@ -2,14 +2,17 @@
  'use strict';
  const byId=id=>document.getElementById(id);
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
- const panel=title=>{const n=node('article',undefined,'demo-panel');n.append(node('h3',title));return n;};
+ const ui=window.LaminaWorkspaceUI;
+ const panel=title=>{const {panel}=ui.card(title);panel.classList.add('demo-panel');return panel;};
+ const title=label=>ui.card(label).head;
  const key=x=>String(x).trim().toLowerCase();
  const equal=(a,b)=>key(a)===key(b);
  const diff=n=>n>0?'+'+n:String(n);
  const score=m=>m.result?m.result.homeScore+' : '+m.result.awayScore:'vs';
  const rate=t=>t.games?t.wins/t.games:0;
  const weekLabel=w=>/^\d+$/.test(String(w))?'Week '+w:String(w);
- const sampleMode=new URLSearchParams(location.search).get('sample')==='1';
+ const params=new URLSearchParams(location.search),embedded=params.get('embed')==='1';let sampleMode=params.get('sample')==='1';
+ if(embedded)document.body.classList.add('demo-embedded');
  // Fictional competition only. Never cache or substitute withdrawn real league data.
  const sample=()=>{
   const teams=['Aurora','Solstice','Northstar','Ember'];
@@ -33,10 +36,10 @@
   const teamMatches=()=>matches.filter(m=>equal(m.home,selected)||equal(m.away,selected));
   const nextMatch=()=>teamMatches().find(m=>!m.result);
   const results=()=>teamMatches().filter(m=>m.result).slice().reverse();
-  const metric=(label,value)=>{const n=node('div',undefined,'demo-metric');n.append(node('span',label),node('strong',value));return n;};
+  const metric=(label,value)=>{const n=ui.metric(label,value);n.classList.add('demo-metric');return n;};
   const action=(label,fn,cls='demo-text-button')=>{const b=node('button',label,cls);b.type='button';b.addEventListener('click',fn);return b;};
   function setView(name){
-   view=name;for(const b of document.querySelectorAll('.demo-nav button'))b.setAttribute('aria-pressed',String(b.dataset.view===name));
+   view=name;for(const b of document.querySelectorAll('.demo-nav button')){const current=b.dataset.view===name;b.setAttribute('aria-pressed',String(current));if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
    for(const section of document.querySelectorAll('.demo-view'))section.hidden=section.id!==name;
   }
   function setTeam(team,goToTeam=false){
@@ -51,12 +54,11 @@
    opponentSelect.disabled=!opponent;opponentSelect.value=opponent;
   }
   function rosterContent(container,team,heading){
-   const roster=rosterFor(team);container.replaceChildren(node('h3',heading||team));
+   const roster=rosterFor(team);container.replaceChildren(title(heading||team));
    if(!roster||!roster.pokemon.length){container.append(node('p','No roster was published for this franchise.','demo-empty'));return;}
    const meta=node('p',roster.pokemon.length+' Pokémon','demo-roster-count');
    if(roster.pokemon.every(mon=>mon.points!==null))meta.textContent+=' · '+Math.round(roster.pokemon.reduce((sum,mon)=>sum+mon.points,0)*100)/100+' points';
-   const grid=node('div',undefined,'demo-roster');
-   for(const mon of roster.pokemon){const cell=node('div',undefined,'demo-mon');cell.append(node('span',mon.name));if(mon.points!==null)cell.append(node('small',mon.points+' pts'));grid.append(cell);}
+   const grid=ui.rosterGrid(roster.pokemon,ui.publicSprite);
    container.append(meta,grid);
   }
   function matchLine(m){
@@ -67,10 +69,10 @@
    const t=byTeam.get(key(selected)),next=nextMatch();
    byId('demoTeamHeading').textContent=selected||'My Team';
    byId('demoMetrics').replaceChildren(metric('Record',t?t.wins+'–'+t.losses:'—'),metric('Standing',t?'#'+t.rank:'—'),metric('Differential',t?diff(t.differential):'—'));
-   const nextBox=byId('demoNextMatch');nextBox.replaceChildren(node('h3','Next matchup'));
+   const nextBox=byId('demoNextMatch');nextBox.replaceChildren(title('Next matchup'));
    if(next){nextBox.append(node('p',weekLabel(next.week),'demo-muted'),matchLine(next));const target=byTeam.get(key(opponentOf(next)));if(target)nextBox.append(action('Scout opponent →',()=>{opponent=target.team;opponentSelect.value=opponent;renderPrep();setView('prep');}));}
    else nextBox.append(node('p','No upcoming unverified matchup in this snapshot.','demo-empty'));
-   const latest=byId('demoRecentResults');latest.replaceChildren(node('h3','Recent results'));
+   const latest=byId('demoRecentResults');latest.replaceChildren(title('Recent results'));
    const recent=results().slice(0,3);
    if(!recent.length)latest.append(node('p','No verified matches yet.','demo-empty'));
    for(const m of recent){const row=node('div',undefined,'demo-recent');const won=equal(m.result.winner,selected);row.append(node('span',won?'W':'L',won?'result-win':'result-loss'),node('span',opponentOf(m)),node('strong',equal(m.home,selected)?score(m):m.result.awayScore+' : '+m.result.homeScore));latest.append(row);}
@@ -114,7 +116,7 @@
    table.append(head,body);container.append(table);
   }
   function renderPrep(){
-   const box=byId('demoPrepMatch'),rosters=byId('demoPrepRosters');box.replaceChildren(node('h3','Matchup overview'));rosters.replaceChildren();
+   const box=byId('demoPrepMatch'),rosters=byId('demoPrepRosters');box.replaceChildren(title('Matchup overview'));rosters.replaceChildren();
    if(!opponent){box.append(node('p','No other participating franchise is available.','demo-empty'));return;}
    const t=byTeam.get(key(selected)),o=byTeam.get(key(opponent)),scheduled=teamMatches().find(m=>!m.result&&equal(opponentOf(m),opponent)),prior=teamMatches().filter(m=>m.result&&equal(opponentOf(m),opponent)).slice().reverse();
    box.append(node('p',scheduled?'Upcoming · '+weekLabel(scheduled.week):prior.length?'Previous verified matchup · '+weekLabel(prior[0].week):'Roster comparison','demo-muted'));
@@ -140,8 +142,8 @@
   byId('demoStatus').hidden=true;byId('demoContent').hidden=false;setView(view);
  }
  async function load(){
-  try{if(sampleMode){render(sample());return;}const response=await fetch('/api/public/demo',{credentials:'omit',cache:'no-store'});if(response.status===404){byId('demoStatus').textContent='No league demo is currently published.';byId('demoSampleFallback').hidden=false;return;}if(!response.ok)throw Error('Unavailable');render(await response.json());}
-  catch{byId('demoStatus').textContent='The public demo is temporarily unavailable. Please try again later.';byId('demoSampleFallback').hidden=sampleMode;}
+  try{if(sampleMode){render(sample());return;}const response=await fetch('/api/public/demo',{credentials:'omit',cache:'no-store'});if(response.status===404){if(embedded){sampleMode=true;render(sample());return;}byId('demoStatus').textContent='No league demo is currently published.';byId('demoSampleFallback').hidden=false;return;}if(!response.ok)throw Error('Unavailable');render(await response.json());}
+  catch{if(embedded&&!sampleMode){sampleMode=true;try{render(sample());return;}catch{}}byId('demoStatus').textContent='The public demo is temporarily unavailable. Please try again later.';byId('demoSampleFallback').hidden=sampleMode;}
  }
  void load();
 })();

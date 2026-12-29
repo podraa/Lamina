@@ -1,1 +1,12 @@
-(()=>{'use strict';const media=window.matchMedia('(prefers-color-scheme: dark)');function apply(){const theme=window.SBLTheme?.resolve(media.matches?'slate':'snowfall');if(!theme)return;const {roles,dark}=window.SBLTheme.workspacePalette(theme),root=document.documentElement;const map={bg:'bg',surface:'panel','surface-2':'surface',ink:'ink',muted:'muted',line:'line',accent:'accent','accent-ink':'accent-text',focus:'focus','control-line':'control-line'};for(const [role,key] of Object.entries(map)){const value=roles[role];if(/^#[0-9a-f]{6}$/i.test(value||''))root.style.setProperty('--'+key,value);}root.style.colorScheme=dark?'dark':'light';root.style.setProperty('--visual',roles['surface-2']);}apply();media.addEventListener?.('change',apply);})();
+(()=>{
+ 'use strict';
+ // New accounts and all unauthenticated pages start in the same default
+ // workspace palette. Explicit account theme choices remain account-scoped.
+ const theme=window.SBLTheme?.resolve('snowfall');if(!theme)return;
+ const {roles,dark}=window.SBLTheme.workspacePalette(theme),design=window.SBLTheme.designPalette(theme),root=document.documentElement,body=document.body;
+ for(const [key,value] of Object.entries(roles))if(/^#[0-9a-f]{6}$/i.test(value||''))body.style.setProperty('--'+key,value);
+ for(const [key,value] of Object.entries(design.roles))body.style.setProperty('--dv-'+key,value);
+ body.dataset.theme='palette';body.dataset.paletteMode=dark?'dark':'light';body.dataset.dvPanelBorder=String(design.panelBorder);
+ body.style.setProperty('--panel',roles.surface);body.style.setProperty('--accent-text',roles['accent-ink']);body.style.setProperty('--visual',roles['surface-2']);
+ root.style.colorScheme=dark?'dark':'light';
+})();
