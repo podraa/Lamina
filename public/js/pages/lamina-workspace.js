@@ -22,15 +22,18 @@ function childrenEmpty(root,message,description){
   const wrap=el('div','empty-state');append(wrap,el('strong','',message),el('p','',description||''));root.append(wrap);return wrap;
 }
 function card(title,body=null){
+  if(window.LaminaWorkspaceUI)return window.LaminaWorkspaceUI.card(title,body);
   const panel=el('section','panel');const head=el('div','panel-title');
   append(head,el('h3','',title));panel.append(head);
   if(body!==null)panel.append(el('p','subtitle',body));return {panel,head};
 }
 function metric(label,value,hint=''){
+  if(window.LaminaWorkspaceUI)return window.LaminaWorkspaceUI.metric(label,value,hint);
   const box=el('div','metric');append(box,el('span','label',label),el('strong','number',value),el('span','hint',hint));return box;
 }
 function metrics(items){const m=el('div','metrics');for(const [label,val,sub] of items)m.append(metric(label,val,sub));return m;}
 function heading(title,sub=null,action=null){
+  if(window.LaminaWorkspaceUI)return window.LaminaWorkspaceUI.heading(title,sub,action);
   const head=el('header','view-header');
   const left=el('div');append(left,el('h2','',title));if(sub)left.append(el('p','',sub));head.append(left);
   if(action){const wrap=el('div','view-action');wrap.append(action);head.append(wrap);}return head;
@@ -1313,8 +1316,8 @@ function renderTeam(root,data){
      'Configured trade rules could not be verified in D1. Do not assume a salary cap.'));
  }
  const p=card('Roster');
- const list=el('div','selected-roster-grid');
- for(const mon of data.roster||[]){const m=el('div','selected-mon');append(m,icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));list.append(m);}
+ const list=window.LaminaWorkspaceUI?.rosterGrid(data.roster||[],mon=>icon('taken',mon.name))||el('div','selected-roster-grid');
+ if(!window.LaminaWorkspaceUI)for(const mon of data.roster||[]){const m=el('div','selected-mon');append(m,icon('taken',mon.name),el('strong','',mon.name),el('span','muted',mon.points==null?'Unpriced':mon.points+' pts'));list.append(m);}
  if(!list.children.length)childrenEmpty(list,'No published roster','There are no Pokémon recorded for this franchise in the current season.');
  p.panel.append(list);root.append(p.panel);
  if(a?.franchiseId){
