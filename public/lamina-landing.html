@@ -7,16 +7,16 @@
 <meta name="description" content="Lamina brings competitive Pokémon draft league fixtures, rosters, results and analysis into one workspace.">
 <title>Lamina — The draft league workspace</title>
 <link rel="icon" href="/assets/lamina-mark.svg?v=CP4.227-placeholder">
-<link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-entry-1">
+<link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-default-2">
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
-<link rel="stylesheet" href="/css/pages/lamina-public-entry.css?v=1">
+<link rel="stylesheet" href="/css/pages/lamina-public-entry.css?v=2">
 <script src="/js/sbl-themes.js?v=design-v1-1" data-palette-only="true" defer></script>
-<script src="/js/pages/lamina-entry-theme.js?v=1" defer></script>
+<script src="/js/pages/lamina-entry-theme.js?v=workspace-default-2" defer></script>
 <script src="/js/pages/lamina-demo-entry.js?v=2" defer></script>
 </head>
 <body class="landing-page">
 <header class="entry-nav public-nav">
-  <a class="entry-brand" href="/" aria-label="Lamina home"><span class="public-mark" aria-hidden="true"></span><span>lamina</span></a>
+  <a class="entry-brand" href="/" aria-label="Lamina home"><img src="/assets/lamina-mark.svg" width="26" height="26" alt=""><span>LAMINA</span></a>
   <nav aria-label="Account"><a class="entry-text-link" href="/auth-pilot.html">Sign in</a><a class="entry-button" href="/auth-pilot.html?mode=register">Create account</a></nav>
 </header>
 <main class="public-main">
@@ -32,30 +32,9 @@
       <a id="publicDemoLink" class="public-demo-link" href="/lamina-demo.html" hidden>Explore the public league demo <span aria-hidden="true">→</span></a>
       <a id="sampleDemoLink" class="public-demo-link" href="/lamina-demo.html?sample=1">Try the sample league <span aria-hidden="true">→</span></a>
     </div>
-    <div class="public-preview" aria-label="Illustrative Lamina workspace preview">
-      <div class="preview-app" aria-hidden="true">
-        <div class="preview-nav"><b>lamina</b><span class="preview-active">Season</span><span>Teams</span><span>Stats</span><span>Prep</span></div>
-        <div class="preview-top"><div><small>Example league</small><strong>Season overview</strong></div><span>Week 6</span></div>
-        <div class="preview-layout">
-          <div class="preview-panel preview-match">
-            <div class="preview-label">Next matchup</div>
-            <div class="preview-teams"><div><i class="preview-emblem azure">A</i><b>Aurora</b></div><span>vs</span><div><i class="preview-emblem amber">S</i><b>Solstice</b></div></div>
-            <div class="preview-match-bottom"><span>Fixture</span><span>Match prep →</span></div>
-          </div>
-          <div class="preview-panel preview-ranking"><div class="preview-label">Standings</div>
-            <div class="rank-heading"><span>Team</span><span>W–L</span></div>
-            <div class="rank-team"><span><i>1</i> Aurora</span><b>4–1</b></div>
-            <div class="rank-team"><span><i>2</i> Solstice</span><b>3–2</b></div>
-            <div class="rank-team"><span><i>3</i> Northstar</span><b>3–2</b></div>
-            <div class="rank-team"><span><i>4</i> Ember</span><b>2–3</b></div>
-          </div>
-          <div class="preview-panel preview-stats">
-            <div><div class="preview-label">Battle analytics</div><strong>Performance</strong><small>Replay-derived statistics</small></div>
-            <div class="preview-chart"><i style="--h:35%"></i><i style="--h:62%"></i><i style="--h:47%"></i><i style="--h:82%"></i><i style="--h:66%"></i><i style="--h:94%"></i><i style="--h:76%"></i></div>
-          </div>
-        </div>
-      </div>
-      <span class="preview-caption">Workspace preview · illustrative data</span>
+    <div class="public-preview" aria-label="Live league workspace preview">
+      <iframe class="public-workspace-frame" src="/lamina-demo.html?embed=1" title="Interactive Lamina league workspace" loading="lazy" referrerpolicy="no-referrer"></iframe>
+      <span class="preview-caption">Interactive workspace preview</span>
     </div>
   </section>
   <section class="public-features" aria-label="League features">
