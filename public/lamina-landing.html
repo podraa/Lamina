@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Lamina brings competitive Pokémon draft league fixtures, rosters, results and analysis into one workspace.">
-<title>Lamina — The draft league workspace</title>
+<meta name="description" content="Lamina transforms Pokémon Showdown replays into league results, battle statistics and opponent scouting, with season administration in the same workspace.">
+<title>Lamina — Run your draft league, not your spreadsheets</title>
 <link rel="icon" href="/assets/lamina-mark.svg?v=CP4.227-placeholder">
 <link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-default-2">
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
-<link rel="stylesheet" href="/css/pages/lamina-public-entry.css?v=2">
+<link rel="stylesheet" href="/css/pages/lamina-public-entry.css?v=3">
 <script src="/js/sbl-themes.js?v=design-v1-1" data-palette-only="true" defer></script>
 <script src="/js/pages/lamina-entry-theme.js?v=workspace-default-2" defer></script>
 <script src="/js/pages/lamina-demo-entry.js?v=2" defer></script>
@@ -20,31 +20,42 @@
   <nav aria-label="Account"><a class="entry-text-link" href="/auth-pilot.html">Sign in</a><a class="entry-button" href="/auth-pilot.html?mode=register">Create account</a></nav>
 </header>
 <main class="public-main">
-  <section class="public-hero">
+  <section class="public-hero" aria-labelledby="landing-title">
     <div class="public-hero-copy">
-      <p class="public-kicker">Competitive Pokémon draft leagues</p>
-      <h1>Your league.<br><span>The whole season.</span></h1>
-      <p class="public-description">Run your competition, follow every matchup and dive into battle analytics. Everything your league needs, in one workspace.</p>
+      <p class="public-kicker">Built for competitive Pokémon draft leagues</p>
+      <h1 id="landing-title">Run your league.<br><span>Not the spreadsheets.</span></h1>
+      <p class="public-description">Turn Showdown replays into a season you can actually explore. Lamina connects verified results, battle analytics and league management, so there’s less admin between you and your next battle.</p>
       <div class="public-actions">
-        <a class="entry-button" href="/auth-pilot.html?mode=create">Create a league <span aria-hidden="true">↗</span></a>
-        <a class="entry-button secondary" href="/auth-pilot.html?mode=join">Join a league</a>
+        <a class="entry-button" href="/auth-pilot.html?mode=create">Start a league <span aria-hidden="true">→</span></a>
+        <a class="public-join-link" href="/auth-pilot.html?mode=join">Joining an existing league?</a>
       </div>
-      <a id="publicDemoLink" class="public-demo-link" href="/lamina-demo.html" hidden>Explore the public league demo <span aria-hidden="true">→</span></a>
-      <a id="sampleDemoLink" class="public-demo-link" href="/lamina-demo.html?sample=1">Try the sample league <span aria-hidden="true">→</span></a>
     </div>
-    <div class="public-preview" aria-label="Live league workspace preview">
+    <div class="public-benefits" aria-label="Why use Lamina">
+      <article>
+        <h2>For commissioners</h2>
+        <h3>Stop reconciling the same season.</h3>
+        <p>Bring in Showdown replay links from a connected Discord results channel or directly. Review results and manage fixtures, rosters and transactions without maintaining separate records.</p>
+      </article>
+      <article>
+        <h2>For coaches</h2>
+        <h3>Know more than the final score.</h3>
+        <p>Scout opponents using the Pokémon, moves and items they actually used. Build a career record through season results, achievements and championship history.</p>
+      </article>
+    </div>
+  </section>
+  <section class="public-showcase" aria-labelledby="showcase-title">
+    <header class="public-showcase-header">
+      <div>
+        <h2 id="showcase-title">Take a team for a spin.</h2>
+        <p>Choose a franchise, follow its season and scout an opponent in Prep. No account needed.</p>
+      </div>
+      <a id="publicDemoLink" class="public-demo-link" href="/lamina-demo.html" hidden>Open full league demo <span aria-hidden="true">↗</span></a>
+      <a id="sampleDemoLink" class="public-demo-link" href="/lamina-demo.html?sample=1">Open full sample league <span aria-hidden="true">↗</span></a>
+    </header>
+    <div class="public-preview" aria-label="Interactive workspace preview">
       <iframe class="public-workspace-frame" src="/lamina-demo.html?embed=1" title="Interactive Lamina league workspace" loading="lazy" referrerpolicy="no-referrer"></iframe>
-      <span class="preview-caption">Interactive workspace preview</span>
     </div>
-  </section>
-  <section class="public-features" aria-label="League features">
-    <article><div class="feature-graphic schedule-mark" aria-hidden="true"><i></i><i></i><i></i></div><h2>Manage the season</h2><p>Fixtures, standings, rosters and league administration in the same place.</p></article>
-    <article><div class="feature-graphic analysis-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div><h2>Understand every battle</h2><p>Explore replay-derived statistics, match analysis and competitive records.</p></article>
-    <article><div class="feature-graphic prep-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h2>Prepare your next matchup</h2><p>Scout opposing rosters, find available Pokémon and build your preparation.</p></article>
-  </section>
-  <section class="public-start">
-    <div><h2>Bring your league to Lamina.</h2><p>One account for every league you play in or manage.</p></div>
-    <a class="entry-button" href="/auth-pilot.html?mode=register">Get started <span aria-hidden="true">↗</span></a>
+    <p class="public-demo-note">Read-only preview of the league workspace. Replay-level analytics and league administration are available inside your league.</p>
   </section>
 </main>
 <footer class="entry-footer public-footer"><span>lamina <span class="footer-separator">/</span> Independent league workspace</span><a href="/auth-pilot.html?mode=recover">Account recovery</a></footer>

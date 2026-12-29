@@ -30,6 +30,8 @@ const checkScript=(landing,enabled,sample,account,embedded)=>`<script>
  }else if(${landing}){
   if(${enabled}){await wait(()=>!document.querySelector('#publicDemoLink').hidden);check(document.querySelector('#sampleDemoLink').hidden,'Sample CTA should yield to published demo');}
   else {await pause(500);check(document.querySelector('#publicDemoLink').hidden,'Withdrawn CTA visible');check(!document.querySelector('#sampleDemoLink').hidden,'Fictional sample CTA missing');}
+  check(document.querySelectorAll('h1').length===1,'Single landing headline');
+  check(document.querySelector('.public-benefits').textContent.includes('For commissioners')&&document.querySelector('.public-benefits').textContent.includes('For coaches'),'Distinct audience benefits');
   const frame=document.querySelector('iframe[src*="embed=1"]');check(frame,'Interactive workspace frame');frame.loading='eager';frame.scrollIntoView();
   await wait(()=>frame.contentDocument?.documentElement.dataset.publicDemoSmoke==='passed');
   check(document.documentElement.scrollWidth<=window.innerWidth+1,'Landing horizontal overflow');
@@ -81,7 +83,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 try{
  const base='http://127.0.0.1:'+server.address().port,chrome=process.env.CHROME_BIN||'google-chrome';
  for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/lamina-demo.html',size,markers:['data-public-demo-smoke="passed"']});
- await browserDOM({chrome,url:base+'/',size:'390,844',markers:['data-public-demo-smoke="passed"']});
+ for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/',size,markers:['data-public-demo-smoke="passed"']});
  for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/auth-pilot.html?mode=register',size,markers:['data-public-demo-smoke="passed"']});
  published=false;
  for(const path of ['/lamina-demo.html','/lamina-demo.html?sample=1','/'])await browserDOM({chrome,url:base+path,size:'390,844',markers:['data-public-demo-smoke="passed"']});
