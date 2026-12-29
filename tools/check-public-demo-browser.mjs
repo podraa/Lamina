@@ -6,22 +6,46 @@ const data={league:'Sample Battle League',season:'Season 2',publishedAt:'2026-12
  rounds:[{week:'1',matches:[{home:'A long franchise name for responsive layouts',away:'Beta',result:{winner:'A long franchise name for responsive layouts',homeScore:3,awayScore:0}}]},{week:'2',matches:[{home:'Beta',away:'Gamma',result:null}]}],
  rosters:[{team:'A long franchise name for responsive layouts',pokemon:[{name:'Mega Charizard X',points:11},{name:'Eevee',points:null}]},{team:'Beta',pokemon:[{name:'Pikachu',points:4}]}]};
 const assets={
- '/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
- '/js/sbl-themes.js':'text/javascript','/js/pages/lamina-entry-theme.js':'text/javascript','/js/pages/lamina-demo.js':'text/javascript','/js/pages/lamina-demo-entry.js':'text/javascript','/assets/lamina-mark.svg':'image/svg+xml'
+ '/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
+ '/js/sbl-themes.js':'text/javascript','/js/pages/lamina-entry-theme.js':'text/javascript','/js/pages/lamina-demo.js':'text/javascript','/js/pages/lamina-demo-entry.js':'text/javascript','/js/pages/auth-pilot.js':'text/javascript','/assets/lamina-mark.svg':'image/svg+xml'
 };
 let published=true;
-const checkScript=(landing,enabled)=>`<script>
+const checkScript=(landing,enabled,sample,account)=>`<script>
 (async()=>{try{
  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  const wait=async predicate=>{for(let n=0;n<100;n++){if(predicate())return;await pause(50);}throw Error('Public demo did not load');};
- if(${landing}){
-  if(${enabled})await wait(()=>!document.querySelector('#publicDemoLink').hidden);
-  else {await pause(500);check(document.querySelector('#publicDemoLink').hidden,'Withdrawn CTA visible');}
+ if(${account}){
+  await wait(()=>!document.querySelector('#registerSection').hidden);
+  check(document.querySelector('#registerTab').getAttribute('aria-current')==='page','Registration tab selected');
+  check(document.querySelector('#signInSection').hidden,'Only registration form visible');
+  check(document.querySelector('#registerPassword').minLength===12,'Password requirement preserved');
+  check(document.documentElement.scrollWidth<=window.innerWidth+1,'Account page horizontal overflow');
+ }else if(${landing}){
+  if(${enabled}){await wait(()=>!document.querySelector('#publicDemoLink').hidden);check(document.querySelector('#sampleDemoLink').hidden,'Sample CTA should yield to published demo');}
+  else {await pause(500);check(document.querySelector('#publicDemoLink').hidden,'Withdrawn CTA visible');check(!document.querySelector('#sampleDemoLink').hidden,'Fictional sample CTA missing');}
+  check(document.documentElement.scrollWidth<=window.innerWidth+1,'Landing horizontal overflow');
+ }else if(${sample}){
+  await wait(()=>!document.querySelector('#demoContent').hidden);
+  check(document.querySelector('#leagueName').textContent==='Lamina Sample League','Fictional sample league');
+  check(document.querySelector('#demoNotice').textContent.includes('does not contain actual league data'),'Sample data label');
+  check(document.querySelector('#demoOwnRoster').textContent.includes('Dragonite')||document.querySelector('#demoOwnRoster').textContent.includes('Garchomp'),'Sample team roster');
+  check(document.querySelectorAll('.demo-nav button').length===5,'Sample navigation');
  }else if(${enabled}){
   await wait(()=>!document.querySelector('#demoContent').hidden);
   check(document.querySelector('#leagueName').textContent==='Sample Battle League','League heading');
-  check(document.querySelectorAll('.demo-table').length===2,'Standings groups');
+  check(document.querySelectorAll('#demoStandings .demo-table').length===2,'Standings groups');
+  check(!document.querySelector('#my-team').hidden,'Starts in My Team');
+  const team=document.querySelector('#demoTeam');team.value='A long franchise name for responsive layouts';team.dispatchEvent(new Event('change'));
+  check(document.querySelector('#demoOwnRoster').textContent.includes('Mega Charizard X'),'Selected franchise roster');
+  document.querySelector('[data-view="prep"]').click();
+  check(!document.querySelector('#prep').hidden&&document.querySelector('#demoOpponent').value==='Beta','Prep opponent');
+  check(document.querySelector('#demoPrepRosters').textContent.includes('Pikachu'),'Opponent roster');
+  document.querySelector('[data-view="teams"]').click();
+  const search=document.querySelector('#demoRosterSearch');search.value='Charizard';search.dispatchEvent(new Event('input'));
+  check(document.querySelector('#demoRosters').textContent.includes('Mega Charizard X')&&!document.querySelector('#demoRosters').textContent.includes('Pikachu'),'Roster search');
+  document.querySelector('[data-view="stats"]').click();check(document.querySelector('#demoStats').textContent.includes('100%'),'Verified win rate');
+  document.querySelector('[data-view="season"]').click();
   check(document.querySelector('#demoWeek').value==='1','Default unresolved week');
   const select=document.querySelector('#demoWeek');select.value='0';select.dispatchEvent(new Event('change'));
   check(document.querySelector('.demo-score').textContent==='3 : 0','Verified result');
@@ -36,11 +60,11 @@ const checkScript=(landing,enabled)=>`<script>
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}})();
 </script>`;
 const server=createServer(async(req,res)=>{try{
- const path=new URL(req.url,'http://local').pathname;
+ const url=new URL(req.url,'http://local'),path=url.pathname;
  if(path==='/api/public/demo'){res.writeHead(published?200:404,{'content-type':'application/json','cache-control':'no-store'});res.end(req.method==='HEAD'?undefined:JSON.stringify(published?data:{error:'No public demo is published'}));return;}
- if(path==='/'||path==='/lamina-demo.html'){
-  const landing=path==='/';const html=await readFile(landing?'public/lamina-landing.html':'public/lamina-demo.html','utf8');
-  res.writeHead(200,{'content-type':'text/html'});res.end(html.replace('</body>',checkScript(landing,published)+'</body>'));return;
+ if(path==='/'||path==='/lamina-demo.html'||path==='/auth-pilot.html'){
+  const landing=path==='/',account=path==='/auth-pilot.html';const html=await readFile(landing?'public/lamina-landing.html':account?'public/auth-pilot.html':'public/lamina-demo.html','utf8');
+  res.writeHead(200,{'content-type':'text/html'});res.end(html.replace('</body>',checkScript(landing,published,url.searchParams.get('sample')==='1',account)+'</body>'));return;
  }
  if(assets[path]){res.writeHead(200,{'content-type':assets[path]});res.end(await readFile('public'+path));return;}
  res.writeHead(404);res.end();
@@ -50,7 +74,8 @@ try{
  const base='http://127.0.0.1:'+server.address().port,chrome=process.env.CHROME_BIN||'google-chrome';
  for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/lamina-demo.html',size,markers:['data-public-demo-smoke="passed"']});
  await browserDOM({chrome,url:base+'/',size:'390,844',markers:['data-public-demo-smoke="passed"']});
+ for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/auth-pilot.html?mode=register',size,markers:['data-public-demo-smoke="passed"']});
  published=false;
- for(const path of ['/lamina-demo.html','/'])await browserDOM({chrome,url:base+path,size:'390,844',markers:['data-public-demo-smoke="passed"']});
- console.log('Public demo mobile/desktop, fixtures, and publish/withdraw browser smoke passed');
+ for(const path of ['/lamina-demo.html','/lamina-demo.html?sample=1','/'])await browserDOM({chrome,url:base+path,size:'390,844',markers:['data-public-demo-smoke="passed"']});
+ console.log('Public demo mobile/desktop, team selection, prep, stats, search, and publish/withdraw/sample browser smoke passed');
 }finally{await new Promise(r=>server.close(r));}

@@ -7,6 +7,7 @@ const suppliedInvite=params.get('invite')?.trim()||'';
 if(suppliedInvite.length>=3&&suppliedInvite.length<=80){safeSession.set(inviteKey,suppliedInvite);safeSession.set(joinIntentKey,'1');}
 if(mode==='join'||suppliedInvite){safeSession.set(joinIntentKey,'1');safeSession.remove(createIntentKey);}
 if(mode==='create'){clearJoin();safeSession.set(createIntentKey,'1');}
+if(mode==='start')clearIntent();
 const wantsCreate=()=>safeSession.get(createIntentKey)==='1';
 const invite=()=>safeSession.get(inviteKey);
 const wantsJoin=()=>safeSession.get(joinIntentKey)==='1'||!!invite();
@@ -14,7 +15,7 @@ function clearJoin(){safeSession.remove(inviteKey);safeSession.remove(joinIntent
 function clearIntent(){clearJoin();safeSession.remove(createIntentKey);}
 if(token||error||params.has('invite')){const clean=new URL(location.href);for(const k of ['token','error','invite'])clean.searchParams.delete(k);history.replaceState(null,'',clean.pathname+clean.search);}
 
-function show(section,title,intro){for(const toggle of document.querySelectorAll('[data-password-targets]')){toggle.checked=false;for(const id of toggle.dataset.passwordTargets.split(' '))$(id).type='password';}for(const id of sections)$(id).hidden=id!==section;$('pageTitle').textContent=title;$('intro').textContent=intro;}
+function show(section,title,intro){for(const toggle of document.querySelectorAll('[data-password-targets]')){toggle.checked=false;for(const id of toggle.dataset.passwordTargets.split(' '))$(id).type='password';}for(const id of sections)$(id).hidden=id!==section;$('entryTabs').hidden=!['signInSection','registerSection'].includes(section);for(const [id,target] of [['signInTab','signInSection'],['registerTab','registerSection']]){if(section===target)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');}$('pageTitle').textContent=title;$('intro').textContent=intro;}
 function message(t){$('message').textContent=t;}
 async function call(path,payload){
  const r=await fetch('/api/auth/'+path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});let data={};try{data=await r.json();}catch{}
@@ -48,12 +49,12 @@ submit($('resetForm'),async()=>{if(!token)throw Error('A valid password link is 
 submit($('changeForm'),async()=>{await call('change-password',{currentPassword:$('currentPassword').value,newPassword:password('changePassword','changeConfirm')});$('changeForm').reset();message('Password changed. Other sessions have been signed out.');});
 $('signOut').addEventListener('click',async()=>{try{await call('sign-out',{});clearIntent();location.replace('/');}catch(e){message(e.message);}});
 async function initialise(){
- if(mode==='register'){show('registerSection','Create account','Register using a real email address.');return;}
+ if(mode==='register'){show('registerSection','Create account',wantsCreate()?'Create your account to start a league.':wantsJoin()?'Create your account to join your league.':'Use an email address you can verify.');return;}
  if(mode==='verify'){show('verifySection','Verify your email','Request another verification link.');return;}
  if(mode==='verified'){if(error){show('verifySection','Verify your email','Request another verification link.');message('This verification link was invalid or expired. Request a new one below.');}else show('signInSection','Sign in','Email verification complete. Sign in to continue.');return;}
  if(token){show('resetSection','Set your password','Choose a new password for your Lamina account.');return;}
  if(error||mode==='recover'){show('requestSection','Set up or reset password','Request a secure link using your account email.');if(error)message('This link was invalid or expired. Request a new one.');return;}
- try{const p=await verified();if(p){const creating=wantsCreate(),joining=!creating&&wantsJoin(),starting=!creating&&!joining&&!(p.memberships||[]).length;show('accountSection',creating?'Create a league':joining?'Join a league':starting?'Get started':'Account',creating?'Start a new league.':joining?'Find your league and request access.':starting?'Create your own league or join one using an invitation.':'Manage your memberships and account.');$('createPanel').hidden=!creating;$('joinPanel').hidden=creating||starting;$('accountPassword').hidden=joining||creating||starting;$('accountStatus').textContent=(p.memberships||[]).filter(x=>x.membershipStatus==='active').length+' active league memberships.';$('joinCode').value=invite();await showMemberships(p);}else if(wantsCreate()){show('signInSection','Create a league','Sign in or create an account to start your league.');}else if(wantsJoin()){show('signInSection','Join a league','Sign in or create an account to continue with your invitation.');}}catch{message('Account service unavailable. Try again.');}
+ try{const p=await verified();if(p){const creating=wantsCreate(),joining=!creating&&wantsJoin(),starting=!creating&&!joining&&!(p.memberships||[]).length;show('accountSection',creating?'Create a league':joining?'Join a league':starting?'Get started':'Account',creating?'Start a new league.':joining?'Find your league and request access.':starting?'Create your own league or join one using an invitation.':'Manage your memberships and account.');$('createPanel').hidden=!creating;$('joinPanel').hidden=creating||starting;$('accountPassword').hidden=joining||creating||starting;$('accountChoices').hidden=creating||joining;$('accountStepBack').hidden=!creating&&!joining;const active=(p.memberships||[]).filter(x=>x.membershipStatus==='active').length;$('accountStatus').hidden=!active;$('accountStatus').textContent=active+' active league '+(active===1?'membership.':'memberships.');$('joinCode').value=invite();await showMemberships(p);}else if(wantsCreate()){show('signInSection','Sign in','Sign in or create an account to start your league.');}else if(wantsJoin()){show('signInSection','Sign in','Sign in or create an account to join your league.');}}catch{message('Account service unavailable. Try again.');}
 }
 $('openLeagues').addEventListener('click',clearIntent);
 $('joinCode').addEventListener('input',()=>{selectedCode='';$('claimForm').hidden=true;});
