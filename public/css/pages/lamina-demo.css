@@ -7,10 +7,11 @@
 .demo-team-picker{display:grid;gap:.3rem;min-width:0;max-width:min(100%,22rem)}
 .demo-team-picker label,.demo-section-heading label{font-size:var(--ui-caption);color:var(--muted);font-weight:650}
 .demo-notice{color:var(--muted);font-size:var(--ui-caption);margin:.8rem 0 1rem}
-.demo-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.35rem;padding:.35rem;background:var(--panel);border:1px solid var(--line);border-radius:var(--ui-card-radius)}
-.demo-nav button{min-height:44px;min-width:0;border:0;border-radius:var(--ui-control-radius);background:transparent;color:var(--muted);font-size:var(--ui-label);font-weight:650;cursor:pointer;padding:.45rem .2rem}
-.demo-nav button[aria-pressed=true]{background:var(--accent);color:var(--accent-text);font-weight:750}
-.demo-nav button:hover:not([aria-pressed=true]){background:var(--surface);color:var(--ink)}
+.demo-nav{padding:.35rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--ui-card-radius);max-width:none;margin:0;width:100%}
+.demo-nav .nav-inner{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.35rem;width:100%;min-width:0;margin:0}
+.demo-nav button{min-height:44px;min-width:0;border:0;border-radius:var(--ui-control-radius);background:transparent;color:var(--muted);font-size:var(--ui-label);font-weight:650;cursor:pointer;padding:.45rem .2rem;white-space:normal;display:block}
+.demo-nav button[aria-current=page]{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);font-weight:750}
+.demo-nav button:hover:not([aria-current=page]){background:var(--surface-2);color:var(--ink)}
 .demo-view{margin-top:1.45rem;scroll-margin-top:1rem}
 .demo-section-heading{margin-bottom:.8rem}
 .demo-section-heading h2{font-size:var(--ui-section-title);letter-spacing:-.035em;margin:0;overflow-wrap:anywhere;min-width:0}
@@ -30,7 +31,7 @@
 .demo-match-line strong{font-size:1.15rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .demo-recent{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.65rem;align-items:center;border-top:1px solid var(--line);padding:.5rem 0;font-size:var(--ui-label)}
 .demo-recent span{overflow-wrap:anywhere}
-.result-win,.result-loss{display:grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:.35rem;background:var(--surface);color:var(--ink);font-size:.7rem;font-weight:750}
+.result-win,.result-loss{display:grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:.35rem;background:var(--surface-2);color:var(--ink);font-size:.7rem;font-weight:750}
 .result-win{color:var(--accent)}
 .demo-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:var(--ui-body)}
 .demo-table th,.demo-table td{padding:.65rem .3rem;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle}
@@ -39,12 +40,12 @@
 .demo-table tr:last-child td{border:0}
 .stats-table th:nth-child(1),.stats-table td:nth-child(1){text-align:left;overflow-wrap:anywhere}
 .stats-table th:nth-child(2),.stats-table td:nth-child(2){text-align:right}
-.demo-selected-row{background:var(--surface)}
+.demo-selected-row{background:var(--surface-2)}
 .demo-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
 .demo-fixture{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:.6rem;align-items:center;padding:.8rem}
 .demo-fixture span,.demo-fixture button{overflow-wrap:anywhere}.demo-fixture>:last-child{text-align:right}
 .demo-selected-fixture{border-color:var(--accent)}
-.demo-score{background:var(--surface);padding:.3rem .55rem;border-radius:var(--ui-control-radius);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.demo-score{background:var(--surface-2);padding:.3rem .55rem;border-radius:var(--ui-control-radius);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .demo-text-button{background:none;border:0;padding:.2rem 0;color:var(--accent);font:inherit;font-weight:650;cursor:pointer;max-width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;line-height:1.4}
 .demo-text-button:hover{text-decoration:underline;text-underline-offset:3px}
 .demo-roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.45rem}
@@ -53,7 +54,7 @@
 .demo-mon small{color:var(--muted);white-space:nowrap;align-self:center}
 .demo-panel>.demo-text-button{margin-top:.7rem}
 .demo-prep-duel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
-.demo-prep-team{border:1px solid var(--line);border-radius:var(--ui-control-radius);padding:.8rem;background:var(--surface);overflow-wrap:anywhere}
+.demo-prep-team{border:1px solid var(--line);border-radius:var(--ui-control-radius);padding:.8rem;background:var(--surface-2);overflow-wrap:anywhere}
 .demo-prep-team strong,.demo-prep-team span{display:block}.demo-prep-team span{font-size:var(--ui-caption);color:var(--muted);margin-top:.3rem}
 .demo-bottom{display:flex;justify-content:space-between;align-items:center;gap:.8rem;flex-wrap:wrap;margin-top:1.8rem;border-top:1px solid var(--line);padding-top:1rem}
 #demoPublished{margin:0}#demoStatus{color:var(--muted)}
@@ -63,7 +64,7 @@
  .demo-team-picker{width:100%;max-width:none}
  .demo-team-picker select{width:100%}
  .demo-heading h1{font-size:clamp(1.5rem,5vw,2rem)}
- .demo-nav{gap:.2rem;padding:.25rem}
+ .demo-nav{padding:.25rem}.demo-nav .nav-inner{gap:.2rem}
  .demo-nav button{font-size:.77rem;padding:.4rem .1rem}
  .demo-section-heading input{max-width:100%;width:100%}
  .demo-section-heading label:has(input){width:100%}
@@ -80,3 +81,24 @@
  .demo-roster{grid-template-columns:minmax(0,1fr)}
  .demo-page .entry-nav nav{gap:.5rem}
 }
+
+/* The embedded landing view is the real demo surface, not a static mockup. */
+.demo-embedded>.entry-nav,.demo-embedded>.entry-footer,.demo-embedded .demo-bottom{display:none}
+.demo-embedded .demo-main{padding:.7rem;max-width:none}
+.demo-embedded .demo-heading{gap:.65rem;align-items:flex-end}
+.demo-embedded .demo-heading h1{font-size:1.35rem}
+.demo-embedded .demo-team-picker select{min-height:38px}
+.demo-embedded .demo-notice{font-size:.75rem;margin:.65rem 0}
+.demo-embedded .demo-view{margin-top:.8rem}
+.demo-embedded .demo-section-heading h2{font-size:1.12rem}
+.demo-embedded .demo-metrics{gap:.45rem;margin-bottom:.7rem}
+.demo-embedded .demo-metric{padding:.65rem;min-height:0}
+.demo-embedded .demo-metric .number{font-size:1.25rem}
+.demo-embedded .demo-overview-grid{gap:.6rem}
+.demo-embedded .demo-panel{padding:.7rem}
+.demo-embedded .demo-panel .panel-title{padding-bottom:.45rem}
+.demo-embedded .demo-panel .panel-title h3{font-size:.88rem}
+.demo-embedded .selected-roster-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,90px),1fr));gap:.45rem}
+.demo-embedded .selected-mon{min-height:96px;padding:.35rem}
+.demo-embedded .selected-mon strong,.demo-embedded .selected-mon>span:last-child{font-size:.74rem}
+.demo-embedded .selected-mon .mon-glyph,.demo-embedded .selected-mon .workspace-sprite{height:48px;width:48px}
