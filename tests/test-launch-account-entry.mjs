@@ -8,7 +8,7 @@ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
 
 async function setup(search='',memberships=null,initialStorage={}){
  const elements=Object.fromEntries(ids.map(id=>[id,{hidden:false,value:'',textContent:'',handlers:{},disabled:false,
-  addEventListener(event,handler){this.handlers[event]=handler;},
+  addEventListener(event,handler){this.handlers[event]=handler;},setAttribute(name,value){this[name]=value;},removeAttribute(name){delete this[name];},
   querySelector(){return {disabled:false};},replaceChildren(){},append(){},reset(){}}]));
  const storage=new Map(Object.entries(initialStorage)),navigations=[];
  const location={search,href:'https://laminaapp.org/auth-pilot.html'+search,origin:'https://laminaapp.org',replace:url=>navigations.push(url)};
@@ -71,4 +71,29 @@ test('existing members and pending applicants retain their respective routes',as
  const pending=await setup('?mode=start',[{membershipStatus:'pending'}]);
  assert.equal(pending.elements.joinPanel.hidden,false);
  assert.equal(pending.elements.openLeagues.hidden,true);
+});
+
+test('entry tabs follow the visible form and recovery is a separate view',async()=>{
+ const register=await setup('?mode=register');
+ assert.equal(register.elements.registerTab['aria-current'],'page');
+ assert.equal(register.elements.signInTab['aria-current'],undefined);
+ assert.equal(register.elements.entryTabs.hidden,false);
+ const recovery=await setup('?mode=recover');
+ assert.equal(recovery.elements.entryTabs.hidden,true);
+ const verify=await setup('?mode=verified');
+ assert.equal(verify.elements.signInTab['aria-current'],'page');
+ assert.equal(verify.elements.registerTab['aria-current'],undefined);
+});
+test('league options clear stale intent and keep the create and join panels focused',async()=>{
+ const start=await setup('?mode=start',[],{'lamina:entry:create':'1'});
+ assert.equal(start.elements.pageTitle.textContent,'Get started');
+ assert.equal(start.elements.accountChoices.hidden,false);
+ const creating=await setup('?mode=create',[]);
+ assert.equal(creating.elements.createPanel.hidden,false);
+ assert.equal(creating.elements.accountChoices.hidden,true);
+ assert.equal(creating.elements.accountStepBack.hidden,false);
+ const joining=await setup('?mode=join',[]);
+ assert.equal(joining.elements.joinPanel.hidden,false);
+ assert.equal(joining.elements.accountChoices.hidden,true);
+ assert.equal(joining.elements.accountStepBack.hidden,false);
 });
