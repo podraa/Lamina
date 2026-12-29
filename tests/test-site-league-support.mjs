@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {handleSiteLeagues} from '../worker/lamina-site-leagues.mjs';
+const a='11111111-1111-4111-8111-111111111111',b='22222222-2222-4222-8222-222222222222';
+const origin='https://laminaapp.org';
+function fixture(){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(`
+  CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY,email TEXT);
+  CREATE TABLE site_admins(user_id TEXT PRIMARY KEY,role TEXT,status TEXT);
+  CREATE TABLE leagues(id TEXT PRIMARY KEY,name TEXT,status TEXT,state TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE profiles(id TEXT PRIMARY KEY,username TEXT);
+  CREATE TABLE league_members(id TEXT PRIMARY KEY,league_id TEXT,user_id TEXT,role TEXT CHECK(role IN ('owner','admin','player')),status TEXT CHECK(status IN ('active','pending','rejected','removed','cancelled')),member_type TEXT,franchise_id TEXT,requested_franchise_id TEXT,approved_at TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(league_id,user_id));
+  CREATE TABLE league_seasons(id TEXT PRIMARY KEY,league_id TEXT,name TEXT,status TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);
+  CREATE TABLE league_replays(league_id TEXT,season_id TEXT,replay_id TEXT,replay_data TEXT);
+  CREATE TABLE franchises(id TEXT PRIMARY KEY,league_id TEXT,name TEXT,status TEXT);
+  CREATE TABLE franchise_requests(id TEXT,league_id TEXT,user_id TEXT,status TEXT,resolved_at TEXT,resolved_by TEXT,rejection_reason TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE franchise_assignments(league_id TEXT,user_id TEXT,status TEXT);
+  CREATE TABLE league_permission_audit(id TEXT PRIMARY KEY,league_id TEXT,actor_user_id TEXT,target_user_id TEXT,previous_role TEXT,new_role TEXT);
+  INSERT INTO legacy_auth_users VALUES('site','site@example.org'),('owner','owner@example.org'),('player','player@example.org'),('pending','pending@example.org'),('old','old@example.org'),('revoked','revoked@example.org');
+  INSERT INTO site_admins VALUES('site','admin','active'),('revoked','admin','inactive');
+  INSERT INTO profiles VALUES('site','Site Admin'),('owner','Owner'),('player','Coach');
+  INSERT INTO leagues(id,name,status,state) VALUES('${a}','First League','active','{"laminaPublicDemoV1":{"private":"withdraw"},"other":"retain"}'),('${b}','Second League','active','{}');
+  INSERT INTO league_members(id,league_id,user_id,role,status,member_type) VALUES('m1','${a}','owner','owner','active','spectator'),('m2','${a}','player','player','active','player'),('m3','${a}','pending','player','pending','spectator'),('m4','${a}','old','player','removed','spectator'),('m5','${b}','owner','owner','active','spectator');
+  INSERT INTO league_seasons(id,league_id,name,status) VALUES('s1','${a}','Season 1','active'),('s2','${a}','Season 0','archived'),('s3','${a}','Next','draft'),('s4','${b}','Season 1','active');
+  INSERT INTO league_season_memberships VALUES('${a}','s1','player','participating'),('${a}','s1','owner','spectating');
+  INSERT INTO league_replays VALUES('${a}','s1','replay','{"secret":"private data"}');
+  INSERT INTO franchises VALUES('f1','${a}','Team','active');
+ `);
+ const db={prepare(q){const st=sql.prepare(q);let args=[];return {bind(...a){args=a;return this},async first(){return st.get(...args)||null},async all(){return {results:st.all(...args)}},runSync(){return {meta:{changes:Number(st.run(...args).changes)}}},async run(){return this.runSync()}}},async batch(stmts){sql.exec('BEGIN');try{const values=stmts.map(x=>x.runSync());sql.exec('COMMIT');return values;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ const env={AUTH_DB:db,AUTH_PILOT_ENABLED:'true'};
+ const call=(path='',actor='site',payload,requestOrigin=origin)=>handleSiteLeagues(new Request(origin+'/api/pilot/admin/league-directory'+path,{method:payload?'POST':'GET',headers:{origin:requestOrigin,'content-type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{})}),env,{},async()=>actor?{session:{id:'s'},user:{id:actor,email:actor+'@example.org'}}:null,{authorize:async()=>true,project:async(db,league,section)=>({status:200,body:section==='rosters'?{status:'published',teams:[{franchiseName:'Team',pokemon:[{name:'Pikachu',points:10,secret:'private data'}]}]}:{fixtureStatus:'published',matchCount:1,rounds:[{week:'1',matches:[{home:'Team',away:'Other',secret:'private data'}]}]}})});
+ return {sql,call};
+}
+test('site admins can inspect all leagues without membership; ordinary owners, revoked admins and anonymous callers cannot',async()=>{
+ const {call}=fixture();for(const actor of [null,'owner','player','revoked'])assert.equal((await call('',actor)).status,actor?403:401);
+ const data=await (await call()).json();assert.equal(data.leagues.length,2);assert.ok(data.leagues.every(x=>!x.isMember));assert.equal((await (await call('?q=Second')).json()).total,1);
+ const res=await call('/'+a);assert.equal(res.status,200);const raw=await res.text();assert.match(raw,/Pikachu/);assert.match(raw,/Season 1/);assert.doesNotMatch(raw,/private data|example.org|withdraw/);
+});
+test('joining creates an audited non-playing admin membership without other changes or repeat role grants',async()=>{
+ const {call,sql}=fixture();assert.equal((await call('/'+a,'site',{action:'join',confirm:true},'https://other.org')).status,403);
+ assert.equal((await call('/'+a,'owner',{action:'join',confirm:true})).status,403);
+ assert.equal((await call('/'+a,'site',{action:'join',confirm:false})).status,400);
+ assert.equal((await call('/'+a,'site',{action:'join',confirm:true})).status,200);
+ const m=sql.prepare('SELECT role,status,member_type,franchise_id FROM league_members WHERE league_id=? AND user_id=?').get(a,'site');
+ assert.deepEqual({...m},{role:'admin',status:'active',member_type:'spectator',franchise_id:null});
+ assert.equal(sql.prepare('SELECT count(*) n FROM league_permission_audit').get().n,1);
+ assert.equal((await (await call('/'+a,'site',{action:'join',confirm:true})).json()).alreadyMember,true);
+ assert.equal(sql.prepare('SELECT count(*) n FROM league_permission_audit').get().n,1);
+ assert.equal(sql.prepare('SELECT count(*) n FROM league_members WHERE league_id=? AND user_id=?').get(b,'site').n,0);
+});
+test('recoverable deletion atomically hides membership, freezes active/draft seasons, retains records, and restores only captured statuses',async()=>{
+ const {call,sql}=fixture();const get=async()=> (await (await call('/'+a)).json()).league;
+ const l=await get(),p={action:'delete',confirm:true,confirmation:l.leagueName,expectedUpdatedAt:l.updatedAt};
+ assert.equal((await call('/'+a,'owner',p)).status,403);assert.equal((await call('/'+a,'site',{...p,confirmation:'wrong'})).status,409);
+ assert.equal((await call('/'+a,'site',{...p,expectedUpdatedAt:'stale'})).status,409);
+ assert.equal((await call('/'+a,'site',p)).status,200);
+ const archived=await get();assert.equal(archived.restorable,true);assert.equal(archived.status,'archived');assert.equal(archived.members,0);
+ const state=JSON.parse(sql.prepare('SELECT state FROM leagues WHERE id=?').get(a).state);assert.equal(state.other,'retain');assert.equal(state.laminaPublicDemoV1,undefined);
+ assert.equal(sql.prepare('SELECT count(*) n FROM league_replays WHERE league_id=?').get(a).n,1);
+ assert.equal(sql.prepare('SELECT status FROM league_seasons WHERE id=?').get('s1').status,'lamina_removed_active');
+ assert.equal(sql.prepare('SELECT status FROM league_seasons WHERE id=?').get('s4').status,'active');
+ assert.equal((await call('/'+a,'site',{action:'join',confirm:true})).status,409);
+ const restore={action:'restore',confirm:true,confirmation:archived.leagueName,expectedUpdatedAt:archived.updatedAt};
+ assert.equal((await call('/'+a,'site',restore)).status,200);
+ assert.equal((await get()).members,2);assert.equal(sql.prepare('SELECT status FROM league_members WHERE id=?').get('m3').status,'pending');assert.equal(sql.prepare('SELECT status FROM league_members WHERE id=?').get('m4').status,'removed');
+ assert.equal(sql.prepare('SELECT status FROM league_seasons WHERE id=?').get('s1').status,'active');assert.equal(sql.prepare('SELECT status FROM league_seasons WHERE id=?').get('s2').status,'archived');assert.equal(sql.prepare('SELECT status FROM league_seasons WHERE id=?').get('s3').status,'draft');
+ assert.equal(sql.prepare("SELECT status FROM league_season_memberships WHERE user_id='player'").get().status,'participating');
+ assert.equal(JSON.parse(sql.prepare('SELECT state FROM leagues WHERE id=?').get(a).state).laminaPublicDemoV1,undefined);
+});

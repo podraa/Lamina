@@ -31,7 +31,7 @@ export async function loadPilotLeague(db, userId, email, leagueId) {
            m.member_type AS memberType
     FROM league_members AS m
     JOIN leagues AS l ON l.id = m.league_id
-    WHERE m.user_id = ? AND m.league_id = ? AND m.status = 'active'
+    WHERE m.user_id = ? AND m.league_id = ? AND m.status = 'active' AND l.status='active'
     LIMIT 1
   `).bind(userId, leagueId).first();
   if (!membership) return { status: 404, body: { error: 'League not available' } };

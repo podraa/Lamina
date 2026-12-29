@@ -439,6 +439,7 @@ function setView(which,updateURL=true){
  s.subview=tab||uiState(which).tab||(which==='my-team'?'overview':which==='season'?'fixtures':null);
  if(which==='admin'&&!canLeagueAdmin()){which='home';s.subview=null;}
  if(which==='site-admin'&&!canSiteAdmin())which='home';
+ if(!s.leagueId&&canSiteAdmin())which='site-admin';
  if(which==='prep'&&!activeAssignment()&&!canSiteAdmin())which='stats';
  if(s.view===which&&$('viewRoot').dataset.view===which&&$('viewRoot').dataset.league===s.leagueId&&!$('viewRoot').inert){const existing=[...$('viewRoot').querySelectorAll('.section-tab')].find(b=>b.dataset.section===s.subview);if(existing){existing.click();return;}if(!tab){void refreshDiscoveryMarks();return;}}
  renderedViews.sync(currentScope(),s.data);
@@ -478,7 +479,7 @@ async function refreshView(force=false){
  }
  root.inert=true;root.setAttribute('aria-busy','true');document.body.classList.add('view-pending');
  const finish=()=>{if(id===s.renderId){root.inert=false;root.removeAttribute('aria-busy');document.body.classList.remove('view-pending');}};
- if(!s.leagueId){root.replaceChildren();finish();childrenEmpty(root,'Sign in to see your league.','Sign in with your activated league account.').append(link('Sign in','/auth-pilot.html','primary-action'));return;}
+ if(!s.leagueId&&view!=='site-admin'){root.replaceChildren();finish();childrenEmpty(root,'Sign in to see your league.','Sign in with your activated league account.').append(link('Sign in','/auth-pilot.html','primary-action'));return;}
  if(view==='settings'){root.replaceChildren();renderSettings(root);root.dataset.view=view;root.dataset.league=league;finish();note('');return;}
  if(view==='draft-room'){root.replaceChildren();root.dataset.view=view;root.dataset.league=league;finish();note('');const scope=currentScope();window.LaminaDraftRoom.render(root,{league,valid:()=>root.isConnected&&scope===currentScope()&&s.view==='draft-room'&&s.renderId===id,preview:()=>s.userPreview,icon,spiritFor:spiritById,onHistory:()=>setView('season'),onSetup:()=>setView('admin'),onSaved:()=>{readCache.clear();renderedViews.clear();}});return;}
  if(view==='admin'&&!canLeagueAdmin()||view==='site-admin'&&!canSiteAdmin()){
@@ -3237,11 +3238,12 @@ function renderReleaseSpotlightAdmin(root){
 }
 function renderSiteAdmin(root,data){
  root.classList.add('site-admin-workspace');
- root.append(heading('Site Admin Hub','Platform administration · '+(s.leagueName||'Selected league')));
+ root.append(heading('Site Admin Hub','League support and platform operations'));
  const tabs=window.LaminaAdminHub.items();
  pageTabs(root,tabs,s.subview,(body,tab)=>{
    body.classList.add('site-admin-pane');
-   if(tab==='parser-testing')renderParserTestingHub(body,data);
+   if(tab==='leagues')window.LaminaAdminHub.leagueSupport(body,{valid:()=>canSiteAdmin()&&s.view==='site-admin'&&body.isConnected,onOpen:(league,role)=>location.assign('/lamina-workspace.html?league='+encodeURIComponent(league)+'&view='+(['owner','admin','commissioner','manager'].includes(role)?'admin':'my-team')),onChanged:(league,action)=>{if(action==='delete'&&(s.profile?.memberships||[]).some(m=>m.leagueId===league)){location.replace('/lamina-workspace.html?view=site-admin');return true;}return false;}});
+   else if(tab==='parser-testing')renderParserTestingHub(body,data);
    else if(tab==='achievement-testing')renderAchievementTesting(body);
    else if(tab==='achievement-analytics')renderAchievementAnalytics(body);
    else if(tab==='release-spotlight'){renderReleaseSpotlightAdmin(body);renderDiscoveryEventAdmin(body);renderAchievementCelebrationPreview(body);if(window.LaminaSpiritUI?.renderAdmin){const scope=currentScope(),valid=()=>canSiteAdmin()&&currentScope()===scope&&s.view==='site-admin'&&s.subview==='release-spotlight';window.LaminaSpiritUI.renderAdmin(body,{call:p=>discoveryRequest(discoveryAdminPath,p),allowed:valid,onGrantChanged:async()=>{await fetchPreferences(s.leagueId);readCache.clear();renderedViews.clear();},onExplore:launchSpiritPractice});}}
@@ -3473,7 +3475,7 @@ function renderSiteAccounts(root,data){
  p.panel.append(smallLine('Site admin',data.siteAdmin?.role||'Active'));
  p.panel.append(smallLine('Private draft queue inspector','Disabled, pending explicit site-admin-only port'));
  p.panel.append(smallLine('User management','Not yet migrated'));
- p.panel.append(smallLine('League deletion','Disabled until audited and backed up'));
+ p.panel.append(smallLine('League management','Use Leagues in the Site Admin Hub for support access and recoverable deletion'));
  root.append(p.panel);
 }
 function renderSiteInfrastructure(root,data){
@@ -3840,7 +3842,13 @@ async function initialise(){
    s.profile=await request('/api/pilot/me');
    if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
    const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
-   if(!memberships.length){location.replace('/auth-pilot.html?mode=join');return;}
+   if(!memberships.length){
+     await refreshAdminAccess();
+     if(!canSiteAdmin()){location.replace('/auth-pilot.html?mode=join');return;}
+     s.leagueId='';s.leagueName='Platform support';s.seasonName='';s.view='site-admin';s.subview='leagues';
+     const select=$('leagueSelect');select.replaceChildren(new Option('No member league',''));select.disabled=true;
+     renderShell();refreshView();return;
+   }
    setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);window.SBL.pokemon.setAnimatedSprites(store.get(accountKey('animated-sprites'),'on')==='on');
    const requested=params.get('league')||store.get(accountKey('last-league'),LEAGUE_DEFAULT);
    const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];

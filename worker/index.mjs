@@ -114,6 +114,9 @@ export default {
     if(url.pathname.startsWith('/api/pilot/admin/broadcast-desk/')){
       return new Response(JSON.stringify({error:'Broadcast Desk has been retired'}),{status:410,headers:{'content-type':'application/json','cache-control':'no-store'}});
     }
+    if(url.pathname==='/api/pilot/admin/league-directory'||url.pathname.startsWith('/api/pilot/admin/league-directory/')){
+      const {getPilotSession}=await import('./lamina-auth.mjs');const {handleSiteLeagues}=await import('./lamina-site-leagues.mjs');return handleSiteLeagues(request,env,ctx,getPilotSession);
+    }
     // Admin role recognition and read-only league/site overview, session-gated.
     // UI visibility is not authorization: all admin endpoints enforce D1 roles.
     if (url.pathname === '/api/pilot/admin/access' ||

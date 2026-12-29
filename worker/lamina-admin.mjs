@@ -106,12 +106,12 @@ export async function loadSiteAdminOverview(db,userId,email){
   return {status:200,body:{
     siteAdmin:admin,
     totals:{
-      leagues:await count(db,`SELECT COUNT(*) AS total FROM leagues`),
+      leagues:await count(db,`SELECT COUNT(*) AS total FROM leagues WHERE status='active'`),
       legacyAccounts:await count(db,`SELECT COUNT(*) AS total FROM legacy_auth_users`),
       activeMemberships:await count(db,`SELECT COUNT(*) AS total FROM league_members WHERE status='active'`),
       activeFranchises:await count(db,`SELECT COUNT(*) AS total FROM franchises WHERE status='active'`)
     },
-    permissions:{canViewSiteAdmin:true,canInspectPrivateDraftQueues:false,canManageUsers:false,canDeleteLeagues:false},
+    permissions:{canViewSiteAdmin:true,canInspectPrivateDraftQueues:false,canManageUsers:false,canDeleteLeagues:true},
     readOnly:true,source:'cloudflare-d1-staging'
   }};
 }
