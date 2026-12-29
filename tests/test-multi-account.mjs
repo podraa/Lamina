@@ -8,7 +8,7 @@ import {handlePilotLeague} from '../worker/lamina-league.mjs';
 const A='11111111-1111-4111-8111-111111111111',U='u',V='v',E='one@example.test',F='two@example.test';
 function fixture(){
  const d=new DatabaseSync(':memory:');
- d.exec("CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY,email TEXT,created_at TEXT);CREATE TABLE profiles(id TEXT,username TEXT);CREATE TABLE leagues(id TEXT,name TEXT);CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,updated_at TEXT);CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);");
+ d.exec("CREATE TABLE legacy_auth_users(id TEXT PRIMARY KEY,email TEXT,created_at TEXT);CREATE TABLE profiles(id TEXT,username TEXT);CREATE TABLE leagues(id TEXT,name TEXT,status TEXT NOT NULL DEFAULT 'active');CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT,status TEXT);CREATE TABLE league_seasons(id TEXT,league_id TEXT,name TEXT,season_key TEXT,status TEXT,updated_at TEXT);CREATE TABLE league_season_memberships(league_id TEXT,season_id TEXT,user_id TEXT,status TEXT);");
  d.exec(readFileSync(new URL('../d1/002_auth_pilot_schema.sql',import.meta.url),'utf8'));
  d.exec(readFileSync(new URL('../d1/004_account_access.sql',import.meta.url),'utf8'));
  for(const [id,email] of [[U,E],[V,F]])d.prepare('INSERT INTO legacy_auth_users(id,email,created_at) VALUES (?,?,?)').run(id,email,'2026-01-01');
@@ -47,10 +47,12 @@ test('missing migration never opens multi-account access',async()=>{
 });
 test('two approved accounts still cannot read a league without active membership',async()=>{
  const {d,env}=fixture();d.exec(provisionSQL(E));d.exec(provisionSQL(F));
- d.prepare('INSERT INTO leagues VALUES (?,?)').run(A,'League A');
+ d.prepare('INSERT INTO leagues(id,name) VALUES (?,?)').run(A,'League A');
  d.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(A,U,'player','active','player');
  const req=new Request('https://example.test/api/pilot/leagues/'+A);
  const session=(id,email)=>async()=>({session:{id:'s'},user:{id,email}});
  assert.equal((await handlePilotLeague(req,env,{},session(U,E))).status,200);
  assert.equal((await handlePilotLeague(req,env,{},session(V,F))).status,404);
+ d.prepare("UPDATE leagues SET status='archived' WHERE id=?").run(A);
+ assert.equal((await handlePilotLeague(req,env,{},session(U,E))).status,404);
 });

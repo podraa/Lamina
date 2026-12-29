@@ -34,7 +34,7 @@ test('missing cap, limits, invalid overrides and inverted roster limits fail clo
 function fixture(configured=true){
  const sq=new DatabaseSync(':memory:');
  sq.exec(`CREATE TABLE legacy_auth_users(id TEXT,email TEXT);
- CREATE TABLE leagues(id TEXT,name TEXT);
+ CREATE TABLE leagues(id TEXT,name TEXT,status TEXT NOT NULL DEFAULT 'active');
  CREATE TABLE league_members(league_id TEXT,user_id TEXT,role TEXT,status TEXT,member_type TEXT);
  CREATE TABLE franchise_assignments(league_id TEXT,franchise_id TEXT,user_id TEXT,status TEXT,assigned_at TEXT);
  CREATE TABLE franchises(id TEXT,league_id TEXT,name TEXT);
@@ -44,8 +44,8 @@ function fixture(configured=true){
  min_roster_size INTEGER,max_roster_size INTEGER,team_trade_limit INTEGER,free_agency_trade_limit INTEGER,updated_at TEXT);
  `);
  sq.prepare('INSERT INTO legacy_auth_users VALUES (?,?)').run(id,email);
- sq.prepare('INSERT INTO leagues VALUES (?,?)').run(league,'SBL');
- sq.prepare('INSERT INTO leagues VALUES (?,?)').run(other,'Other');
+ sq.prepare('INSERT INTO leagues(id,name) VALUES (?,?)').run(league,'SBL');
+ sq.prepare('INSERT INTO leagues(id,name) VALUES (?,?)').run(other,'Other');
  sq.prepare('INSERT INTO league_members VALUES (?,?,?,?,?)').run(league,id,'commissioner','active','player');
  sq.prepare('INSERT INTO league_seasons VALUES (?,?,?,?,?,?,?)').run('s16',league,'Season 16','s16','active','2026-12-01','2026-12-01');
  sq.prepare('INSERT INTO league_season_memberships VALUES (?,?,?,?)').run(league,'s16',id,'participating');
