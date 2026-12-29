@@ -5,12 +5,17 @@
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
 <title>Explore Lamina — League demo</title>
 <link rel="icon" href="/assets/lamina-mark.svg">
-<link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-entry-1">
+<link rel="stylesheet" href="/css/pages/lamina-workspace.css?v=account-wardrobe-1">
+<link rel="stylesheet" href="/css/pages/lamina-layout.css?v=season-rollover-1">
+<link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-default-2">
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
-<link rel="stylesheet" href="/css/pages/lamina-demo.css?v=2">
+<link rel="stylesheet" href="/css/pages/lamina-demo.css?v=3">
 <script src="/js/sbl-themes.js?v=design-v1-1" data-palette-only="true" defer></script>
-<script src="/js/pages/lamina-entry-theme.js?v=1" defer></script>
-<script src="/js/pages/lamina-demo.js?v=2" defer></script>
+<script src="/js/pages/lamina-entry-theme.js?v=workspace-default-2" defer></script>
+<script src="/js/pokemon-dex-ids.js?v=CP4.241" defer></script>
+<script src="/js/services/pokemon.js?v=hybrid-3" defer></script>
+<script src="/js/services/lamina-workspace-ui.js?v=1" defer></script>
+<script src="/js/pages/lamina-demo.js?v=3" defer></script>
 </head>
 <body class="demo-page">
 <header class="entry-nav"><a class="entry-brand" href="/" aria-label="Lamina home"><img src="/assets/lamina-mark.svg" width="28" height="28" alt="">Lamina</a><nav aria-label="Account"><a class="entry-text-link" href="/auth-pilot.html">Sign in</a><a class="entry-button" href="/auth-pilot.html?mode=create">Create a league</a></nav></header>
@@ -20,18 +25,18 @@
 <div id="demoContent" hidden>
 <header class="demo-heading"><div><p class="demo-kicker" id="demoKind">Public league demo</p><h1 id="leagueName"></h1><p id="seasonName" class="demo-subtitle"></p></div><div class="demo-team-picker"><label for="demoTeam">Explore as a franchise</label><select id="demoTeam"></select></div></header>
 <p class="demo-notice" id="demoNotice">Explore the league as a coach. This public snapshot is read-only; no account or changes are required.</p>
-<nav class="demo-nav" aria-label="League workspace">
+<nav class="demo-nav page-navigation" aria-label="League workspace"><div class="nav-inner">
 <button type="button" data-view="my-team" aria-pressed="true">My Team</button>
 <button type="button" data-view="season" aria-pressed="false">Season</button>
 <button type="button" data-view="teams" aria-pressed="false">Teams</button>
 <button type="button" data-view="stats" aria-pressed="false">Stats</button>
 <button type="button" data-view="prep" aria-pressed="false">Prep</button>
-</nav>
+</div></nav>
 <section id="my-team" class="demo-view" aria-label="My Team">
   <div class="demo-section-heading"><h2 id="demoTeamHeading">My Team</h2><button id="demoGoPrep" class="entry-button secondary" type="button">Match prep →</button></div>
-  <div class="demo-metrics" id="demoMetrics"></div>
-  <div class="demo-overview-grid"><article class="demo-panel" id="demoNextMatch"></article><article class="demo-panel" id="demoRecentResults"></article></div>
-  <article class="demo-panel demo-team-roster" id="demoOwnRoster"></article>
+  <div class="demo-metrics metrics" id="demoMetrics"></div>
+  <div class="demo-overview-grid"><article class="panel demo-panel" id="demoNextMatch"></article><article class="panel demo-panel" id="demoRecentResults"></article></div>
+  <article class="panel demo-panel demo-team-roster" id="demoOwnRoster"></article>
 </section>
 <section id="season" class="demo-view" aria-label="Season" hidden>
   <div class="demo-section-heading"><h2>Standings</h2></div><div id="demoStandings" class="demo-grid"></div>
@@ -43,11 +48,11 @@
 </section>
 <section id="stats" class="demo-view" aria-label="Stats" hidden>
   <div class="demo-section-heading"><div><h2>Team statistics</h2><p>Based on verified published results, not individual Pokémon battle statistics.</p></div><label for="demoStatSort">Sort by <select id="demoStatSort"><option value="wins">Wins</option><option value="rate">Win rate</option><option value="differential">Differential</option></select></label></div>
-  <div id="demoStats" class="demo-panel"></div>
+  <div id="demoStats" class="panel demo-panel"></div>
 </section>
 <section id="prep" class="demo-view" aria-label="Match Prep" hidden>
   <div class="demo-section-heading"><div><h2>Match prep</h2><p>Scout a published opponent roster before your matchup.</p></div><label for="demoOpponent">Opponent <select id="demoOpponent"></select></label></div>
-  <article id="demoPrepMatch" class="demo-panel"></article><div id="demoPrepRosters" class="demo-grid demo-section-gap"></div>
+  <article id="demoPrepMatch" class="panel demo-panel"></article><div id="demoPrepRosters" class="demo-grid demo-section-gap"></div>
   <p class="entry-muted">The demo includes standings and roster scouting. Replay analysis, private preparation notes and league administration require an account.</p>
 </section>
 <footer class="demo-bottom"><p id="demoPublished" class="entry-muted"></p><a href="/auth-pilot.html?mode=create" class="entry-button">Create your own league →</a></footer>
