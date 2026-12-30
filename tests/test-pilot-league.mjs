@@ -100,7 +100,9 @@ test('Worker routing is isolated and old website remains on Supabase', () => {
   assert.match(preview,/\/api\/pilot\/me/);
   assert.match(preview,/lamina-workspace\.html\?league=/);
   assert.match(preview,/\/api\/pilot\/admin\/access/);
-  assert.doesNotMatch(preview,/innerHTML|localStorage|window\.SBL/);
+  assert.doesNotMatch(preview,/innerHTML|outerHTML|sbl-supabase/);
+  assert.match(preview,/lamina:account:/);
+  assert.match(preview,/x-lamina-expected-account/);
   const html = read('../public/lamina-leagues.html');
   assert.doesNotMatch(html,/supabase-js@|sbl-supabase\.js|\<script[^>]+js\/auth\.js/);
 });
