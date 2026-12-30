@@ -4,7 +4,7 @@
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id);
-const LEAGUE_DEFAULT='4c8706ad-7046-4b6e-8261-b51101766e42';
+const LEAGUE_DASHBOARD='/lamina-leagues.html';
 const sectionTitles={home:'Home','my-team':'My Team',rosters:'Rosters',social:'Social hub',draft:'Draft','draft-room':'Draft room','free-agency':'Free Agency',season:'Season',ladder:'Ladder',stats:'Statistics',replays:'Replays',trades:'Trades',prep:'Match Prep',mvp:'MVP Voting',admin:'League Admin','site-admin':'Site Admin Hub',settings:'Appearance'};
 const s={leagueId:'',leagueName:'',seasonName:'',view:'home',theme:'trainer',profile:null,league:null,adminAccess:null,data:{},filters:{query:'',status:'all',sort:'name',min:'',max:'',hideMegas:false},selected:null,renderId:0,loading:false};
 const htmlText=x=>x==null?'':String(x);
@@ -100,7 +100,7 @@ function updateAdminNav(){
  const league=canLeagueAdmin(),site=canSiteAdmin();
  if(!site)clearVictorAdminPreview();
  $('leagueAdminNav').hidden=!league;$('siteAdminNav').hidden=!site;
- const dockAdmin=document.querySelector('[data-mobile-view="admin"]');if(dockAdmin)dockAdmin.hidden=!league;syncMobileNavigation();
+ syncMobileNavigation();
  const toggle=$('userPreviewToggle'),banner=$('userPreviewBanner');toggle.hidden=!(actualSiteAdmin()||actualLeagueAdmin()||s.userPreview);toggle.textContent=s.userPreview?'Exit preview':'View as user';toggle.setAttribute('aria-pressed',String(!!s.userPreview));banner.hidden=!s.userPreview;
 
 
@@ -336,7 +336,7 @@ function rememberTab(key){uiState().tab=key;s.subview=key;}
 function updateLocation(){
  const u=new URL(location.href),tab=s.subview;
  u.searchParams.set('view',s.view==='my-team'?(tab==='mvp'?'mvp':tab==='account'?'settings':'my-team'):s.view==='season'?(tab==='standings'?'ladder':'season'):s.view==='admin'&&['replays','users','admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(tab)?tab:s.view);
- u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);
+ if(s.leagueId)u.searchParams.set('league',s.leagueId);else u.searchParams.delete('league');history.replaceState(null,'',u);
 }
 function prefetch(which){
  if(!s.leagueId||!s.profile||navigator.connection?.saveData||/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType||''))return;
@@ -368,7 +368,7 @@ function renderShell(){
 function syncMobileNavigation(){
  const buttons=[...document.querySelectorAll('[data-mobile-view]')];
  for(const b of buttons){if(!b.hidden&&b.dataset.mobileView===primaryView(s.view))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}
- const more=$('mobileMore');if(more){if(buttons.some(b=>b.hasAttribute('aria-current')))more.removeAttribute('aria-current');else more.setAttribute('aria-current','page');}
+ const more=$('mobileMore');if(more){const primary=window.matchMedia('(max-width: 780px)').matches?buttons:[...document.querySelectorAll('.nav-inner button[data-view]')];if(primary.some(b=>!b.hidden&&b.hasAttribute('aria-current')))more.removeAttribute('aria-current');else more.setAttribute('aria-current','page');}
 }
 function installWorkspaceSearch(){
  const trigger=$('workspaceSearch'),dialog=$('workspaceSearchDialog'),input=$('workspaceSearchInput'),results=$('workspaceSearchResults'),status=$('workspaceSearchStatus');
@@ -409,19 +409,23 @@ function installMobileNavigation(){
  const nav=view=>document.querySelector('button[data-view="'+view+'"]');
  more.addEventListener('click',()=>{
    if(dialog.open)return;body.replaceChildren();
-   section('League',[
+   $('workspaceMenuLeague').textContent=s.leagueName||'Lamina';
+   section('Workspace',[
+     ['My leagues',$('myLeaguesNav'),'Switch, create or join a league'],
      ['League overview',nav('home'),'Current league summary'],
-     ['Teams',nav('rosters'),'Rosters, Free Agency and transactions'],
-     ['Draft room',nav('draft-room'),'Live draft, board and personal queue']
-   ]);
-   section('Account',[
-     ['Appearance',$('themePickerButton'),'Change colour theme'],
-     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Profile, preferences and activity sharing'],
-     ['Refresh league',$('quickRefresh'),'Reload current data']
+     ['Draft room',nav('draft-room'),'Live draft and board'],
+     ['Social',nav('social'),'Profiles and achievements']
    ]);
    section('Administration',[
+     ['League Admin',nav('admin'),'Manage this league'],
      ['Admin Hub',nav('site-admin'),'Platform tools'],
      [$('userPreviewToggle').textContent,$('userPreviewToggle'),'Switch preview mode']
+   ]);
+   section('Account',[
+     ['Account',document.querySelector('.top-actions [data-view="settings"]'),'Profile and preferences'],
+     ['Appearance',$('themePickerButton'),'Change colour theme'],
+     ['Refresh league',$('quickRefresh'),'Reload current data'],
+     ['Sign out',$('workspaceSignOut'),'End this session']
    ]);
    dialog.showModal();more.setAttribute('aria-expanded','true');
  });
@@ -3834,30 +3838,34 @@ async function initialise(){
  $('themePickerClose').addEventListener('click',()=>$('themePickerDialog').close());
  $('themeSelect').addEventListener('change',e=>{setTheme(e.target.value);renderShell();if(s.view==='settings')renderSettings($('viewRoot'));});
  $('quickRefresh').addEventListener('click',()=>{s.data={};refreshView(true);});
+ $('myLeaguesNav').addEventListener('click',()=>location.assign(LEAGUE_DASHBOARD));
+ $('workspaceSignOut').addEventListener('click',async()=>{const b=$('workspaceSignOut');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/auth/sign-out',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'});if(!r.ok)throw Error('Sign out could not be confirmed');location.replace('/');}catch(e){note(safeMsg(e),true);b.disabled=false;}});
  $('userPreviewToggle').addEventListener('click',toggleUserPreview);$('exitUserPreview').addEventListener('click',toggleUserPreview);
  const params=new URLSearchParams(location.search);
- const preferredView=params.get('view');s.view=normalizeView(preferredView||'my-team');s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':['replays','users','admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(preferredView)?preferredView:null;
+ const preferredView=params.get('view');s.view=normalizeView(preferredView||'home');s.subview=preferredView==='ladder'?'standings':preferredView==='mvp'?'mvp':['replays','users','admin-mvp','admin-rosters','admin-fa','career-history','permissions','draft','finals'].includes(preferredView)?preferredView:null;
  renderShell();
  try{
    s.profile=await request('/api/pilot/me');
    if(!s.profile.identityMatchesLegacy)throw Error('Account identity not verified');
+   if(!params.has('league')&&!preferredView){location.replace(LEAGUE_DASHBOARD);return;}
    const memberships=(s.profile.memberships||[]).filter(x=>x.membershipStatus==='active');
    if(!memberships.length){
      await refreshAdminAccess();
-     if(!canSiteAdmin()){location.replace('/auth-pilot.html?mode=join');return;}
+     if(!canSiteAdmin()||preferredView!=='site-admin'){location.replace(LEAGUE_DASHBOARD);return;}
      s.leagueId='';s.leagueName='Platform support';s.seasonName='';s.view='site-admin';s.subview='leagues';
      const select=$('leagueSelect');select.replaceChildren(new Option('No member league',''));select.disabled=true;
      renderShell();refreshView();return;
    }
    setTheme(store.get(accountKey('theme'),'snowfall'),false);window.SBL.pokemon.setSpriteStyle(store.get(accountKey('sprite'),'3d'),false);window.SBL.pokemon.setAnimatedSprites(store.get(accountKey('animated-sprites'),'on')==='on');
-   const requested=params.get('league')||store.get(accountKey('last-league'),LEAGUE_DEFAULT);
+   const requested=params.get('league')||store.get(accountKey('last-league'),'');
    const selected=memberships.find(x=>x.leagueId===requested)||memberships[0];
    if(params.has('league')&&selected.leagueId!==requested)throw Error('Requested league is not available to this account');
    s.leagueId=selected.leagueId;s.leagueName=selected.leagueName;
    const select=$('leagueSelect');select.replaceChildren();
    for(const m of memberships){const o=el('option','',m.leagueName);o.value=m.leagueId;select.append(o);}
+   const dashboardOption=el('option','','All my leagues…');dashboardOption.value='__dashboard__';select.append(dashboardOption);
    select.value=s.leagueId;
-   select.addEventListener('change',()=>{const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;transitions.cancel();celebrationService?.clear();resetSpirit();s.leagueId=m.leagueId;s.leagueName=m.leagueName;s.seasonName='';s.data={};$('viewRoot').replaceChildren();$('viewRoot').dataset.league='';store.set(accountKey('last-league'),s.leagueId);updateAdminNav();const u=new URL(location.href);u.searchParams.set('league',s.leagueId);history.replaceState(null,'',u);void Promise.all([hydratePreferences(),refreshAdminAccess()]).then(()=>{if(s.leagueId===m.leagueId)setView('my-team');});});
+   select.addEventListener('change',()=>{if(select.value==='__dashboard__'){location.assign(LEAGUE_DASHBOARD);return;}const m=memberships.find(x=>x.leagueId===select.value);if(!m)return;location.assign('/lamina-workspace.html?league='+encodeURIComponent(m.leagueId)+'&view=home');});
    store.set(accountKey('last-league'),s.leagueId);
    await hydratePreferences();
    await refreshAdminAccess();
@@ -3873,8 +3881,8 @@ async function initialise(){
    if(!s.profile){location.replace('/auth-pilot.html');return;}
    note('Sign in or check your league access: '+safeMsg(e),true);
    $('viewRoot').replaceChildren();
-   const blank=childrenEmpty($('viewRoot'),'Sign in to open Lamina.','Sign in with your league account to open your workspace.');
-   blank.append(link('Sign in','/auth-pilot.html','primary-action'));
+   const blank=childrenEmpty($('viewRoot'),'League unavailable','Return to your league dashboard to open another league.');
+   blank.append(link('Back to my leagues',LEAGUE_DASHBOARD,'primary-action'));
  }
 }
 initialise();

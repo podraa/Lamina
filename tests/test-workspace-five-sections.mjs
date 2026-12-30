@@ -5,20 +5,21 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../public/lamina-workspace.html',import.meta.url),'utf8');
 const js=readFileSync(new URL('../public/js/pages/lamina-workspace.js',import.meta.url),'utf8');
 const order=['home','my-team','season','rosters','stats','prep','social','admin'];
-test('desktop and mobile expose the same destinations, with League Admin gated by role',()=>{
+test('desktop exposes all destinations; phone dock has five primary destinations and overflow menu',()=>{
  const desktop=html.match(/<div class="nav-inner">([\s\S]*?)<\/div>/)[1];
  const mobile=html.match(/<nav class="mobile-dock"[^>]*>([\s\S]*?)<\/nav>/)[1];
  assert.deepEqual([...desktop.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),order);
- assert.deepEqual([...mobile.matchAll(/data-mobile-view="([^"]+)"/g)].map(x=>x[1]),order);
+ assert.deepEqual([...mobile.matchAll(/data-mobile-view="([^"]+)"/g)].map(x=>x[1]),['my-team','season','rosters','stats','prep']);
  assert.match(js,/\['rosters','free-agency','trades'\].includes\(view\)/);
  assert.match(html,/data-view="social">Social/);
  assert.match(js,/if\(s.view==='prep'&&!activeAssignment\(\)&&!canSiteAdmin\(\)\)s.view='stats'/);
 });
 test('League Admin is directly accessible but hidden by default; Site Admin and account remain in the menu',()=>{
  assert.match(html,/id="leagueAdminNav" data-view="admin" hidden/);
- assert.match(html,/data-mobile-view="admin" aria-label="League Admin" hidden/);
+ assert.doesNotMatch(html,/data-mobile-view="admin"/);
+ assert.match(js,/\['League Admin',nav\('admin'\)/);
  assert.match(js,/\$\('leagueAdminNav'\)\.hidden=!league/);
- assert.match(js,/dockAdmin\.hidden=!league/);
+ assert.match(js,/\['My leagues',\$\('myLeaguesNav'\)/);
  assert.match(html,/id="siteAdminNav" data-view="site-admin" hidden/);
  assert.match(js,/if\(which==='admin'&&!canLeagueAdmin\(\)\)/);
  assert.match(js,/if\(which==='site-admin'&&!canSiteAdmin\(\)\)/);
