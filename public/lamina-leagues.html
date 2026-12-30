@@ -5,36 +5,43 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#f3f5f7">
 <title>Lamina | My leagues</title>
 <link rel="icon" href="/assets/lamina-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/pages/lamina-entry.css?v=workspace-default-2">
 <link rel="stylesheet" href="/css/lamina-typography.css?v=CP4.350">
-<link rel="stylesheet" href="/css/pages/lamina-leagues.css?v=1">
+<link rel="stylesheet" href="/css/pages/lamina-leagues.css?v=directory-2">
 <script src="/js/sbl-themes.js?v=design-v1-1" data-palette-only="true" defer></script>
-<script src="/js/pages/lamina-entry-theme.js?v=workspace-default-2" defer></script>
-<script src="/js/pages/lamina-leagues.js?v=dashboard-1" defer></script>
+<script src="/js/services/lamina-victor-rewards.js?v=prestige-2" defer></script>
+<script src="/js/services/lamina-spirit-ui.js?v=cosmetics-4-victor-permanent-1" defer></script>
+<script src="/js/pages/lamina-entry-theme.js?v=account-appearance-1" defer></script>
+<script src="/js/pages/lamina-leagues.js?v=directory-2" defer></script>
 </head>
 <body class="league-dashboard">
 <header class="league-dashboard-head">
-  <a class="entry-brand" href="/lamina-leagues.html" aria-label="Lamina, my leagues"><img src="/assets/lamina-mark.svg" width="28" height="28" alt=""><span>LAMINA</span></a>
+ <div class="league-header-inner">
+  <a class="entry-brand" href="/lamina-leagues.html" aria-label="Lamina, my leagues"><img src="/assets/lamina-mark.svg" width="26" height="26" alt=""><span>LAMINA</span></a>
   <nav aria-label="Account" class="league-dashboard-nav" id="dashboardAccount" hidden>
     <a id="siteAdminLink" href="/lamina-workspace.html?view=site-admin" hidden>Site Admin</a>
+    <button type="button" id="appearanceOpen" aria-haspopup="dialog" disabled>Appearance</button>
     <a href="/auth-pilot.html?mode=account">Account</a>
     <button type="button" id="dashboardSignOut">Sign out</button>
   </nav>
+ </div>
 </header>
 <main class="league-dashboard-main">
   <div class="league-dashboard-title">
     <div><h1>My leagues</h1><p id="leagueSubtitle">Select a league to enter its workspace.</p></div>
     <div class="league-dashboard-actions" id="leagueActions" hidden>
-      <a class="entry-button secondary" href="/auth-pilot.html?mode=join">Join a league</a>
-      <a class="entry-button" href="/auth-pilot.html?mode=create">Create league</a>
+      <a class="league-join-link" href="/auth-pilot.html?mode=join">Join a league</a>
+      <a class="entry-button" href="/auth-pilot.html?mode=create"><span aria-hidden="true">+</span> Create league</a>
     </div>
   </div>
   <p id="dashboardFeedback" role="status" aria-live="polite" class="league-feedback">Loading your leagues…</p>
   <button type="button" id="dashboardRetry" class="entry-button secondary" hidden>Try again</button>
   <section id="leagueDirectory" aria-label="Your active leagues" hidden>
     <div id="leagueSearchWrap" class="league-directory-tools" hidden><label for="leagueSearch">Find a league</label><input type="search" id="leagueSearch" placeholder="Search by league or franchise"></div>
+    <div class="league-column-labels" aria-hidden="true"><span>League</span><span>Franchise</span><span>Role</span><span></span></div>
     <div id="activeLeagueGrid" class="league-card-grid"></div>
     <p id="leagueNoMatch" hidden class="league-empty">No leagues match your search.</p>
   </section>
@@ -44,5 +51,15 @@
     <div id="leagueRequestList"></div>
   </section>
 </main>
+<dialog id="appearanceDialog" class="league-appearance" aria-labelledby="appearanceTitle">
+ <header><h2 id="appearanceTitle">Appearance</h2><button type="button" id="appearanceClose" aria-label="Close appearance">Close</button></header>
+ <div class="league-appearance-body">
+  <label for="dashboardTheme">Theme</label><select id="dashboardTheme"></select>
+  <label for="dashboardSprite">Pokémon sprites</label><select id="dashboardSprite"><option value="3d">HOME artwork</option><option value="2d">Gen 5 pixel sprites</option></select>
+  <label class="league-motion-option"><input id="dashboardMotion" type="checkbox"> Animated sprites</label>
+  <p class="league-appearance-note">Changes apply to all your league workspaces.</p>
+  <p id="appearanceStatus" role="status" aria-live="polite"></p>
+ </div>
+</dialog>
 </body>
 </html>

@@ -7,7 +7,7 @@ const data={league:'Sample Battle League',season:'Season 2',publishedAt:'2026-12
  rosters:[{team:'A long franchise name for responsive layouts',pokemon:[{name:'Mega Charizard X',points:11},{name:'Eevee',points:null}]},{team:'Beta',pokemon:[{name:'Pikachu',points:4}]}],analytics:{replayCount:1,partial:false,pokemon:[{team:'A long franchise name for responsive layouts',name:'Mega Charizard X',brought:1,entered:1,kills:3,deaths:0,damageDealt:244,damageTaken:65,moves:[{name:'Flare Blitz',games:1,uses:3}],items:[{name:'Charizardite X',games:1}]},{team:'Beta',name:'Pikachu',brought:1,entered:1,kills:1,deaths:1,damageDealt:105,damageTaken:100,moves:[{name:'Thunderbolt',games:1,uses:2}],items:[{name:'Light Ball',games:1}]}]}};
 const assets={
  '/css/pages/lamina-workspace.css':'text/css','/css/pages/lamina-layout.css':'text/css','/js/services/lamina-workspace-ui.js':'text/javascript','/js/services/pokemon.js':'text/javascript','/js/pokemon-dex-ids.js':'text/javascript',
- '/css/pages/lamina-leagues.css':'text/css','/js/pages/lamina-leagues.js':'text/javascript','/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
+ '/js/services/lamina-victor-rewards.js':'text/javascript','/js/services/lamina-spirit-ui.js':'text/javascript','/css/pages/lamina-leagues.css':'text/css','/js/pages/lamina-leagues.js':'text/javascript','/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
  '/js/sbl-themes.js':'text/javascript','/js/pages/lamina-entry-theme.js':'text/javascript','/js/pages/lamina-demo.js':'text/javascript','/js/pages/lamina-demo-entry.js':'text/javascript','/js/pages/auth-pilot.js':'text/javascript','/assets/lamina-mark.svg':'image/svg+xml'
 };
 let published=true;
@@ -28,7 +28,18 @@ const dashboardCheck=`<script>
  check(!document.querySelector('#leagueActions').hidden,'Dashboard join/create actions');
  check(document.querySelector('#siteAdminLink').hidden,'Ordinary user cannot see platform admin navigation');
  check(document.documentElement.scrollWidth<=innerWidth+1,'Dashboard horizontal overflow');
- check(cards.every(c=>c.getBoundingClientRect().width>200&&c.scrollWidth<=c.clientWidth+1),'Dashboard cards fit viewport');
+ check(cards.every(c=>c.getBoundingClientRect().width>200&&c.scrollWidth<=c.clientWidth+1),'Dashboard rows fit viewport');
+ check(getComputedStyle(cards[0]).borderTopWidth==='0px'&&getComputedStyle(cards[0]).borderRadius==='0px','Directory avoids individual card containers');
+ for(let i=0;i<100&&document.body.dataset.dashboardPalette!=='victor-theme-ideals';i++)await new Promise(r=>setTimeout(r,50));
+ check(document.body.dataset.dashboardPalette==='victor-theme-ideals'&&document.body.dataset.paletteMode==='dark','Owned account theme applied');
+ document.querySelector('#appearanceOpen').click();
+ check(document.querySelector('#appearanceDialog').open,'Account appearance opens before league selection');
+ const picker=document.querySelector('#dashboardTheme');
+ check(picker.value==='victor-theme-ideals'&&!Array.from(picker.options).some(o=>o.value==='victor-theme-truth'),'Only owned earned palettes offered');
+ picker.value='snowfall';picker.dispatchEvent(new Event('change'));
+ for(let i=0;i<100&&document.body.dataset.dashboardPalette!=='snowfall';i++)await new Promise(r=>setTimeout(r,50));
+ check(document.body.dataset.dashboardPalette==='snowfall','Saved appearance updates dashboard');
+ document.querySelector('#appearanceClose').click();
  document.documentElement.dataset.publicDemoSmoke='passed';
 }catch(e){document.documentElement.dataset.analyticsError=e.message;}})();
 </script>`;
@@ -97,6 +108,7 @@ const checkScript=(landing,enabled,sample,account,embedded)=>`<script>
 </script>`;
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://local'),path=url.pathname;
+ if(path==='/api/pilot/personal/preferences/account'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(req.method==='PUT'?{saved:true}:{accountId:'sample-coach',theme:'victor-theme-ideals',spriteStyle:'2d',animatedSprites:false,themeFavorites:[],themeRecent:[],spirit:{allowedThemes:[]},victorRewards:{allowedThemes:['victor-theme-ideals']}}));return;}
  if(path==='/api/pilot/me'||path==='/api/pilot/admin/access'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(path.endsWith('/me')?dashboardProfile:{siteAdmin:{isSiteAdmin:false}}));return;}
  if(path==='/lamina-leagues.html'){const html=await readFile('public/lamina-leagues.html','utf8');res.writeHead(200,{'content-type':'text/html'});res.end(html.replace('</body>',dashboardCheck+'</body>'));return;}
  if(path==='/api/public/demo'){res.writeHead(published?200:404,{'content-type':'application/json','cache-control':'no-store'});res.end(req.method==='HEAD'?undefined:JSON.stringify(published?data:{error:'No public demo is published'}));return;}
