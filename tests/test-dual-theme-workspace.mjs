@@ -44,7 +44,7 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.doesNotMatch(js+html,/sbl-supabase|@supabase|\.from\('sbl_mvp_ballots'|innerHTML\s*=|outerHTML\s*=/);
   // Fixed site-admin operations, owner-only setup/permissions and the scoped Pick’em endpoint have their own role and origin tests.
   const directPosts=js.match(/\bfetch\([^)]*,\s*\{\s*method\s*:\s*['"]POST/g)||[];
-  assert.deepEqual([...directPosts].sort(),["fetch('/api/pilot/admin/parser-testing',{method:'POST","fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST","fetch(pickemPath,{method:'POST","fetch(endpoint,{method:'POST","fetch(endpoint,{method:'POST","fetch(endpoint,{method:'POST"].sort());
+  assert.deepEqual([...directPosts].sort(),["fetch('/api/auth/sign-out',{method:'POST","fetch('/api/pilot/admin/parser-testing',{method:'POST","fetch('/api/pilot/admin/mvp-setup',{method:'POST","fetch('/api/pilot/admin/parsers',{method:'POST","fetch('/api/pilot/admin/replay-reconciliation',{method:'POST","fetch('/api/pilot/admin/recovery-inspection',{method:'POST","fetch(pickemPath,{method:'POST","fetch(endpoint,{method:'POST","fetch(endpoint,{method:'POST","fetch(endpoint,{method:'POST"].sort());
   assert.match(js,/function renderParserTestingHub\(root,data\)\{[\s\S]*?const endpoint='\/api\/pilot\/admin\/parser-testing';[\s\S]*?fetch\(endpoint,\{method:'POST',credentials:'same-origin',headers:\{'content-type':'application\/json'\},body:JSON\.stringify\(\{action:'archive-add'/);
   assert.match(js,/const endpoint='\/api\/pilot\/admin\/permissions\/'\+encodeURIComponent\(league\)/);
   assert.match(js,/const endpoint='\/api\/pilot\/admin\/setup\/'\+encodeURIComponent\(league\)/);
@@ -56,7 +56,7 @@ test('no direct Supabase or unsafe raw HTML; MVP controls require server write c
   assert.match(js,/submit\.disabled=!editable\|\|!ready/);
   assert.match(html,/noindex,nofollow/);
   assert.match(js,/No invented league records/);
-  assert.match(js,/Sign in with your league account to open your workspace/);
+  assert.match(js,/Back to my leagues/);
 });
 test('preferences and notes retain account/league-scoped local fallback',()=>{
   assert.match(js,/s\.profile\?\.accountId\+'\|'\+s\.leagueId/);

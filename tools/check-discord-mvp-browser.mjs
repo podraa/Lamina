@@ -118,18 +118,18 @@ window.fetch=async(url,opts)=>{calls++;const p=JSON.parse(opts.body);return Resp
 `+sourceBetween('let victorAdminPreview=null;','const spiritUI=window.LaminaSpiritUI;')+sourceBetween('function updateAdminNav(){','function toggleUserPreview()')+sourceBetween('const primaryView=view','function installWorkspaceSearch()')+sourceBetween('function showDiscoveryEventPreview(event){','function renderDiscoveryEventAdmin(root)')+sourceBetween('function renderReplays(root,data){','function renderPrep(root,data)')+String.raw`
 (async()=>{
  $('leagueSelect').replaceChildren(new Option('SBL','test-league'));updateAdminNav();renderShell();
- const admin=$('leagueAdminNav'),dockAdmin=document.querySelector('[data-mobile-view="admin"]'),mobile=innerWidth<=780;
- check(admin.hidden&&dockAdmin.hidden,'ordinary members do not have admin navigation');
+ const admin=$('leagueAdminNav'),mobile=innerWidth<=780;
+ check(admin.hidden&&!document.querySelector('[data-mobile-view="admin"]'),'ordinary members do not have admin navigation');
  league=true;site=true;updateAdminNav();renderShell();
- check(!admin.hidden&&!dockAdmin.hidden&&admin.getAttribute('aria-current')==='page'&&dockAdmin.getAttribute('aria-current')==='page','admin navigation respects authorization and active state');
- check(mobile?visible(dockAdmin)&&!visible(admin):visible(admin)&&!visible(dockAdmin),'authorized direct navigation is visible on the right surface');
+ check(!admin.hidden&&admin.getAttribute('aria-current')==='page','admin navigation respects authorization and active state');
+ check(mobile?!visible(admin)&&$('mobileMore').getAttribute('aria-current')==='page':visible(admin),'authorized admin navigation is available in the desktop bar or mobile menu');
  check(document.documentElement.scrollWidth<=innerWidth+2,'header horizontal overflow');
  const brand=document.querySelector('.header-inner .brand').getBoundingClientRect(),nav=admin.getBoundingClientRect(),search=$('workspaceSearch').getBoundingClientRect();
  if(innerWidth>1210){check(Math.abs((brand.top+brand.bottom)-(nav.top+nav.bottom))<10&&Math.abs((search.top+search.bottom)-(nav.top+nav.bottom))<10,'wide header is one aligned row');}
  if(innerWidth>780&&innerWidth<=1210){check(nav.top>brand.bottom,'tablet navigation is intentionally stacked');}
- if(mobile){const buttons=[...document.querySelectorAll('.mobile-dock button:not([hidden])')];check(buttons.length===8&&buttons.every(b=>visible(b)&&b.getBoundingClientRect().width>=44)&&buttons.some(b=>b.dataset.mobileView==='home')&&buttons.some(b=>b.dataset.mobileView==='social'),'eight mobile destinations are accessible with usable touch targets');}
+ if(mobile){const buttons=[...document.querySelectorAll('.mobile-dock button:not([hidden])')];check(buttons.length===5&&buttons.every(b=>visible(b)&&b.getBoundingClientRect().width>=44),'five mobile destinations are accessible with usable touch targets');}
  victorAdminPreview={key:'truth',scope:currentScope()};document.body.dataset.victorAdminPreview='truth';s.theme='snowfall';
- s.userPreview=true;updateAdminNav();renderShell();check(admin.hidden&&dockAdmin.hidden,'preview hides privileged destinations');check(victorAdminPreview===null&&!document.body.dataset.victorAdminPreview,'user preview clears private Victor try-on');
+ s.userPreview=true;updateAdminNav();renderShell();check(admin.hidden,'preview hides privileged destinations');check(victorAdminPreview===null&&!document.body.dataset.victorAdminPreview,'user preview clears private Victor try-on');
  s.userPreview=false;updateAdminNav();renderShell();
  showDiscoveryEventPreview({title:'The Visitor',preview:{steps:[{title:'A visitor’s trace',location:'My Team → Discoveries',hint:'First clue'},{title:'The visitor’s message',location:'Season → History',hint:'Final clue',challenge:true}],reward:{name:'Visitor’s calling card',description:'A calling card',mark:'visitor'}}});
  const dialog=document.querySelector('.archive-event-preview');check(dialog.open&&dialog.textContent.includes('First clue'),'preview opens privately');

@@ -43,15 +43,12 @@ test('successful email verification returns to sign-in',async()=>{
  assert.equal(e.signInSection.hidden,false);
  assert.match(e.intro.textContent,/verification complete/i);
 });
-test('unaffiliated first login presents create or join choices',async()=>{
+test('unaffiliated first login opens the league dashboard',async()=>{
  const first=await setup();
  await first.signIn();
- assert.deepEqual(first.navigations,['/auth-pilot.html?mode=start']);
- const {elements:e}=await setup('?mode=start',[]);
- assert.equal(e.pageTitle.textContent,'Get started');
- assert.equal(e.createPanel.hidden,true);
- assert.equal(e.joinPanel.hidden,true);
- assert.equal(e.accountChoices.hidden,false);
+ assert.deepEqual(first.navigations,['/lamina-leagues.html']);
+ const signedIn=await setup('?mode=start',[]);
+ assert.deepEqual(signedIn.navigations,['/lamina-leagues.html']);
 });
 test('explicit create and invitation intents survive sign-in',async()=>{
  const create=await setup('?mode=create');
@@ -66,11 +63,9 @@ test('explicit create and invitation intents survive sign-in',async()=>{
 });
 test('existing members and pending applicants retain their respective routes',async()=>{
  const member=await setup('',[{membershipStatus:'active'}]);
- await member.signIn();
- assert.deepEqual(member.navigations,['/lamina-workspace.html']);
+ assert.deepEqual(member.navigations,['/lamina-leagues.html']);
  const pending=await setup('?mode=start',[{membershipStatus:'pending'}]);
- assert.equal(pending.elements.joinPanel.hidden,false);
- assert.equal(pending.elements.openLeagues.hidden,true);
+ assert.deepEqual(pending.navigations,['/lamina-leagues.html']);
 });
 
 test('entry tabs follow the visible form and recovery is a separate view',async()=>{
@@ -86,8 +81,7 @@ test('entry tabs follow the visible form and recovery is a separate view',async(
 });
 test('league options clear stale intent and keep the create and join panels focused',async()=>{
  const start=await setup('?mode=start',[],{'lamina:entry:create':'1'});
- assert.equal(start.elements.pageTitle.textContent,'Get started');
- assert.equal(start.elements.accountChoices.hidden,false);
+ assert.deepEqual(start.navigations,['/lamina-leagues.html']);
  const creating=await setup('?mode=create',[]);
  assert.equal(creating.elements.createPanel.hidden,false);
  assert.equal(creating.elements.accountChoices.hidden,true);
@@ -97,3 +91,5 @@ test('league options clear stale intent and keep the create and join panels focu
  assert.equal(joining.elements.accountChoices.hidden,true);
  assert.equal(joining.elements.accountStepBack.hidden,false);
 });
+
+test('explicit account security route remains accessible without league membership',async()=>{const {elements:e,navigations}=await setup('?mode=account',[]);assert.equal(e.accountPassword.hidden,false);assert.equal(e.openLeagues.hidden,false);assert.deepEqual(navigations,[]);});

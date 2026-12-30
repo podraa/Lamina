@@ -7,10 +7,31 @@ const data={league:'Sample Battle League',season:'Season 2',publishedAt:'2026-12
  rosters:[{team:'A long franchise name for responsive layouts',pokemon:[{name:'Mega Charizard X',points:11},{name:'Eevee',points:null}]},{team:'Beta',pokemon:[{name:'Pikachu',points:4}]}],analytics:{replayCount:1,partial:false,pokemon:[{team:'A long franchise name for responsive layouts',name:'Mega Charizard X',brought:1,entered:1,kills:3,deaths:0,damageDealt:244,damageTaken:65,moves:[{name:'Flare Blitz',games:1,uses:3}],items:[{name:'Charizardite X',games:1}]},{team:'Beta',name:'Pikachu',brought:1,entered:1,kills:1,deaths:1,damageDealt:105,damageTaken:100,moves:[{name:'Thunderbolt',games:1,uses:2}],items:[{name:'Light Ball',games:1}]}]}};
 const assets={
  '/css/pages/lamina-workspace.css':'text/css','/css/pages/lamina-layout.css':'text/css','/js/services/lamina-workspace-ui.js':'text/javascript','/js/services/pokemon.js':'text/javascript','/js/pokemon-dex-ids.js':'text/javascript',
- '/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
+ '/css/pages/lamina-leagues.css':'text/css','/js/pages/lamina-leagues.js':'text/javascript','/css/pages/lamina-entry.css':'text/css','/css/pages/lamina-public-entry.css':'text/css','/css/pages/lamina-demo.css':'text/css','/css/lamina-typography.css':'text/css',
  '/js/sbl-themes.js':'text/javascript','/js/pages/lamina-entry-theme.js':'text/javascript','/js/pages/lamina-demo.js':'text/javascript','/js/pages/lamina-demo-entry.js':'text/javascript','/js/pages/auth-pilot.js':'text/javascript','/assets/lamina-mark.svg':'image/svg+xml'
 };
 let published=true;
+const dashboardProfile={identityMatchesLegacy:true,accountId:'sample-coach',memberships:[
+ {leagueId:'league-one',leagueName:'Sample Battle League',role:'player',membershipStatus:'active',memberType:'player'},
+ {leagueId:'league-two',leagueName:'A long league name for responsive membership cards',role:'owner',membershipStatus:'active',memberType:'player'},
+ {leagueId:'league-three',leagueName:'Pending League',role:'player',membershipStatus:'pending',memberType:'player'}],
+ franchiseAssignments:[{leagueId:'league-one',franchiseName:'Sample Franchise',assignmentStatus:'active'}]};
+const dashboardCheck=`<script>
+(async()=>{try{
+ const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+ for(let i=0;i<100&&document.querySelector('#leagueDirectory').hidden;i++)await new Promise(r=>setTimeout(r,50));
+ const cards=[...document.querySelectorAll('.league-card')];
+ check(cards.length===2,'Dashboard active memberships');
+ check(cards[0].getAttribute('href')==='/lamina-workspace.html?league=league-one&view=home','Dashboard selected workspace');
+ check(cards[0].textContent.includes('Sample Franchise')&&cards[1].textContent.includes('League owner'),'Dashboard assignment and role');
+ check(document.querySelector('#leagueRequestList').textContent.includes('Awaiting commissioner approval'),'Dashboard pending membership');
+ check(!document.querySelector('#leagueActions').hidden,'Dashboard join/create actions');
+ check(document.querySelector('#siteAdminLink').hidden,'Ordinary user cannot see platform admin navigation');
+ check(document.documentElement.scrollWidth<=innerWidth+1,'Dashboard horizontal overflow');
+ check(cards.every(c=>c.getBoundingClientRect().width>200&&c.scrollWidth<=c.clientWidth+1),'Dashboard cards fit viewport');
+ document.documentElement.dataset.publicDemoSmoke='passed';
+}catch(e){document.documentElement.dataset.analyticsError=e.message;}})();
+</script>`;
 const checkScript=(landing,enabled,sample,account,embedded)=>`<script>
 (async()=>{try{
  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -76,6 +97,8 @@ const checkScript=(landing,enabled,sample,account,embedded)=>`<script>
 </script>`;
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://local'),path=url.pathname;
+ if(path==='/api/pilot/me'||path==='/api/pilot/admin/access'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(path.endsWith('/me')?dashboardProfile:{siteAdmin:{isSiteAdmin:false}}));return;}
+ if(path==='/lamina-leagues.html'){const html=await readFile('public/lamina-leagues.html','utf8');res.writeHead(200,{'content-type':'text/html'});res.end(html.replace('</body>',dashboardCheck+'</body>'));return;}
  if(path==='/api/public/demo'){res.writeHead(published?200:404,{'content-type':'application/json','cache-control':'no-store'});res.end(req.method==='HEAD'?undefined:JSON.stringify(published?data:{error:'No public demo is published'}));return;}
  if(path==='/'||path==='/lamina-demo.html'||path==='/auth-pilot.html'){
   const landing=path==='/',account=path==='/auth-pilot.html';const html=await readFile(landing?'public/lamina-landing.html':account?'public/auth-pilot.html':'public/lamina-demo.html','utf8');
@@ -90,6 +113,7 @@ try{
  for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/lamina-demo.html',size,markers:['data-public-demo-smoke="passed"']});
  for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/',size,markers:['data-public-demo-smoke="passed"']});
  for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/auth-pilot.html?mode=register',size,markers:['data-public-demo-smoke="passed"']});
+ for(const size of ['390,844','1440,900'])await browserDOM({chrome,url:base+'/lamina-leagues.html',size,markers:['data-public-demo-smoke="passed"']});
  published=false;
  for(const path of ['/lamina-demo.html','/lamina-demo.html?sample=1','/'])await browserDOM({chrome,url:base+path,size:'390,844',markers:['data-public-demo-smoke="passed"']});
  console.log('Public demo mobile/desktop, team selection, prep, stats, search, and publish/withdraw/sample browser smoke passed');
