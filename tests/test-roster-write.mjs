@@ -172,9 +172,25 @@ test('atomic roster update and audit commit together; failed audit rolls back',a
  assert.equal((await applyRosterTransaction(db,user,email,league,{...cancelOver,acknowledgedRestorationCaps:overPreview.restoreWarnings},now)).status,200);
  assert.equal(current().settings.rosters.Alpha[0].name,'Mew');
  d.prepare('UPDATE league_trade_rules SET team_salary_caps=?').run('{}');
+ // Two linked FA transactions must activate in confirmation order, not random UUID order.
+ const release=await applyRosterTransaction(db,user,email,league,fa,now);assert.equal(release.status,200,JSON.stringify(release.body));
+ const projected=await loadRosterEditor(db,user,email,league,true);
+ assert.ok(projected.body.projectedBoard.available.some(m=>m.name==='Mew'&&m.releaseWeek===2));
+ assert.ok(!projected.body.projectedBoard.available.some(m=>m.name==='Pikachu'));
+ assert.ok(projected.body.available.some(m=>m.name==='Pikachu'));
+ assert.equal((await loadRosterEditor(db,'v',email,league,true)).status,404);
+ const claim=await applyRosterTransaction(db,user,email,league,{...fa,operations:[{franchise:'Beta',remove:['Gengar'],add:['Mew']}]},now);
+ assert.equal(claim.status,200,JSON.stringify(claim.body));assert.equal(current().settings.rosters.Alpha[0].name,'Mew');
+ const releaseRevision=current().settings.laminaPendingMovements.find(q=>q.id===release.body.transactionId).revision;
+ const blockedCancel=await applyRosterTransaction(db,user,email,league,{action:'cancel',transactionId:release.body.transactionId,expectedRevision:releaseRevision,confirm:true,seasonId:'s'},now);
+ assert.equal(blockedCancel.status,400);
+ assert.equal((await activateDueMovements(db,monday-1)).applied,0);
+ assert.equal((await activateDueMovements(db,monday)).applied,2);
+ assert.equal(current().settings.rosters.Alpha[0].name,'Pikachu');assert.equal(current().settings.rosters.Beta[0].name,'Mew');
+ assert.equal(current().settings.laminaPendingMovements.length,0);
  const saved=d.prepare('SELECT data FROM league_seasons').get().data;
  d.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_roster_transactions BEGIN SELECT RAISE(ABORT,'audit failed'); END;");
- await assert.rejects(applyRosterTransaction(db,user,email,league,{seasonId:'s',kind:'free_agency',reason:'Acquire',operations:[{franchise:'Alpha',remove:[],add:['Pikachu']}],weeksAhead:1,expectedEffectiveAt:new Date(monday).toISOString()},now));
+ await assert.rejects(applyRosterTransaction(db,user,email,league,{seasonId:'s',kind:'free_agency',reason:'Acquire',operations:[{franchise:'Alpha',remove:[],add:['Gengar']}],weeksAhead:1,expectedEffectiveAt:new Date(monday).toISOString()},now));
  assert.equal(d.prepare('SELECT data FROM league_seasons').get().data,saved);
 });
 

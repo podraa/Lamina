@@ -21,4 +21,4 @@ export function pendingMovements(snapshot){
  if(new Set(q.map(x=>x.id)).size!==q.length)throw Error('Duplicate scheduled movement');
  return q;
 }
-export const orderedMovements=q=>[...q].sort((a,b)=>a.effectiveAt.localeCompare(b.effectiveAt)||a.id.localeCompare(b.id));
+export const orderedMovements=q=>[...q].sort((a,b)=>a.effectiveAt.localeCompare(b.effectiveAt)||(a.queueOrder??0)-(b.queueOrder??0)||a.id.localeCompare(b.id));
