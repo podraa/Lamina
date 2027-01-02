@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tradeTiming,pendingMovements} from '../worker/lamina-trade-timing.mjs';
-import {prepareRosterMutation,planRosterTransaction,planFreeAgencyBoard,validatePending,reverseAppliedTrade,restoreMissingDropPrices} from '../worker/lamina-roster-write.mjs';
+import {prepareRosterMutation,planRosterTransaction,planFreeAgencyBoard,validatePending,projectScheduledChoices,projectedFreeAgencyBoard,reverseAppliedTrade,restoreMissingDropPrices} from '../worker/lamina-roster-write.mjs';
+import {reconcileOwnership} from '../worker/lamina-ownership.mjs';
 import {projectTradeHistory} from '../worker/lamina-trade-history.mjs';
 const now=Date.parse('2026-12-05T02:00:00Z');
 const roster={settings:{seasonStartDate:'2026-11-30',fixture:{rounds:[1,2,3,4].map(week=>({week,matches:[]}))},rosters:{A:[{name:'Pikachu',points:10},{name:'Raichu',points:10}],B:[{name:'Gengar',points:10},{name:'Haunter',points:10}]},freeAgency:{mons:[{name:'Eevee',points:10},{name:'Ditto',points:10}]}}};
@@ -31,7 +32,7 @@ test('edit preserves ID, revalidates Pokémon and date, rejects stale edit and d
  assert.equal(q.id,'T1');assert.equal(q.revision,'R2');assert.equal(q.week,3);assert.equal(pendingMovements(q.data).length,1);
  assert.deepEqual(q.data.settings.rosters,roster.settings.rosters);
  assert.throws(()=>prepareRosterMutation(q.data,directory,rules,edit,now,'R3'),/changed/);
- assert.throws(()=>prepareRosterMutation(p.data,directory,rules,trade,now,'T2'),/already involved/);
+ assert.throws(()=>prepareRosterMutation(p.data,directory,rules,trade,now,'T2'),/not uniquely owned/);
  assert.throws(()=>prepareRosterMutation(roster,directory,rules,{...trade,expectedEffectiveAt:'2026-12-08T00:00:00.000Z'},now,'T3'),/week changed/);
 });
 test('Free Agency queued, corrections immediate, reserved corrections rejected',()=>{
@@ -132,4 +133,43 @@ test('Free Agency board changes preserve rosters and reject stale or reserved ed
  assert.throws(()=>planFreeAgencyBoard(roster,directory,rules,[{action:'add',name:'Pikachu',points:8}],catalogue),/rostered/);
  const queued=prepareRosterMutation(roster,directory,rules,{kind:'free_agency',reason:'Agreed',operations:[{franchise:'A',remove:[],add:['Eevee']}],weeksAhead:1,expectedEffectiveAt:trade.expectedEffectiveAt},now,'FA').data;
  assert.throws(()=>planFreeAgencyBoard(queued,directory,rules,[{action:'price',name:'Eevee',points:12,expectedPoints:10}],catalogue),/queued movement/);
+});
+
+test('admin gets the projected free agents without changing the published pool or roster',()=>{
+ const release={kind:'free_agency',reason:'Swap',operations:[{franchise:'A',remove:['Pikachu'],add:['Eevee']}],weeksAhead:1,expectedEffectiveAt:trade.expectedEffectiveAt};
+ const p=prepareRosterMutation(roster,directory,rules,release,now,'zz-first');
+ const current=reconcileOwnership(p.data,directory);
+ assert.deepEqual(p.data.settings.rosters,roster.settings.rosters);
+ assert.deepEqual(p.data.settings.freeAgency,roster.settings.freeAgency);
+ assert.equal(current.freeAgency.pokemon.find(m=>m.name==='Pikachu').availability,'taken');
+ assert.equal(current.freeAgency.pokemon.find(m=>m.name==='Eevee').availability,'available');
+ const board=projectedFreeAgencyBoard(p.data,directory,rules);
+ assert.deepEqual(board.available.find(m=>m.name==='Pikachu'),{name:'Pikachu',points:10,releaseWeek:2});
+ assert.ok(!board.available.some(m=>m.name==='Eevee'));assert.ok(board.reserved.includes('Pikachu'));
+ const choices=projectScheduledChoices(p.data,directory,rules,release,now);
+ assert.ok(choices.available.some(m=>m.name==='Pikachu'));assert.ok(!choices.available.some(m=>m.name==='Eevee'));
+ assert.ok(choices.teams.find(t=>t.name==='A').pokemon.includes('Eevee'));
+ const claim={...release,operations:[{franchise:'B',remove:['Gengar'],add:['Pikachu']}]};
+ const q=prepareRosterMutation(p.data,directory,rules,claim,now,'aa-second');
+ assert.deepEqual(pendingMovements(q.data).map(q=>q.id),['zz-first','aa-second']);
+ const final=validatePending(q.data,directory,rules,pendingMovements(q.data));
+ assert.ok(final.settings.rosters.B.some(m=>m.name==='Pikachu'));
+ assert.deepEqual(q.data.settings.rosters,roster.settings.rosters);
+ assert.throws(()=>prepareRosterMutation(q.data,directory,rules,{...claim,operations:[{franchise:'A',remove:['Raichu'],add:['Pikachu']}]},now,'third'),/already owned/);
+ const edit={...release,editTradeId:p.id,expectedRevision:p.revision};
+ const beforeEdit=projectScheduledChoices(q.data,directory,rules,edit,now);
+ assert.ok(beforeEdit.available.some(m=>m.name==='Eevee'));assert.ok(beforeEdit.teams.find(t=>t.name==='A').pokemon.includes('Pikachu'));
+ const edited=prepareRosterMutation(q.data,directory,rules,{...edit,reason:'Updated note'},now,'rev');
+ assert.deepEqual(pendingMovements(edited.data).map(q=>q.id),['zz-first','aa-second']);
+ assert.throws(()=>prepareRosterMutation(q.data,directory,rules,{...edit,operations:[{franchise:'A',remove:['Raichu'],add:['Eevee']}]},now,'blocked'),/Queued movement for Week 2.*already owned/);
+ assert.throws(()=>validatePending(q.data,directory,rules,pendingMovements(q.data).filter(x=>x.id!==p.id)),/already owned/);
+});
+test('a future drop cannot be acquired before its effective week',()=>{
+ const release={kind:'free_agency',reason:'Swap',operations:[{franchise:'A',remove:['Pikachu'],add:['Eevee']}],weeksAhead:2,expectedEffectiveAt:'2026-12-13T14:00:00.000Z'};
+ const p=prepareRosterMutation(roster,directory,rules,release,now,'first');
+ const early={...release,weeksAhead:1,expectedEffectiveAt:trade.expectedEffectiveAt,operations:[{franchise:'B',remove:['Gengar'],add:['Pikachu']}]};
+ assert.ok(!projectScheduledChoices(p.data,directory,rules,early,now).available.some(m=>m.name==='Pikachu'));
+ assert.throws(()=>prepareRosterMutation(p.data,directory,rules,early,now,'too-early'),/already owned/);
+ const later={...early,weeksAhead:2,expectedEffectiveAt:release.expectedEffectiveAt};
+ assert.doesNotThrow(()=>prepareRosterMutation(p.data,directory,rules,later,now,'on-time'));
 });

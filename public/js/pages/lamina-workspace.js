@@ -2378,7 +2378,7 @@ function renderRosterEditor(root,info){
  kind.setAttribute('aria-label','Transaction type');
  for(const [value,label] of [['correction','Roster correction'],['free_agency','Free Agency acquisition'],['manual_trade','Confirmed manual trade']])kind.append(new Option(label,value));
  kindLabel.append(kind);form.append(kindLabel);
- const groups=el('div','txn-groups'),fields=[];let editingTrade=null,discordEntry=null;
+ const groups=el('div','txn-groups'),fields=[];let editingTrade=null,discordEntry=null,projection=null,projectionError='',projectionLoading=false,projectionRequest=0;
  const timing=el('select'),timingLabel=el('label','txn-label','Effective week');timing.setAttribute('aria-label','Effective week');timingLabel.append(timing);form.append(timingLabel);
  const timingDate=x=>new Date(x).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short',timeZone:'Australia/Brisbane'})+' AEST';
  for(const c of info.timing?.choices||[])timing.append(new Option((c.weeksAhead===1?'Next week':'Week after next')+' (Week '+c.week+', '+timingDate(c.effectiveAt)+')',String(c.weeksAhead)));
@@ -2388,9 +2388,28 @@ function renderRosterEditor(root,info){
  const capWarning=q=>(q?.restoreWarnings||[]).map(w=>w.franchise+': restoring '+w.points+' points against a '+w.cap+' point cap ('+w.overBy+' over).').join('\n');
  const reason=el('textarea');reason.required=true;reason.maxLength=500;reason.rows=2;reason.placeholder='Reason or agreed trade reference';reason.setAttribute('aria-label','Transaction reason');
  const submit=el('button','primary-action','Record transaction');submit.type='submit';
- const summary=el('p','small muted'),footer=el('div','ballot-footer');const cancelEdit=btn('Cancel edit',()=>{editingTrade=null;discordEntry=null;kind.disabled=false;kind.value='correction';for(const f of fields){f.team.value='';f.remove=[];f.add=[];}reason.value='';paint();});cancelEdit.type='button';footer.append(summary,cancelEdit,submit);
- const available=(info.available||[]).filter(x=>x.points!=null);
- const acquisitionChoices=()=>{const delta=editingTrade?.status==='effective'?editingTrade.availableDelta:null;if(!delta)return available;const key=n=>String(n||'').toLowerCase().replace(/[^a-z0-9]/g,'');const removed=new Set(delta.remove.map(key));return [...available.filter(m=>!removed.has(key(m.name))),...delta.add].filter((m,i,all)=>m.points!=null&&all.findIndex(x=>key(x.name)===key(m.name))===i);};
+ const summary=el('p','small muted'),footer=el('div','ballot-footer');const cancelEdit=btn('Cancel edit',()=>{editingTrade=null;discordEntry=null;kind.disabled=false;kind.value='correction';for(const f of fields){f.team.value='';f.remove=[];f.add=[];}reason.value='';void refreshChoices();});cancelEdit.type='button';footer.append(summary,cancelEdit,submit);
+ const monKey=n=>String(n||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/♀/g,'f').replace(/♂/g,'m').replace(/[^a-z0-9]/g,'');
+ const reserved=new Set((info.pending||[]).flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(monKey));
+ const scheduledChoice=()=>kind.value!=='correction'&&timing.value!=='now';
+ const pickerChoices=()=>scheduledChoice()?projection:{teams:info.teams.map(t=>({...t,pokemon:t.pokemon.filter(n=>!reserved.has(monKey(n)))})),available:(info.available||[]).filter(m=>!reserved.has(monKey(m.name)))};
+ const acquisitionChoices=()=>(pickerChoices()?.available||[]).filter(m=>m.points!=null);
+ const outgoingChoices=f=>pickerChoices()?.teams.find(t=>t.name===f.team.value)?.pokemon||[];
+ async function refreshChoices(){
+   const token=++projectionRequest;projection=null;projectionError='';projectionLoading=false;
+   const choice=info.timing?.choices?.find(c=>c.weeksAhead===Number(timing.value));
+   if(!scheduledChoice()||!choice){paint();return;}
+   projectionLoading=true;paint();
+   const query=new URLSearchParams({projection:'1',seasonId:scope.seasonId,weeksAhead:String(choice.weeksAhead),expectedEffectiveAt:choice.effectiveAt});
+   if(editingTrade){query.set(editingTrade.status==='effective'?'requeueTradeId':'editTradeId',editingTrade.id);if(editingTrade.revision)query.set('expectedRevision',editingTrade.revision);}
+   try{
+     const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId)+'?'+query,{credentials:'same-origin',cache:'no-store'});
+     const data=await response.json();if(!response.ok)throw Error(data.error||'Projected ownership unavailable');
+     if(data.leagueId!==scope.leagueId||data.seasonId!==scope.seasonId)throw Error('Season changed; refresh');
+     if(token===projectionRequest)projection=data;
+   }catch(e){if(token===projectionRequest)projectionError=safeMsg(e);}
+   finally{if(token===projectionRequest){projectionLoading=false;paint();}}
+ }
  function selectedList(container,names,placeholder){container.replaceChildren();if(!names.length){container.append(el('p','small muted',placeholder));return;}for(const name of names)container.append(selectedSprite(name));}
  function paint(){
    discordReviewHint.textContent=discordEntry?'Discord request by '+discordEntry.payload.author+' · Verify the sender'+(kind.value==='manual_trade'?' and counterparty agreement':'')+' before saving.':'';
@@ -2398,7 +2417,7 @@ function renderRosterEditor(root,info){
    for(let i=0;i<2;i++){
      const f=fields[i],other=fields[1-i];
      f.team.querySelectorAll('option').forEach(o=>o.disabled=!!o.value&&trade&&o.value===other.team.value);
-     f.removeButton.disabled=!f.team.value;f.addButton.hidden=trade;f.addButton.disabled=!f.team.value||!acquisitionChoices().length;
+     f.removeButton.disabled=!f.team.value||!pickerChoices();f.addButton.hidden=trade;f.addButton.disabled=!f.team.value||!pickerChoices()||(!acquisitionChoices().length&&!f.add.length);
      f.addTitle.textContent=trade?'Receives automatically':'Add Pokémon';
      selectedList(f.removeList,f.remove,'Nothing selected');
      selectedList(f.addList,trade?other.remove:f.add,'Nothing selected');
@@ -2407,8 +2426,10 @@ function renderRosterEditor(root,info){
    }
    const active=fields.slice(0,trade?2:1),validTeams=active.every(f=>f.team.value)&&(!trade||fields[0].team.value!==fields[1].team.value);
    const validChanges=trade?active.every(f=>f.remove.length):!!(fields[0].remove.length||fields[0].add.length)&&(kind.value!=='free_agency'||!!fields[0].add.length);
-   const scheduled=kind.value!=='correction';nowOption.disabled=!!editingTrade;if(nowOption.disabled&&timing.value==='now')timing.value='';const immediate=scheduled&&!editingTrade&&timing.value==='now';timingLabel.hidden=!scheduled;cancelEdit.hidden=!editingTrade&&!discordEntry;kind.disabled=!!editingTrade;editingLabel.textContent=editingTrade?(editingTrade.status==='effective'?'Editing applied movement: saving reverses the original movement now and queues the replacement.':'Editing queued transaction. Current ownership will not change.'):'';if(editingTrade?.restoreWarnings?.length)editingLabel.textContent+=' '+capWarning(editingTrade)+' Replacement must bring the affected roster within its cap.';submit.textContent=editingTrade?.status==='effective'?'Reverse and queue replacement':editingTrade?'Save trade changes':immediate?'Apply now':scheduled?'Queue transaction':'Record correction';submit.disabled=!validTeams||!validChanges||!reason.value.trim()||(scheduled&&!timing.value);
-   summary.textContent=immediate?'Changes ownership immediately. Past replay results remain unchanged.':scheduled?(!timing.value?'No future fixture week available. Check the season calendar.':(trade?'Both outgoing selections are exchanged at the chosen week boundary.':'Acquisition becomes effective at the chosen week boundary.')):'Correction applies immediately.';
+   const availableKeys=new Set(acquisitionChoices().map(m=>monKey(m.name)));
+   const invalidSelections=!!pickerChoices()&&active.some(f=>{const outgoing=new Set(outgoingChoices(f).map(monKey));return f.remove.some(n=>!outgoing.has(monKey(n)))||(!trade&&f.add.some(n=>!availableKeys.has(monKey(n))));});
+   const scheduled=kind.value!=='correction';nowOption.disabled=!!editingTrade;if(nowOption.disabled&&timing.value==='now')timing.value='';const immediate=scheduled&&!editingTrade&&timing.value==='now';timingLabel.hidden=!scheduled;cancelEdit.hidden=!editingTrade&&!discordEntry;kind.disabled=!!editingTrade;editingLabel.textContent=editingTrade?(editingTrade.status==='effective'?'Editing applied movement: saving reverses the original movement now and queues the replacement.':'Editing queued transaction. Current ownership will not change.'):'';if(editingTrade?.restoreWarnings?.length)editingLabel.textContent+=' '+capWarning(editingTrade)+' Replacement must bring the affected roster within its cap.';submit.textContent=editingTrade?.status==='effective'?'Reverse and queue replacement':editingTrade?'Save trade changes':immediate?'Apply now':scheduled?'Queue transaction':'Record correction';submit.disabled=!validTeams||!validChanges||!reason.value.trim()||(scheduled&&!timing.value)||!pickerChoices()||invalidSelections;
+   summary.textContent=projectionLoading?'Checking projected ownership…':projectionError|| (invalidSelections?'One or more selections are unavailable at this effective time. Edit the selections or change the week.':immediate?'Changes ownership immediately. Past replay results remain unchanged.':scheduled?(!timing.value?'No future fixture week available. Check the season calendar.':(trade?'Both outgoing selections are exchanged at the chosen week boundary.':'Uses the admin-only projected Free Agency pool for this week. Public ownership stays unchanged until activation.')):'Correction applies immediately.');
  }
  for(let i=0;i<2;i++){
    const group=el('section','txn-franchise'),team=el('select'),label=el('label','txn-label',i?'Second franchise':'Franchise');
@@ -2417,13 +2438,13 @@ function renderRosterEditor(root,info){
    label.append(team);
    const removeList=el('div','txn-selected'),addList=el('div','txn-selected'),addTitle=el('h4','','Add Pokémon');
    const f={group,team,remove:[],add:[],removeList,addList,addTitle};fields.push(f);
-   f.removeButton=btn('Select outgoing Pokémon',()=>openMonPicker({title:'Remove from '+team.value,candidates:(editingTrade?.status==='effective'?editingTrade.teams:info.teams).find(t=>t.name===team.value)?.pokemon||[],selected:f.remove,multiple:true,onApply:v=>{f.remove=v;paint();}}));
-   f.addButton=btn('Select from Free Agency',()=>openMonPicker({title:'Available Free Agents',candidates:acquisitionChoices(),selected:f.add,multiple:true,onApply:v=>{f.add=v;paint();}}));
+   f.removeButton=btn('Select outgoing Pokémon',()=>openMonPicker({title:'Remove from '+team.value,candidates:outgoingChoices(f),selected:f.remove,multiple:true,onApply:v=>{f.remove=v;paint();}}));
+   f.addButton=btn('Select from Free Agency',()=>openMonPicker({title:scheduledChoice()?'Projected Free Agents · '+(timing.options[timing.selectedIndex]?.text||''):'Currently available Free Agents',candidates:acquisitionChoices(),selected:f.add,multiple:true,onApply:v=>{f.add=v;paint();}}));
    team.addEventListener('change',()=>{f.remove=[];f.add=[];paint();});
    const out=el('div','txn-side'),incoming=el('div','txn-side');out.append(el('h4','','Remove / send Pokémon'),removeList,f.removeButton);incoming.append(addTitle,addList,f.addButton);
    group.append(label,out,incoming);groups.append(group);
  }
- kind.addEventListener('change',()=>{discordEntry=null;for(const f of fields){f.remove=[];f.add=[];}paint();});timing.addEventListener('change',paint);
+ kind.addEventListener('change',()=>{discordEntry=null;for(const f of fields){f.remove=[];f.add=[];}void refreshChoices();});timing.addEventListener('change',()=>void refreshChoices());
  reason.addEventListener('input',paint);const reasonLabel=el('label','txn-label','Transaction reason');reasonLabel.append(reason);
  form.append(groups,reasonLabel,footer);p.panel.append(form);paint();
  window.LaminaDiscordCompanion?.inbox(root,{league:scope.leagueId,seasonId:scope.seasonId,kind:'trade',onReview:entry=>{
@@ -2432,7 +2453,7 @@ function renderRosterEditor(root,info){
   editingTrade=null;discordEntry=entry;const proposal=entry.proposal;kind.value=entry.payload.trade.kind;kind.disabled=false;
   for(let i=0;i<fields.length;i++){const f=fields[i],o=proposal?.operations?.[i];f.team.value=o?.franchise||'';f.remove=proposal?.complete?[...(o?.remove||[])]:[];f.add=proposal?.complete&&kind.value==='free_agency'?[...(o?.add||[])]:[];}
   reason.value=proposal?.complete?'Discord request by '+entry.payload.author:'';
-  timing.value='';paint();form.scrollIntoView({block:'start',behavior:'smooth'});note(proposal?.complete?'Transaction prefilled. Verify the coaches, Pokémon and effective week before confirming.':'Choose exact Pokémon manually. The original Discord request needs review.');
+  timing.value='';void refreshChoices();form.scrollIntoView({block:'start',behavior:'smooth'});note(proposal?.complete?'Transaction prefilled. Verify the coaches, Pokémon and effective week before confirming.':'Choose exact Pokémon manually. The original Discord request needs review.');
  }});
 
  form.addEventListener('submit',async e=>{
@@ -2446,7 +2467,7 @@ function renderRosterEditor(root,info){
      const response=await fetch('/api/pilot/roster-editor/'+encodeURIComponent(scope.leagueId),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({seasonId:scope.seasonId,kind:kind.value,reason:discordEntry?(reason.value.slice(0,440)+' [Discord '+discordEntry.message+']'):reason.value,operations,...(kind.value==='correction'?{}:timing.value==='now'&&!editingTrade?{applyNow:true,confirm:true}:{weeksAhead:Number(timing.value),expectedEffectiveAt:info.timing?.choices?.find(c=>c.weeksAhead===Number(timing.value))?.effectiveAt}),...(editingTrade?.status==='effective'?{action:'requeue',transactionId:editingTrade.id,expectedRevision:editingTrade.revision,confirm:true,acknowledgedRestorationCaps:editingTrade.restoreWarnings||[]}:editingTrade?{editTradeId:editingTrade.id,expectedRevision:editingTrade.revision}:{})})});
      const result=await response.json();if(!response.ok||result.saved!==true)throw Error(result.error||'Transaction not confirmed');
      if(discordEntry){await window.LaminaDiscordCompanion?.handled(scope.leagueId,scope.seasonId,discordEntry).catch(()=>{});discordEntry=null;}
-     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note(result.status==='queued'?'Movement queued for Week '+result.effectiveWeek+(editingTrade?.status==='effective'?'. Original movement reversed.':'. Current rosters unchanged.'):kind.value==='correction'?'Roster correction recorded.':'Movement applied now.');}
+     if(s.leagueId===scope.leagueId&&s.view==='admin'){s.data={};await refreshView(true);note(result.status==='queued'?'Movement queued for Week '+result.effectiveWeek+(editingTrade?.status==='effective'?'. Original movement reversed.':'. Admin Free Agency updated; current rosters unchanged.'):kind.value==='correction'?'Roster correction recorded.':'Movement applied now.');}
    }catch(err){if(s.leagueId===scope.leagueId&&s.view==='admin')note('Roster transaction failed: '+safeMsg(err),true);}
    finally{for(const control of form.querySelectorAll('button,input,select,textarea'))control.disabled=false;paint();}
  });
@@ -2461,7 +2482,7 @@ function renderRosterEditor(root,info){
  }
  function beginEdit(q){
   editingTrade=q;discordEntry=null;kind.value=q.kind;for(let i=0;i<fields.length;i++){const f=fields[i],o=q.operations[i];f.team.value=o?.franchise||'';f.remove=[...(o?.remove||[])];f.add=q.kind==='manual_trade'?[]:[...(o?.add||[])];}
-  reason.value=q.reason||'Confirmed trade';const choice=(info.timing?.choices||[]).find(c=>c.effectiveAt===q.effectiveAt);timing.value=choice?String(choice.weeksAhead):q.status==='effective'?String(info.timing?.choices?.[0]?.weeksAhead||''):'';paint();form.scrollIntoView({block:'start',behavior:'smooth'});
+  reason.value=q.reason||'Confirmed trade';const choice=(info.timing?.choices||[]).find(c=>c.effectiveAt===q.effectiveAt);timing.value=choice?String(choice.weeksAhead):q.status==='effective'?String(info.timing?.choices?.[0]?.weeksAhead||''):'';void refreshChoices();form.scrollIntoView({block:'start',behavior:'smooth'});
  }
  const queued=card('Queued movements','Recorded now, effective at the selected fixture week. Apply immediately, edit or cancel before activation.');
  if(!info.pending?.length)queued.panel.append(el('p','small muted','No queued movements.'));
@@ -2476,7 +2497,7 @@ function renderRosterEditor(root,info){
  const compare=btn('Compare spreadsheet & rosters',()=>window.LaminaRosterTools.compareDialog({teams:info.teams,available:info.available,pending:info.pending,onReview:suggestion=>{
    if(s.leagueId!==scope.leagueId||s.view!=='admin'||!form.isConnected)return;
    editingTrade=null;discordEntry=null;kind.value=suggestion.kind;for(let i=0;i<fields.length;i++){const f=fields[i],o=suggestion.operations[i];f.team.value=o?.franchise||'';f.remove=[...(o?.remove||[])];f.add=suggestion.kind==='manual_trade'?[]:[...(o?.add||[])];}
-   reason.value='Reviewed roster comparison';timing.value='now';paint();form.scrollIntoView({block:'start',behavior:'smooth'});
+   reason.value='Reviewed roster comparison';timing.value='now';void refreshChoices();form.scrollIntoView({block:'start',behavior:'smooth'});
  }}),'small-button');
  p.panel.insertBefore(compare,form);
  root.append(p.panel,queued.panel,applied.panel);
@@ -2569,11 +2590,16 @@ function renderFinals(root,info,admin){
  if(editable&&!admin)root.append(status);
 }
 function renderFreeAgencyBoardEditor(root,info){
- const panel=card('Free Agency board','Manage the published pool without changing team rosters.');
+ const panel=card('Free Agency board','Admin planning pool. Queued claims are reserved immediately; released Pokémon appear for their scheduled week. Players retain the current pool and roster until activation.');
  root.append(panel.panel);
  if(!info?.writeAvailable||info.league?.leagueId!==s.leagueId){panel.panel.append(el('p','muted','Board editing unavailable. Reconcile ownership and enable roster writes first.'));return;}
+ if(info.projectionError){panel.panel.append(el('p','small muted','Projected pool unavailable: '+info.projectionError+'. Review queued movements under Rosters and trades.'));return;}
+ const board=info.projectedBoard;
+ const available=board?.available||info.available||[];
  const scope=currentScope(),league=s.leagueId,valid=()=>scope===currentScope()&&s.view==='admin'&&root.isConnected;
- const edits=new Map(),key=n=>String(n).toLowerCase().replace(/[^a-z0-9]/g,'');
+ const edits=new Map(),key=n=>String(n).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/♀/g,'f').replace(/♂/g,'m').replace(/[^a-z0-9]/g,'');
+ const reserved=new Set((board?.reserved||[]).map(key));
+ if(board?.throughWeek!=null)panel.panel.append(el('p','small muted','Showing the projected pool through Week '+board.throughWeek+'. The transaction editor checks availability for the specific week you choose. Queued Pokémon cannot have board prices edited until activation or cancellation.'));
  const search=el('input'),rows=el('div','lp-fa-list'),status=el('p','small muted'),addName=el('input'),price=el('input');
  search.type='search';search.placeholder='Filter board';search.setAttribute('aria-label','Filter board');
  addName.placeholder='Search Pokémon catalogue';addName.setAttribute('aria-label','Pokémon to add');
@@ -2581,7 +2607,7 @@ function renderFreeAgencyBoardEditor(root,info){
  let catalogueNames=new Map();
  void request('/api/pilot/catalogue?all=1').then(data=>{
   if(!valid())return;
-  const excluded=new Set([...(info.available||[]).map(m=>key(m.name)),...(info.teams||[]).flatMap(t=>t.pokemon||[]).map(key)]);
+  const excluded=new Set([...available.map(m=>key(m.name)),...(info.available||[]).map(m=>key(m.name)),...reserved,...(info.teams||[]).flatMap(t=>t.pokemon||[]).map(key)]);
   for(const m of data.profiles||[]){if(excluded.has(key(m.name)))continue;catalogueNames.set(key(m.name),m.name);const option=el('option');option.value=m.name;suggestions.append(option);}
  }).catch(()=>{if(valid())status.textContent='Catalogue unavailable. Exact names can still be validated when publishing.';});
  price.type='number';price.min='0';price.max='1000';price.step='1';price.placeholder='Points';price.setAttribute('aria-label','New Pokémon points');
@@ -2594,15 +2620,15 @@ function renderFreeAgencyBoardEditor(root,info){
  function summary(){status.textContent=edits.size+' pending changes';save.disabled=!edits.size||edits.size>100;}
  function draw(){
   rows.replaceChildren();
-  const all=[...(info.available||[]),...[...edits.values()].filter(e=>e.action==='add')];
+  const all=[...available,...[...edits.values()].filter(e=>e.action==='add')];
   for(const m of all.filter(m=>m.name.toLowerCase().includes(search.value.toLowerCase())).slice(0,100)){
-   const k=key(m.name),pending=edits.get(k),row=el('div','lp-fa-row'),input=el('input');input.type='number';input.min='0';input.max='1000';input.step='1';input.value=pending?.points??m.points??'';input.setAttribute('aria-label',m.name+' points');input.disabled=pending?.action==='remove';
+   const k=key(m.name),pending=edits.get(k),locked=reserved.has(k)||m.releaseWeek!=null,row=el('div','lp-fa-row'),input=el('input');input.type='number';input.min='0';input.max='1000';input.step='1';input.value=pending?.points??m.points??'';input.setAttribute('aria-label',m.name+' points');input.disabled=locked||pending?.action==='remove';
    input.addEventListener('change',()=>{if(input.value===''||!input.checkValidity()){status.textContent='Enter valid whole-number points';return;}edits.set(k,{action:pending?.action==='add'?'add':'price',name:m.name,points:Number(input.value),...(pending?.action==='add'?{}:{expectedPoints:m.points})});draw();});
-   row.append(el('strong','',m.name),input,btn(pending?'Undo':'Remove',()=>{if(pending)edits.delete(k);else edits.set(k,{action:'remove',name:m.name,expectedPoints:m.points});draw();}));
+   const remove=btn(pending?'Undo':'Remove',()=>{if(pending)edits.delete(k);else edits.set(k,{action:'remove',name:m.name,expectedPoints:m.points});draw();});remove.disabled=locked;row.append(el('strong','',m.name),input,remove);if(locked)row.append(tag(m.releaseWeek?'Released Week '+m.releaseWeek:'Queued movement'));
    if(pending)row.append(tag(pending.action==='remove'?'Pending removal':'Pending edit'));rows.append(row);
   }if(!rows.childElementCount)rows.append(el('p','small muted','No matching Pokémon.'));summary();
  }
- const add=btn('Add Pokémon',()=>{const typed=addName.value.trim(),k=key(typed),name=catalogueNames.get(k)||typed;if(!k||(catalogueNames.size&&!catalogueNames.has(k))||price.value===''||!price.checkValidity()||(info.available||[]).some(m=>key(m.name)===k)||edits.has(k)){status.textContent='Enter a unique Pokémon and valid points';return;}edits.set(k,{action:'add',name,points:Number(price.value)});addName.value='';price.value='';search.value=name;draw();});
+ const add=btn('Add Pokémon',()=>{const typed=addName.value.trim(),k=key(typed),name=catalogueNames.get(k)||typed;if(!k||(catalogueNames.size&&!catalogueNames.has(k))||price.value===''||!price.checkValidity()||available.some(m=>key(m.name)===k)||reserved.has(k)||(info.available||[]).some(m=>key(m.name)===k)||edits.has(k)){status.textContent='Enter a unique Pokémon and valid points';return;}edits.set(k,{action:'add',name,points:Number(price.value)});addName.value='';price.value='';search.value=name;draw();});
  const controls=el('div','lp-fa-controls');controls.append(addName,suggestions,price,add);panel.panel.append(controls,search,el('p','small muted','Showing up to 100 matching entries. Search to find other Pokémon.'),rows,status,save);search.addEventListener('input',draw);draw();
 }
 

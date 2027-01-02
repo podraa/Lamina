@@ -133,12 +133,31 @@ async function saveWeeklyRoster(db,c,userId,leagueId,payload){
  if(changed(result)!==1)return res(409,{error:'Season or access changed; refresh'});
  return res(200,{saved:true,week,franchise:team.franchiseName,revision});
 }
+// Admin-only picker and board DTOs. Never pass projected snapshots to public reads.
+function ownershipChoices(ownership,directory){
+ return {teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
+  available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points}))};
+}
+export function projectedFreeAgencyBoard(snapshot,directory,rules){
+ const queue=orderedMovements(pendingMovements(snapshot));
+ const reserved=[...new Map(queue.flatMap(q=>q.operations.flatMap(o=>[...o.remove,...o.add])).map(n=>[ownershipKey(n),n])).values()];
+ const releaseWeeks=new Map();
+ for(const q of queue){
+  for(const o of q.operations)for(const n of o.remove)releaseWeeks.set(ownershipKey(n),q.week);
+  for(const o of q.operations)for(const n of o.add)releaseWeeks.delete(ownershipKey(n));
+ }
+ const projected=validatePending(snapshot,directory,rules,queue);
+ return {available:ownershipChoices(reconcileOwnership(projected,directory),directory).available.map(m=>({...m,releaseWeek:releaseWeeks.get(ownershipKey(m.name))??null})),
+  reserved,throughWeek:queue.at(-1)?.week??null};
+}
 export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
  const {season,directory,rules,league}=c.body;
  const snapshot=readSeasonSnapshot(season.seasonData),queue=pendingMovements(snapshot);
  const ownership=reconcileOwnership(snapshot,directory);
  const records=await movementRecords(db,leagueId,season.seasonId);
+ let projectedBoard=null,projectionError=null;
+ if(rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'){try{projectedBoard=projectedFreeAgencyBoard(snapshot,directory,rules);}catch(e){projectionError=e.message;}}
  const draftPrices=records.some(row=>isEffectiveMovement(row)&&decodeMovement(row).kind==='free_agency')?await loadDraftPrices(db,leagueId,season.seasonId):[];
  const applied=records.filter(isEffectiveMovement).slice(0,100).map(row=>{
   const prior=decodeMovement(row);let reason=null,teams=null,availableDelta=null,restoreWarnings=[];
@@ -147,24 +166,66 @@ export async function loadRosterEditor(db,userId,email,leagueId,enabled){
  });
  return res(200,{league:{leagueId,leagueName:league.leagueName},season:{id:season.seasonId,name:season.seasonName},
   teams:ownership.rosters.teams.filter(t=>t.franchise.participation==='participating').map(t=>({name:directory.find(d=>d.franchiseId===t.franchise.franchiseId)?.franchiseName||t.franchiseName,pokemon:t.pokemon.map(m=>m.name)})),
-  freeAgencyRevision:snapshot.settings?.freeAgencyRevision||null,
+  freeAgencyRevision:snapshot.settings?.freeAgencyRevision||null,projectedBoard,projectionError,
   available:ownership.freeAgency.pokemon.filter(m=>m.availability==='available').map(m=>({name:m.name,points:m.points})),
   writeAvailable:!!(enabled&&rules&&ownership.status==='reconciled'&&ownership.freeAgency.status==='published'),
   applied,appliedPartial:records.filter(isEffectiveMovement).length>100,weeklyRosters:weeklyRosterView(snapshot,records,ownership.rosters.teams.filter(t=>t.franchise.participation==='participating')),
   timing:tradeTiming(snapshot),pending:orderedMovements(queue).map(q=>({...q,overdue:Date.parse(q.effectiveAt)<=Date.now()})),
   status:ownership.status,rulesConfigured:!!rules,writesEnabled:!!enabled,reconciliation:ownership.report});
 }
-// Validate future transactions against a projected copy, never publish that copy.
-// Pokémon involved in a queued movement are reserved against other movements.
+// Validate future movements in effective order against a private copy. A
+// subsequent acquisition may use a released Pokémon only after its release.
 export function validatePending(snapshot,directory,rules,queue){
- let data=structuredClone(readSeasonSnapshot(snapshot));const reserved=new Set();
+ let data=structuredClone(readSeasonSnapshot(snapshot));
  for(const item of orderedMovements(queue)){
-  const touched=new Set(item.operations.flatMap(o=>[...o.remove,...o.add]).map(ownershipKey));
-  for(const k of touched)if(reserved.has(k))throw Error('Pokémon already involved in a queued movement: '+k);
-  for(const k of touched)reserved.add(k);
-  data=planRosterTransaction(data,directory,rules,item).data;
+  try{data=planRosterTransaction(data,directory,rules,item).data;}
+  catch(e){throw Error('Queued movement for Week '+item.week+' ('+item.operations.map(o=>o.franchise).join(' / ')+'): '+e.message);}
  }
  return data;
+}
+// Existing queues used ID ordering. Preserve that order, append new movements
+// within the chosen week, and keep an edit in its original slot if not moved.
+function scheduledSlot(queue,prior,choice,newId){
+ const sameWeek=prior?.effectiveAt===choice.effectiveAt;
+ const queueOrder=sameWeek?prior.queueOrder:Math.max(0,...queue.map(q=>q.queueOrder??0))+1;
+ return {id:prior?.id||newId,week:choice.week,effectiveAt:choice.effectiveAt,...(queueOrder===undefined?{}:{queueOrder})};
+}
+function beforeScheduledSlot(snapshot,directory,rules,queue,slot){
+ const ordered=orderedMovements(queue.filter(q=>q.id!==slot.id).concat(slot));
+ return validatePending(snapshot,directory,rules,ordered.slice(0,ordered.indexOf(slot)));
+}
+function selectedTiming(data,payload,now){
+ const timing=tradeTiming(data,now),choice=timing?.choices.find(c=>c.weeksAhead===payload.weeksAhead);
+ if(!choice)throw Error('Choose an available next or following fixture week; configure the season start date and fixture first');
+ if(payload.expectedEffectiveAt!==choice.effectiveAt)throw Error('Fixture week changed; refresh before confirming');
+ return {timing,choice};
+}
+export function projectScheduledChoices(snapshot,directory,rules,payload,now=Date.now()){
+ const data=readSeasonSnapshot(snapshot),queue=pendingMovements(data),prior=payload.editTradeId?queue.find(q=>q.id===payload.editTradeId):null;
+ if(payload.editTradeId&&(!prior||prior.revision!==payload.expectedRevision))throw Error('Queued trade changed or no longer exists; refresh');
+ const {choice}=selectedTiming(data,payload,now);
+ const slot=scheduledSlot(queue,prior,choice,'__new_projection__');
+ return ownershipChoices(reconcileOwnership(beforeScheduledSlot(data,directory,rules,queue,slot),directory),directory);
+}
+async function loadScheduledChoices(db,userId,email,leagueId,enabled,query){
+ const c=await context(db,userId,email,leagueId);if(c.status!==200)return c;
+ const {season,directory,rules}=c.body;
+ if(!enabled||!rules)return res(423,{error:'Roster writes unavailable'});
+ if(query.get('seasonId')!==season.seasonId)return res(409,{error:'Active season changed; refresh'});
+ try{
+  let data=readSeasonSnapshot(season.seasonData);
+  const expectedRevision=query.get('expectedRevision')||null;
+  if(query.get('requeueTradeId')){
+   const records=await movementRecords(db,leagueId,season.seasonId),row=records.find(r=>r.id===query.get('requeueTradeId'));
+   if(!row||!isEffectiveMovement(row))throw Error('Applied movement changed or no longer exists; refresh');
+   const prior=decodeMovement(row);
+   if(prior.revision!==expectedRevision)throw Error('Transaction changed; refresh');
+   const prices=prior.kind==='free_agency'?await loadDraftPrices(db,leagueId,season.seasonId):[];
+   data=reverseAppliedTrade(data,directory,rules,prior,records,prices,{allowHistoricalCap:true,warnings:[]});
+  }
+  const choices=projectScheduledChoices(data,directory,rules,{weeksAhead:Number(query.get('weeksAhead')),expectedEffectiveAt:query.get('expectedEffectiveAt'),editTradeId:query.get('editTradeId'),expectedRevision});
+  return res(200,{seasonId:season.seasonId,leagueId,...choices});
+ }catch(e){return res(400,{error:e.message});}
 }
 export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.now(),newId=crypto.randomUUID()){
  const data=structuredClone(readSeasonSnapshot(snapshot)),queue=pendingMovements(data);
@@ -179,11 +240,11 @@ export function prepareRosterMutation(snapshot,directory,rules,payload,now=Date.
   validatePending(plan.data,directory,rules,queue);
   return {...plan,id:newId,status:'effective',previous:null};
  }
- const timing=tradeTiming(data,now),choice=timing?.choices.find(c=>c.weeksAhead===payload.weeksAhead);
- if(!choice)throw Error('Choose an available next or following fixture week; configure the season start date and fixture first');
- if(payload.expectedEffectiveAt!==choice.effectiveAt)throw Error('Fixture week changed; refresh before confirming');
- const plan=planRosterTransaction(data,directory,rules,payload);
- const item={id:prior?.id||newId,kind:plan.kind,reason:plan.reason,operations:plan.operations,week:choice.week,effectiveAt:choice.effectiveAt,seasonStartDate:timing.seasonStartDate,revision:newId};
+ const {timing,choice}=selectedTiming(data,payload,now);
+ const slot=scheduledSlot(queue,prior,choice,newId);
+ const projected=beforeScheduledSlot(data,directory,rules,queue,slot);
+ const plan=planRosterTransaction(projected,directory,rules,payload);
+ const item={...slot,kind:plan.kind,reason:plan.reason,operations:plan.operations,seasonStartDate:timing.seasonStartDate,revision:newId};
  const next=queue.filter(q=>q.id!==item.id).concat(item);
  if(next.length>200)throw Error('Pending movement limit reached');
  validatePending(data,directory,rules,next);
@@ -480,7 +541,7 @@ export async function handleRosterWrite(request,env,ctx,getSession){
  if(!await authorizedPilotAccount(env,session.user))return reply(403,{error:'Outside pilot'});
  try{
   let r;
-  if(request.method==='GET')r=await loadRosterEditor(env.AUTH_DB,session.user.id,session.user.email,match[1],enabled);
+  if(request.method==='GET'){const query=new URL(request.url).searchParams;r=query.get('projection')==='1'?await loadScheduledChoices(env.AUTH_DB,session.user.id,session.user.email,match[1],enabled,query):await loadRosterEditor(env.AUTH_DB,session.user.id,session.user.email,match[1],enabled);}
   else{
    if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Invalid origin'});
    if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON required'});
